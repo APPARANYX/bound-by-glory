@@ -414,6 +414,108 @@
       });
   }
 
+  /* clearObjective: a squad with men on an objective it is to take, and the enemy still on it, does not settle down to hold
+     it. It clears it: the nearest enemy it knows of there, and with none the nearest part or house it has not looked
+     over, until its order says that the objective is taken. approachBarrage: behind the last round of a salvo it goes in
+     from as far as it goes for a building (the clear action), unless fire holds half of it down. The next place, or null. */
+  const CLEAR_FROM = 70, // m from a building, or a place on the objective, that it goes for it from
+    CLEAR_KEEP = 100, // m: and keeps going for it
+    LOOKED = 10; // m from a man: ground he has looked over
+  function toClear(c) {
+    const rt = c.rt,
+      f = rt.f,
+      o = c.order,
+      A = rt.adapter;
+    if (!rt.flags.clearObjective || !o || !o.objectiveId || o.posture !== 'assault' || o.observe) return null;
+    const r = o.r || 30,
+      men = livingChildren(rt, c.i),
+      by = (p, m) => men.some(j => dist(f.x[j], f.z[j], p.x, p.z) <= m),
+      onIt = by(o, r);
+    if (!onIt && !(c.t >= o.salvoEnd && men.filter(j => rt.i.underFire[j]).length * 2 < men.length))
+      return null;
+    const key = B => rt.i.side[c.i] + ':' + B.id,
+      since = B => c.t - (rt.housesChecked && rt.housesChecked[key(B)]),
+      checked = B => since(B) >= 0 && since(B) < 120,
+      seenAt = p =>
+        men.some(j => {
+          const t = rt.bestTrack(j);
+          return t && t.src === 0 && c.t - t.seen < 1 && dist(t.x, t.z, p.x, p.z) <= LOOKED;
+        }),
+      house = p => {
+        const B = A.houseAt && A.houseAt(p.x, p.z);
+        return B && B.doors && B.doors.length ? B : null;
+      },
+      nearest = list => list.sort((a, b) => dist(a.x, a.z, c.x, c.z) - dist(b.x, b.z, c.x, c.z))[0];
+    // An enemy he knows of, unless they have looked there since and see nobody.
+    let place = nearest(
+      enemyPoints(rt, c.i)
+        .filter(p => dist(p.x, p.z, o.x, o.z) <= r)
+        .map(p => ({ x: p.x, z: p.z, bld: house(p), foe: true }))
+        .filter(p => seenAt(p) || !(p.bld ? checked(p.bld) : by(p, LOOKED)))
+    );
+    if (!place) {
+      const S = rt.clearing || (rt.clearing = []);
+      let s = S[c.i];
+      if (!s || s.id !== o.objectiveId) s = S[c.i] = { id: o.objectiveId, left: [] };
+      const unseen = list => list.filter(p => !by(p, LOOKED));
+      s.left = unseen(s.left);
+      if (!s.left.length)
+        s.left = unseen(
+          [0, 1, 2, 3, 4, 5, 6].map(k => {
+            const m = k < 6 ? 0.65 * r : 0;
+            return { x: o.x + m * Math.cos((k * Math.PI) / 3), z: o.z + m * Math.sin((k * Math.PI) / 3) };
+          })
+        );
+      const p = nearest(s.left.slice()) || { x: o.x, z: o.z },
+        B = A.buildingNear(p.x, p.z, LOOKED);
+      place = { x: p.x, z: p.z, bld: B && !checked(B) ? B : null, foe: false };
+    }
+    const near = rt.actionName[c.i] === 'clear' ? CLEAR_KEEP : CLEAR_FROM;
+    return onIt || dist(c.x, c.z, place.x, place.z) < near ? place : null;
+  }
+  // The whole squad at once, a team to each side of the place: by rushes at an enemy, on foot and looking round without.
+  function goClear(c, place) {
+    const rt = c.rt,
+      f = rt.f,
+      o = c.order,
+      S = rt.clearing || (rt.clearing = []),
+      was = S[c.i] && S[c.i].at;
+    // The way it goes in is chosen once for a place, so that the tasks stay the same while it closes.
+    let at = was;
+    if (!was || dist(was.x, was.z, place.x, place.z) > 3 || was.foe !== place.foe) {
+      const l = dist(place.x, place.z, c.x, c.z) || 1;
+      at = { x: place.x, z: place.z, foe: place.foe, dx: (place.x - c.x) / l, dz: (place.z - c.z) / l };
+      S[c.i] = { ...(S[c.i] || { id: o.objectiveId, left: [] }), at };
+      rt.trace(
+        c.i,
+        'clear',
+        (at.foe ? 'enemy at ' : 'searches ') + Math.round(at.x) + ',' + Math.round(at.z)
+      );
+    }
+    rt.i.boundState[c.i] = 0;
+    rt.i.boundTeam[c.i] = -1;
+    for (const j of livingChildren(rt, c.i)) {
+      const side = rt.i.team[j] ? 8 : -8;
+      sendTask(rt, c.i, j, {
+        x: o.x,
+        z: o.z,
+        dx: at.dx,
+        dz: at.dz,
+        r: o.r || 30,
+        posture: 'assault',
+        roleCode: TASK.bound,
+        boundX: at.x + side * at.dz,
+        boundZ: at.z - side * at.dx,
+        rush: at.foe ? 1 : 0,
+        close: 1,
+        rallyX: f.safeX[c.i],
+        rallyZ: f.safeZ[c.i],
+        threatX: c.threat ? c.threat.x : null,
+        threatZ: c.threat ? c.threat.z : null
+      });
+    }
+  }
+
   /* ---- squad token protocol ---- */
 
   function squadOrder(c) {
@@ -449,7 +551,9 @@
     return false;
   }
   function issueSquadTask(c, roleCode, extra) {
-    if ((roleCode === TASK.advance || roleCode === TASK.bound) && smokeWait(c)) {
+    // approachBarrage: nobody walks into the salvo that is coming down ahead of him.
+    const salvo = c.order && c.t < c.order.salvoEnd;
+    if ((roleCode === TASK.advance || roleCode === TASK.bound) && (salvo || smokeWait(c))) {
       roleCode = TASK.support;
       extra = null;
       c.boundTeamNow = -1;
@@ -1302,13 +1406,16 @@
       when: function (c) {
         if (!c.order || c.strength < 0.25 || !c.rt.adapter.buildingNear) return false;
         if (c.order.observe) return false; // observing (G2): it does not clear
+        if (c.t < c.order.salvoEnd) return false; // approachBarrage: nor before the last round is down
+        c._place = toClear(c);
+        if (c._place) return true;
         var B = c.rt.adapter.buildingNear(c.order.x, c.order.z, 20);
         if (!B) return false;
         c._bld = B;
         // Hysteresis: start within 70 m, keep at it until 100 m, so the squad
         // centre drifting across one line does not flip the men between their
         // stack points and their bound points.
-        return dist(c.x, c.z, B.x, B.z) < (c.rt.actionName[c.i] === 'clear' ? 100 : 70);
+        return dist(c.x, c.z, B.x, B.z) < (c.rt.actionName[c.i] === 'clear' ? CLEAR_KEEP : CLEAR_FROM);
       },
       score: function (c) {
         /* Above any bound (up to ~1.26 with an aggressive doctrine): a squad
@@ -1317,11 +1424,13 @@
         return c.order.posture === 'defend' ? 1.2 : 1.3;
       },
       why: function (c) {
+        if (c._place && !c._place.bld) return 'clear-objective';
         return c.order.posture === 'defend' ? 'occupy-building' : 'clear-building';
       },
       run: function (c) {
+        if (c._place && !c._place.bld) return goClear(c, c._place);
         var rt = c.rt,
-          B = c._bld || rt.adapter.buildingNear(c.order.x, c.order.z, 20);
+          B = (c._place && c._place.bld) || c._bld || rt.adapter.buildingNear(c.order.x, c.order.z, 20);
         if (!B) return;
         rt.i.boundState[c.i] = 0;
         var keep = (rt._clearDoor || (rt._clearDoor = []))[c.i];

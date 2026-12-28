@@ -158,7 +158,7 @@
     });
   }
   // Go to an objective: defend it if the force believes it ours, else assault it.
-  function orderToObjective(rt, force, j, o, wave) {
+  function orderToObjective(rt, force, j, o, wave, salvo) {
     var f = rt.f,
       I = rt.i;
     var belief = rt.objBelief[force] || {};
@@ -192,6 +192,7 @@
             }
           }
         : {}),
+      ...(salvo && salvo.axis === o.id && owner !== sideName ? { salvoEnd: salvo.end } : {}),
       fromX: f.x[j],
       fromZ: f.z[j],
       rallyX: f.safeX[force],
@@ -548,6 +549,36 @@
       momentum: +(cost / Math.max(1, ground)).toFixed(2)
     };
   }
+  /* clearObjective: the fight on an objective that is not his yet, or null while no hot report puts a squad assaulting it
+     there. Such a squad has no more ground to gain, and the enemy all round it is the enemy it came for, so neither says
+     that the attack has failed. What it costs does: the men of the squads on that axis, down by LOSING in 30 s, which is
+     when one squad is losing men (distressOf). */
+  function closeFight(rt, force, o) {
+    if (!rt.flags.clearObjective) return null;
+    let there = false,
+      men = 0,
+      before = 0;
+    for (const list of Object.values(ledgerOf(rt, force).sq)) {
+      const last = list[list.length - 1];
+      if (!last || last.obj !== o.id || rt.t - last.t > EVIDENCE_HOT) continue;
+      there ||= dist(last.x, last.z, o.x, o.z) <= o.r;
+      men += last.men;
+      before += list.find(e => e.obj === o.id && last.t - e.t <= 32).men;
+    }
+    return there ? { men, before, lost: men < before && before - men >= LOSING * before } : null;
+  }
+  // His attack is in that fight, and it is not lost.
+  function onGoal(rt, force, P) {
+    const o = P.steps.length && !P.consolidate && P.focus ? rt.objectives.get(P.focus) : null;
+    return !!o && closeFight(rt, force, o)?.lost === false;
+  }
+  // The balance there now, against which the axis reopens: the enemy his squads met, and his power.
+  function balanceAt(rt, force, o) {
+    return {
+      threat: opposition(rt, force, o) != null ? opposition(rt, force, o) : believedThreat(rt, force, o),
+      power: forcePower(rt, force)
+    };
+  }
   // Each cycle: the sitreps into the ledger, then each axis assaulted judged.
   function ledgerUpdate(rt, force) {
     var L = ledgerOf(rt, force),
@@ -618,8 +649,33 @@
       var o = objs[q];
       if (ownerOf(rt, force, o.id) === mine) continue;
       var st = axisStats(rt, force, o);
+      if (st) L.last[o.id] = st;
+      const fight = closeFight(rt, force, o);
+      if (fight) {
+        if (fight.lost && !axisCulminated(rt, force, o.id)) {
+          L.culm[o.id] = {
+            t: rt.t,
+            cost: fight.before - fight.men,
+            ground: 0,
+            contact: 1,
+            men: fight.men,
+            ...balanceAt(rt, force, o)
+          };
+          rt.trace(
+            force,
+            'axis',
+            'culminated at ' +
+              o.id +
+              ': ' +
+              (fight.before - fight.men).toFixed(1) +
+              ' of ' +
+              fight.before.toFixed(1) +
+              ' men in 30 s, on the objective'
+          );
+        }
+        continue;
+      }
       if (!st) continue;
-      L.last[o.id] = st;
       const witness = rt.flags.measuredProximity ? st.measuredNear : st.near;
       var stuck = st.ground < 15 && (st.cost >= 1.5 || (st.ground < 5 && st.contact >= 0.75));
       if (
@@ -635,9 +691,7 @@
           ground: st.ground,
           contact: st.contact,
           men: st.men,
-          // The balance there now, against which the axis reopens: the enemy his squads met, and his power.
-          threat: opposition(rt, force, o) != null ? opposition(rt, force, o) : believedThreat(rt, force, o),
-          power: forcePower(rt, force)
+          ...balanceAt(rt, force, o)
         };
         rt.trace(
           force,
@@ -1075,7 +1129,8 @@
       near.push(Math.atan2(cs[q].z - s.z, cs[q].x - s.x));
     }
     var surrounded = false;
-    if (near.length >= 3) {
+    // clearObjective: not on the objective it is taking, where the enemy is.
+    if (near.length >= 3 && !(rt.flags.clearObjective && assaulting && dist(s.x, s.z, ob.x, ob.z) <= ob.r)) {
       near.sort(function (a, b) {
         return a - b;
       });
@@ -2823,6 +2878,8 @@
     if (axis) axisCommit(rt, force, old, P, best);
     if (axis && g2On(rt) && old && old.consolidate && !P.consolidate) consolidationExit(rt, force, old, P);
     P.focus = planFocus(rt, force, P);
+    // approachBarrage: one salvo an attack, however often its plan is weighed again.
+    if (old?.salvo && P.steps.length && P.focus === old.salvo.axis) P.salvo = old.salvo;
     var fo = P.focus ? rt.objectives.get(P.focus) : null;
     P.threatAt = fo ? believedThreat(rt, force, fo) : 0;
     logPlan(P, { t: +rt.t.toFixed(1), why: why, id: P.id, score: P.score, kept: same });
@@ -2995,6 +3052,7 @@
       var S = P.steps[P.step],
         o = rt.objectives.get(S),
         reps = rt.reports[force] || {};
+      if (onGoal(rt, force, P)) return null;
       for (var k = 0; k < P.effort.length; k++) {
         var r = reps[rt.ext[P.effort[k]]];
         if (r && r.culminated && r.culminated.obj === S && r.culminated.t > P.committedAt)
@@ -3544,6 +3602,53 @@
       P.probe.members.find(m => m.squad === rt.ext[j])
     );
   }
+  /* approachBarrage: the artillery also helps an attack that is under way, not only after one that failed. He calls it when a
+     squad of the main effort is within GUNS_M of the objective, a hot report puts the enemy on it, and nobody of his was
+     reported within GUNS_CLEAR of the point: the sighting there with the most others round it. His squads keep back until
+     the last round and then go in together (squad tactics: toClear). One salvo an attack. How many there are is the
+     world's to say, and it refuses when they are gone. */
+  const GUNS_M = 100, // m from the objective's edge
+    GUNS_CLEAR = 40; // m: 26, the reach and the spread of a salvo, and what a squad walks before the last round
+  function approachSupport(c, P) {
+    const rt = c.rt,
+      force = c.i,
+      ledger = ledgerOf(rt, force),
+      last = ledger.barrage,
+      w = P.wave;
+    if (!c.requestBarrage || ledger.gunsOut || !P.steps.length || P.consolidate || !P.focus) return;
+    if (w && (w.step == null || rt.t < w.step || w.stopped != null)) return;
+    if ((last && rt.t <= last.end) || salvoFor(P)) return;
+    const o = rt.objectives.get(P.focus),
+      reports = rt.reports[force] || {},
+      fixes = livingChildren(rt, force).map(j => reports[rt.ext[j]]),
+      close = j => dist(reports[rt.ext[j]].x, reports[rt.ext[j]].z, o.x, o.z) <= o.r + GUNS_M;
+    if (fixes.some(r => !fresh(rt, r, true) || !Number.isFinite(r.x) || !Number.isFinite(r.z))) return;
+    if (!P.effort.some(close)) return;
+    const seen = fixes
+        .filter(r => contactState(rt, r, true) && dist(r.contact.x, r.contact.z, o.x, o.z) <= o.r)
+        .map(r => r.contact)
+        .filter(t => fixes.every(f => dist(f.x, f.z, t.x, t.z) > GUNS_CLEAR)),
+      others = t => seen.filter(u => dist(t.x, t.z, u.x, u.z) <= 16).length;
+    if (!seen.length) return;
+    const at = seen.sort((a, b) => others(b) - others(a) || b.observedAt - a.observedAt)[0],
+      end = c.requestBarrage(at.x, at.z);
+    if (!Number.isFinite(end) || end <= rt.t) {
+      ledger.gunsOut = true;
+      return;
+    }
+    ledger.barrage = P.salvo = {
+      axis: o.id,
+      x: at.x,
+      z: at.z,
+      seen: at.observedAt,
+      before: opposition(rt, force, o),
+      at: rt.t,
+      end
+    };
+    rt.trace(force, 'barrage', 'on ' + o.id + ' ahead of the squads until ' + end.toFixed(1));
+  }
+  // The salvo the attack under way was given, or null.
+  const salvoFor = P => (P.salvo && P.salvo.axis === P.focus ? P.salvo : null);
   // Recovery artillery is a finite resource. The force only knows reports,
   // the requested point, and the end of the scheduled salvo. Keep it on the
   // ledger so a new plan or a reinforcement cannot replenish it.
@@ -3557,7 +3662,8 @@
         mission.observedAt = rt.t;
         rt.trace(force, 'barrage', 'fresh report after support at ' + mission.axis);
       }
-      return;
+      // approachBarrage: a salvo ahead of an attack does not take the place of the one after it failed.
+      if (!rt.flags.approachBarrage || rt.t <= mission.end || mission.regroup === P.consolidatedAt) return;
     }
     if (
       !c.requestBarrage ||
@@ -3739,14 +3845,20 @@
       /* contactAssault: he stepped off for an objective where he believed no enemy. With the enemy on it, and none of his
          own, for EVIDENCE_HOT s, that race is lost. */
       if (w.race) w.lostAt = enemyOn(rt, force, o) ? (w.lostAt ?? rt.t) : null;
-      const beaten = w.lostAt != null && rt.t - w.lostAt >= EVIDENCE_HOT;
+      // approachBarrage: the artillery can still win it. AXIS_DWELL s to call it, and as long to go in behind it.
+      const salvo = salvoFor(P),
+        guns = salvo || (rt.flags.approachBarrage && !ledgerOf(rt, force).gunsOut),
+        beaten =
+          w.lostAt != null &&
+          rt.t - Math.max(w.lostAt, salvo ? salvo.end : 0) >= (guns ? AXIS_DWELL : EVIDENCE_HOT);
       if (
-        !valid ||
-        beaten ||
-        // contactAssault: a watch that sees the enemy is doing its job.
-        !(press ? w.observer == null || watching(w.observer) : ready(w.observer)) ||
-        !(coursePower(picture, rt, movers).share >= EFFORT_SHARE) ||
-        members.some(id => inbox[id].wave.halted || ['withdraw', 'disengage'].includes(inbox[id].status))
+        !onGoal(rt, force, P) &&
+        (!valid ||
+          beaten ||
+          // contactAssault: a watch that sees the enemy is doing its job.
+          !(press ? w.observer == null || watching(w.observer) : ready(w.observer)) ||
+          !(coursePower(picture, rt, movers).share >= EFFORT_SHARE) ||
+          members.some(id => inbox[id].wave.halted || ['withdraw', 'disengage'].includes(inbox[id].status)))
       ) {
         if (w.stopped == null) {
           w.stopped = rt.t;
@@ -3989,7 +4101,8 @@
       P.courseChoice?.allocation &&
       P.courseChoice.allocation.at === rt.t &&
       P.courseChoice.allocation.main.denominator > 0 &&
-      P.courseChoice.allocation.main.share < EFFORT_SHARE
+      P.courseChoice.allocation.main.share < EFFORT_SHARE &&
+      !onGoal(rt, force, P)
     ) {
       P = commitPlan(rt, force, 'reported concentration unavailable at ' + P.focus);
     }
@@ -4009,6 +4122,7 @@
       }));
     }
     if (pending) updateProbe(rt, force, P, pending);
+    if (rt.flags.approachBarrage) approachSupport(c, P);
     if (rt.flags.recoveryBarrage) recoverySupport(c, P);
     if (rt.flags.coordinatedAssault) coordinate(rt, force, P, livingChildren(rt, force));
     // Garrisons on objectives no longer believed ours are free again.
@@ -4084,7 +4198,7 @@
         holdGround(rt, force, P, j);
         continue;
       }
-      orderToObjective(rt, force, j, o, wave);
+      orderToObjective(rt, force, j, o, wave, P.effort.includes(j) ? salvoFor(P) : null);
     }
   }
   /* axisLedger: a squad outside the main effort, the garrisons and the reserve. No secondary assault:

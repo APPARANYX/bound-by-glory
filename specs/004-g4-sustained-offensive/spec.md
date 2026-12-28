@@ -1,6 +1,6 @@
 # G4 sustained offensive
 
-**Status**: Draft. Ivan asked for what is missing and its fixes in one pull request (#1238): Claude diagnoses and builds, Astra reviews and runs the gate. The three behaviors wait for Ivan's decision. Experimental parent #1230 failed. Accepted reference #1209 stays fixed.
+**Status**: Draft. Ivan asked for what is missing and its fixes in one pull request (#1238): Claude diagnoses and builds, Astra reviews and runs the gate. On 2026-12-28 he asked for a general who can bombard an objective as he approaches it (User Story 5). The five behaviors wait for his decision. Experimental parent #1230 failed. Accepted reference #1209 stays fixed.
 
 ### User Story 1 — Attack into contact (P1)
 
@@ -27,14 +27,30 @@
 - **FR-005** With nextObjective, a general who has taken an objective he did not start with goes on at once, without forming up at a line first. He leaves 40% of his line squads as garrisons, one to each objective held before any gets a second, the most threatened first, a released reserve before anybody else. The rest are the one main effort, to the objective the existing score ranks highest for them, if they are at least 60% of the power he can move. No squad attacks off that axis. A culminated axis is never the choice. An objective nobody has eyes on is no reason to stay: he goes as he went to the first one, and his trace says it is unseen. An attack under way keeps its target and its squads until it is won, the ledger ends it, or a better attack is allowed: holding, which always scores more, does not end it.
 - **FR-006** After a failed attack he goes on elsewhere only when the dwell is over, with squads out of contact, to a destination the ledger already allows.
 
-### User Story 4 — Keep the experiment reversible (P1)
+### User Story 4 — Finish on the objective (P1)
+
+**Requirements**: FR-009, FR-010
+**Owner (layer and capability)**: Claude, squad execution and force intent
+
+- **FR-009** With clearObjective, a squad that is to take an objective, has a man on it and is not told that it is taken does not settle down to hold it. The whole squad goes for the nearest enemy it knows of there, by the existing drill if he is in a house, and with none known looks over the parts and the houses nobody has looked at. Its men do not wait for the other team to fire first, and take cover when they are shot at, not because cover is near.
+- **FR-010** A squad of an attack that stands on its objective has no more ground to gain there and the enemy round it is the one it came for, so neither ends the attack. What it costs does: 15% of the men on that axis lost in 30 s, the existing limit for one squad that is losing men. The ledger closes the axis on it as on any failed attack.
+
+### User Story 5 — Artillery ahead of the squads (P1)
+
+**Requirements**: FR-011, FR-012
+**Owner (layer and capability)**: Claude, force intent and squad execution
+
+- **FR-011** With approachBarrage, the general calls the existing four-round salvo ahead of an attack that is under way, once an attack. A squad of the main effort is within 100 m of the objective, a sighting no older than 15 s puts an enemy on it, every squad of his has reported in that time, and none of them is within 40 m of the point. Of the sightings he takes the one with the most others within 16 m, the reach of a round. A side has as many salvos as the map has objectives, one at a time, and the one after a failed attack stays. A race lost on the way (FR-008) waits 60 s for the salvo, and 60 s behind it.
+- **FR-012** The squads of the main effort do not advance into it. After the last round they go in as in FR-009, from as far as a squad goes for a house (70 m), unless fire holds half of them down.
+
+### User Story 6 — Keep the experiment reversible (P1)
 
 **Requirements**: FR-007
 **Owner (layer and capability)**: Claude, force opt-in
 
-- **FR-007** Each option needs the whole stack before it: haltedCourse, contactAssault, resumedAssault, nextObjective. Omission or false restores the stack before it exactly. The same options reach both Lab paths. Reports-only beliefs, one arbiter, the existing order channel and the existing constants.
+- **FR-007** Each option needs the whole stack before it: haltedCourse, contactAssault, resumedAssault, nextObjective, clearObjective, approachBarrage. Omission or false restores the stack before it exactly. The same options reach both Lab paths. Reports-only beliefs, one arbiter, the existing order channel and the existing constants.
 
 ## Acceptance Evidence
 
-SC-001. Each rule has a check that fails on the parent: step-off in contact, sightings on the way, small efforts, stragglers, own halts, a lost race; changed and unchanged balance, shut ways, a win while recovering; garrisons and concentration, culminated axes, a second win, a failed follow-up. Options off reproduce the parent and the shipping general exactly.
+SC-001. Each rule has a check that fails on the parent: step-off in contact, sightings on the way, small efforts, stragglers, own halts, a lost race; changed and unchanged balance, shut ways, a win while recovering; garrisons and concentration, culminated axes, a second win, a failed follow-up; an attack that stands on its objective, encirclement there, what it costs, the nearest enemy, the search, houses; one salvo an attack, old and distant sightings, own men near, a refusal, waiting squads, going in, the number of salvos. Options off reproduce the parent and the shipping general exactly.
 SC-002. Pair the four fixed 600 s Meeting 4 cells against accepted #1209 with unchanged ground, response, cost, long-episode and adverse-window rules, and the frozen judge's zero rows (a split main effort, unnamed secondary assaults, reinforcement of a culminated axis, exits from a recovery on time alone). Require independent review and required CI. No activation, held-out tests, judge changes, G5 or merge.

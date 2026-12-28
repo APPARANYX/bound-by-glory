@@ -176,6 +176,7 @@
     if (rt.flags.coordinatedAssault && data.wave)
       key += '|wave|' + [data.wave.at, data.wave.step, data.wave.watch, data.wave.stopped].join('|');
     if (rt.flags.boundedProbe && data.probe) key += '|probe|' + data.probe.id;
+    if (data.salvoEnd != null) key += '|salvo|' + data.salvoEnd;
     if (rt._orderKeys[to] !== key || rt.t - (rt._orderAt[to] || -1e9) > 5) {
       data.issuedAt = rt.t;
       rt.send(from, to, 'directive', data, 'radio');
