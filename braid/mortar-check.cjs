@@ -94,6 +94,39 @@ async function check() {
       assert.ok(data.every(v => Number.isFinite(v) && Math.abs(v) < 1));
       assert.ok(data.some(v => Math.abs(v) > 0.1));
     }
+  // Replay a bare burst through the packed Defold recorder, without the rectangular scenery prop.
+  const recorder = vm.runInNewContext(read('../tools/defold/fx.js') + ';createRecorder');
+  function dirt(variant, time) {
+    const g = recorder(false, true);
+    g.metre = 10;
+    g.fillRect = () => assert.fail('square fragments');
+    const hit = { t: 0, r: 16, variant, x: 250, z: 250 };
+    fx.paint(g, () => [0, 0], 10, { time, mortar: { bursts: [hit] } }, true);
+    const packet = JSON.stringify(g.lists.u);
+    assert.doesNotMatch(packet, /null/);
+    assert.ok(packet.length < 20000, 'bounded debris per impact');
+    return packet;
+  }
+  // Defold embeds only synth.toString() on the page. Keep it self-contained.
+  const web = vm.runInNewContext('(' + fx.synth + ')');
+  const takes = new Set();
+  for (let i = 0; i < 3; i++) {
+    const key = 'mortar/fall-' + i;
+    const clip = web(ac, key).getChannelData(0);
+    assert.deepEqual(clip, fx.synth(ac, key).getChannelData(0));
+    assert.equal(clip.length, 24000);
+    assert.ok(Math.abs(clip[0]) < 0.001 && Math.abs(clip.at(-1)) < 0.001);
+    takes.add(clip[18000]);
+    const fragments = dirt(i, 0.3);
+    assert.ok(
+      JSON.parse(fragments).some(record => record[0] === 4),
+      'soil facets'
+    );
+    assert.notEqual(fragments, dirt(i, 0.6));
+    assert.equal(fragments, dirt(i, 0.3));
+    assert.equal(dirt(i, 2), '[]');
+  }
+  assert.equal(takes.size, 3);
   const view = {
     cx: 250,
     cz: 250,
