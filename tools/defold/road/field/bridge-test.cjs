@@ -42,6 +42,17 @@ end)()
 
 -- Pass a token for each JSON payload. Decoding must give a separate table as
 -- live.script derives its paint options from the worker options.
+buffer={VALUE_TYPE_FLOAT32=1}
+local art = (function()
+${source('fx.lua')}
+end)()
+package.loaded.fx.prepare_art = art.prepare_art
+package.loaded.ground.art = art.art_arrived
+local hullReady, hullRequests, uploads = false, 0, 0
+resource.set_texture=function(_,size,pixels)
+    assert(size.width==512 and pixels)
+    uploads=uploads+1
+end
 local wire = {}
 json = {encode=function(v) wire[#wire+1]=v return "t"..#wire end, decode=function(token)
     local val=assert(wire[tonumber(token:sub(2))])
@@ -70,6 +81,11 @@ html5 = {run=function(code)
     local tile=code:match("window.__paint.paint%((t%d+)%)")
     if tile then
         local q=json.decode(json.decode(tile))
+        if q.art then
+            assert(q.art.name=="higgins" and q.art.key=="higgins")
+            hullRequests=hullRequests+1
+            if not hullReady then return json.encode({need={}}) end
+        end
         if q.L and q.layer=="ground" then levels[q.L]=true end
         return json.encode({url="data:,AAAA",rev=0})
     end
@@ -114,11 +130,24 @@ for n=1,6 do
     assert(s.paused and request.peek and not g.road)
     started(g,{setup={scenario="mission",seed=7,size=500,sides={0,1}},time=0,player=0,men={{250}}})
     menu()
-    assert(request.field.side==0)
+    assert(request.field.side==0 and (n~=1 or hullRequests==1))
     g.ready="roster" menu()
     menu({action="field",side=1,id="us-s0-m1"})
     assert(request.field.side==0 and request.field.id=="us-s0-m1")
     g.ready="spawn" menu()
+    if n==1 then
+        for i=1,4 do
+            assert(g.field.phase=="launch" and s.paused and request.field and s.frame.time==0)
+            menu()
+        end
+        assert(uploads==0)
+        hullReady=true
+        for i=1,8 do
+            menu()
+            if g.field.phase=="first" then break end
+        end
+        assert(uploads==1 and art.prepare_art("higgins",true))
+    end
     assert(g.field.phase=="first" and not request.pl.engineer)
     local job={label="Clear wire",x=253,z=255}
     g.ready=json.encode(frame(job)) menu()
@@ -172,6 +201,7 @@ for n=1,6 do
     menu()
     assert(report=='{"ended":true,"winner":0,"time":12}')
 end
+assert(uploads==1)
 menu({action="new",scenario="meeting",seed=7,side=1})
 assert(script=="/data/battle.js" and not opts.road and not painter.road and not g.road)
 assert(opts.armor==2 and opts.trucks==3 and opts.squads==5 and g.fieldSide==1)

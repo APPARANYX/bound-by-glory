@@ -78,7 +78,17 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
         end
         m.phase = "read"
     end
+    -- Start the hull fetch during roster selection. Pump the normal painter
+    -- behind the menu without advancing the simulation or consuming input.
+    if m.hull then
+        require("ground").update(nil, 1)
+        if require("fx").prepare_art("higgins") then m.hull = nil end
+    end
     if m.phase == "read" then
+        if m.landing then
+            m.landing = nil
+            m.hull = not require("fx").prepare_art("higgins", true)
+        end
         submit(self, {field = {side = self.fieldSide}})
         m.phase = "reply"
         return
@@ -95,9 +105,17 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
             s.fog_before, s.fog_shown, s.dist_before = nil, nil, nil
             self.feel = {shake = 0, grey = 0, at = 0, marks = {}}
             s.fps = true -- ask for the controlled soldier's fog on the first tick
-            tick(self)
-            m.phase = "first"
-        else m.phase = "idle" end
+            m.phase = "launch"
+            if m.hull then m.waitUntil = socket.gettime() + 8 end
+        else m.phase = "idle"; return end
+    end
+    if m.phase == "launch" then
+        if m.hull and socket.gettime() < m.waitUntil then return end
+        -- A failed download must not trap the player in deployment.
+        if m.hull then print("BRAID hull preload timed out, retrying in play") end
+        m.hull = nil
+        tick(self)
+        m.phase = "first"
         return
     end
     if m.phase == "first" then
@@ -135,6 +153,7 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
         local n = q.road
         if type(n) == "number" and n >= 1 and n <= 6 and n == math.floor(n) then
             self.fieldSide = 0
+            m.hull, m.landing = nil, n == 1 and s.flag("higgins", true)
             reset(self, {scenario = "mission", road = n})
             s.paused = true
             m.phase = "read"
@@ -147,6 +166,7 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
                 if q.trucks then s.trucks = math.max(0, math.min(4, math.floor(q.trucks))) end
                 for k, v in pairs(sc.force) do options[k] = v end
                 self.fieldSide = q.side
+                m.hull, m.landing = nil, nil
                 reset(self, options)
                 s.paused = true
                 m.phase = "read"

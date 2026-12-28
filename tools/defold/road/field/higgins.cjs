@@ -33,6 +33,10 @@ module.exports = function installLanding({ read, replace, after, source }) {
   replace(
     truck,
     `          var onDeck=decks && decks.has(b);
+          var exitRamp=decks && decks.clearRamp(b,b.idx===rt.player);
+          if(exitRamp){
+            it={...it,move:true,mode:'walk',stance:'stand',x:exitRamp.x,z:exitRamp.z,aim:Math.PI};
+          }
           if(onDeck && b.idx!==rt.player){
             it.stance='stand'; it.aim=Math.PI;
             it.move=decks.open; it.mode='walk';
@@ -62,5 +66,5 @@ module.exports = function installLanding({ read, replace, after, source }) {
   );
   after('bodyList: bodyList,', 'landing: decks,');
   after('    drawPools();', '    if(b.landing)b.landing.draw(g,scale,offView);');
-  after('out.status = audio.status();', 'if(b.landing && s.on && b.time<=9)out.beach=b.time;');
+  after('out.status = audio.status();', 'if(b.landing && s.on && b.time<=17.7)out.beach=b.time;');
 };

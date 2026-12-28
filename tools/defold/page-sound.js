@@ -76,6 +76,9 @@
     if (t < lastBeach) quietBeach();
     if (t === lastBeach || t <= 0 || ac.state !== 'running') return;
     lastBeach = t;
+    const rampAt = 14,
+      openAt = rampAt + 0.9,
+      coastAt = rampAt - 1.4;
     const rate = 24000;
     const buf = ac.createBuffer(2, rate / 10, rate);
     const left = buf.getChannelData(0),
@@ -84,16 +87,16 @@
     for (let i = 0; i < left.length; i++) {
       const at = t - 0.1 + i / rate,
         w = 2 * Math.PI * at;
-      const coast = Math.min(1, Math.max(0, (at - 3.9) / 1.4));
-      const motor = 2 * Math.PI * (37 * at - 12 * coast * (at - 3.9 - 0.7 * coast));
+      const coast = Math.min(1, Math.max(0, (at - coastAt) / 1.4));
+      const motor = 2 * Math.PI * (37 * at - 12 * coast * (at - coastAt - 0.7 * coast));
       const engine =
         (Math.sin(motor) + 0.36 * Math.sin(2 * motor) + 0.23 * Math.sin(5 * motor)) * (0.082 - 0.062 * coast);
-      const fade = Math.max(0, Math.min(1, at * 8, (9 - at) * 0.65));
+      const fade = Math.max(0, Math.min(1, at * 8, (openAt + 2.8 - at) * 0.65));
       const hiss = noise();
       surf += 0.06 * (hiss - surf);
       const wave = surf * (0.14 + 0.05 * Math.sin(w * 0.62)) + 0.009 * hiss;
-      const delay = at - 6.2;
-      const link = at >= 5.3 && delay < 0 ? (at - 5.3) % 0.054 : -1;
+      const delay = at - openAt;
+      const link = at >= rampAt && delay < 0 ? (at - rampAt) % 0.054 : -1;
       const chain = link < 0 ? 0 : 0.1 * Math.exp(-link * 100) * (Math.sin(link * 8510) + 0.55 * hiss);
       const impact =
         delay < 0

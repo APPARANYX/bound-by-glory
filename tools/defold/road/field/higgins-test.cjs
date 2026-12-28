@@ -68,7 +68,7 @@ assert.equal(initial.road.landing, 'riding');
 assert.equal(b.time, 0);
 assert.equal(menu().jobs.length, 1);
 const hp = player.hp;
-for (let i = 1; i <= 61; i++) {
+for (let i = 1; i <= 148; i++) {
   const f = step(i <= 4 ? { mx: -1 } : { mz: 1 });
   const delta = men[1].z - starting[1][1];
   for (let j = 1; j < 48; j++) {
@@ -81,16 +81,24 @@ for (let i = 1; i <= 61; i++) {
   }
   if (i === 4) assert(player.x > starting[0][0] + 0.3);
   assert(player.z >= starting[0][1] + delta - 0.900001);
-  assert.equal(f.road.landing, i < 53 ? 'riding' : 'lowering');
+  assert.equal(f.road.landing, i < 140 ? 'riding' : 'lowering');
   assert(men.every(m => b.landing.has(m)));
 }
-close(men[1].z, starting[1][1] - 21);
-close(player.z, starting[0][1] - 21.9);
+close(men[1].z, starting[1][1] - 60);
+close(player.z, starting[0][1] - 60.9);
 const waitZ = player.z;
+const foot = men.map((m, i) => starting[i][1] - 60 + 3.65 - 1.68 * Math.floor((i % 8) / 2) - 7.2);
+function assertClear(group, controlled, ends) {
+  const clearances = group.flatMap((m, i) => (m === controlled ? [] : [ends[i] - m.z]));
+  const min = Math.min(...clearances);
+  console.log('M1 · minimum AI clearance beyond ramp after 5 s:', min.toFixed(2), 'm');
+  assert(min > 1, 'AI still blocking the ramp');
+}
 for (let i = 0; i < 50; i++) {
   assert.equal(step().road.landing, 'open');
   close(player.z, waitZ);
 }
+assertClear(men, player, foot);
 assert.deepEqual(
   men.filter(m => b.landing.has(m)).map(m => m.id),
   [player.id]
@@ -110,7 +118,7 @@ assert.equal(frame().road.landing, undefined);
 assert.equal(hulls(frame()), 6);
 assert.equal(menu().jobs.length, 1);
 console.log(
-  'M1 · 48 native passengers · 21 m approach · 47 AI ashore while player waits · same player walked out'
+  'M1 · 48 native passengers · 60 m approach · 47 AI ashore while player waits · same player walked out'
 );
 const next = start(),
   a = next.select(2, 7);
@@ -142,8 +150,9 @@ const railX = front.x;
 const hurt = blocked.b.bodyList(0)[2];
 hurt.hp -= 1;
 const woundedHp = hurt.hp;
-for (let i = 0; i < 123; i++) blocked.step();
+for (let i = 0; i < 210; i++) blocked.step();
 close(front.x, railX);
+assertClear(blocked.b.bodyList(0).slice(0, 8), front, foot);
 assert.deepEqual(
   blocked.b
     .bodyList(0)
@@ -188,18 +197,18 @@ function checkAudio() {
   const init = vm.runInNewContext(read(require.resolve('../../page-sound.js')), { window });
   assert.equal(init(true, false), 'ready');
   const audio = window.__braidSound;
-  for (let i = 1; i <= 90; i++) {
+  for (let i = 1; i <= 177; i++) {
     audio.beach(i / 10);
     audio.beach(i / 10);
   }
-  assert.equal(blocks.length, 90);
+  assert.equal(blocks.length, 177);
   const peak = i => Math.max(...blocks[i].getChannelData(0).map(Math.abs));
-  assert(peak(62) > peak(49));
+  assert(peak(149) > peak(136));
   assert(blocks.every((_, i) => peak(i) > 0 && peak(i) < 1));
   audio.stop();
   assert.equal(active.size, 0);
   audio.beach(0.1);
-  assert.deepEqual(blocks[90].getChannelData(0), blocks[0].getChannelData(0));
-  console.log('M1 · 90 stereo buffers · ramp transient, duplicate frames and audio reset passed');
+  assert.deepEqual(blocks[177].getChannelData(0), blocks[0].getChannelData(0));
+  console.log('M1 · 177 stereo buffers · ramp transient, duplicate frames and audio reset passed');
 }
 checkAudio();

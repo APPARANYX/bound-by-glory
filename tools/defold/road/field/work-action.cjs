@@ -33,8 +33,7 @@ function missionWork(b, man) {
     site = status.site;
   if (!status.total || !man) return;
   const info = { done: status.done, total: status.total };
-  if (b.landing && b.landing.has(man))
-    info.landing = b.landing.open ? 'open' : b.time >= 5.3 ? 'lowering' : 'riding';
+  if (b.landing && b.landing.has(man)) info.landing = b.landing.phase;
   if (site) {
     Object.assign(info, {
       x: site.x,

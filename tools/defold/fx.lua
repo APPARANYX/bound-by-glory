@@ -254,6 +254,14 @@ local function art_slot(key)
     return nil
 end
 
+-- Request critical scenery before its first mesh. A fresh painter cannot finish
+-- an outstanding request from the previous battle, but uploaded slots persist.
+function M.prepare_art(key, fresh)
+    local slot = art[key]
+    if fresh and slot and not slot.ready then slot.failed = true end
+    return art_slot(key) ~= nil
+end
+
 -- The painter's sheet (premultiplied, rows from the bottom, at most ART_SLOT a side) into its slot; none yet:
 -- asked again when next wanted.
 function M.art_arrived(a, pixels, size)
