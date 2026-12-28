@@ -14,7 +14,7 @@ Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the w
 - [X] T007 [US3] Independent strafing option and existing combat event resolver; no duplicate writer. FR-008 FR-009. Implemented on work/astra-braid-air-strafe in 5d6211f1f5701f35f61b686981669f83a25fb80f. Depends: T004 for acceptance.
 - [ ] T008 [EV] [US3] Validate finite requests, both factions, disabling, impacts and presentation; Kit physical check. Depends: T007.
 ## A4.1
-- [ ] T008a [EV] [US3] Compare the optional fighter batteries with A4 in both clients. Verify station counts, cover, cannon fragments, audio, restart and mobile frame cost. Keep automatic requests separate.
+- [ ] T008a [EV] [US3] Compare the default A4.1 fighter batteries with the A4 rollback in both clients. Verify station counts, cover, cannon fragments, audio, restart and mobile frame cost. Keep automatic requests separate.
 ## A5
 
 On 2026-12-28 Ivan accepted the outstanding MIXED findings on T006, T008 and [#1267](https://github.com/APPARANYX/bound-by-glory/pull/1267#issuecomment-8155051329) for an opt-in draft only. [Ownership and prediction](https://github.com/APPARANYX/bound-by-glory/issues/905#issuecomment-8156948444) cover the single support decision after #1238. T010 and T011 still need evidence. On 2026-12-28 Ivan then authorized #1274 with default HQ requests after checking all three types. [Kit’s retest](https://github.com/APPARANYX/bound-by-glory/pull/1274#issuecomment-8159607236) confirmed both HQs completed live requests on the previous opt-in head. Its MIXED presentation findings remain open.
