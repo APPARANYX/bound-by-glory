@@ -261,9 +261,7 @@
      if it believes the enemy holds it. Two squads reporting one enemy (the
      contacts within 15 m) count him once, at the surer report. */
   function believedThreat(rt, force, o) {
-    var mine = sideOf(rt, force),
-      owner = ownerOf(rt, force, o.id),
-      s = owner !== 'neutral' && owner !== mine ? 0.5 : 0,
+    var s = flagThreat(rt, force, o),
       reps = rt.reports[force],
       seen = [];
     if (reps)
@@ -281,6 +279,12 @@
     for (var k = 0; k < seen.length; k++) s += seen[k].conf;
     return Math.min(2.5, s);
   }
+  // What it counts that the enemy holds an objective, with nobody reported there.
+  function flagThreat(rt, force, o) {
+    const owner = ownerOf(rt, force, o.id);
+    return owner !== 'neutral' && owner !== sideOf(rt, force) ? 0.5 : 0;
+  }
+  const enemyReportedAt = (rt, force, o) => believedThreat(rt, force, o) > flagThreat(rt, force, o);
   // A squad of this force reported its attack culminated here in the last 150 s.
   function culminatedAt(rt, force, id) {
     var reps = rt.reports[force];
@@ -3938,7 +3942,9 @@
      first. One squad goes and holds it: the nearest that is out of contact, with a way there clear of the enemy he knows of. It
      is that objective's garrison from the moment it leaves, so it is no part of an attack. While he attacks, the main effort
      keeps EFFORT_SHARE of his line, otherwise HOLD_SHARE of the line stays where it is. When his line can spare nobody, the
-     reserve goes. */
+     reserve goes. While he attacks nowhere, an objective of the enemy where he knows of nobody is as good as free: the enemy
+     may have gone on from there, and only a squad that goes can tell. Not in the AXIS_DWELL s after the enemy took it, or was
+     met there. */
   function sendToFree(rt, force, P) {
     const { errand } = P,
       lost = ledgerOf(rt, force).lostErrand,
@@ -3965,13 +3971,14 @@
         !P.wave?.members.includes(rt.ext[j])
       );
     };
-    const free = o =>
-      ownerOf(rt, force, o.id) === 'neutral' &&
-      o.id !== P.consolidate &&
-      !(attacking && o.id === P.focus) &&
-      !Object.values(errand).some(e => e.id === o.id) &&
-      !believedThreat(rt, force, o) &&
-      !(lost[o.id] && eyesOn(rt, force, o) > EVIDENCE_HOT);
+    const free = o => {
+      const { owner, t } = (rt.objBelief[force] || {})[o.id] || { owner: 'neutral' };
+      if (owner === sideOf(rt, force) || o.id === P.consolidate || (attacking && o.id === P.focus))
+        return false;
+      if (Object.values(errand).some(e => e.id === o.id) || enemyReportedAt(rt, force, o)) return false;
+      if (lost[o.id] != null && eyesOn(rt, force, o) > EVIDENCE_HOT) return false;
+      return owner === 'neutral' || (!attacking && rt.t - Math.max(t, lost[o.id] ?? 0) >= AXIS_DWELL);
+    };
     const nearest = squads => {
       let best = null;
       for (const o of objectiveList(rt).filter(free))
@@ -3989,7 +3996,7 @@
         if (go) releaseReserve(rt, force, P, 'free: nobody at ' + go.o.id);
       }
       if (!go) return;
-      errand[go.j] = { id: go.o.id, since: null };
+      errand[go.j] = { id: go.o.id, since: null, owner: ownerOf(rt, force, go.o.id) };
       P.garrison[go.j] = go.o.id;
       if (P.effort.includes(go.j)) P.effort.splice(P.effort.indexOf(go.j), 1);
       delete lost[go.o.id];
@@ -4000,29 +4007,32 @@
       );
     }
   }
-  /* An errand is over when the objective is his, when the enemy has it or has stood on it for EVIDENCE_HOT s with none of his
-     there, or when the squad is in distress. After one that failed he sends nobody until a squad of his sees the place without
-     an enemy. */
+  /* An errand is over when the objective is his, when the enemy has taken it or has stood on it for EVIDENCE_HOT s with none of
+     his there, or when the squad is in distress. To one that the enemy holds it is over as soon as anybody reports an enemy
+     there: taking it would be an attack. After one that failed he sends nobody until a squad of his sees the place without an
+     enemy. */
   function endErrands(rt, force, P) {
     const errand = (P.errand ||= Object.create(null)), // squad -> the objective it is to hold, until it is his
-      lost = (ledgerOf(rt, force).lostErrand ||= Object.create(null)), // objective -> an errand there failed
+      lost = (ledgerOf(rt, force).lostErrand ||= Object.create(null)), // objective -> when an errand there failed
       mine = sideOf(rt, force);
     for (const j of Object.keys(errand)) {
-      const { id, since } = errand[j],
+      const { id, since, owner: was } = errand[j],
+        o = rt.objectives.get(id),
         owner = ownerOf(rt, force, id);
-      errand[j].since = enemyOn(rt, force, rt.objectives.get(id)) ? (since ?? rt.t) : null;
+      errand[j].since = enemyOn(rt, force, o) ? (since ?? rt.t) : null;
       let over;
       if (owner === mine) over = 'taken';
       else if (!rt.i.alive[j]) over = 'nobody left';
-      else if (owner !== 'neutral' || rt.t - (errand[j].since ?? rt.t) >= EVIDENCE_HOT)
+      else if (owner !== was || rt.t - (errand[j].since ?? rt.t) >= EVIDENCE_HOT)
         over = 'the enemy was there first';
+      else if (owner !== 'neutral' && enemyReportedAt(rt, force, o)) over = 'the enemy is still there';
       else if (onMission(rt, P, +j)) over = 'in distress';
       else continue;
       delete errand[j];
       rt.trace(force, 'errand', rt.ext[j] + ' at ' + id + ': ' + over);
       if (owner === mine) continue;
       delete P.garrison[j];
-      lost[id] = true;
+      lost[id] = rt.t;
     }
   }
 

@@ -142,8 +142,8 @@ for (const [what, report] of [
   act(2, { 'us-s1': report });
   assert.ok(!('us-s1' in errands()), what);
 }
-// Where nobody goes: to an objective the enemy holds, or with an enemy reported within 50 m of its edge, or by a way within 40 m
-// of one.
+// Where nobody goes while he attacks: to an objective of the enemy, or with an enemy reported within 50 m of its edge, or by a way
+// within 40 m of one.
 for (const [what, seen, id] of [
   ['an enemy near A', enemy(120, 320, 2, { x: 250 }), 'A'],
   ['an enemy on the way to C', enemy(358, 170, 2, { x: 250 }), 'C']
@@ -158,8 +158,11 @@ for (const [what, seen, id] of [
   const { act, errands, owned } = begin();
   act(0.1);
   owned('A', 'ge', 1);
-  act(2);
-  assert.deepEqual(Object.values(errands()), ['C'], 'an objective of the enemy is no errand');
+  for (const t of [2, 90]) {
+    const p = act(t);
+    assert.ok(p.steps.length && !p.consolidate);
+    assert.deepEqual(Object.values(errands()), ['C'], 'an objective of the enemy is no errand');
+  }
 }
 
 // How it ends. The objective is his: the squad stays there.
@@ -270,10 +273,11 @@ for (const taken of [true, false]) {
 }
 
 // ---- after a failed attack ---------------------------------------------------------------------------------------
-// Three squads stopped in front of B. The fourth stands 90 m from C, which nobody holds, and nobody shoots at it. He recovers, and
-// it goes all the same (what Ivan saw on 2026-12-28: a squad out of contact beside a free objective).
-for (const on of [true, false]) {
-  const { act, errands, sent, rt, h, owned } = begin({ freeObjective: on });
+// Three squads stopped in front of B, which he hears of no more than that. Until then he hears nothing of the fourth and of his
+// reserve.
+function stalled(changes) {
+  const game = begin(changes),
+    { act, errands, rt, h, owned } = game;
   act(0.1);
   owned('A', 'ge', 1);
   const front = t =>
@@ -284,13 +288,74 @@ for (const on of [true, false]) {
       ])
     );
   let t = 40;
-  // Until then he hears nothing of the fourth and of his reserve.
   for (; t <= 130 && !rt.plans[h].consolidate; t += 2) act(t, { ...front(t), 'us-s3': null, 'us-s4': null });
   assert.ok(rt.plans[h].consolidate === 'B' && !Object.keys(errands()).length, 'stalled in front of B');
+  return { ...game, front, t };
+}
+// The fourth stands 90 m from C, which nobody holds, and nobody shoots at it. He recovers, and it goes all the same (what Ivan saw
+// on 2026-12-28: a squad out of contact beside a free objective).
+for (const on of [true, false]) {
+  const { act, errands, sent, rt, h, front, t } = stalled({ freeObjective: on });
   act(t, { ...front(t), 'us-s3': null, 'us-s4': { x: 380, z: 160 } });
   assert.equal(rt.plans[h].consolidate, 'B');
   assert.deepEqual(errands(), on ? { 'us-s4': 'C' } : {});
   assert.equal(sent.get('us-s4') === 'defend C', on);
+}
+// A is the enemy's, and he knows of nobody there. While he attacks nowhere one squad goes to look, here his reserve. It takes A, or
+// it meets an enemy there, goes at once to C, which is his, and looks again after a minute. Nor does it go in the minute after the
+// enemy took A.
+for (const [met, taken] of [
+  [false, 1],
+  [true, 1],
+  [false, 90]
+]) {
+  const { act, errands, sent, rt, h, owned, traced, front, t } = stalled(),
+    look = (at, reserve) => act(at, { ...front(at), 'us-s3': { x: 130, ...reserve }, 'us-s4': null }),
+    gone = () => traced.some(line => line.startsWith('errand'));
+  let now = t;
+  owned('A', 'ge', taken);
+  owned('C', 'us', 1);
+  if (taken > 1)
+    for (; now < taken + 60; now += 5) {
+      look(now);
+      assert.ok(!gone(), 'he took it ' + (now - taken) + ' s ago');
+    }
+  look(now);
+  assert.equal(rt.plans[h].consolidate, 'B');
+  assert.deepEqual(errands(), { 'us-s3': 'A' });
+  assert.equal(sent.get('us-s3'), 'defend A');
+  look(now + 2, { z: 110 });
+  assert.ok(errands()['us-s3'] === 'A' && !gone(), 'on its way');
+  if (!met) owned('A', 'us', now + 5);
+  look(now + 5, met ? { z: 140, ...enemy(120, 300, now + 5) } : { x: 120, z: 245 });
+  assert.deepEqual(errands(), {});
+  assert.ok(traced.includes('errand: us-s3 at A: ' + (met ? 'the enemy is still there' : 'taken')));
+  assert.equal(sent.get('us-s3'), met ? 'defend C' : 'defend A');
+  if (!met) continue;
+  for (const at of [10, 35, 60]) {
+    look(now + at, { z: 140 });
+    assert.ok(!gone(), 'not again after ' + (at - 5) + ' s');
+  }
+  look(now + 65, { z: 140 });
+  assert.deepEqual(errands(), { 'us-s3': 'A' }, 'a minute later');
+}
+// With an enemy known there nobody goes, though his reserve stands as near. Nor to one that is his already.
+for (const his of [false, true]) {
+  const { act, errands, owned, front, t } = stalled();
+  if (his) owned('C', 'us', t);
+  act(t, { ...front(t), 'us-s3': { x: 130 }, 'us-s4': { x: 60, z: 200, ...enemy(120, 320, t) } });
+  assert.deepEqual(errands(), his ? {} : { 'us-s3': 'C' });
+}
+
+// Nor to B while he recovers there, though nobody reports an enemy on it any more: when to go in again is decided there.
+{
+  const { act, errands, owned, rt, h, t } = stalled(),
+    front = { order: 'B', posture: 'defend', z: 160 };
+  owned('A', 'us', t);
+  owned('C', 'us', t);
+  act(t + 2, { 'us-s0': { ...front, x: 230 }, 'us-s1': { ...front, x: 250 }, 'us-s2': { ...front, x: 270 } });
+  assert.equal(rt.plans[h].consolidate, 'B');
+  assert.deepEqual(errands(), {});
 }
 
 // ---- the battle --------------------------------------------------------------------------------------------------
