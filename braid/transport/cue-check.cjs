@@ -22,7 +22,7 @@ const context = vm.createContext({
 const script = read('shell.html')
   .split('<script>')[1]
   .split('Promise.all(Object.entries(assets)')[0]
-  .replace('CODE_HERE', () => read('transport.js') + '\nfunction scene(){}')
+  .replace('CODE_HERE', () => read('transport.js') + '\n' + read('scene.js') + '\nscene=()=>{};')
   .replace('ASSETS_HERE', '{}')
   .replace('CLIPS_HERE', '{}');
 vm.runInContext(script + ';this.state=()=>s;this.tick=frame', context);
@@ -38,19 +38,27 @@ function green() {
 for (const speed of [1, 4]) {
   green();
   const s = context.state();
+  let last = context.flightView(s);
   el('go').onclick();
   for (let i = 1; i < 40; i++) {
     step();
     if (i === 25) context.onkeydown({ code: 'Space', preventDefault() {} });
+    const view = context.flightView(s);
+    assert.equal(view.age, 0);
+    assert(Math.abs(view.travel - last.travel - 0.05 * speed) < 1e-7);
+    last = view;
     assert.equal(s.t, 4.8);
     assert(!s.release);
   }
   step();
   assert(s.release && s.t > 4.8);
+  assert(Math.abs(context.flightView(s).travel - last.travel) < 1e-7);
+  assert(context.flightView(s).age > 0);
   assert.equal(ms - s.greenSince, 1000);
   green();
   for (let i = 0; i < 45; i++) step();
   assert(!context.state().release);
+  assert(context.flightView(context.state()).travel > 2 * speed);
   context.onkeydown({ code: 'Space', preventDefault() {} });
   step();
   assert(context.state().release);

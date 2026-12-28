@@ -1,4 +1,16 @@
-// Positions in metres, port door on the left. Elapsed time excludes waits at the release cue.
+// Aircraft-relative view before exit. Only the passenger timeline waits at green.
+// Keep the extra distance flown while waiting when the camera follows the jumper.
+function flightView(s) {
+  const age = Math.max(0, s.t - 4.8);
+  const travel = (s.elapsed - age - 4.8) * 2;
+  const follow = Math.max(0, 1 - age / 1.4);
+  return {
+    age,
+    travel,
+    sway: follow * 0.075 * Math.sin(s.elapsed * 2.1),
+    bob: follow * 0.095 * Math.sin(s.elapsed * 2.65)
+  };
+}
 function scene(p, A, clips, s) {
   const { air, t } = s,
     focus = Math.max(0, s.focus),
@@ -220,22 +232,30 @@ function scene(p, A, clips, s) {
       flashes(0, watch.y <= 5.12 && heroMan.stance !== 'stand');
     });
   } else {
-    const age = Math.max(0, t - 4.8),
+    const { age, travel, sway, bob } = flightView(s),
       height = cl(1 - age / 33.3),
       zoom = ease(t / 3.5),
       out = ease(age / 2.6),
       cx = watch.x,
       cy = 3.86 * zoom + age * 2 + watch.y - 3.86,
       planeY = -age * 14;
-    camera(cx, cy, 35 - 24 * zoom + 10 * out - 8 * ease((age - 29) / 5));
+    const span = 35 - 24 * zoom + 10 * out - 8 * ease((age - 29) / 5);
+    camera(cx + sway, cy + bob, span);
     let size = 130 - 57 * height;
-    p.drawImage(
-      A.fields,
-      -size / 2 - 5,
-      3.86 * zoom + age * 2 - (0.5 + 0.26 * height) * size - (4.8 - Math.min(4.8, t)) * 2,
-      size,
-      size
-    );
+    // Mirror adjacent strips so waiting on the light cannot expose the edge.
+    const top = 3.86 * zoom + age * 2 - (0.5 + 0.26 * height) * size + travel;
+    const halfView = (span * H) / (2 * D) + 0.2;
+    const first = Math.floor((cy - halfView - top) / size);
+    for (let row = first; top + row * size < cy + halfView; row++) {
+      p.save();
+      p.translate(-size / 2 - 5, top + row * size);
+      if (row % 2) {
+        p.translate(0, size);
+        p.scale(1, -1);
+      }
+      p.drawImage(A.fields, 0, 0, size, size);
+      p.restore();
+    }
     box(cx - 80, cy - 80, 160, 160, 'rgba(48,71,92,' + 0.36 * height + ')');
     for (let i = 0; i < 26; i++) {
       let v = (s.clock * 0.055 + i * 0.382) % 1,
