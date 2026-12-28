@@ -171,6 +171,7 @@
     WAIT_S = 25,
     CELL = 3, // m: its own way-finding grid
     CLEAR = 2.35, // m kept from walls on a planned way
+    LIES = new Set(['building', 'floor', 'crater', 'foxhole', 'trench']), // on the map, and in no tank's way
     HEARD = 150, // m: another tank's engine and tracks, roughly placed
     HUNT_AFTER = 15, // s in place without a tank to fight before it goes after one it hears
     HUNT_S = 70,
@@ -407,7 +408,7 @@
       }
     }
     // The hull's outline at a pose, clear of everything solid?
-    function fits(k, x, z, h) {
+    function fits(k, x, z, h, ok = (px, pz) => T.free(px, pz, 0.05)) {
       const m = middle(k, x, z, h),
         [L, W] = k.spec.half,
         s = Math.sin(h),
@@ -417,7 +418,7 @@
           for (const r of [-1, 0, 1]) {
             const px = m[0] + f * L * s + r * W * c,
               pz = m[1] + f * L * c - r * W * s;
-            if (!T.free(px, pz, 0.05) || wet(px, pz)) return false;
+            if (!ok(px, pz) || wet(px, pz)) return false;
           }
         return true;
       });
@@ -466,7 +467,9 @@
         grid.fill(0);
         gridAt = rev;
       }
-      const stand = tanks.filter(o => o !== k).map(o => [o.x, o.z, 5.5]),
+      // Beside another already, it may start anywhere farther from it: else there is no way at all, to anywhere.
+      const room = o => (w.apart ? Math.min(5.5, hypot(o.x - k.x, o.z - k.z)) : 5.5),
+        stand = tanks.filter(o => o !== k).map(o => [o.x, o.z, room(o)]),
         shun = stand.concat((avoid || []).map(p => [p[0], p[1], 3.6]));
       const ram = w.hedges && k.spec.prongs && !!T.damage;
       const shut = (cx, cz, through) => {
@@ -748,7 +751,7 @@
       if (k.hunt && (time > k.hunt.until || k.aimAt?.e.tank)) {
         k.hunt = null;
         k.huntAt = time + HUNT_AFTER;
-        if (!k.aimAt?.e.tank) k.goal = null;
+        if (!k.aimAt?.e.tank) k.goal = k.way = null; // no way without a goal: in a drill order() waits
       }
       if (k.hunt || k.drill || !k.tracks || !k.gun || k.rounds.ap <= 0) return;
       if (!k.arrived || k.aimAt?.e.tank) {
@@ -1483,15 +1486,18 @@
           off = p ? wrap(Math.atan2(p[0] - k.x, p[1] - k.z) + PI - k.heading) : 0;
         turn = clamp(off / dt, -spec.turn, spec.turn);
         want = Math.abs(off) > 0.8 ? 0 : -0.6 * spec.speed * (1 - 0.6 * Math.abs(off));
-      } else if (k.backUntil > time) {
-        want = -0.45 * spec.speed;
+      } else if (k.backUntil > time || k.outUntil > time) {
+        want = (k.backUntil > time ? -0.45 : 0.45) * spec.speed;
       } else if (k.drill && !(fights && k.aimAt.e.tank)) {
         [want, turn] = atHedge(k, men, dt);
       } else if (!fights && !k.arrived && k.goal && time >= k.standBy) {
+        const find = avoid => plan(k, k.goal.x, k.goal.z, k.goal.near || STAND_OFF, avoid);
+        // What it is to go round may lie on the only way there, as in a lane (tankApart): then that way once more.
         if (
           !k.way &&
           time - (k.plannedAt || -9) > 3 &&
-          !plan(k, k.goal.x, k.goal.z, k.goal.near || STAND_OFF, k.avoid)
+          !find(k.avoid) &&
+          !(w.apart && k.avoid && find((k.avoid = null)))
         ) {
           k.shut[k.goal.id] = time + 60; // no way for a tank: another objective, for a minute
           k.goal = null;
@@ -1539,21 +1545,28 @@
         mid = k.heading + (turn * dt) / 2,
         nx = k.x + Math.sin(mid) * k.v * dt,
         nz = k.z + Math.cos(mid) * k.v * dt;
-      const foul = (x, z, a) => !fits(k, x, z, a) || tanks.some(o => o !== k && overlap(k, x, z, a, o));
+      const hulls = w.apart
+        ? T.solids.filter(f => f.type === 'hull' && f !== k.solid && hypot(f.x - k.x, f.z - k.z) < 10)
+        : [];
+      const foul = w.apart
+        ? (x, z, a) => nearer(k, x, z, a, hulls, 0.2) || (!fits(k, x, z, a) && !leaves(k, x, z, a))
+        : (x, z, a) => !fits(k, x, z, a) || tanks.some(o => o !== k && overlap(k, x, z, a, o));
       if (!foul(nx, nz, h)) pose(k, nx, nz, h, k.v * dt, turn * dt);
       else if (turn && !foul(k.x, k.z, h)) {
         k.v = 0;
         pose(k, k.x, k.z, h, 0, turn * dt);
       } else if (k.v && !foul(nx, nz, k.heading)) pose(k, nx, nz, k.heading, k.v * dt, 0);
       else {
-        // Up against something: back off a little and find another way.
-        const was = k.backUntil > time;
+        // Up against something: back off a little and find another way. No way back either: forward, the next time.
+        const back = k.backUntil > time;
         k.v = 0;
         k.stuck = (k.stuck || 0) + 1;
-        if (was) k.backUntil = 0;
-        else if (k.stuck > 5 && !k.falling) {
+        if (back || k.outUntil > time) {
+          k.backUntil = k.outUntil = 0;
+          k.boxed = w.apart && back;
+        } else if (k.stuck > 5 && !k.falling) {
           k.stuck = 0;
-          k.backUntil = time + 1.5;
+          k[k.boxed ? 'outUntil' : 'backUntil'] = time + 1.5;
           k.avoid = [at(k, 0, k.spec.half[0] + 1, k.heading)];
           k.way = null;
         }
@@ -1579,7 +1592,50 @@
       k.right += run - turned * k.spec.track[0];
       settle(k);
     }
-    // Two hulls, by the circles along their length.
+    /* tankApart: what a tank touches must not hold it for good. Its outline refuses every pose that touches something, the
+       way out too. So two tanks whose ways met stood there for the rest of the battle, and so did one with a truck shot to a
+       wreck under it, or with the end of a wall between two points of its outline. Now a pose is refused only if it brings
+       the tank nearer: nearer than `keep` m to something, and nearer than it is. */
+    function nearer(k, x, z, h, things, keep) {
+      return things.some(f => {
+        const d = gap(k, x, z, h, f);
+        return d < keep && d < gap(k, k.x, k.z, k.heading, f) - 1e-9;
+      });
+    }
+    // Refused by its outline, a pose may still be the way out of what it stands in already.
+    function leaves(k, x, z, h) {
+      const inside = (px, pz) => px > 2 && pz > 2 && px < w.size - 2 && pz < w.size - 2,
+        stands = T.region(x, z, 8).filter(f => f.type !== 'hull' && !LIES.has(f.type));
+      return fits(k, x, z, h, inside) && !nearer(k, x, z, h, stands, 0.05);
+    }
+    // m between its hull at a pose and a thing, round or square, along the side that parts them best; below 0 inside it.
+    function gap(k, x, z, h, f) {
+      const m = middle(k, x, z, h),
+        dx = f.x - m[0],
+        dz = f.z - m[1],
+        [L, W] = k.spec.half;
+      const off = (a, l, b, l2, b2) =>
+        Math.max(
+          Math.abs(dx * Math.sin(a) + dz * Math.cos(a)) - l - l2,
+          Math.abs(dx * Math.cos(a) - dz * Math.sin(a)) - b - b2
+        );
+      if (f.hw == null) {
+        // Round: the true distance to its outline, not the square around it. A square's corner is outside the circle,
+        // so a tank clear of a hedge there could move onto its side and be let in with the same `gap`.
+        const along = dx * Math.sin(h) + dz * Math.cos(h),
+          across = dx * Math.cos(h) - dz * Math.sin(h),
+          q = [Math.abs(along) - L, Math.abs(across) - W];
+        return Math.hypot(Math.max(q[0], 0), Math.max(q[1], 0)) + Math.min(Math.max(q[0], q[1]), 0) - f.r;
+      }
+      const way = PI / 2 - (f.a || 0),
+        c = Math.abs(Math.cos(h - way)),
+        s = Math.abs(Math.sin(h - way));
+      return Math.max(
+        off(h, L, W, f.hw * c + f.hd * s, f.hw * s + f.hd * c),
+        off(way, f.hw, f.hd, L * c + W * s, L * s + W * c)
+      );
+    }
+    // Before that (?tankApart=0): two hulls, by the circles along their length.
     function overlap(k, x, z, h, o) {
       if (hypot(o.x - x, o.z - z) > 9) return false;
       const a = middle(k, x, z, h),

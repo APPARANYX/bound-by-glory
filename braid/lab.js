@@ -760,7 +760,7 @@
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
         popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
-        // axis ledger through tankEffort. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
+        // axis ledger through freeObjective. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
         evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(location.search),
         ownForceReports: !/[?&](general|ownForceReports)=(0|false|off)(&|$)/i.test(location.search),
         shiftTies: !/[?&](general|shiftTies)=(0|false|off)(&|$)/i.test(location.search),
@@ -782,6 +782,7 @@
         approachBarrage: !/[?&](general|approachBarrage)=(0|false|off)(&|$)/i.test(location.search),
         freeMarch: !/[?&](general|freeMarch)=(0|false|off)(&|$)/i.test(location.search),
         tankEffort: !/[?&](general|tankEffort)=(0|false|off)(&|$)/i.test(location.search),
+        freeObjective: !/[?&](general|freeObjective)=(0|false|off)(&|$)/i.test(location.search),
         recoveryBarrage: !/[?&](general|recoveryBarrage)=(0|false|off)(&|$)/i.test(location.search),
         assemblyIntel: !/[?&](general|assemblyIntel)=(0|false|off)(&|$)/i.test(location.search),
         selectiveCommitment: !/[?&](general|selectiveCommitment)=(0|false|off)(&|$)/i.test(location.search),
@@ -946,6 +947,7 @@
       approachBarrage: flags.approachBarrage,
       freeMarch: flags.freeMarch,
       tankEffort: flags.tankEffort,
+      freeObjective: flags.freeObjective,
       recoveryBarrage: flags.recoveryBarrage,
       footEta: flags.footEta,
       shiftAccess: flags.shiftAccess,

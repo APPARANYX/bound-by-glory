@@ -42,6 +42,7 @@ const DEFAULT_ON = [
   'fogReuse',
   'fogWisps',
   'foley', // #1108 soldier foley (footsteps, cloth, gear): ?foley=0 off
+  'freeObjective', // #1261: the general sends a squad to an objective that nobody holds
   'fullWindow',
   'fx',
   'fxAppend',
@@ -87,6 +88,7 @@ const DEFAULT_ON = [
   'squadIcons',
   'sunkenLanes',
   'tankAngles',
+  'tankApart', // #1261: a tank drives out of what it touches
   'tankFallback',
   'tankGhosts',
   'tankScreen',

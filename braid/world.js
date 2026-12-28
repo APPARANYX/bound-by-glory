@@ -269,7 +269,10 @@
                                           rt.flags.approachBarrage = true;
                                           if (opts.freeMarch === true) {
                                             rt.flags.freeMarch = true;
-                                            if (opts.tankEffort === true) rt.flags.tankEffort = true;
+                                            if (opts.tankEffort === true) {
+                                              rt.flags.tankEffort = true;
+                                              if (opts.freeObjective === true) rt.flags.freeObjective = true;
+                                            }
                                           }
                                         }
                                       }
@@ -1910,6 +1913,8 @@
               screen: opts.tankScreen !== false,
               fallback: opts.tankFallback !== false,
               angles: opts.tankAngles !== false,
+              // What it touches does not hold it (armor.js nearer; ?tankApart=0: it stands there for good).
+              apart: opts.tankApart !== false,
               // The roof gun on its own ring, and the drill at a hedgerow (armor.js ROOF, HEDGE).
               roofGun: opts.roofGun !== false,
               hedges: opts.hedgerows !== false,
