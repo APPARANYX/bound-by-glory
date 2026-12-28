@@ -1,5 +1,5 @@
 # Tasks: BRAID Air Support
-Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the work unless indicated otherwise. Live A5 requires T006 and T008.
+Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the work unless indicated otherwise. Kit passed the isolated A1 art reel only. Ivan approved merging [A3](https://github.com/APPARANYX/bound-by-glory/pull/1249) and [A4](https://github.com/APPARANYX/bound-by-glory/pull/1250) with the earlier [drop](https://github.com/APPARANYX/bound-by-glory/pull/1249#issuecomment-8136506159) and [fighter](https://github.com/APPARANYX/bound-by-glory/pull/1250#issuecomment-8137064136) verdicts recorded as MIXED. T006 and T008 remain open. Live A5 requires both.
 
 ## A1
 - [X] T001 [US1] [US2] Produce six aircraft sprites and detailed blast sequence plus three-layer actual-model parachute animations/manifest. Owner: Astra. FR-001 FR-003 FR-005. Implemented: #1242 (3d41e9f7e2ffc667d5a740ede7633e1e78e47c06).
