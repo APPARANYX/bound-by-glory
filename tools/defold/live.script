@@ -2,6 +2,7 @@
 -- player controls ported from mobile.js) owns everything that happens and what is drawn; this script feeds
 -- it input, keeps the clock and puts its draw lists on the screen with the Lab's cameras.
 local s = require "state"
+local field = require "field"
 local actors = require "actors"
 local tanks = require "tanks"
 local range = require "tank_range"
@@ -560,6 +561,7 @@ function init(self)
     -- braid.menu=1: the battle menu open at the start (screenshots).
     self.menu_at_start = s.flag("menu", false)
     self.steps = 0
+    field.boot(self)
 end
 
 local function mouse_lock(on)
@@ -617,7 +619,9 @@ local function touch(self, touches)
                 self.pointers, self.fingers, self.pinched = {}, {}, nil
                 open_menu(self)
                 return
-            elseif shown and played and on_spot(spots.exit, x, y) then self.edges.exit, role = true, "button"
+            elseif shown and played and on_spot(spots.exit, x, y) then
+                if s.fieldMode then field.open(self, clear_input, mouse_lock); return end
+                self.edges.exit, role = true, "button"
             elseif shown and played and on_spot(spots.stick, x, y) then role = "stick"
             elseif shown and played and on_spot(spots.run, x, y) then
                 role = "run"
@@ -685,7 +689,7 @@ local function pad_change(self, a, connected)
         self.pad = {}
         for k in pairs(self.keys) do if k:sub(1, 4) == "pad_" then self.keys[k] = nil end end
         self.edges.cancelRun = true
-        if s.mobile and s.frame and s.frame.player > 0 then
+        if s.mobile and s.frame and s.frame.player > 0 and not s.fieldMode then
             self.edges.exit = true
             text = "Controller disconnected, he is himself again"
         end
@@ -712,6 +716,7 @@ local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, 
 local PAD_ON, PAD_OFF = hash("gamepad_connected"), hash("gamepad_disconnected")
 function on_input(self, id, a)
     if id == PAD_ON or id == PAD_OFF then pad_change(self, a, id == PAD_ON) return end
+    if self.field then field.input(self, NAMES[id], a); return true end
     if s.menu or s.menu_shut or not s.frame then return end
     if not id then
         -- Mouse movement: the locked mouse turns him and sets the grenade's range.
@@ -723,6 +728,11 @@ function on_input(self, id, a)
     end
     local name = NAMES[id]
     if not name then return end
+    if s.fieldMode and a.pressed and (name == "ESC" or name == "N" or name == "H"
+        or PRESS[name] == "exit" or PRESS[name] == "next") then
+        field.open(self, clear_input, mouse_lock)
+        return true
+    end
     if name == "touch" then touch(self, a.touch); return true end
     if range.KEYS[name] then
         local said
@@ -886,10 +896,15 @@ local function advance(self)
     self.look.shown, self.look.inflight = self.look.inflight, 0
     local f = collect(self, true)
     local t_tick = perf.now()
+    if s.fieldMode and (f.ended or f.lost == 1 or f.player == 0) then
+        field.open(self, clear_input, mouse_lock)
+    end
     if TICK_EARLY and not f.ended then
         -- tickEarly: the worker starts the next tick now, while this one's meshes, sound and tiles are made.
-        tick(self)
-        self.asked_early = true
+        if not self.field then
+            tick(self)
+            self.asked_early = true
+        end
     end
     perf.add("ask", t_tick)
     s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
@@ -1273,6 +1288,11 @@ function update(self, dt)
         started(self, collect(self))
     end
     if actors.warming() then return end
+    if self.field then
+        vehicle_sound.reset()
+        if field.update(self, submit, arrived, advance, reset, clear_input, mouse_lock, tick) then draw(self, 1) end
+        return
+    end
     if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
     if not s.paused and not s.menu and not s.frame.ended then
         self.acc = clock.credit(self.acc, dt, CLOCK_FIX)
@@ -1289,6 +1309,7 @@ function update(self, dt)
         while clock.may_step(self.acc, steps, CLOCK_FIX) and not s.frame.ended and arrived(self) do
             self.asked_early = false
             advance(self)
+            if self.field then return end
             self.acc = self.acc - TICK
             steps = steps + 1
             if not s.frame.ended and not self.asked_early then tick(self) end

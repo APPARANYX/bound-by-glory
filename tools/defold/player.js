@@ -166,6 +166,19 @@ function createPlayer(b) {
     say(got + ' · ' + (pad ? PAD_HINT : DESK_HINT), 4200);
     return true;
   }
+  // Exact deployment is separate from the old random P / next shortcut.
+  // Runtime validates before it releases the previous soldier.
+  function deploy(man) {
+    const previous = player();
+    if (!rt.possess(man.idx)) return false;
+    if (previous) previous.body.wantsGun = previous.body.wantsRide = null;
+    letGo();
+    man.wantsGun = man.gun ? { id: man.gun.id, role: man.gun.role } : null;
+    man.wantsRide = man.aboard || null;
+    view = toast = null;
+    pl = freshPlayer(man.side);
+    return true;
+  }
   function stop(why) {
     letGo();
     release();
@@ -546,6 +559,7 @@ function createPlayer(b) {
   }
   return {
     step,
+    deploy,
     playing: () => !!pl,
     view: () => (pl && rt.player >= 0 ? view : null),
     toast: () => toast,

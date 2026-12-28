@@ -1,0 +1,363 @@
+#field-menu {
+  --gold:#edbf64; --bone:#f6efdb; --dim:#bdc0ac; --rule:#bebe9c40;
+  --mono:ui-monospace,'Courier New',monospace;
+  position:fixed; inset:0; z-index:20; isolation:isolate; overflow:auto;
+  padding:max(24px,env(safe-area-inset-top)) max(5vw,env(safe-area-inset-right))
+    max(24px,env(safe-area-inset-bottom)) max(5vw,env(safe-area-inset-left));
+  background:#101611; color:var(--bone); font:16px/1.35 'Helvetica Neue',Arial,sans-serif;
+  display:flex; flex-direction:column; color-scheme:dark;
+  overscroll-behavior:contain; -webkit-text-size-adjust:100%; text-size-adjust:100%;
+}
+#field-menu[hidden] {display:none}
+#field-menu::before {
+  content:''; position:fixed; inset:0; z-index:-1; pointer-events:none;
+  background:linear-gradient(90deg,rgba(6,12,9,.84),rgba(8,15,11,.27) 47%,transparent 74%),
+    linear-gradient(0deg,rgba(6,10,7,.9),transparent 32%),url(data:image/webp;base64,TITLE_WEBP) center/cover;
+}
+#field-menu:not(.home)::before {opacity:.18}
+#field-menu *, #field-menu *::before {box-sizing:border-box}
+#field-menu button, #field-menu input, #field-menu select {
+  margin:0; padding:10px 14px; min-height:44px; min-width:0; color:inherit; border:1px solid var(--rule);
+  background:#222b23; font:inherit; border-radius:2px; -webkit-tap-highlight-color:transparent;
+}
+#field-menu button {
+  cursor:pointer; display:flex; align-items:center; gap:12px; justify-content:center;
+  text-align:left; font-size:14px; font-weight:700; letter-spacing:.015em; touch-action:manipulation;
+}
+#field-menu button.gold {
+  background:linear-gradient(100deg,#f1ca7c,#dfaa50); border-color:#edc978;
+  color:#121a16; font-weight:800; text-shadow:none;
+}
+#field-menu button:disabled {cursor:default; color:#b8b8a8}
+#field-menu button:focus-visible, #field-menu select:focus-visible, #field-menu input:focus-visible {
+  outline:2px solid #fff2bc; outline-offset:-3px;
+}
+#field-menu button.gold:focus-visible {outline-color:#3a331d}
+#field-menu button:active:not(:disabled) {filter:brightness(.89)}
+#field-menu .icon {width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none}
+#field-menu .shield {
+  width:43px; height:48px; display:grid; place-items:center; color:var(--gold); background:currentColor;
+  clip-path:polygon(50% 0,100% 14%,94% 70%,78% 88%,50% 100%,22% 88%,6% 70%,0 14%); position:relative; flex:none;
+}
+#field-menu .shield::before {content:''; position:absolute; inset:2px; background:#29352b; clip-path:inherit}
+#field-menu .shield .icon {position:relative; width:62%; height:62%; stroke-width:1.5; fill:currentColor}
+/* Only the four original classic prints are static. */
+#field-menu .photo {
+  display:block; flex:none; width:54px; aspect-ratio:1;
+  background:url(data:image/webp;base64,PORTRAITS_WEBP) 1% 1% / 204% 204% no-repeat;
+}
+#field-menu .face1 {background-position:99% 1%}
+#field-menu .face2 {background-position:1% 99%}
+#field-menu .face3 {background-position:99% 99%}
+#field-menu .identity {
+  position:absolute; right:max(4vw,env(safe-area-inset-right)); top:max(5vh,env(safe-area-inset-top));
+  padding:7px 15px 7px 7px; gap:14px; background:#0b120ee8; border:1px solid #fff2c745; max-width:40%;
+  box-shadow:0 5px 22px #0004; border-radius:0;
+}
+#field-menu .identity .photo {outline:1px solid #f9e8c3aa; outline-offset:-1px}
+#field-menu .identity .shield {width:29px; height:33px; margin-left:4px}
+#field-menu .idtext, #field-menu .seal div {overflow:hidden; min-width:0}
+#field-menu .idtext b, #field-menu .idtext small, #field-menu .seal b, #field-menu .seal small {
+  display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+#field-menu .idtext b {font-size:17px; letter-spacing:.02em; margin-bottom:3px}
+#field-menu .idtext small {color:#d6caae; font:700 11px var(--mono); letter-spacing:.04em; text-transform:uppercase}
+#field-menu small {font-size:12px; color:var(--dim); font-weight:500}
+#field-menu .front {width:clamp(328px,32vw,490px); margin:auto 0 auto 2vw; padding:12px 0; flex:none}
+#field-menu .wordmark {
+  /* Center a 1500 x 660 window on the original 1920 x 699 art, inside its frame lines. */
+  aspect-ratio:1500 / 660; background:url(data:image/png;base64,LOGO_PNG) center / 128% auto no-repeat;
+  width:120%; margin:0 0 clamp(17px,3.4vh,46px) -10%;
+}
+#field-menu nav {border-bottom:1px solid var(--rule); position:relative}
+#field-menu nav button {
+  width:100%; min-height:clamp(47px,7vh,72px); justify-content:flex-start; padding:10px clamp(12px,1.45vw,26px);
+  font-size:clamp(15px,1.25vw,20px); letter-spacing:.018em; border-radius:0; gap:16px;
+}
+#field-menu nav button:not(.gold) {background:linear-gradient(100deg,#0c1411cb,#0b120e62); border-width:1px 0 0}
+#field-menu nav .gold {
+  font-size:clamp(18px,1.6vw,26px); text-transform:uppercase; letter-spacing:.085em;
+  min-height:clamp(55px,8vh,84px); position:relative;
+  background:linear-gradient(104deg,#f9d790,#ecbd69 75%,#deb065);
+  box-shadow:0 4px 20px #0002;
+}
+#field-menu nav .gold::before {content:''; position:absolute; inset:4px; border:1px solid #59452955}
+#field-menu nav .gold svg:last-child {width:26px; height:26px}
+#field-menu nav button:not(.gold):not(:disabled) .icon {color:#edcf91}
+#field-menu nav button:disabled {color:#b9b9ae}
+#field-menu nav button:disabled small {color:#ccccba}
+#field-menu nav button[data-action="profile"] {border-top:1px solid #edcd8259}
+#field-menu nav .gold svg:first-child {fill:currentColor}
+#field-menu nav .gold svg:last-child, #field-menu nav small {margin-left:auto}
+#field-menu nav small {display:flex; align-items:center; text-transform:uppercase; font:700 10px var(--mono); letter-spacing:.06em; gap:5px}
+#field-menu nav small .icon {width:14px; height:14px}
+#field-menu .feedback {min-height:24px; font:13px/1.5 var(--mono); color:var(--gold); margin-top:10px}
+#field-menu .foot {
+  display:flex; flex:none; gap:18px; justify-content:space-between; align-items:center;
+  margin:0 2vw; border-top:1px solid #fee4b03b; padding-top:15px; color:#e1dac7;
+  font:600 12px var(--mono); letter-spacing:.1em; text-transform:uppercase; text-shadow:0 2px 4px #000;
+}
+#field-menu .foot span {display:flex; align-items:center; gap:7px}
+#field-menu .foot .mode {color:var(--gold); white-space:nowrap}
+#field-menu .foot .icon {width:15px; height:15px; fill:currentColor}
+#field-menu .foot .scenario {margin-left:auto; text-align:right}
+#field-menu .foot .keys {font-size:11px; color:#cdcbbd; letter-spacing:.06em}
+#field-menu kbd {padding:2px 5px; color:var(--bone); border:1px solid #d9d6c377; border-bottom-width:2px; border-radius:3px}
+@media (prefers-reduced-motion:no-preference) {
+  #field-menu nav button .icon, #field-menu nav button span {transition:transform .18s ease}
+  #field-menu nav button:not(:disabled):is(:focus-visible,:hover) .icon {transform:translateX(3px)}
+  #field-menu .motes {position:fixed; inset:0; z-index:-1; pointer-events:none; overflow:hidden}
+  #field-menu .motes::before, #field-menu .motes::after {
+    content:''; position:absolute; width:3px; height:3px; border-radius:50%; opacity:0;
+    box-shadow:42vw 68vh 2px #ffcc71,52vw 72vh 1px #fff2c4,44vw 83vh 1px #ffac4d,91vw 75vh 1px #e5ab5b,
+     76vw 66vh 3px #ffb350,97vw 91vh 2px #eea748,82vw 97vh 2px #ffd285,88vw 92vh 1px #ffe49a,
+     24vw 97vh 2px #ffa046,48vw 96vh 2px #ffcc71,67vw 92vh 1px #ffba51,62vw 70vh 2px #ffd389;
+    animation:field-drift 15s -6s linear infinite;
+  }
+  #field-menu .motes::after {left:4vw; top:10vh; animation-duration:21s; animation-delay:-15s; filter:blur(1px)}
+}
+@keyframes field-drift {
+  0% {transform:translate(1vw,6vh); opacity:0}
+  40% {opacity:.7} 70% {opacity:.35}
+  100% {transform:translate(-8vw,-30vh); opacity:0}
+}
+#field-menu .kicker, #field-menu label, #field-menu .maphead, #field-menu .legend {
+  font:700 12px/1.3 var(--mono); color:var(--gold); letter-spacing:.11em; text-transform:uppercase;
+}
+#field-menu.waiting .kicker {margin:auto}
+#field-menu h1 {margin:5px 0 0; font-size:clamp(24px,2.75vw,42px); line-height:1.05; letter-spacing:-.03em}
+#field-menu .paper {
+  margin:auto; width:min(100%,580px); background:linear-gradient(140deg,#2a332a,#121812);
+  border:1px solid var(--rule); border-top:3px solid var(--gold); padding:clamp(20px,3.3vw,48px); box-shadow:0 24px 50px #0005;
+}
+#field-menu.profile .paper {width:min(100%,900px)}
+#field-menu .file {
+  display:grid; grid-template-columns:34% minmax(0,1fr);
+  grid-template-areas:"seal portraits" "seal form" "edit form";
+  grid-template-rows:max-content auto minmax(max-content,1fr);
+  gap:18px clamp(20px,3vw,44px); margin:26px 0;
+}
+#field-menu .form {grid-area:form}
+#field-menu .file .pairs {margin:0}
+#field-menu .file p {margin-bottom:0}
+#field-menu .portraits {grid-area:portraits}
+#field-menu .pick-line {display:flex; align-items:flex-end; gap:14px}
+#field-menu .pick-line label {flex:1}
+#field-menu .profile-sex:empty, #field-menu .profile-sex .sex-picker span {display:none}
+#field-menu .profile-sex .sex-picker button {min-height:44px}
+#field-menu .seal {
+  grid-area:seal; justify-content:center;
+  position:relative; padding:15px; display:flex; align-items:center; gap:17px; flex-direction:column;
+  background:repeating-linear-gradient(0deg,transparent 0 3px,#7b5e3310 3px 4px),linear-gradient(140deg,#e7dabb,#cabb94);
+  color:#29261b; box-shadow:0 4px 10px #0003,inset 0 0 18px #74562f3b; font-family:var(--mono);
+}
+#field-menu .seal .photo {width:min(75%,155px); transform:rotate(-2deg); border:5px solid #f5eddb; box-shadow:0 2px 5px #251b1580}
+#field-menu .seal .shield {position:absolute; right:8%; top:39%; width:43px; height:48px; color:#f6e1ae}
+#field-menu .seal .kicker {color:#8d3525; font-size:11px; letter-spacing:.15em}
+#field-menu .seal b {font-size:19px; line-height:1.4}
+#field-menu .seal div {width:100%; border-top:1px solid #6d603879; padding-top:8px}
+#field-menu .seal small {font:600 12px/1.4 var(--mono); color:#47422e}
+#field-menu .faces {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; margin-top:12px}
+#field-menu .faces:has(canvas) {grid-template-columns:repeat(6,minmax(0,1fr))}
+#field-menu .faces button {position:relative; padding:2px; min-height:44px}
+#field-menu .faces .photo, #field-menu .faces canvas {display:block; width:100%; height:auto; aspect-ratio:1}
+#field-menu .faces .icon {display:none}
+#field-menu .faces [aria-pressed=true] {border-color:var(--gold); background:var(--gold)}
+#field-menu .faces [aria-pressed=true] .icon {
+  display:block; position:absolute; right:0; bottom:0; color:#181a10; background:var(--gold); width:17px; height:17px; stroke-width:3;
+}
+#field-menu .pairs {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin:26px 0}
+#field-menu label {display:block; color:var(--dim); font-size:11px; min-width:0}
+#field-menu input, #field-menu select {
+  display:block; color:var(--bone); width:100%; margin-top:6px; font:500 16px/1.2 Arial,sans-serif;
+  background:#101712; padding:9px; user-select:text; -webkit-user-select:text; letter-spacing:0;
+}
+#field-menu select {cursor:pointer; text-overflow:ellipsis}
+#field-menu p {color:var(--dim); margin:20px 0; font-size:14px; line-height:1.55}
+#field-menu .actions, #field-menu footer {display:flex; border-top:1px solid var(--rule); padding-top:16px; gap:10px}
+#field-menu .actions .gold, #field-menu footer .gold {margin-left:auto; padding:13px 24px}
+#field-menu.deployment {padding:max(2.8vh,env(safe-area-inset-top)) max(3vw,env(safe-area-inset-right))
+  max(2.8vh,env(safe-area-inset-bottom)) max(3vw,env(safe-area-inset-left))}
+#field-menu .tabs, #field-menu .battle-name {display:none}
+#field-menu .desk {
+  display:flex; flex-direction:column; width:min(100%,1260px); flex:1 0 auto; height:100%; min-height:496px;
+  max-height:1080px; margin:auto; gap:clamp(10px,2vh,24px);
+}
+#field-menu header, #field-menu .setup, #field-menu .maphead, #field-menu .unit {
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+}
+#field-menu header {border-bottom:1px solid var(--rule); padding-bottom:clamp(10px,2vh,22px)}
+#field-menu .setup {gap:10px; max-width:62%; justify-content:flex-end}
+#field-menu .setup label:first-child {flex:0 0 148px}
+#field-menu .setup label:last-child {flex:0 0 97px}
+#field-menu .setup label:nth-child(2) {max-width:310px}
+#field-menu .setup strong {font-size:15px; text-align:right; color:#ddd9c5}
+#field-menu .spread {flex:1; display:grid; grid-template-columns:minmax(0,1.2fr) minmax(340px,1fr); gap:clamp(20px,3.5vw,60px); min-height:0}
+#field-menu .map, #field-menu .roster {min-height:0; display:flex; flex-direction:column; gap:10px}
+#field-menu .maphead {gap:10px}
+#field-menu .maphead span {color:var(--dim); font-weight:400; margin-right:auto; letter-spacing:.04em}
+#field-menu .zoom {font:700 11px var(--mono); text-transform:uppercase; letter-spacing:.06em; gap:7px; min-height:34px; padding:6px 10px}
+#field-menu .zoom .icon {width:16px; height:16px}
+#field-menu .chart {flex:1; min-height:0; position:relative; container-type:size}
+#field-menu .mapview {
+  position:absolute; inset:0; margin:auto; width:100%; max-height:100%; overflow:hidden;
+  aspect-ratio:1; box-shadow:0 5px 22px #0009,0 0 0 1px #221802,0 0 0 2px #a79a705e;
+}
+#field-menu .chart canvas {display:block; width:100%; height:100%; cursor:crosshair; touch-action:manipulation}
+@supports (width: 1cqh) {
+  #field-menu .mapview {width:min(100cqw,100cqh); height:min(100cqw,100cqh)}
+}
+#field-menu .legend {display:flex; gap:16px; justify-content:center; font-size:11px; color:var(--bone); letter-spacing:.04em}
+#field-menu .legend span:first-child {color:#8cc6f0}
+#field-menu .legend span:last-child {color:#f29c81}
+#field-menu .reports {color:var(--dim); font:13px/1.5 var(--mono); background:#202820; border-left:2px solid #bc9d54; padding:9px 12px; max-height:73px; overflow:auto}
+#field-menu .reports b {color:var(--bone)}
+#field-menu .unit label {flex:1}
+#field-menu .unit > .icon {color:var(--gold); width:32px; height:32px}
+#field-menu .unit .saved {align-self:flex-end; padding:4px 10px; gap:6px}
+#field-menu .unit .saved .shield {height:28px; width:25px}
+#field-menu .roster {container-type:inline-size}
+#field-menu .issued {flex:none; width:clamp(80px,20cqw,124px); height:24px; color:#cccab6}
+#field-menu .seat > .icon {color:#d5c393}
+#field-menu .seat .photo {width:28px}
+#field-menu .seat[aria-pressed=true] :is(.issued,.owner,.icon,small) {color:#ffdb92}
+#field-menu .seat .owner {min-width:52px; justify-content:flex-end}
+#field-menu .owner[title^="Human"] {color:#9ed9ef}
+@container (max-width:425px) {
+  #field-menu .seat .issued {width:68px}
+  #field-menu .seat .owner {min-width:40px}
+  #field-menu button.seat {gap:8px; padding-inline:9px}
+  #field-menu .seat:has(.photo) .issued {display:none}
+}
+@container (max-width:342px) {#field-menu .seat .issued {display:none}}
+
+#field-menu .roll {min-height:0; overflow:auto; scrollbar-color:#93967d #192019; scrollbar-width:thin; overscroll-behavior:contain}
+#field-menu .seat {justify-content:flex-start; width:100%; border-width:0 0 1px; border-radius:0; min-height:clamp(52px,7vh,72px); padding:8px 15px; background:#1e271fdf}
+#field-menu .seat:nth-child(even) {background:#222b23df}
+#field-menu .seat[aria-pressed=true] {background:linear-gradient(100deg,#5a4827,#393426); box-shadow:inset 4px 0 var(--gold),inset 0 0 0 1px #d8aa5591; color:#ffdc94}
+#field-menu .seat:disabled {opacity:.6}
+#field-menu .desc {flex:1; min-width:0}
+#field-menu .desc b,#field-menu .desc small {display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#field-menu .no {font:12px var(--mono); color:var(--dim)}
+#field-menu .owner {display:flex; gap:6px; align-items:center; color:var(--dim); font:700 12px var(--mono); text-transform:uppercase}
+#field-menu .owner .icon {width:17px; height:17px}
+#field-menu .notice {font:13px/1.4 var(--mono); color:var(--gold)}
+#field-menu .notice:empty {display:none}
+#field-menu footer .gold {min-width:clamp(164px,20vw,285px); font-size:16px; text-transform:uppercase; letter-spacing:.08em; padding:8px 20px; justify-content:space-between}
+#field-menu footer .gold small {display:block; font:700 11px var(--mono); letter-spacing:.06em; color:#433721}
+@media (hover:hover) {
+  #field-menu button:not(:disabled):not([aria-pressed=true]):hover {box-shadow:inset 4px 0 var(--gold); background:#394137}
+  #field-menu button.gold:not(:disabled):hover {background:#ffda90}
+}
+@media (pointer:coarse), (max-width:880px), (max-height:530px) {
+  #field-menu .foot .keys {display:none}
+}
+@media (max-width:800px), (max-height:630px) {
+  #field-menu .file {display:block; margin:20px 0}
+  #field-menu .seal {flex-direction:row; padding:8px 12px; gap:12px}
+  #field-menu .seal div {border:none; padding:0}
+  #field-menu .seal .photo {width:72px; border-width:3px; transform:none}
+  #field-menu .seal .shield {position:static; width:34px; height:38px}
+  #field-menu .seal b {font-size:17px}
+  #field-menu .seal small {font-size:11px}
+  #field-menu .pick-line {margin-top:14px}
+  #field-menu .faces {max-width:320px; margin:10px auto 12px}
+  #field-menu .faces:has(canvas) {max-width:480px; gap:5px}
+}
+@media (max-width:740px), (max-height:530px) {
+  #field-menu .identity {top:max(16px,env(safe-area-inset-top)); right:max(18px,env(safe-area-inset-right)); max-width:60%; padding:5px 10px 5px 5px; gap:10px}
+  #field-menu .identity .shield {width:24px;height:26px}
+  #field-menu .identity .photo {width:42px}
+  #field-menu .idtext small {font-size:10px}
+  #field-menu .identity b {font-size:14px}
+  #field-menu .front {width:min(335px,100%); margin-left:0}
+  #field-menu nav .gold {min-height:50px}
+  #field-menu nav button {gap:11px; min-height:46px; font-size:15px}
+  #field-menu .wordmark {width:100%; margin:0 0 16px}
+  #field-menu .foot {font-size:10px; letter-spacing:.05em; gap:10px; margin:0; padding-top:9px}
+  #field-menu .desk {gap:10px}
+  #field-menu header {gap:12px}
+  #field-menu .setup {gap:6px}
+  #field-menu .setup label:first-child {flex-basis:125px}
+  #field-menu .setup label:last-child {flex-basis:84px}
+  #field-menu .spread {gap:14px;grid-template-columns:minmax(0,1fr) minmax(294px,1fr)}
+  #field-menu .legend {font-size:10px; gap:9px}
+  #field-menu .seat {padding:7px 10px; gap:9px}
+  #field-menu footer {gap:6px; padding-top:8px}
+  #field-menu footer button, #field-menu footer .gold {min-width:0; padding:9px 12px; letter-spacing:0; gap:6px; font-size:13px}
+}
+@media (max-width:660px) {
+  #field-menu.home::before {background-position:center,center,74% center}
+  #field-menu.home {background-color:#0c1410}
+  #field-menu .front {padding-top:84px; padding-bottom:6px; margin:auto auto 0}
+  #field-menu nav button:not(.gold) {background:#0b120ece}
+  #field-menu .feedback {font-size:11px; margin-top:5px}
+  #field-menu .desk {height:100%; min-height:680px; max-height:1000px; flex:0 0 auto; gap:8px}
+  #field-menu.deployment {padding-block:max(12px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-bottom))}
+  #field-menu .heading .kicker {display:none}
+  #field-menu header {align-items:start; flex-direction:column; gap:9px; padding-bottom:10px}
+  #field-menu .heading {width:100%; display:flex; gap:8px; justify-content:space-between; align-items:center}
+  #field-menu .battle-name {display:block; font:600 12px/1.25 var(--mono); text-align:right; color:#dfc792}
+  #field-menu .setup {max-width:none;width:100%}
+  #field-menu .setup label:first-child {flex:1; min-width:0}
+  #field-menu .setup label:nth-child(2) {flex:1.55; min-width:0}
+  #field-menu .setup label:last-child {flex-basis:63px}
+  #field-menu .setup select, #field-menu .setup input {padding:6px 3px}
+  #field-menu .spread {display:block}
+  #field-menu .tabs {display:grid; grid-template-columns:1fr 1fr}
+  #field-menu .tabs button {border-radius:0}
+  #field-menu .tabs [aria-pressed=true] {color:#ffda8d; background:#443a27; border-color:#ac884c}
+  #field-menu [data-pane="map"] .roster, #field-menu [data-pane="roster"] .map {display:none}
+  #field-menu .maphead {font-size:10px}
+  #field-menu .maphead .zoom {font-size:10px; padding:6px}
+  #field-menu .roster .seat {min-height:50px; padding-block:6px}
+  #field-menu .unit .saved {font-size:12px}
+  #field-menu .roster, #field-menu .map {height:100%; gap:7px}
+  #field-menu .setup strong {text-align:left; font-size:13px}
+  #field-menu .reports {font-size:12px}
+  #field-menu footer {flex-wrap:wrap; padding:8px 0 0; justify-content:space-between; z-index:1}
+  #field-menu footer button:not(.gold) {padding:8px 6px; font-size:12px}
+  #field-menu footer .icon {display:none}
+  #field-menu footer .gold {flex:1 0 100%; min-height:44px; padding:8px 12px; font-size:14px; order:-1}
+  #field-menu footer .gold .icon {display:block}
+  #field-menu footer .gold small {display:inline; margin-left:10px; letter-spacing:0}
+  #field-menu footer button:not(.gold) {flex:1}
+}
+@media (max-width:460px) {
+  #field-menu .pairs {gap:15px 10px}
+  #field-menu .paper {padding:18px}
+  #field-menu .actions button {font-size:13px; padding:10px; gap:6px}
+  #field-menu .unit .shield {width:34px; height:38px}
+  #field-menu .unit select {font-size:15px}
+  #field-menu .legend {font-size:10px}
+  #field-menu .identity {max-width:85%}
+}
+@media (max-width:394px) {
+  #field-menu .pick-line {display:block}
+  #field-menu .profile-sex .sex-picker {margin-top:10px}
+  #field-menu .profile-sex button {flex:1}
+  #field-menu .faces:has(canvas) {grid-template-columns:repeat(3,minmax(0,1fr)); max-width:270px}
+}
+@media (orientation:landscape) and (max-height:530px) and (min-width:520px) {
+  #field-menu.home {padding-block:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-bottom))}
+  #field-menu .front {display:flex; align-items:center; justify-content:space-between; width:100%; padding:0; margin:auto}
+  #field-menu .wordmark {width:44%; margin:0}
+  #field-menu nav {width:50%; background:#0b120e99}
+  #field-menu .identity {display:none}
+  #field-menu .feedback {display:none}
+}
+@media (orientation:landscape) and (max-height:530px) and (min-width:661px) {
+  #field-menu .desk {height:100%; min-height:316px; gap:6px}
+  #field-menu .heading .kicker {display:none}
+  #field-menu .heading h1 {font-size:21px}
+  #field-menu header {padding-bottom:6px}
+  #field-menu .maphead {position:absolute; z-index:1; right:3px; top:3px}
+  #field-menu .maphead b,#field-menu .maphead span {display:none}
+  #field-menu .map {position:relative}
+  #field-menu .maphead .zoom {min-height:34px; font-size:0; gap:0; padding:7px}
+  #field-menu .map,#field-menu .roster {gap:5px}
+  #field-menu .reports {max-height:38px; padding:3px 6px; font-size:11px}
+  #field-menu .unit label {font-size:0}
+  #field-menu .unit select {margin-top:0}
+  #field-menu .unit .shield {height:40px;width:36px}
+}
