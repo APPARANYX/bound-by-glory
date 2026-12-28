@@ -269,7 +269,10 @@
                                           rt.flags.approachBarrage = true;
                                           if (opts.freeMarch === true) {
                                             rt.flags.freeMarch = true;
-                                            if (opts.tankEffort === true) rt.flags.tankEffort = true;
+                                            if (opts.tankEffort === true) {
+                                              rt.flags.tankEffort = true;
+                                              if (opts.freeObjective === true) rt.flags.freeObjective = true;
+                                            }
                                           }
                                         }
                                       }

@@ -34,7 +34,8 @@ const script = bundle(opts, { sheets, atlases });
     'footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice ' +
     'reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel ' +
     'boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse ' +
-    'contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort'
+    'contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort ' +
+    'freeObjective'
   ).split(' ');
   for (const key of generals) assert.equal(opts[key], false, key + ' must default off');
   // The game's ?general=g4b names every one of them.
