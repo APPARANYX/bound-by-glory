@@ -6,7 +6,7 @@
   else root.BraidAirArt = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  const unit = n => Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+  const unit = n => (Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0);
   function sampleDrop(manifest, side, phase, progress, altitudeFraction) {
     const d = manifest.drop[side];
     const clip = d && d.clips[phase];
@@ -20,7 +20,8 @@
     return {
       soldier: { atlas: 'jumpers', rect: d.soldierRects[f.soldier], alpha: 1 },
       straps: f.straps == null ? null : { atlas: 'parachutes', rect: d.strapRects[f.straps], alpha: 1 },
-      canopy: f.canopy == null ? null : { atlas: 'parachutes', rect: d.canopyRects[f.canopy], alpha: canopyAlpha },
+      canopy:
+        f.canopy == null ? null : { atlas: 'parachutes', rect: d.canopyRects[f.canopy], alpha: canopyAlpha },
       soldierRelativeSpan: manifest.coordinateSystem.bodyScaleRelativeToCanopy
     };
   }
@@ -32,5 +33,35 @@
     // Hold each approved authored frame; let world effect time choose progression.
     return { atlas: b.atlas, rect: b.frameRects[i], phase: b.phaseNames[i], frame: i, alpha: 1 };
   }
-  return { sampleDrop, sampleBomb };
+  // Shared Lab/Defold draw packets: x, z, heading, width, height, alpha,
+  // source rectangle. All spatial sizes are game art spans, not collision sizes.
+  function sampleBattle(manifest, state) {
+    const out = { shadow: [], flight: [], blast: [] };
+    if (!state) return out;
+    // The simulation supplies a fixed impact point and a normalized time left.
+    // The carrier releases upstream. Both renderers use one visual arc, with
+    // the same endpoint and timing. Draw the payload below its carrier.
+    const bomb = manifest.fallingBomb;
+    for (const b of state.falling) {
+      const u = unit(1 - b.h);
+      const direction = b.heading > 0 ? 1 : -1;
+      const frames = bomb.rects[direction > 0 ? 0 : 1];
+      const rect = frames[Math.round(u * (frames.length - 1))];
+      const x = b.x - direction * bomb.lead * (1 - u) * (1 - 0.68 * u);
+      const z = b.z + 12 * (1 - u * u);
+      out.flight.push([x, z, 0, bomb.span, bomb.span, 1, ...rect]);
+    }
+    for (const p of state.planes) {
+      const a = manifest.aircraft[p.side === 0 ? 'us-b26' : 'ge-ju88'];
+      const x = p.x - (p.heading > 0 ? 1 : -1) * bomb.lead;
+      out.shadow.push([x, p.z, p.heading, 34, 34, p.alpha * 0.29, ...a.rect]);
+      out.flight.push([x, p.z + 12 * p.altitude, p.heading, 34, 34, p.alpha, ...a.rect]);
+    }
+    for (const b of state.blasts) {
+      const f = sampleBomb(manifest, b.progress);
+      if (f) out.blast.push([b.x, b.z, 0, 60, 60, f.alpha, ...f.rect]);
+    }
+    return out;
+  }
+  return { sampleDrop, sampleBomb, sampleBattle };
 });

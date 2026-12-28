@@ -992,6 +992,8 @@
       popSettle: flags.popSettle
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(location.search);
+    for (const flag of ['airSupport', 'airBombing', 'airDemo'])
+      if (new RegExp('[?&]' + flag + '=1(&|$)').test(location.search)) made[flag] = true;
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
     return built;
@@ -1941,6 +1943,62 @@
       var q = /[?&]tileKeep=(\d+)(&|$)/.exec(location.search);
       return q ? Math.max(8, Math.floor(+q[1] / 2) - 2) : TILE_TOUCH ? 30 : 56;
     })();
+  // The optional art is loaded once, only in an enabled battle. The worker
+  // mirrors the world snapshot; neither renderer advances a mission.
+  var airImages = null,
+    airLoading = false;
+  function airDraw(packet, layer) {
+    if (!packet || !airImages) return;
+    const image = layer === 'shadow' ? airImages.shadow : airImages[layer === 'flight' ? 'aircraft' : 'bomb'];
+    for (const [x, z, heading, w, h, alpha, sx, sy, sw, sh] of packet[layer]) {
+      const p = xy(x, z);
+      ctx.save();
+      ctx.translate(p[0], p[1]);
+      ctx.rotate(heading);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(image, sx, sy, sw, sh, (-w * scale) / 2, (-h * scale) / 2, w * scale, h * scale);
+      ctx.restore();
+    }
+  }
+  function airPacket(b) {
+    const state = b.stats.airSupport;
+    if (!state) return null;
+    if (!airLoading) {
+      airLoading = true;
+      const base = 'sprites/air/';
+      const load = name =>
+        new Promise((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => resolve(image);
+          image.onerror = reject;
+          image.src = base + name + '?v=3';
+        });
+      fetch(base + 'air.json?v=3')
+        .then(r => {
+          if (!r.ok) throw new Error('Air art manifest ' + r.status);
+          return r.json();
+        })
+        .then(async manifest => {
+          const [aircraft, bomb] = await Promise.all([
+            load(manifest.atlases.aircraft.file),
+            load(manifest.atlases.bomb.file)
+          ]);
+          const shadow = document.createElement('canvas');
+          shadow.width = aircraft.width;
+          shadow.height = aircraft.height;
+          const g = shadow.getContext('2d');
+          g.drawImage(aircraft, 0, 0);
+          g.globalCompositeOperation = 'source-in';
+          g.fillStyle = '#000';
+          g.fillRect(0, 0, shadow.width, shadow.height);
+          airImages = { manifest, aircraft, bomb, shadow };
+        })
+        .catch(err => {
+          console.warn('BRAID air art unavailable', err);
+        });
+    }
+    return airImages ? BraidAirArt.sampleBattle(airImages.manifest, state) : null;
+  }
   function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
@@ -2082,6 +2140,8 @@
     hitchMark('scenery');
     drawMarks(b);
     drawPools(b);
+    const air = airPacket(b);
+    airDraw(air, 'shadow');
     hitchMark('marks');
     if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
@@ -2412,6 +2472,8 @@
     hitchMark('roofs');
     if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
+    airDraw(air, 'blast');
+    airDraw(air, 'flight');
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
       drawDaylight(sceneryTime);
     if (scenery) {
@@ -5677,7 +5739,7 @@
       /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) &&
       typeof Worker === 'function',
     SIM_SCRIPTS =
-      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|world)\.js(\?|$)|\/tactics\/[a-z]+\/(tactics|route-cover|mutual-support|terrain-intel|terrain-ledger)\.js(\?|$)/,
+      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|air-support|world)\.js(\?|$)|\/tactics\/[a-z]+\/(tactics|route-cover|mutual-support|terrain-intel|terrain-ledger)\.js(\?|$)/,
     // One worker per battle: A, and B while A/B compare runs. { w, b, queue, ready, running, speed, lastAt }
     sims = { A: null, B: null };
   function simStop(slot) {
@@ -5721,7 +5783,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=9');
+      w = new Worker('sim-worker.js?v=10');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5824,6 +5886,11 @@
     fill(b.effects, m.effects);
     fill(b.grenades, m.grenades);
     fill(b.smokes, m.smokes);
+    if (m.airSounds) {
+      for (const e of m.airSounds)
+        if (!b.sounds.length || e.seq > b.sounds[b.sounds.length - 1].seq) b.sounds.push(e);
+      if (b.sounds.length > 800) b.sounds.splice(0, b.sounds.length - 800);
+    }
     Object.assign(b.stats, m.stats);
     for (k = 0; k < m.objectives.length && k < b.objectives.length; k++)
       Object.assign(b.objectives[k], m.objectives[k]);
@@ -6009,7 +6076,7 @@
       var on = soundBtn.getAttribute('aria-pressed') !== 'true';
       soundBtn.textContent = on ? 'Sound on' : 'Sound off';
       soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      sound.setEnabled(on).then(function (ok) {
+      sound.setEnabled(on, battle()).then(function (ok) {
         if (on && !ok) {
           soundBtn.textContent = 'Sound off';
           soundBtn.setAttribute('aria-pressed', 'false');

@@ -29,6 +29,8 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     'armor',
     'nests',
     'trucks',
+    'air-support',
+    'air-art',
     'world',
     'presentation',
     'fog',
@@ -72,6 +74,9 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
           (f === 'climate' ? '\n;const BraidClimate=globalThis.BraidClimate;' : '')
       )
       .join('\n;\n') +
+    '\n;const AIR_MANIFEST=' +
+    local('../../braid/sprites/air/air.json') +
+    ';\n' +
     '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons,BraidFieldTraces=globalThis.BraidFieldTraces,BraidWoodland=globalThis.BraidWoodland,BraidStreetLife=globalThis.BraidStreetLife,BraidSquadSymbols=globalThis.BraidSquadSymbols;\n' +
     // The battle's effects (fx.js) on the Lab's combat art, whose decal sheet is the fx atlas's (there at once).
     '\n;(function(Image){\n' +
@@ -409,6 +414,7 @@ function install(write, tmp, world, q, packed) {
     'vehicle_sound.lua',
     'ground.lua',
     'fx.lua',
+    'air.lua',
     'water.lua',
     'crops.lua',
     'listen.lua',

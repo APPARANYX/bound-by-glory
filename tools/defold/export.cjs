@@ -363,6 +363,13 @@ async function convert({
       const packed = await runtime.pack(write, world, all, spriteScale);
       runtime.install(write, tmp, world, quickjs, packed);
       write('data/fx.png', await runtime.fxAtlas());
+      // Export optional textures separately; the native client uploads only on opt-in.
+      for (const name of ['aircraft', 'bomb']) {
+        const art = await loadImage(fs.readFileSync(path.join(root, 'sprites/air', name + '.webp')));
+        const atlas = createCanvas(art.width, art.height);
+        atlas.getContext('2d').drawImage(art, 0, 0);
+        write('data/air-' + name + '.png', atlas.toBuffer('image/png'));
+      }
       write('data/sun.png', daylightTile());
       await require('./tank-pack.cjs').pack(write, spriteScale);
       await require('./truck-pack.cjs').pack(write, spriteScale);

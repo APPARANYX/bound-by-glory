@@ -11,6 +11,7 @@ local nests = require "nests"
 local trucks = require "trucks"
 local ground = require "ground"
 local fxl = require "fx"
+local air = require "air"
 local water = require "water"
 local crops = require "crops"
 local snd = require "listen" -- (not "sound": the engine's own module has that name)
@@ -302,6 +303,10 @@ local function reset(self, options)
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
     opts.aiSpread = s.flag("aiSpread", true)
+    -- Explicit literal reads keep the perf-guard option registry auditable.
+    if s.option("airSupport") == "1" then opts.airSupport = true end
+    if s.option("airBombing") == "1" then opts.airBombing = true end
+    if s.option("airDemo") == "1" then opts.airDemo = true end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
     -- ?tankTrucks=0: tanks do not pick trucks as targets.
@@ -425,6 +430,8 @@ started = function(self, frame)
     snd.reset()
     fxl.reset()
     fxl.tick(nil)
+    air.reset()
+    air.take(frame.air)
     self.inflight = false
     if self.initial == nil then self.initial = s.frame.men[1][1] end -- before play: nobody is hidden
     self.range_spot = setup.range
@@ -526,6 +533,7 @@ function init(self)
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
     fxl.init(meshes, tex, sun_tex)
+    air.init(s.option("airSupport") == "1" and s.option("airBombing") == "1")
     ground.art = fxl.art_arrived
     water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
     local stalks = {}
@@ -901,6 +909,7 @@ local function advance(self)
     if f.fogGeo then fogpu.build(f.fogGeo, s.ppm) end
     local t0 = perf.now()
     fxl.tick(f.fx)
+    air.take(f.air)
     perf.add("mesh", t0)
     snd.output(f.sound)
     -- Reinforcements: the newcomers' sides, numbered on from the roster (battle.js joined).

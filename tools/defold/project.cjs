@@ -185,12 +185,21 @@ function fx(write, quote) {
   const user = name =>
     `fragment_constants { name: "${name}" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n`;
   // ?fogGpu (fogpu.lua): the same passes' shapes worked out from his eye on the GPU (fx/fogshadow.vp).
-  for (const [id, tag] of [['fogpg', 'fogp'], ['fogtg', 'fogt'], ['fogvg', 'fogv']]) {
+  for (const [id, tag] of [
+    ['fogpg', 'fogp'],
+    ['fogtg', 'fogt'],
+    ['fogvg', 'fogv']
+  ]) {
     write(
       `fx/${id}.material`,
       `name: "${id}"\ntags: "${tag}"\nvertex_program: "/fx/fogshadow.vp"\nfragment_program: "/fx/fogshadow.fp"\nvertex_space: VERTEX_SPACE_LOCAL\n` +
         'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
-        ['u_eye', 'u_fog'].map(name => `vertex_constants { name: "${name}" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n`).join('')
+        ['u_eye', 'u_fog']
+          .map(
+            name =>
+              `vertex_constants { name: "${name}" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n`
+          )
+          .join('')
     );
     write(
       `fx/${id}.buffer`,
@@ -363,7 +372,12 @@ function fx(write, quote) {
         `fx/${id}.buffer`,
         JSON.stringify([
           { name: 'position', type: 'float32', count: 3, data: new Array(9).fill(0) },
-          { name: material === 'fxdust' ? 'dust' : 'smoke', type: 'float32', count: 4, data: new Array(12).fill(0) },
+          {
+            name: material === 'fxdust' ? 'dust' : 'smoke',
+            type: 'float32',
+            count: 4,
+            data: new Array(12).fill(0)
+          },
           { name: 'corner', type: 'float32', count: 2, data: new Array(6).fill(0) }
         ])
       );
@@ -416,6 +430,7 @@ const FX_MESHES = [
   ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
   ['fxn', 'fxbreeze', 0.041], // the footprints, among them (fx.lua traces, faded by fx/breeze.vp)
   ['fxg', 'fxtile', 0.042], // what the 'u' layer draws after the footprints
+  ['fxairshadow', 'fxtile', 0.059],
   ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades
   ['fxb', 'fxbreeze', 0.061], // the crowns swaying in the wind (fx.lua, swayed by fx/breeze.vp)
   ['fxf', 'fxtile', 0.062], // what the 'e' layer draws after the crowns (objectives, effects, grenades)
@@ -437,6 +452,8 @@ const FX_MESHES = [
   ['fxk', 'fxscreen', 0, true], // the atmosphere, in window px (per frame; not under the view)
   ['fxl', 'fxsky2', -0.01], // the lighthouse's beam, turned every frame (fx.lua)
   ['fxy', 'fxsky2', 0], // lit window panes, harbour lights
+  ['fxairblast', 'fxsky2', -0.006],
+  ['fxairflight', 'fxsky2', -0.004],
   ['fxq', 'fxsky2', 0.01] // where his grenade would land, the aim guides, the squads' symbols (per frame)
 ];
 
