@@ -36,7 +36,7 @@ For direct Defold web previews, add `menus=0` to the demo query so the deploymen
 
 ### A4.1 fighter comparison
 
-Launch Defold with `?menus=0&scenario=open-cover&seed=4&airStrafe=1&airDemo=1&airBattery=1&sound=1` to bypass the main menu. Check tracer visibility at starting zoom before zooming in. Compare the same run with `airBattery=0`. From 4.1 to 7.1 seconds expect eight P-47 stations (320 rounds) and two Fw 190 MG 131s plus four MG 151/20s (80 rounds and 144 shells). Check overlapping tracers, distinct firing audio, interrupted tracks at cover and larger cannon puffs. The 96 m sweep and small ground fragment radius are game settings. No automatic calls or extra missions. Disable sound and restart during a pass. Record mobile frame times in both modes.
+Launch Defold with `?menus=0&scenario=open-cover&seed=4&airStrafe=1&airDemo=1&sound=1` to bypass the main menu. Check tracer visibility at starting zoom before zooming in. Compare the same run with `airBattery=0`. From 4.1 to 7.1 seconds expect eight P-47 stations (320 rounds) and two Fw 190 MG 131s plus four MG 151/20s (80 rounds and 144 shells). Check overlapping tracers, distinct firing audio, interrupted tracks at cover and larger cannon puffs. The 96 m sweep and small ground fragment radius are game settings. No automatic calls or extra missions. Disable sound and restart during a pass. Record mobile frame times in both modes.
 
 ## Remaining validation
 1. Run new offline manifest and lifecycle checks when introduced by each slice. Assert flags off, rejected request, both sides, single execution, epoch reset, map boundary, budget, and disabled comparison. Drop tests include blocked placement, abort and one squad.
@@ -60,7 +60,7 @@ Run `node braid/air-hq-check.cjs` for the Meeting 4 integration fixtures. They u
 1. In the exact Defold build, compare `?menus=0&scenario=meeting&seed=4` with the same query plus `&airGeneral=0`. Leave the demo off and use the default general. Lab accepts the same rollback switch.
 2. Check the HQ brief and the corresponding world receipt. Each side can spend one slot per epoch. A replan preserves it. A paid drop must respect a pending ordinary replacement. A pending support mission blocks a second support request until acknowledged and observed or aborted.
 3. For Kit’s natural check, record the exact build and options, both sides’ request or abstention, frame cost and any visible or audible faults. A quiet battle alone cannot establish a successful dispatch. Use only Meeting seed 4. No held-out or frozen tests.
-4. Set `airGeneral=0` and restart to roll back the hook. Verify the ordinary support budget stays untouched without demos. The extra battery option remains independent.
+4. Set `airGeneral=0` and restart to roll back the hook. Verify the ordinary support budget stays untouched without demos. The default fighter profile remains independent. Use `airBattery=0` to restore the original pass without disabling HQ requests.
 
 ### Checking a short flight in Defold
 

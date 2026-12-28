@@ -21,7 +21,7 @@ Only a successful arrival creates a ground squad through the existing arrival pa
 
 ## A4 fighter
 
-`kind: 'strafe'` requires `airSupport` and `airStrafe`. It spends the same single scenario slot as bombing or a drop. The world schedules three game bursts of five rounds from each fighter, with no target search. Each resolved event uses the common direct-fire resolver for line of sight, body intersection and consequences. The height-aware terrain test accounts for tank hulls without invoking the horizontal player-only tank check. A passing aircraft supplies no ground contact. Only the viewer's normal shot/impact pipeline emits tracers and impacts. No passenger, ground shooter, bomb or strike-specific damage writer is created.
+`kind: 'strafe'` requires `airSupport` and `airStrafe`. It spends the same single scenario slot as bombing or a drop. Defold and Lab default to the A4.1 faction profiles and corresponding audio. Explicit `airBattery=0` restores the A4 pass and audio. The option does not grant another mission. The headless API still needs an explicit profile. Each resolved event uses the common direct-fire resolver for line of sight, body intersection and consequences. The height-aware terrain test accounts for tank hulls without invoking the horizontal player-only tank check. A passing aircraft supplies no ground contact. Only the viewer's normal shot/impact pipeline emits tracers and impacts. No passenger, ground shooter, bomb or strike-specific damage writer is created.
 
 ## A5 HQ decision
 

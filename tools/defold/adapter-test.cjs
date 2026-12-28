@@ -43,9 +43,18 @@ const script = bundle(opts, { sheets, atlases });
 const full = vm.runInNewContext(script)('{}');
 const clean = vm.runInNewContext(script)('{}');
 // Default availability spends nothing. Only a requested flight has a render packet.
-for (const key of ['airSupport', 'airBombing', 'airDrop', 'airStrafe', 'respawn', 'airGeneral', 'airBearing'])
+for (const key of [
+  'airSupport',
+  'airBombing',
+  'airDrop',
+  'airStrafe',
+  'airBattery',
+  'respawn',
+  'airGeneral',
+  'airBearing'
+])
   assert.equal(opts[key], true);
-for (const key of ['airDemo', 'airDropPlayer', 'airBattery', 'airAudit']) assert.ok(!opts[key]);
+for (const key of ['airDemo', 'airDropPlayer', 'airAudit']) assert.ok(!opts[key]);
 // Spectator diagnostics cannot activate air support or spend the first slot.
 {
   const probe = opts => {
@@ -225,7 +234,7 @@ for (const airBattery of [false, true]) {
       airBombing: false,
       airDrop: false,
       airStrafe: true,
-      airBattery,
+      ...(airBattery ? {} : { airBattery: false }), // Exercise the actual exported default and explicit rollback.
       airDemo: true
     })
   );

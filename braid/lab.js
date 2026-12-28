@@ -1017,7 +1017,7 @@
     made.airSupport = !airOff('airSupport');
     for (const key of kinds) made[key] = made.airSupport && !airOff(key) && (!selected || airOn(key));
     if (!made.respawn) made.airDrop = false;
-    if (made.airStrafe && airOn('airBattery')) made.airBattery = true;
+    made.airBattery = made.airStrafe && !airOff('airBattery');
     if (selected && kinds.some(key => made[key]) && airOn('airDemo')) made.airDemo = true;
     made.airGeneral =
       made.airSupport &&

@@ -113,7 +113,7 @@ const DEFAULT_ON = [
 // The names read as text or numbers (state.lua option()), not on/off.
 const OPTIONS = [
   'aa',
-  'airBattery', // A4.1 fighter battery preview
+  'airBattery', // A4.1 default fighter profile. 0 restores A4.
   'airBombing', // A2: bombing availability
   'airAudit', // Spectator receipt display only
   'airGeneral', // A5 defaults on with the report-enabled general. 0 disables requests.
@@ -392,7 +392,12 @@ local function check(query, active)
     return opts
 end
 local normal=check({},true)
-assert(normal.airBombing and normal.airStrafe and normal.airDrop)
+assert(normal.airBombing and normal.airStrafe and normal.airDrop and normal.airBattery)
+assert(not check({airBattery="0"},true).airBattery)
+assert(not check({airStrafe="off"},true).airBattery)
+assert(not check({airSupport="0"},false).airBattery)
+assert(check({airGeneral="0"},false).airBattery)
+assert(check({airStrafe="1", airDemo="1"},false).airBattery)
 assert(check({airGeneral="0"},false).airSupport)
 check({general="off"},false)
 check({airSupport="false"},false)
