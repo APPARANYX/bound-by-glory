@@ -1017,6 +1017,7 @@
     const airOff = key => new RegExp('[?&]' + key + '=(0|false|off)(&|$)', 'i').test(location.search);
     const airOn = key => new RegExp('[?&]' + key + '=1(&|$)').test(location.search);
     const scene = /[?&]supportScene=(T[123])(&|$)/.exec(location.search);
+    if (airOn('supportPoints') && !airOff('supportPoints')) made.supportPoints = true;
     if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);
@@ -2651,6 +2652,43 @@
     }
     drawPlayer(b);
     if (fps) drawPlayerHud(b);
+    if (!fps && !dropView && b.rt.player < 0 && b.__opts?.supportPoints) drawAccounts(b.stats.supportPoints);
+  }
+
+  function drawAccounts(rows) {
+    const width = Math.min(304, (VW - 28) / 2);
+    if (!rows || width < 120) return;
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    rows.forEach((row, i) => {
+      ctx.font = 'bold ' + Math.min(12, width / 22) + 'px monospace';
+      const x = VW / 2 + (i ? 4 : -width - 4);
+      const clocks = Object.entries(row.cooldown)
+        .map(([name, sec]) => name.toUpperCase() + ' ' + sec + 's')
+        .join('  ');
+      ctx.fillStyle = 'rgba(12,18,16,0.92)';
+      ctx.fillRect(x, 8, width, clocks ? 68 : 48);
+      ctx.fillStyle = i ? '#ff7869' : '#73afff';
+      ctx.fillRect(x, 8, 3, 48);
+      function meter(y, title, n, cap, color) {
+        ctx.fillStyle = color;
+        ctx.fillText((i ? 'GE ' : 'US ') + title + (cap ? ' ' + n + '/' + cap : ' OFF'), x + 8, y);
+        const len = width * 0.24;
+        ctx.fillStyle = '#35433e';
+        ctx.fillRect(x + width - len - 8, y - 3, len, 6);
+        ctx.fillStyle = color;
+        if (cap) ctx.fillRect(x + width - len - 8, y - 3, (len * n) / cap, 6);
+      }
+      meter(22, 'Reinforcements', row.men, row.menCap, '#a6d98c');
+      meter(43, 'Support Points', row.points, row.cap, '#fcbb50');
+      if (clocks) {
+        ctx.fillStyle = '#f4f0d2';
+        ctx.font = Math.min(11, (width - 16) / (clocks.length * 0.62)) + 'px monospace';
+        ctx.fillText(clocks, x + 8, 63);
+      }
+    });
+    ctx.restore();
   }
 
   // This frame's player view, or null: he is played, on his feet, in battle A.

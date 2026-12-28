@@ -304,6 +304,7 @@ local function air_options(opts)
     opts.airGeneral = opts.airSupport and not opts.airDemo and enabled(s.option("airGeneral"))
         and enabled(s.option("general")) and (opts.airBombing or opts.airDrop or opts.airStrafe)
     opts.airBearing = opts.airGeneral
+    if s.option("supportPoints") == "1" then opts.supportPoints = true end
     if s.option("mortarFX") == "1" then opts.mortarFX = true end
     local scene = s.option("supportScene")
     if scene == "T1" or scene == "T2" or scene == "T3" then
@@ -602,7 +603,7 @@ function init(self)
     end
     fxl.init(meshes, tex, sun_tex)
     local support = air_options({})
-    air.init(support.airBombing, support.airDrop, support.airStrafe)
+    air.init(support.airBombing, support.airDrop, support.airStrafe, support.supportPoints)
     ground.art = fxl.art_arrived
     water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
     local stalks = {}

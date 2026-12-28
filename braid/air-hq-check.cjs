@@ -156,3 +156,47 @@ for (const airBattery of [true, false])
 console.log(
   'Meeting 4: both HQs completed each of the three available mission types with both fighter profiles.'
 );
+
+// With points the same reporting and receipt paths permit overlap, never a replay of one report.
+{
+  const game = battle({ supportPoints: true, airDrop: true, respawn: true });
+  const { rt } = game;
+  const h = reports(rt, 'us', 'strafe');
+  const consider = () => rt.adapter.considerAir(h);
+  const ledger = rt.ledgers[h];
+  assert.equal(consider(), true);
+  const first = ledger.air;
+  assert.equal(first.kind, 'strafe');
+  assert.equal(consider(), true);
+  assert.equal(ledger.air, first);
+  while (game.time < 23) game.step();
+  reports(rt, 'us', 'bomb');
+  assert.equal(consider(), true);
+  const second = ledger.air;
+  assert.equal(second.kind, 'bomb');
+  assert.notEqual(first.id, second.id);
+  assert.equal(ledger.airByKind.strafe, first);
+  assert.equal(ledger.airByKind.bomb, second);
+  while (game.time < 25.5) game.step();
+  assert.equal(game.stats.airSupport.planes.filter(p => p.side === 0).length, 2);
+  assert.deepEqual(game.stats.supportPoints[0].purchases, { strafe: 1, bomb: 1 });
+  while (game.time < 36) game.step();
+  consider();
+  for (const m of [first, second]) assert.equal(m.status, 'completed');
+  reports(rt, 'us', 'strafe');
+  consider();
+  // The t=34 report observes the first completion (32), but predates the second (35).
+  assert.ok(first.observedAt);
+  assert.equal(second.observedAt, undefined);
+  while (!game.ended && game.time < 38) game.step();
+  reports(rt, 'us', 'strafe');
+  consider();
+  assert.ok(second.observedAt);
+  while (!game.ended && game.time < 203) game.step();
+  assert.equal(game.time, 203);
+  reports(rt, 'us', 'strafe');
+  consider();
+  assert.notEqual(ledger.airByKind.strafe.id, first.id);
+  assert.equal(game.stats.supportPoints[0].purchases.strafe, 2);
+  console.log('Paid HQ overlap, independent receipts, report replay and renewed order passed.');
+}

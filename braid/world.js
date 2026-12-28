@@ -1898,10 +1898,13 @@
       /* tossLive:false: a man downed in the middle of a satchel throw or set finishes it the moment he gets up, with
          no wind-up. Otherwise the charge was already primed: it falls at his feet and goes off when it would have. */
       var TOSS_LIVE = opts.tossLive !== false;
+      const support = opts.supportPoints === true ? createSupport() : null;
+      if (support) rt.flags.supportPoints = true;
       var armor =
         opts.armor && Armor
           ? Armor.create({
               option: opts.armor,
+              support,
               seed: seed,
               size: size,
               dt: dt,
@@ -2029,6 +2032,7 @@
         opts.trucks && Trucks
           ? Trucks.create({
               option: opts.trucks,
+              support,
               gain: opts.truckGain !== false,
               route: opts.truckRoute !== false,
               grace: opts.laneGrace !== false,
@@ -4781,6 +4785,77 @@
         OVERRUN_S: 5 // s: ... this long destroys a post
       };
       var reinforce = RESPAWN ? { sides: [], posts: [], log: [], nextIncome: RF.INCOME_S } : null;
+      // One account per side. Only World advances income, including in no-respawn scenarios.
+      function createSupport() {
+        const costs = { bomb: 35, strafe: 20, drop: 25, mortar: 15, truck: 10, tank: 30 };
+        const cap = 100;
+        let epoch, accounts, next, mirror;
+        function sync() {
+          if (epoch === rt.epoch) return;
+          next = (epoch === undefined ? 0 : time) + RF.INCOME_S;
+          epoch = rt.epoch;
+          accounts = [0, 1].map(() => ({ points: 80, ready: {}, purchases: {} }));
+          mirror = null;
+        }
+        function available(side, kind) {
+          sync();
+          const a = accounts[side];
+          return !!a && a.points >= costs[kind] && time >= (a.ready[kind] || 0);
+        }
+        function pay(side, kind) {
+          if (!available(side, kind)) return false;
+          const a = accounts[side];
+          a.points -= costs[kind];
+          a.purchases[kind] = (a.purchases[kind] || 0) + 1;
+          // Each lost vehicle already waits on its own replacement clock.
+          if (kind !== 'tank' && kind !== 'truck') a.ready[kind] = +(time + 180).toFixed(6);
+          return true;
+        }
+        function income() {
+          sync();
+          if (time < next) return;
+          next += RF.INCOME_S;
+          for (const o of objectives) {
+            const a = accounts[o.owner === 'us' ? 0 : o.owner === 'ge' ? 1 : -1];
+            if (a) a.points = Math.min(cap, a.points + 2);
+          }
+        }
+        Object.defineProperty(stats, 'supportPoints', {
+          enumerable: true,
+          get() {
+            sync();
+            return (
+              mirror ||
+              accounts.map((a, side) => ({
+                points: a.points,
+                cap,
+                men: reinforce ? (reinforce.sides[side]?.pool ?? RF.POOL0 * perSquad) : 0,
+                menCap: reinforce ? RF.CAP * perSquad : 0,
+                purchases: { ...a.purchases },
+                cooldown: Object.fromEntries(
+                  Object.entries(a.ready)
+                    .filter(([, end]) => end > time)
+                    .map(([kind, end]) => [kind, Math.ceil(end - time)])
+                )
+              }))
+            );
+          },
+          set(value) {
+            sync();
+            mirror = value;
+          }
+        });
+        return {
+          available,
+          pay,
+          income,
+          balance(side) {
+            sync();
+            return accounts[side].points;
+          }
+        };
+      }
+
       function nearestFighting(side, x, z) {
         var all = fightingList(side),
           best = Infinity;
@@ -5524,6 +5599,7 @@
         opts.airSupport === true && (opts.airBombing === true || dropEnabled || opts.airStrafe === true)
           ? Air.create({
               size,
+              support,
               bombing: opts.airBombing === true,
               reserveDrop: dropEnabled ? reserveDrop : null,
               bearings: opts.airBearing === true,
@@ -5581,20 +5657,30 @@
         // Explicit isolated preview, not a general policy. Public map points only.
         if (opts.airDemo === true && scene !== 'T3')
           for (const side of scene ? [0] : [0, 1]) {
-            airSupport.request(rt.idOf(sideName(side) + '-hq'), {
-              id: 'preview-' + side,
-              epoch: rt.epoch,
-              kind: opts.airBombing === true ? 'bomb' : dropEnabled ? 'drop' : 'strafe',
-              altitudeFt: opts.airDropAltitudeFt,
-              x: size * (scene ? 0.5 : side ? 0.68 : 0.32),
-              z: size * 0.5
-            });
+            const kinds = [
+              opts.airBombing === true && 'bomb',
+              dropEnabled && 'drop',
+              opts.airStrafe === true && 'strafe'
+            ].filter(Boolean);
+            // Only an explicit paid demo stages the selected types together, in separate display lanes.
+            const count = support && !scene ? kinds.length : 1;
+            for (let i = 0; i < count; i++) {
+              airSupport.request(rt.idOf(sideName(side) + '-hq'), {
+                id: 'preview-' + side + (i ? '-' + kinds[i] : ''),
+                epoch: rt.epoch,
+                kind: kinds[i],
+                altitudeFt: opts.airDropAltitudeFt,
+                x: size * (scene ? 0.5 : side ? 0.68 : 0.32),
+                z: size * (0.5 + (i - (count - 1) / 2) * 0.12)
+              });
+            }
           }
       }
       // One scripted receipt in the explicit comparison. Ordinary play never enters this path.
       if (scene === 'T3' && updateBarrage) rt.adapter.requestBarrage(rt.idOf('us-hq'), size / 2, size / 2);
       function installGeneralAir() {
         const policy = Object.freeze({
+          supportPoints: !!support,
           airGeneral: true,
           airSupport: true,
           axisLedger: true,
@@ -5656,9 +5742,9 @@
               epoch,
               at: t,
               budget: pendingBarrage?.(index) ? 0 : airSupport.remaining(index),
-              bomb: policy.airBombing,
-              strafe: policy.airStrafe,
-              drop: dropEnabled,
+              bomb: policy.airBombing && (!support || support.available(index, 'bomb')),
+              strafe: policy.airStrafe && (!support || support.available(index, 'strafe')),
+              drop: dropEnabled && (!support || support.available(index, 'drop')),
               replacementAvailable: !!pool && pool.pool >= perSquad && !pool.airHeld,
               respawnPending: pool?.due != null
             }
@@ -5751,7 +5837,8 @@
             return null;
           const side = rt.i.side[force],
             fired = missions.filter(m => m.side === side);
-          if (fired.length >= salvos || fired.some(m => rt.t <= m.end)) return null;
+          if (fired.some(m => rt.t <= m.end)) return null;
+          if (support ? !support.pay(side, 'mortar') : fired.length >= salvos) return null;
           const at = rt.t,
             due = i => +(at + delay + interval * i).toFixed(6);
           const m = {
@@ -6278,6 +6365,7 @@
         updateObjectives(dt);
         if (rt.flags.objectiveSight) seeObjectives();
         if (reinforce) reinforceStep(dt);
+        if (support) support.income();
         if (time >= nextHistory) {
           sampleHistory();
           nextHistory += 30;
