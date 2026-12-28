@@ -141,6 +141,7 @@ const row = (b, i = 0) => b.stats.supportPoints[i];
   assert.equal(row(b).points, 80);
   b.terrain.free = free;
   b.armor.step(61);
+  assert.equal(row(b).points, 50);
   b.trucks.step(60);
   assert.ok(tank.replaced && truck.replaced);
   b.armor.step(62);
@@ -158,9 +159,35 @@ const row = (b, i = 0) => b.stats.supportPoints[i];
   assert.equal(row(b).points, 5);
 }
 {
-  const opts = labOptions('?supportPoints=1&airDemo=1&airBombing=1&airStrafe=1&airDrop=1');
+  // Both clients opt in at the playable boundary. The headless fixture defaults stay pinned.
+  const defaults = labOptions();
+  assert.equal(defaults.supportPoints, true);
+  assert.deepEqual(defaults, labOptions('?supportPoints=1'));
+  for (const off of ['0', 'false', 'OFF'])
+    assert.equal(labOptions('?supportPoints=' + off).supportPoints, false);
+  const start = vm.runInNewContext(bundle({ ...defaults, ...flags, destruction: true }));
+  const peek = params => JSON.parse(start(JSON.stringify(params))('{"peek":true,"packet":2}'));
+  const ordinary = peek({});
+  assert.deepEqual(ordinary.supportPoints, peek({ supportPoints: true }).supportPoints);
+  assert.deepEqual(
+    ordinary.supportPoints.map(r => [r.points, r.men]),
+    [
+      [80, 8],
+      [80, 8]
+    ]
+  );
+  assert.equal(peek({ supportPoints: false }).supportPoints, undefined);
+  const drop = peek({ airDemo: true, airGeneral: false, airBombing: false, airStrafe: false });
+  for (const side of drop.supportPoints) {
+    assert.equal(side.points, 55);
+    assert.equal(side.men, 4);
+    assert.deepEqual(side.purchases, { drop: 1 });
+    assert.deepEqual(side.cooldown, { drop: 180 });
+  }
+}
+{
+  const opts = labOptions('?airDemo=1&airBombing=1&airStrafe=1&airDrop=1');
   assert.equal(opts.supportPoints, true);
-  assert.ok(!labOptions('?supportPoints=0').supportPoints);
   const start = vm.runInNewContext(bundle({ ...opts, ...flags, destruction: true }));
   const game = start('{}'),
     tick = input => JSON.parse(game(JSON.stringify({ packet: 2, ...input })));
@@ -183,5 +210,5 @@ const row = (b, i = 0) => b.stats.supportPoints[i];
   assert.equal(JSON.parse(control('{"peek":true}')).supportPoints, undefined);
 }
 console.log(
-  'Meeting 4 passed: rollback, two pools, income and cap, retries, cooldown edges, vehicles, six-flight Defold packet and player privacy.'
+  'Meeting 4 passed: playable defaults, isolated DROP, rollback, two pools, income and cap, retries, cooldown edges, vehicles, six-flight Defold packet and player privacy.'
 );

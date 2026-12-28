@@ -1017,7 +1017,7 @@
     const airOff = key => new RegExp('[?&]' + key + '=(0|false|off)(&|$)', 'i').test(location.search);
     const airOn = key => new RegExp('[?&]' + key + '=1(&|$)').test(location.search);
     const scene = /[?&]supportScene=(T[123])(&|$)/.exec(location.search);
-    if (airOn('supportPoints') && !airOff('supportPoints')) made.supportPoints = true;
+    made.supportPoints = !airOff('supportPoints');
     if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);
