@@ -929,6 +929,7 @@ function M.tick(fx)
         for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "j", "y"}) do
             if GLIDE[k] then glide_upload(k, {}, {}) else upload(meshes[k], {}) end
         end
+        if last.boat then upload(meshes.boat, {}) end
         marks, labels, traces, last, glide_was = {}, {}, {}, {}, {}
         traces_mesh()
         crowns, crowns_dirty = {}, false
@@ -997,6 +998,17 @@ function M.tick(fx)
             perf.count("skip")
         end
         perf.add("fx_" .. k, t0)
+    end
+    -- Only The Shingle supplies this layer. Retry a missing sheet even
+    -- when the worker has correctly elided an unchanged list.
+    if meshes.boat and (fx.boat or same.boat) then
+        local cached = same.boat and last.boat
+        if not cached or cached.waiting then
+            local list = cached and cached.list or fx.boat or {}
+            local v, _, waiting = layer(list, U, px, now)
+            upload(meshes.boat, v)
+            last.boat = {list = list, waiting = waiting}
+        end
     end
     for _, t in ipairs(fx.tr or {}) do
         flying[#flying + 1] = {x0 = t[1], z0 = t[2], x1 = t[3], z1 = t[4], u0 = t[5], u1 = t[6], T = t[7],

@@ -420,6 +420,7 @@ const FX_MESHES = [
   ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
   ['fxn', 'fxbreeze', 0.041], // the footprints, among them (fx.lua traces, faded by fx/breeze.vp)
   ['fxg', 'fxtile', 0.042], // what the 'u' layer draws after the footprints
+  ['fxboat', 'fxtile', 0.043], // campaign hulls and wakes, below the over tiles and actors
   ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades
   ['fxb', 'fxbreeze', 0.061], // the crowns swaying in the wind (fx.lua, swayed by fx/breeze.vp)
   ['fxf', 'fxtile', 0.062], // what the 'e' layer draws after the crowns (objectives, effects, grenades)

@@ -65,6 +65,19 @@ module.exports = function installLanding({ read, replace, after, source }) {
     'if (!m.alive || !m.previous || (decks&&decks.has(m))) continue;'
   );
   after('bodyList: bodyList,', 'landing: decks,');
-  after('    drawPools();', '    if(b.landing)b.landing.draw(g,scale,offView);');
+  // Keep hulls out of the static ground layer, including packed wakes and
+  // ramp shadows. Reuse the mesh when only its translation has changed.
+  after(
+    '    drawPools();',
+    `    if(b.landing){
+      g.lists.boat=[];
+      g.layer='boat';
+      b.landing.draw(g,scale,offView);
+      g.layer='u';
+    }`
+  );
+  after('      u: g.lists.u,', '      boat:g.lists.boat, boatShift:b.landing?.shift,');
+  const keys = "['u', 'e', 's', 'w', 'a', 'x', 'j', 'y']";
+  replace('for (const k of ' + keys + ')', 'for (const k of Object.keys(lists))');
   after('out.status = audio.status();', 'if(b.landing && s.on && b.time<=17.7)out.beach=b.time;');
 };

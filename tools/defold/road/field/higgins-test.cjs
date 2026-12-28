@@ -61,15 +61,37 @@ const starting = men.map(m => [m.x, m.z]);
 const player = select(0, 0);
 const frame = () => packet({ peek: true, views: 2, view, sound: { at: b.time, on: true } });
 const hulls = f =>
-  f.fx.u.filter(rec => rec[0] === 3 && rec[1] === 'higgins').reduce((n, a) => n + (a.length - 2) / 96, 0);
+  (f.fx.boat || [])
+    .filter(rec => rec[0] === 3 && rec[1] === 'higgins')
+    .reduce((n, a) => n + (a.length - 2) / 96, 0);
 const initial = frame();
 assert.equal(hulls(initial), 6);
 assert.equal(initial.road.landing, 'riding');
 assert.equal(b.time, 0);
 assert.equal(menu().jobs.length, 1);
+assert.deepEqual(initial.fx.boatShift, [60, 60]);
+assert(!initial.fx.u.some(rec => rec[1] === 'higgins'));
+let end = 60,
+  samples = 0;
 const hp = player.hp;
 for (let i = 1; i <= 148; i++) {
-  const f = step(i <= 4 ? { mx: -1 } : { mz: 1 });
+  const f = step(i <= 4 ? { mx: -1 } : { mz: 1 }, {
+    view: { ...view, keepSame: true, keepTraces: true },
+    views: 6
+  });
+  const [from, to] = f.fx.boatShift;
+  close(from, end);
+  assert(to <= from && to >= 0);
+  end = to;
+  if (i === 1) assert.equal(hulls(f), 6);
+  if (i === 2) assert(f.fx.sm.boat && !f.fx.boat);
+  // Soldier 2 stays still on deck while the player moves. Its rendered
+  // position relative to the hull must be constant through all seven views.
+  for (const [k, v] of f.views.entries()) {
+    const z = v.m.find(row => row[0] === 2)[3];
+    close(z - (from + ((to - from) * k) / 6), starting[1][1] - 60);
+    samples++;
+  }
   const delta = men[1].z - starting[1][1];
   for (let j = 1; j < 48; j++) {
     const m = men[j];
@@ -84,6 +106,8 @@ for (let i = 1; i <= 148; i++) {
   assert.equal(f.road.landing, i < 140 ? 'riding' : 'lowering');
   assert(men.every(m => b.landing.has(m)));
 }
+close(end, 0);
+console.log('M1 · hull and passenger synchronized through', samples, 'view samples');
 close(men[1].z, starting[1][1] - 60);
 close(player.z, starting[0][1] - 60.9);
 const waitZ = player.z;

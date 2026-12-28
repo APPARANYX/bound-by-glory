@@ -532,6 +532,7 @@ function init(self)
     for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "i", "z", "j", "k", "y", "l", "q"}) do
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
+    meshes.boat = msg.url("fxboat#mesh")
     fxl.init(meshes, tex, sun_tex)
     ground.art = fxl.art_arrived
     water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
@@ -1204,6 +1205,18 @@ local function draw(self, alpha)
     end
     s.anchor = anchor
     local t0 = perf.now()
+    -- The hull, ramp and wake share one parent-space offset, independent
+    -- of camera turn, zoom and the controlled soldier's own steps.
+    local shift = s.frame.fx and s.frame.fx.boatShift
+    if shift then
+        local p = self.boat_position or go.get_position("/fxboat")
+        local y = (shift[1] + (shift[2] - shift[1]) * alpha) * s.ppm
+        if y ~= p.y then
+            p.y = y
+            go.set_position(p, "/fxboat")
+        end
+        self.boat_position = p
+    end
     actors.draw(s.frame.views, alpha)
     perf.add("men", t0)
     nests.draw(armor.on and not range.on and armor.nests(alpha) or nil)

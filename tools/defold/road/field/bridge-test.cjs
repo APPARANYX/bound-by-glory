@@ -109,6 +109,18 @@ local function menu(q)
     command=q
     field.update(g,submit,arrived,advance,reset,clear_input,mouse_lock,tick)
 end
+local boatY = 0
+go.get_position=function(id)
+    assert(id=="/fxboat")
+    return vmath.vector3(0,boatY,.043)
+end
+local place=go.set_position
+go.set_position=function(p,id)
+    if id=="/fxboat" then
+        assert(p.x==0 and p.z==.043)
+        boatY=p.y
+    else place(p,id) end
+end
 local function frame(job)
     local cam={250,250,.7,.7}
     return {player=1,time=1,road=job,views={{c=cam},{c=cam}},pv={ahead=40}}
@@ -158,6 +170,21 @@ for n=1,6 do
     menu()
     assert(not g.field and not s.paused)
 
+    -- Body and hull move the same distance on every presentation frame,
+    -- including a late frame, camera turn and the last tick of the coast.
+    if n==1 then
+        for _,pair in ipairs({{60,59.55},{59.55,59.1},{.016,0},{0,0}}) do
+            s.frame.fx={boatShift=pair}
+            s.frame.views={{c={250,320+pair[1],.7,.7}},{c={250,320+pair[2],.7,.7}}}
+            for _,alpha in ipairs({0,.125,.37,.5,.9,1,1}) do
+                draw(g,alpha)
+                local _,z=camera(alpha)
+                assert(math.abs(z-boatY/s.ppm-320)<.000001,"deck drift relative to camera")
+            end
+        end
+        assert(boatY==0)
+        s.frame=frame(job)
+    end
     -- The camera rotates with the player. Invert the tile quad at the HUD's
     -- point to check that it still marks the worksite in world metres.
     for _,ahead in ipairs({40,20}) do

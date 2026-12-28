@@ -24,7 +24,11 @@ function omahaLanding(raw) {
   const map = { ...raw, objects: raw.objects.filter(o => o.skin !== 'craft' || o.z >= raw.size * 0.7) };
   const riders = new Map(),
     leaving = new Map();
-  let now = 0;
+  // All six craft share one straight approach. Keep both endpoints for
+  // the renderer, even on the first tick or when a hull enters the view.
+  let now = 0,
+    previous = distance,
+    offset = distance;
   let open = false,
     ramp = 0,
     wake = 1;
@@ -65,7 +69,9 @@ function omahaLanding(raw) {
     ramp = Math.max(0, Math.min(1, (t - approach) / lower));
     open = t >= approach + lower;
     const run = remaining > coast ? remaining - coast / 2 : (remaining * remaining) / (2 * coast);
-    for (const v of boats) v.z = v.stop + (distance * run) / (approach - coast / 2);
+    previous = offset;
+    offset = (distance * run) / (approach - coast / 2);
+    for (const v of boats) v.z = v.stop + offset;
     for (const { m, boat, x, d } of riders.values()) {
       m.x = boat.x + x;
       m.z = boat.z - d;
@@ -147,7 +153,9 @@ function omahaLanding(raw) {
     for (const boat of boats) {
       if (offView(boat.x, boat.z, 10)) continue;
       g.save();
-      g.translate(boat.x * L, -boat.z * L);
+      // Cull in world space, record in berth space. Defold moves the
+      // whole layer with the same interpolation as the passenger poses.
+      g.translate(boat.x * L, -boat.stop * L);
       g.scale(L, L);
       if (wake > 0) {
         g.fillStyle = 'rgba(218,239,232,0.32)';
@@ -176,6 +184,9 @@ function omahaLanding(raw) {
     advance,
     walk,
     clearRamp,
+    get shift() {
+      return [previous, offset];
+    },
     get phase() {
       return open ? 'open' : now >= approach ? 'lowering' : 'riding';
     },
