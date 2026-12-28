@@ -57,7 +57,66 @@
   }
   let loaded = [],
     ended = [];
+  // The field clock selects each tenth of a second. No independent clock,
+  // music track or second context. Pausing the battle stops new buffers.
+  let beachAt = 0,
+    lastBeach = -1,
+    beachSeed = 71,
+    surf = 0;
+  const sea = new Set();
+  function quietBeach() {
+    for (const source of sea) source.stop();
+    sea.clear();
+    beachAt = 0;
+    lastBeach = -1;
+    beachSeed = 71;
+    surf = 0;
+  }
+  function beach(t) {
+    if (t < lastBeach) quietBeach();
+    if (t === lastBeach || t <= 0 || ac.state !== 'running') return;
+    lastBeach = t;
+    const rate = 24000;
+    const buf = ac.createBuffer(2, rate / 10, rate);
+    const left = buf.getChannelData(0),
+      right = buf.getChannelData(1);
+    const noise = () => (beachSeed = (beachSeed * 16807) % 2147483647) / 1073741824 - 1;
+    for (let i = 0; i < left.length; i++) {
+      const at = t - 0.1 + i / rate,
+        w = 2 * Math.PI * at;
+      const coast = Math.min(1, Math.max(0, (at - 3.9) / 1.4));
+      const motor = 2 * Math.PI * (37 * at - 12 * coast * (at - 3.9 - 0.7 * coast));
+      const engine =
+        (Math.sin(motor) + 0.36 * Math.sin(2 * motor) + 0.23 * Math.sin(5 * motor)) * (0.082 - 0.062 * coast);
+      const fade = Math.max(0, Math.min(1, at * 8, (9 - at) * 0.65));
+      const hiss = noise();
+      surf += 0.06 * (hiss - surf);
+      const wave = surf * (0.14 + 0.05 * Math.sin(w * 0.62)) + 0.009 * hiss;
+      const delay = at - 6.2;
+      const link = at >= 5.3 && delay < 0 ? (at - 5.3) % 0.054 : -1;
+      const chain = link < 0 ? 0 : 0.1 * Math.exp(-link * 100) * (Math.sin(link * 8510) + 0.55 * hiss);
+      const impact =
+        delay < 0
+          ? 0
+          : 0.18 * Math.exp(-delay * 9) * (Math.sin(437 * delay) + 0.62 * Math.sin(1093 * delay)) +
+            0.12 * Math.exp(-delay * 3) * hiss;
+      left[i] = fade * (engine + wave + chain + impact);
+      right[i] = fade * (0.94 * engine + 0.78 * wave + 0.7 * chain + impact + 0.012 * noise());
+    }
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    src.connect(out);
+    src.onended = () => {
+      sea.delete(src);
+      src.disconnect();
+    };
+    sea.add(src);
+    const when = Math.max(ac.currentTime, beachAt);
+    src.start(when);
+    beachAt = when + 0.1;
+  }
   window.__braidSound = {
+    beach,
     load(name, url) {
       fetch(url)
         .then(r => {
@@ -151,6 +210,7 @@
     },
     // A new battle: silence.
     stop() {
+      quietBeach();
       const all = [...playing.values()];
       playing.clear();
       ended = [];

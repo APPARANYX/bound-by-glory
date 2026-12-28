@@ -89,5 +89,6 @@ module.exports = function roadFactory(source) {
     after('function breakableKind(f) {', 'if(f.works||f.concrete)return 0;');
     replace('w = d = 2.2 * f.r;', 'w = d = 2.2 * (f.canopy || f.r);');
   }
+  require('./higgins.cjs')({ read, replace, after, source });
   return require('./work-action.cjs')(source);
 };

@@ -165,9 +165,10 @@ async function paint(i, sites) {
     URLSearchParams,
     async fetch(url) {
       const name = path.basename(url.pathname);
-      const file = name.startsWith('shore-')
-        ? path.join(__dirname, 'units', name)
-        : path.join(__dirname, '../../../../braid/sprites/terrain', name);
+      const file =
+        name.startsWith('shore-') || name === 'higgins.webp'
+          ? path.join(__dirname, 'units', name)
+          : path.join(__dirname, '../../../../braid/sprites/terrain', name);
       loaded.add(name);
       return { ok: true, blob: () => fs.readFileSync(file) };
     },
@@ -184,7 +185,9 @@ async function paint(i, sites) {
     'Path2D',
     'console'
   ])(host, OffscreenCanvas, DOMMatrix, Path2D, { ...console, warn: s => failures.push(s) });
-  const tick = make(JSON.stringify({ ...options(i), __paint: true, __base: 'https://local.invalid/' }));
+  const tick = make(
+    JSON.stringify({ ...options(i), higgins: i === 1, __paint: true, __base: 'https://local.invalid/' })
+  );
   async function request(q) {
     for (let n = 0; n < 200; n++) {
       const out = JSON.parse(tick.paint(JSON.stringify(q)));
@@ -218,17 +221,24 @@ async function paint(i, sites) {
     assert(loaded.has('shore-' + i + '.webp'));
     await request(tile({ x: 230, z: 410 }, 'ground'));
   }
+  if (i === 1) {
+    await request({ art: { name: 'higgins', size: 512 } });
+    assert(loaded.has('higgins.webp'));
+  }
   const room = objects.filter(o => o.type === 'house').findIndex(o => o.skin === 'pillbox');
   if (room >= 0) await request({ roof: room, L: 32 });
   if (i <= 2) {
     const tested = new Set(['tide']);
-    for (const o of objects)
+    for (const o of objects) {
+      // Shore craft now travel on the dynamic layer. Test a remaining offshore stamp here.
+      if (i === 1 && o.skin === 'craft' && o.z < 350) continue;
       if (o.skin && !tested.has(o.skin)) {
         tested.add(o.skin);
         const center = o.type === 'wall' ? { x: (o.x + o.x2) / 2, z: (o.z + o.z2) / 2 } : o;
         const q = tile(center, o.skin === 'pillbox' ? 'ground' : 'over');
         await request(q);
       }
+    }
   }
   for (const site of sites) {
     const updates = work(i, site);

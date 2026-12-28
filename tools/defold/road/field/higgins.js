@@ -1,0 +1,158 @@
+// One straight approach per authored shore craft. Distances on deck are
+// measured from the hull centre, positive towards the bow (world -Z).
+function omahaLanding(raw) {
+  const tide = raw.objects.filter(o => o.skin === 'tide');
+  const berths = raw.objects.filter(o => o.skin === 'craft' && o.z < raw.size * 0.7);
+  const markers = raw.objects.filter(o => o.type === 'us');
+  if (berths.length !== markers.length) throw Error('Review Omaha landing berths');
+  const shore = x => {
+    const p = tide.find(p => p.x <= x && x <= p.x2);
+    if (!p) throw Error('Missing tide line');
+    return p.z + ((p.z2 - p.z) * (x - p.x)) / (p.x2 - p.x);
+  };
+  const boats = markers.map(marker => {
+    const nearest = berths.reduce((a, b) => (Math.abs(b.x - marker.x) < Math.abs(a.x - marker.x) ? b : a));
+    berths.splice(berths.indexOf(nearest), 1);
+    const x = (nearest.x + nearest.x2) / 2;
+    const end = Math.min(raw.size * 0.636, shore(x - 1.3), shore(x), shore(x + 1.3)) - 2;
+    return { x, stop: end + 7.2, z: end + 7.2 + 21, people: [] };
+  });
+  const map = { ...raw, objects: raw.objects.filter(o => o.skin !== 'craft' || o.z >= raw.size * 0.7) };
+  const riders = new Map();
+  let open = false,
+    ramp = 0,
+    wake = 1;
+  function place(spawn) {
+    spawn.positions[0].forEach((p, i) => {
+      const boat = boats[i];
+      p.x = boat.x;
+      p.z = boat.z;
+      p.heading = Math.PI;
+      p.members.forEach((m, j) => {
+        m.x = p.x + (j % 2 ? 0.81 : -0.81);
+        m.z = p.z - 3.65 + Math.floor(j / 2) * 1.68;
+      });
+    });
+    spawn.centres[0] = boats.reduce((s, v) => s + v.x, 0) / boats.length;
+    spawn.usZ = spawn.hqUsZ = boats.reduce((s, v) => s + v.z, 0) / boats.length;
+  }
+  function board(men, terrain) {
+    for (const m of men) {
+      const boat = boats.find(v => Math.abs(v.x - m.x) < 1.25);
+      if (!boat || Math.abs(m.z - boat.z) > 4) throw Error('Passenger outside deployment');
+      const seat = { m, boat, x: m.x - boat.x, d: boat.z - m.z };
+      riders.set(m, seat);
+      boat.people.push(seat);
+    }
+    for (const boat of boats)
+      for (const dx of [-1, 0, 1]) {
+        if (!terrain.free(boat.x + dx, boat.stop - 7.2, 0.65)) throw Error('Obstructed ramp ' + boat.x);
+      }
+  }
+  function advance(t) {
+    if (open) return;
+    const remaining = Math.max(0, 5.3 - t);
+    // Cruise, then coast to rest over the final 1.4 seconds.
+    wake = Math.min(1, remaining / 1.4);
+    ramp = Math.max(0, Math.min(1, (t - 5.3) / 0.9));
+    open = t >= 6.2;
+    for (const v of boats)
+      v.z = v.stop + (21 * (remaining > 1.4 ? remaining - 0.7 : (remaining * remaining) / 2.8)) / 4.6;
+    for (const { m, boat, x, d } of riders.values()) {
+      m.x = boat.x + x;
+      m.z = boat.z - d;
+    }
+  }
+  function walk(m, it, dt, player, speed) {
+    const seat = riders.get(m);
+    const { boat } = seat;
+    const oldX = seat.x,
+      oldD = seat.d;
+    const dx = player ? it.x - m.previous.x : 0,
+      dd = player ? m.previous.z - it.z : 1;
+    const len = Math.hypot(dx, dd);
+    const step = it.move && len > 0 ? speed * dt : 0;
+    // Body clearance in the two files leaves an aisle down the middle.
+    // A waiting player can occupy either lane, so let AI sidestep around him.
+    function clear(x, d) {
+      return !boat.people.some(
+        o =>
+          o !== seat &&
+          riders.has(o.m) &&
+          o.m.alive &&
+          !o.m.downed &&
+          (x - o.x) ** 2 + (d - o.d) ** 2 < 0.56 ** 2
+      );
+    }
+    const clamp = (v, r) => Math.max(-r, Math.min(r, v));
+    const limit = oldD > 4.55 ? 1 : 1.17;
+    if (step) {
+      const x = clamp(oldX + (step * dx) / len, limit);
+      if (clear(x, oldD)) seat.x = x;
+      const d = Math.max(-2.85, Math.min(open ? 7.2 : 4.55, oldD + (step * dd) / len));
+      if (d <= 4.55 || Math.abs(seat.x) <= 1) {
+        if (clear(seat.x, d)) seat.d = d;
+        else if (!player) {
+          for (const sign of [oldX > 0 ? -1 : 1, oldX > 0 ? 1 : -1]) {
+            const side = clamp(oldX + step * sign, 1);
+            if (Math.abs(side - oldX) > 0.01 && clear(side, oldD)) {
+              seat.x = side;
+              break;
+            }
+          }
+        }
+      } else {
+        // Slide against the narrowing bow instead of sticking at a rail.
+        const side = clamp(seat.x, 1);
+        if (clear(side, oldD)) seat.x = side;
+      }
+    }
+    m.x = boat.x + seat.x;
+    m.z = boat.z - seat.d;
+    m.vx = (seat.x - oldX) / dt;
+    m.vz = (oldD - seat.d) / dt;
+    m.moving = Math.abs(m.vx) + Math.abs(m.vz) > 1e-6;
+    if (seat.d >= 7.2) riders.delete(m);
+    return Math.hypot(seat.x - oldX, seat.d - oldD);
+  }
+  const sheet = { width: 726, height: 2167, __art: { name: 'higgins', key: 'higgins' } };
+  function draw(g, L, offView) {
+    const lift = Math.sin((ramp * Math.PI) / 2);
+    for (const boat of boats) {
+      if (offView(boat.x, boat.z, 10)) continue;
+      g.save();
+      g.translate(boat.x * L, -boat.z * L);
+      g.scale(L, L);
+      if (wake > 0) {
+        g.fillStyle = 'rgba(218,239,232,0.32)';
+        for (const side of [-1, 1]) {
+          g.beginPath();
+          g.moveTo(side * 1.49, 4.85);
+          g.lineTo(side * (1.92 + wake * 1.55), -6.4);
+          g.lineTo(side * 1.53, -4.5);
+          g.closePath();
+          g.fill();
+        }
+      }
+      g.drawImage(sheet, 0, 0, 726, 1803, -1.8, -5.58, 3.6, 10.76);
+      g.drawImage(sheet, 96, 1803, 534, 364, -1.33, 5.12, 2.66, 0.18 + 1.9 * lift);
+      if (lift < 1) {
+        g.fillStyle = 'rgba(12,21,24,0.56)';
+        g.fillRect(-1.23, 5.12 - 0.8 * (1 - lift), 2.46, 0.8 * (1 - lift));
+      }
+      g.restore();
+    }
+  }
+  return {
+    map,
+    place,
+    board,
+    advance,
+    walk,
+    draw,
+    has: m => riders.has(m),
+    get open() {
+      return open;
+    }
+  };
+}

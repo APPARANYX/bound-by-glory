@@ -401,6 +401,10 @@ function install(write, tmp, world, q, packed) {
   );
   write('data/battle.js', source);
   write('data/road-battle.js', require('./road/field/build.cjs')(source));
+  write(
+    'bundle/web/sprites/terrain/higgins.webp',
+    fs.readFileSync(path.join(__dirname, 'road/field/units/higgins.webp'))
+  );
   for (const chapter of [1, 2]) {
     const name = 'shore-' + chapter + '.webp';
     write(

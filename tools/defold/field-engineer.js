@@ -124,6 +124,23 @@ function roadFrame(info) {
   if (screen !== 'play') return;
   if (!roadHud) makeRoadHud();
   const [pointer, title, detail, bar] = roadHud.children;
+  if (info.landing) {
+    roadPointer = null;
+    roadHud.hidden = false;
+    roadPoint.hidden = true;
+    roadHud.classList.remove('ready', 'working');
+    pointer.style.transform = 'none';
+    pointer.textContent = '≈';
+    title.textContent = 'Omaha Beach · Higgins boat';
+    detail.textContent =
+      info.landing === 'open'
+        ? 'Walk down the ramp to land'
+        : info.landing === 'lowering'
+          ? 'Ramp lowering…'
+          : 'Move freely on deck';
+    bar.style.width = '0%';
+    return;
+  }
   const done = info.done === info.total,
     fuse = info.fuse > 0;
   const available = !!(info.ready || info.working);
@@ -156,6 +173,7 @@ function roadMark(x, y, bearing) {
     !roadHud ||
     roadHud.hidden ||
     !roadJob ||
+    roadJob.landing ||
     roadJob.done === roadJob.total ||
     roadJob.ready ||
     roadJob.working ||
