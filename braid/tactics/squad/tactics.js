@@ -431,7 +431,7 @@
       men = livingChildren(rt, c.i),
       by = (p, m) => men.some(j => dist(f.x[j], f.z[j], p.x, p.z) <= m),
       onIt = by(o, r);
-    if (!onIt && !(c.t >= o.salvoEnd && men.filter(j => rt.i.underFire[j]).length * 2 < men.length))
+    if (!onIt && !(c.t > o.salvoEnd && men.filter(j => rt.i.underFire[j]).length * 2 < men.length))
       return null;
     const key = B => rt.i.side[c.i] + ':' + B.id,
       since = B => c.t - (rt.housesChecked && rt.housesChecked[key(B)]),
@@ -551,8 +551,8 @@
     return false;
   }
   function issueSquadTask(c, roleCode, extra) {
-    // approachBarrage: nobody walks into the salvo that is coming down ahead of him.
-    const salvo = c.order && c.t < c.order.salvoEnd;
+    // The world resolves the last round in execute(), after this tick's think.
+    const salvo = c.order && c.t <= c.order.salvoEnd;
     if ((roleCode === TASK.advance || roleCode === TASK.bound) && (salvo || smokeWait(c))) {
       roleCode = TASK.support;
       extra = null;
@@ -1406,7 +1406,7 @@
       when: function (c) {
         if (!c.order || c.strength < 0.25 || !c.rt.adapter.buildingNear) return false;
         if (c.order.observe) return false; // observing (G2): it does not clear
-        if (c.t < c.order.salvoEnd) return false; // approachBarrage: nor before the last round is down
+        if (c.t <= c.order.salvoEnd) return false; // approachBarrage: nor during the last round's tick
         c._place = toClear(c);
         if (c._place) return true;
         var B = c.rt.adapter.buildingNear(c.order.x, c.order.z, 20);

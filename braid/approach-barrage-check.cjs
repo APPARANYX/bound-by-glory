@@ -148,9 +148,11 @@ for (const alone of [0, 1]) {
     rt.send = (from, to, kind, d) => void (kind === 'directive' && sent.push(d));
     return { rt, j, sent, look: () => Tactics.context(rt, j), table };
   }
-  // While it falls nobody moves up: both of the ways forward turn into covering fire.
+  // While it falls nobody moves up: both of the ways forward turn into covering fire. The world
+  // resolves the last round in the end tick's execute(), after think(), so that whole tick waits.
   for (const [t, moves] of [
     [15, false],
+    [18.5, false],
     [19, true]
   ]) {
     const s = squad(150, { salvoEnd: 18.5 }, t);
@@ -165,6 +167,7 @@ for (const alone of [0, 1]) {
   for (const [z, order, t, hot, was, goes] of [
     [175, { salvoEnd: 18.5 }, 19, 0, 'bound', true],
     [175, { salvoEnd: 18.5 }, 15, 0, 'bound', false],
+    [175, { salvoEnd: 18.5 }, 18.5, 0, 'bound', false],
     [175, {}, 19, 0, 'bound', false],
     [165, { salvoEnd: 18.5 }, 19, 0, 'bound', false],
     [165, { salvoEnd: 18.5 }, 19, 0, 'clear', true],
@@ -172,6 +175,7 @@ for (const alone of [0, 1]) {
     [175, { salvoEnd: 18.5 }, 19, 3, 'bound', true],
     // Nor does a squad that is on the objective already go on looking for the enemy while it falls.
     [232, { salvoEnd: 18.5 }, 15, 0, 'clear', false],
+    [232, { salvoEnd: 18.5 }, 18.5, 0, 'clear', false],
     [232, { salvoEnd: 18.5 }, 19, 4, 'clear', true]
   ]) {
     const s = squad(z, order, t);
