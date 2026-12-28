@@ -126,7 +126,7 @@ const OPTIONS = [
   'dustLag',
   'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)
   'foleyFalloff', // #1108: =linear restores the first foley falloff
-  'general', // =g4b: both sides led by the experimental general (#1238); the usual one unless asked for
+  'general', // =g4b (default) or =off: both sides led by the new general (#1238) unless rolled back
   'keptMs',
   'man',
   'mobile',
