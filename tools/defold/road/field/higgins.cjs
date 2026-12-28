@@ -10,10 +10,16 @@ module.exports = function installLanding({ read, replace, after, source }) {
     `const landing=options.road===1&&options.higgins===true?omahaLanding(roadChapter):null;
     Object.assign(options,globalThis.MissionEngine.battleOptions({...roadChapter,campaign:true,...(landing?landing.map:{})}));
     if(landing){
+      // The tide line is an impassable boundary made of short wall
+      // segments. Its internal joins are not corners to queue up at.
+      if(options.landingCorners!==false) for(const f of options.missionMap.features)
+        if(f.works==='tide') f.noCorner=true;
       landing.place(options.missionMap.spawn);
       options.missionMap.landing=landing;
     }`
   );
+  const nest = "if (f.kind === 'nest') return; // a gun's sandbags";
+  replace(nest, 'if (f.noCorner) return;\n        ' + nest);
   after(
     'const chapter = opts.missionMap && opts.missionMap.campaign;',
     'const decks=opts.missionMap && opts.missionMap.landing; if(decks) decks.board(bodyList(0),terrain);'
@@ -65,6 +71,21 @@ module.exports = function installLanding({ read, replace, after, source }) {
     'if (!m.alive || !m.previous || (decks&&decks.has(m))) continue;'
   );
   after('bodyList: bodyList,', 'landing: decks,');
+  // Apply the same low-stance aperture to both fog paths, using the
+  // interpolated hull centre even while the viewer walks along the deck.
+  after('if (m && withFog) {', 'const well = b.landing && b.landing.fog(m,alpha);');
+  replace('if (mid && mid.f &&', 'if (!well && mid && mid.f &&');
+  replace(
+    'const light = fogLight(m, c[0], c[1]),',
+    'const light = fogLight(m, c[0], c[1]); if(well) light.d=well; const'
+  );
+  // The next tick starts at the previous tick's endpoint. Its camera
+  // coordinates alone cannot distinguish the deck from the open ramp.
+  replace('m.stance, withFog, b.terrain.damage ?', 'm.stance, withFog, well, b.terrain.damage ?');
+  after(
+    'f = keepFog && key === fogKey ? 1 : fogShade(m, c[0], c[1], withFog);',
+    'if(well && f!==1) f.d=well;'
+  );
   // Keep hulls out of the static ground layer, including packed wakes and
   // ramp shadows. Reuse the mesh when only its translation has changed.
   after(
@@ -76,7 +97,10 @@ module.exports = function installLanding({ read, replace, after, source }) {
       g.layer='u';
     }`
   );
-  after('      u: g.lists.u,', '      boat:g.lists.boat, boatShift:b.landing?.shift,');
+  after(
+    '      u: g.lists.u,',
+    '      boat:g.lists.boat, boatShift:b.landing?.shift, boatWash:b.landing?.wash,'
+  );
   const keys = "['u', 'e', 's', 'w', 'a', 'x', 'j', 'y']";
   replace('for (const k of ' + keys + ')', 'for (const k of Object.keys(lists))');
   after('out.status = audio.status();', 'if(b.landing && s.on && b.time<=17.7)out.beach=b.time;');

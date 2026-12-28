@@ -30,8 +30,7 @@ function omahaLanding(raw) {
     previous = distance,
     offset = distance;
   let open = false,
-    ramp = 0,
-    wake = 1;
+    ramp = 0;
   function place(spawn) {
     spawn.positions[0].forEach((p, i) => {
       const boat = boats[i];
@@ -65,7 +64,6 @@ function omahaLanding(raw) {
     if (open) return;
     const remaining = Math.max(0, approach - t);
     // Cruise, then coast to rest over the final 1.4 seconds.
-    wake = Math.min(1, remaining / coast);
     ramp = Math.max(0, Math.min(1, (t - approach) / lower));
     open = t >= approach + lower;
     const run = remaining > coast ? remaining - coast / 2 : (remaining * remaining) / (2 * coast);
@@ -147,27 +145,29 @@ function omahaLanding(raw) {
     }
     return exit;
   }
+  // Reuse the trench mask, in metres, for just the passenger well. The
+  // exposed ramp lies outside the gunwales. Never register a terrain trench.
+  function fog(m, alpha) {
+    const seat = riders.get(m);
+    if (!seat || seat.d > 5.12 || (m.stance !== 'crouch' && m.stance !== 'prone')) return null;
+    const { x, stop } = seat.boat;
+    const z = stop + previous + (offset - previous) * alpha;
+    return [2, x, z - 3.7, 1.55, x, z + 1.9];
+  }
   const sheet = { width: 726, height: 2167, __art: { name: 'higgins', key: 'higgins' } };
   function draw(g, L, offView) {
     const lift = Math.sin((ramp * Math.PI) / 2);
-    for (const boat of boats) {
-      if (offView(boat.x, boat.z, 10)) continue;
+    const wash = now < approach + 2.5;
+    for (const [index, boat] of boats.entries()) {
+      if (offView(boat.x, boat.z, wash ? 21 : 10)) continue;
+      // One retained quad behind each hull. The painter supplies the sea
+      // foam already used by the Normandy coast. Phase follows berth ID.
+      if (wash) g.lists.boat.push([9, 'normandy-tide', boat.x, boat.stop, index]);
       g.save();
       // Cull in world space, record in berth space. Defold moves the
       // whole layer with the same interpolation as the passenger poses.
       g.translate(boat.x * L, -boat.stop * L);
       g.scale(L, L);
-      if (wake > 0) {
-        g.fillStyle = 'rgba(218,239,232,0.32)';
-        for (const side of [-1, 1]) {
-          g.beginPath();
-          g.moveTo(side * 1.49, 4.85);
-          g.lineTo(side * (1.92 + wake * 1.55), -6.4);
-          g.lineTo(side * 1.53, -4.5);
-          g.closePath();
-          g.fill();
-        }
-      }
       g.drawImage(sheet, 0, 0, 726, 1803, -1.8, -5.58, 3.6, 10.76);
       g.drawImage(sheet, 96, 1803, 534, 364, -1.33, 5.12, 2.66, 0.18 + 1.9 * lift);
       if (lift < 1) {
@@ -184,6 +184,10 @@ function omahaLanding(raw) {
     advance,
     walk,
     clearRamp,
+    fog,
+    get wash() {
+      return now < approach + 2.5 ? [approach, coast] : undefined;
+    },
     get shift() {
       return [previous, offset];
     },

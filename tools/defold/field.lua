@@ -88,6 +88,8 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
         if m.landing then
             m.landing = nil
             m.hull = not require("fx").prepare_art("higgins", true)
+            -- Warm the wash too, but only the hull can hold deployment.
+            require("fx").prepare_art("normandy-tide", true)
         end
         submit(self, {field = {side = self.fieldSide}})
         m.phase = "reply"

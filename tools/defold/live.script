@@ -307,7 +307,10 @@ local function reset(self, options)
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
     if options.road then opts.armor, opts.trucks = nil, nil end
-    if options.road == 1 then opts.higgins = s.flag("higgins", true) end
+    if options.road == 1 then
+        opts.higgins = s.flag("higgins", true)
+        opts.landingCorners = s.flag("landingCorners", true)
+    end
     opts.aiSpread = s.flag("aiSpread", true)
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
@@ -1216,6 +1219,12 @@ local function draw(self, alpha)
             go.set_position(p, "/fxboat")
         end
         self.boat_position = p
+        -- Same interpolation as the mesh. No independent wall clock on pause.
+        local wash = s.frame.fx.boatWash
+        if wash then
+            local t = math.max(0, s.frame.time - (1 - alpha) * TICK)
+            go.set("fxboat#mesh", "u_wake", vmath.vector4(t, y / s.ppm, t - wash[1], wash[2]))
+        end
     end
     actors.draw(s.frame.views, alpha)
     perf.add("men", t0)

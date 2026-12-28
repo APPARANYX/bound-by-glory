@@ -20,9 +20,16 @@ const source = require('./build.cjs')(stock);
 const factory = vm.compileFunction(
   'return ' + source.replace('tick.paint = paint;', 'tick.world=b;tick.paint = paint;')
 )();
-function start(higgins = true, road = 1) {
+function start(higgins = true, road = 1, landingCorners = true) {
   const tick = factory(
-    JSON.stringify({ road, higgins, scenario: 'mission', worldMesh: false, destruction: true })
+    JSON.stringify({
+      road,
+      higgins,
+      landingCorners,
+      scenario: 'mission',
+      worldMesh: false,
+      destruction: true
+    })
   );
   const b = tick.world;
   const packet = o => JSON.parse(tick(JSON.stringify(o)));
@@ -66,6 +73,16 @@ const hulls = f =>
     .reduce((n, a) => n + (a.length - 2) / 96, 0);
 const initial = frame();
 assert.equal(hulls(initial), 6);
+const wakes = f => (f.fx.boat || []).filter(r => r[0] === 9);
+assert.deepEqual(initial.fx.boatWash, [14, 1.4]);
+assert.deepEqual(
+  wakes(initial).map(r => [r[1], r[4]]),
+  Array.from({ length: 6 }, (_, i) => ['normandy-tide', i])
+);
+const coast = b.terrain.features.filter(f => f.works === 'tide');
+assert(coast.length && coast.every(f => f.noCorner && !b.terrain.free(f.x, f.z, 0.1)));
+const legacy = start(true, 1, false);
+assert.equal(legacy.b.terrain.dangerPoints().length - b.terrain.dangerPoints().length, 2 * coast.length);
 assert.equal(initial.road.landing, 'riding');
 assert.equal(b.time, 0);
 assert.equal(menu().jobs.length, 1);
@@ -110,6 +127,7 @@ close(end, 0);
 console.log('M1 · hull and passenger synchronized through', samples, 'view samples');
 close(men[1].z, starting[1][1] - 60);
 close(player.z, starting[0][1] - 60.9);
+assert.equal(wakes(frame()).length, 6);
 const waitZ = player.z;
 const foot = men.map((m, i) => starting[i][1] - 60 + 3.65 - 1.68 * Math.floor((i % 8) / 2) - 7.2);
 function assertClear(group, controlled, ends) {
@@ -123,6 +141,8 @@ for (let i = 0; i < 50; i++) {
   close(player.z, waitZ);
 }
 assertClear(men, player, foot);
+assert.equal(wakes(frame()).length, 0);
+assert.equal(frame().fx.boatWash, undefined);
 assert.deepEqual(
   men.filter(m => b.landing.has(m)).map(m => m.id),
   [player.id]
@@ -144,6 +164,67 @@ assert.equal(menu().jobs.length, 1);
 console.log(
   'M1 · 48 native passengers · 60 m approach · 47 AI ashore while player waits · same player walked out'
 );
+// Preserve the normal controller after clearance. Previously the corner
+// queue sent men back to the water as late as 48 s, whether or not the
+// player exited. Count a return anywhere within 1 m of ramp depth.
+for (const walk of [false, true]) {
+  const run = start(),
+    controlled = run.select(0, 0),
+    group = run.b.bodyList(0);
+  const returned = new Set();
+  for (let i = 1; i <= 500; i++) {
+    run.step(walk && i >= 149 && i < 240 ? { mz: 1 } : {});
+    if (i < 200) continue;
+    group.forEach((m, j) => {
+      if (m !== controlled && m.alive && foot[j] - m.z <= 1) returned.add(m.id);
+    });
+  }
+  assert.equal(run.b.landing.has(controlled), !walk);
+  assert.deepEqual([...returned], []);
+  console.log('M1 ·', walk ? 'player walked' : 'player waited', '· no AI returns from 20 to 50 s');
+}
+// Exercise both real worker fog paths and their cache, including movement
+// relative to the hull and the transition from the well to the open ramp.
+for (const fogGpu of [true, false]) {
+  const run = start(),
+    m = run.select(0, 0);
+  const fogStep = pl => run.step(pl, { fog: 40, fogGpu, fogEach: true, fogReuse: true, view });
+  let cached;
+  const assertFog = (f, low) => {
+    for (const [k, v] of f.views.entries()) {
+      if (v.f !== 1) cached = v.f;
+      const mask = cached.d;
+      if (!low) {
+        assert.equal(mask, null);
+        continue;
+      }
+      assert.equal(mask[0], 2);
+      const [a, z] = f.fx.boatShift,
+        center = foot[0] + 7.2 + a + ((z - a) * k) / 2;
+      close(mask[1], starting[0][0] + 0.81);
+      close(mask[2], center - 3.7);
+      close(mask[3], 1.55);
+      close(mask[4], mask[1]);
+      close(mask[5], center + 1.9);
+    }
+  };
+  assertFog(fogStep({}), false);
+  assertFog(fogStep({ crouch: true }), true);
+  assertFog(fogStep({ prone: true }), true);
+  assertFog(fogStep({ prone: true }), false);
+  while (run.b.time < 14.8) run.step();
+  assertFog(fogStep({ crouch: true }), true);
+  let exposed = false;
+  for (let i = 0; i < 60 && run.b.landing.has(m); i++) {
+    const f = fogStep({ mz: 1 });
+    const inside = m.z >= foot[0] + 7.2 - 5.12;
+    if (!inside && run.b.landing.has(m)) exposed = true;
+    assertFog(f, inside);
+  }
+  assert(exposed && !run.b.landing.has(m));
+  assertFog(fogStep({}), false);
+  console.log('M1 ·', fogGpu ? 'GPU' : 'CPU', 'fog follows deck crouch/prone and clears on standing or ramp');
+}
 const next = start(),
   a = next.select(2, 7);
 const before = a.x;

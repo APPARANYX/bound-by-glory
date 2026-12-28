@@ -630,6 +630,20 @@ local function layer(list, U, px, now, into)
             for i = 2, #rec, 8 do
                 push(v, rec[i] * U - 512, rec[i + 1] * U - 512, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7])
             end
+        elseif kind == 9 then
+            -- Higgins wash. UV packs berth and metres relative to the hull;
+            -- rgba locates climate.js tile 11 (bottom left, inset by 4 px).
+            local slot = art_slot(rec[2])
+            if not slot then waiting = true
+            else
+                local size = slot.w / ART / 1254
+                local u, t = slot.x / ART + 5 * size, slot.y / ART + 5 * size
+                for _, k in ipairs(QUAD) do
+                    local dx, dz = CORNER[k][1] * 6.5, 7 + CORNER[k][2] * 13
+                    push(v, (rec[3] + dx) * U - 512, (rec[4] + dz) * U - 512,
+                        12 + dx + 16 * rec[5], dz, u, t, size * 617, size * 617)
+                end
+            end
         elseif kind == 8 then
             -- Atlas stamp: u0, v0, u1, v1, opacity, then four (x, z) corners in centimetres.
             for _, k in ipairs(QUAD) do

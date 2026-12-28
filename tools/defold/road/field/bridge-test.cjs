@@ -16,7 +16,7 @@ socket = {gettime=function() return 2 end}
 window = {get_size=function() return 390,844 end}
 msg = {url=id, post=noop}
 go = {set=noop, set_position=noop, set_scale=noop, set_rotation=noop, set_parent=noop, delete=noop}
-vmath = {vector3=function(x,y,z) return setmetatable({x=x,y=y,z=z},{__sub=id,__mul=id}) end,
+vmath = {vector4=function(...) return {...} end, vector3=function(x,y,z) return setmetatable({x=x,y=y,z=z},{__sub=id,__mul=id}) end,
     quat=empty, quat_rotation_z=id, rotate=function(_,v) return v end}
 graphics, factory, sprite = {}, {create=empty}, {play_flipbook=noop}
 resource = {create_texture=id, create_atlas=id, release=noop}
@@ -44,7 +44,7 @@ end)()
 -- live.script derives its paint options from the worker options.
 buffer={VALUE_TYPE_FLOAT32=1}
 local art = (function()
-${source('fx.lua')}
+${source('fx.lua').replace(/return M\s*$/, 'M.testLayer=layer; return M')}
 end)()
 package.loaded.fx.prepare_art = art.prepare_art
 package.loaded.ground.art = art.art_arrived
@@ -82,6 +82,7 @@ html5 = {run=function(code)
     if tile then
         local q=json.decode(json.decode(tile))
         if q.art then
+            if q.art.name=="normandy-tide" then return json.encode({url="data:,AAAA",rev=0}) end
             assert(q.art.name=="higgins" and q.art.key=="higgins")
             hullRequests=hullRequests+1
             if not hullReady then return json.encode({need={}}) end
@@ -109,7 +110,13 @@ local function menu(q)
     command=q
     field.update(g,submit,arrived,advance,reset,clear_input,mouse_lock,tick)
 end
-local boatY = 0
+local boatY, wash = 0, nil
+go.set=function(id,key,value)
+    if key=="u_wake" then
+        assert(id=="fxboat#mesh")
+        wash=value
+    end
+end
 go.get_position=function(id)
     assert(id=="/fxboat")
     return vmath.vector3(0,boatY,.043)
@@ -152,13 +159,21 @@ for n=1,6 do
             assert(g.field.phase=="launch" and s.paused and request.field and s.frame.time==0)
             menu()
         end
-        assert(uploads==0)
+        assert(uploads==1 and art.prepare_art("normandy-tide"))
         hullReady=true
         for i=1,8 do
             menu()
             if g.field.phase=="first" then break end
         end
-        assert(uploads==1 and art.prepare_art("higgins",true))
+        assert(uploads==2 and art.prepare_art("higgins",true))
+        local verts,_,waiting=art.testLayer({{9,"normandy-tide",98,320,5}},2,2,1)
+        assert(not waiting and #verts==48)
+        for i=1,#verts,8 do
+            local x,z=(verts[i]+512)/2-98,(verts[i+1]+512)/2-320
+            assert(math.abs(x)==6.5 and (z==-6 or z==20))
+            assert(verts[i+2]==92+x and verts[i+3]==z)
+            assert(verts[i+4]>0 and verts[i+5]>0 and verts[i+6]==verts[i+7])
+        end
     end
     assert(g.field.phase=="first" and not request.pl.engineer)
     local job={label="Clear wire",x=253,z=255}
@@ -174,10 +189,12 @@ for n=1,6 do
     -- including a late frame, camera turn and the last tick of the coast.
     if n==1 then
         for _,pair in ipairs({{60,59.55},{59.55,59.1},{.016,0},{0,0}}) do
-            s.frame.fx={boatShift=pair}
+            s.frame.fx={boatShift=pair,boatWash={14,1.4}}
             s.frame.views={{c={250,320+pair[1],.7,.7}},{c={250,320+pair[2],.7,.7}}}
             for _,alpha in ipairs({0,.125,.37,.5,.9,1,1}) do
                 draw(g,alpha)
+                assert(math.abs(wash[1]-(s.frame.time-(1-alpha)*.1))<.000001)
+                assert(math.abs(wash[2]-boatY/s.ppm)<.000001 and wash[3]==wash[1]-14 and wash[4]==1.4)
                 local _,z=camera(alpha)
                 assert(math.abs(z-boatY/s.ppm-320)<.000001,"deck drift relative to camera")
             end
@@ -228,7 +245,7 @@ for n=1,6 do
     menu()
     assert(report=='{"ended":true,"winner":0,"time":12}')
 end
-assert(uploads==1)
+assert(uploads==2)
 menu({action="new",scenario="meeting",seed=7,side=1})
 assert(script=="/data/battle.js" and not opts.road and not painter.road and not g.road)
 assert(opts.armor==2 and opts.trucks==3 and opts.squads==5 and g.fieldSide==1)

@@ -62,6 +62,7 @@ const DEFAULT_ON = [
   'higgins', // The Shingle only. ?higgins=0 restores the original sand deployment.
   'hitFeel',
   'labelsUnder',
+  'landingCorners',
   'medicEdge',
   'medicSteps',
   'nests',
