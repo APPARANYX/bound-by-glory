@@ -179,7 +179,7 @@
           (typeof location !== 'undefined' && new URLSearchParams(location.search).get('foleyFalloff'))) ===
         'linear';
 
-    // A PR preview normally shares the site's audio. Only its A2 clips may
+    // A PR preview normally shares the site's audio. Only its air clips may
     // come from the separately verified Defold build on the same site.
     function airPreviewBase() {
       if (opts.base || typeof location === 'undefined' || !location.pathname) return null;
@@ -192,7 +192,7 @@
     }
     var airBase = airPreviewBase();
     function hasAir(battle) {
-      return !!(battle && battle.stats && Object.prototype.hasOwnProperty.call(battle.stats, 'airSupport'));
+      return !!battle && (battle.airBombing === true || battle.airDrop === true);
     }
     function loadManifest(battle) {
       if (manifest || manifestErr) return Promise.resolve(manifest);
@@ -203,8 +203,8 @@
         })
         .then(function (m) {
           manifest = m;
-          // Put these five files ahead of general foley in the native fetch queue.
-          if (hasAir(battle)) preloadAir();
+          // Put the enabled mission clips ahead of general foley in the native fetch queue.
+          if (hasAir(battle)) preloadAir(battle);
           preload();
           return m;
         })
@@ -225,7 +225,10 @@
         b = buffers[url];
       if (b) return b;
       var airClip =
-        airBase && /^aircraft\/(?:bomber-pass-0[12]|bomb-drop-01|bomb-explosion-0[12])\.mp3$/.test(path);
+        airBase &&
+        /^aircraft\/(?:bomber-pass-0[12]|bomb-drop-01|bomb-explosion-0[12]|transport-pass-0[12]|canopy-open-01|canopy-cloth-01|touchdown-01)\.mp3$/.test(
+          path
+        );
       var p = fetch(airClip ? airBase + path : url)
         .then(function (r) {
           if (!r.ok) throw new Error(r.status);
@@ -425,20 +428,43 @@
       });
       airSources.clear();
     }
-    // A2 is opt-in. Both hosts use the same site manifest and existing clip cache.
-    function preloadAir() {
-      ['bomberPass', 'bombDrop', 'bombExplosion'].forEach(function (key) {
-        list('aircraft', key).forEach(load);
-      });
+    // The hosted catalog can predate drops. The pinned build supplies these
+    // five names even when the site still has only bombers and fighters.
+    var dropClips = {
+      transportPass: ['aircraft/transport-pass-01.mp3', 'aircraft/transport-pass-02.mp3'],
+      canopyOpen: ['aircraft/canopy-open-01.mp3'],
+      canopyCloth: ['aircraft/canopy-cloth-01.mp3'],
+      touchdown: ['aircraft/touchdown-01.mp3']
+    };
+    function aircraftClips(key) {
+      var files = list('aircraft', key);
+      return files.length ? files : dropClips[key] || [];
     }
+    function preloadAir(battle) {
+      function loadKey(key) {
+        aircraftClips(key).forEach(load);
+      }
+      if (battle.airBombing) ['bomberPass', 'bombDrop', 'bombExplosion'].forEach(loadKey);
+      if (battle.airDrop) Object.keys(dropClips).forEach(loadKey);
+    }
+    var airGain = {
+      bombExplosion: 0.9,
+      bombDrop: 0.24,
+      bomberPass: 0.5,
+      transportPass: 0.46,
+      canopyOpen: 0.26,
+      canopyCloth: 0.15,
+      touchdown: 0.26
+    };
     function airCue(e, L, n) {
-      // Match the carrier's presentation offset in the finned-bomb art. Ground impacts never move.
+      // Only the bomber art has an upstream offset. Other cues already carry their source position.
       var blast = e.air === 'bombExplosion',
-        src = blast ? e : { x: e.x + (e.side === 0 ? -16 : 16), z: e.z },
+        offset = e.air === 'bomberPass' || e.air === 'bombDrop',
+        src = offset ? { x: e.x + (e.side === 0 ? -16 : 16), z: e.z } : e,
         d = distTo(L, src.x, src.z),
         reach = blast ? 800 : (manifest.runtime && manifest.runtime.aircraftMaxDistance) || 420,
-        gain = blast ? 0.9 : e.air === 'bombDrop' ? 0.24 : 0.5,
-        clips = list('aircraft', e.air),
+        gain = airGain[e.air],
+        clips = aircraftClips(e.air),
         path = clips[e.side] || clips[0];
       // Unavailable or cold clip: use a ready sibling, then the original explosion, never both.
       function ready(p) {
@@ -721,7 +747,7 @@
         airEnabled = hasAir(battle);
         if (airEnabled) {
           airEpoch = battle.rt.epoch;
-          preloadAir();
+          preloadAir(battle);
         }
         skipAir = false;
         seen.battle = battle;

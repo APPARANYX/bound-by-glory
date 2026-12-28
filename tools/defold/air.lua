@@ -8,7 +8,10 @@ local STREAMS = {
     {name = hash("rgba"), type = buffer.VALUE_TYPE_FLOAT32, count = 4}
 }
 local corners = {{-1,-1}, {1,-1}, {1,1}, {-1,-1}, {1,1}, {-1,1}}
-local caps = {shadow=2, flight=8, blast=6}
+-- At most one transport of 16 per side. Canopies and lines share their atlas.
+local caps = {shadow=2, flight=8, blast=6, chuteShadow=32, soldier=32, straps=32, canopy=32}
+local atlases = {shadow="aircraft", flight="aircraft", blast="bomb", chuteShadow="parachutes",
+    soldier="jumpers", straps="parachutes", canopy="parachutes"}
 local function texture(name)
     local raw = assert(sys.load_resource("/data/air-" .. name .. ".png"))
     local art = image.load_buffer(raw, {premultiply_alpha=true, flip_vertically=true})
@@ -16,21 +19,20 @@ local function texture(name)
         type=graphics.TEXTURE_TYPE_2D, width=art.width, height=art.height,
         format=graphics.TEXTURE_FORMAT_RGBA}, art.buffer), art.width, art.height
 end
-function M.init(enabled)
-    for _, layer in ipairs({"shadow", "flight", "blast"}) do
+function M.init(bombing, drops)
+    local loaded = {}
+    for layer, name in pairs(atlases) do
         local url = msg.url("fxair" .. layer .. "#mesh")
         msg.post(url, "disable")
-        if enabled then meshes[layer] = {url=url, buf=buffer.create(caps[layer]*6, STREAMS), active=false} end
-    end
-    if not enabled then return end
-    local plane, pw, ph = texture("aircraft")
-    local bomb, bw, bh = texture("bomb")
-    for layer, m in pairs(meshes) do
-        local is_blast = layer == "blast"
-        local tex = is_blast and bomb or plane
-        m.w, m.h = is_blast and bw or pw, is_blast and bh or ph
-        go.set(m.url, "texture0", tex)
-        go.set(m.url, "texture1", tex)
+        if (name == "aircraft" and (bombing or drops)) or (name == "bomb" and bombing)
+            or (drops and (name == "jumpers" or name == "parachutes")) then
+            if not loaded[name] then loaded[name] = {texture(name)} end
+            local art = loaded[name]
+            meshes[layer] = {url=url, buf=buffer.create(caps[layer]*6, STREAMS), active=false,
+                w=art[2], h=art[3]}
+            go.set(url, "texture0", art[1])
+            go.set(url, "texture1", art[1])
+        end
     end
 end
 function M.reset()
@@ -51,7 +53,7 @@ function M.take(packet)
             local pos = buffer.get_stream(m.buf, "position")
             local uv = buffer.get_stream(m.buf, "texcoord0")
             local color = buffer.get_stream(m.buf, "rgba")
-            local rgb = (layer == "shadow") and 0 or 1
+            local rgb = (layer == "shadow" or layer == "chuteShadow") and 0 or 1
             for i = 1, caps[layer]*6 do
                 local row = rows[math.floor((i-1)/6)+1]
                 if row and i <= n*6 then

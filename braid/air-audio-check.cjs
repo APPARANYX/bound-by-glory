@@ -1,4 +1,4 @@
-// A2 audio: node braid/air-audio-check.cjs. No actual recordings, network or browser required.
+// Aircraft audio: node braid/air-audio-check.cjs. No actual recordings, network or browser required.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -119,9 +119,10 @@ async function run(missing) {
   update(next);
   assert.equal(host.drain().play.length, 0);
 }
-// With a full catalog, waiting behind all the general samples can lose the
-// one-shot pass before t=2. Only the five A2 paths get this priority.
-async function coldStart(search, enabled, preview) {
+// Stream the full catalog in batches, as a cold preview does. The selected mission
+// must get priority before the first pass. Repeated render updates cannot replay cues.
+async function coldStart(options, schedule, { invalidBuild = false, oldCatalog = false } = {}) {
+  const search = invalidBuild ? '?airAudioBuild=../no' : '?airAudioBuild=air-qa';
   const host = vm.runInNewContext(read('../tools/defold/sound.js') + ';createSoundHost()');
   const page = {
     window: host.window,
@@ -131,50 +132,82 @@ async function coldStart(search, enabled, preview) {
   };
   vm.runInNewContext(read('audio.js'), page);
   const catalog = JSON.parse(read('../Assets/audio/manifest.json'));
-  const audio = page.BraidAudio.create(),
-    b = make(enabled);
-  host.input(0, catalog);
-  await audio.setEnabled(true, b);
-  audio.update(b, ears, 1);
-  const need = Array.from(host.drain().need);
-  const air = need.filter(u => u.includes('/aircraft/'));
-  if (!enabled) {
-    assert.equal(air.length, 0);
-    return;
+  // The hosted manifest may still predate the transport clips. Verify pinned
+  // preview names against the current project catalog in either case.
+  const files = { ...catalog.categories.aircraft };
+  if (oldCatalog) {
+    for (const key of ['transportPass', 'canopyOpen', 'canopyCloth', 'touchdown'])
+      delete catalog.categories.aircraft[key];
   }
-  const prefix = preview ? '/game/defold/air-qa/air-audio/' : '/game/Assets/audio/';
-  assert.deepEqual(
-    air,
-    ['bomberPass', 'bombDrop', 'bombExplosion'].flatMap(k =>
-      catalog.categories.aircraft[k].map(f => prefix + f)
-    )
+  const audio = page.BraidAudio.create();
+  const b = createBattle({ seed: 4, squads: 1, perSquad: 4, airSupport: true, airDemo: true, ...options });
+  host.input(0, catalog);
+  assert.ok(await audio.setEnabled(true, b));
+  audio.update(b, ears, 1);
+  const prefix = invalidBuild ? '/game/Assets/audio/' : '/game/defold/air-qa/air-audio/';
+  const expected = Object.keys(schedule).flatMap(key => files[key].map(f => prefix + f));
+  const need = Array.from(host.drain().need);
+  assert.deepEqual(need.slice(0, expected.length).sort(), expected.sort());
+  assert.ok(
+    need.slice(expected.length).every(p => p.startsWith('/game/Assets/audio/') && !p.includes('/aircraft/'))
   );
-  assert.deepEqual(need.slice(0, 5), air);
-  assert.ok(need.slice(5).every(p => p.startsWith('/game/Assets/audio/')));
-  const plays = [];
-  while (b.time < 2.1) {
+  const worker = { self: {}, battle: null };
+  vm.createContext(worker);
+  vm.runInContext(read('sim-worker.js'), worker);
+  worker.battle = b;
+  const mirrored = [],
+    plays = [];
+  let ended = [];
+  for (let i = 0; i < (options.airDrop ? 392 : 125); i++) {
     b.step();
     host.input(
       b.time,
       null,
-      need.splice(0, 8).map(path => [path, true])
+      need.splice(0, 8).map(path => [path, true]),
+      ended
     );
     await settle();
     audio.update(b, ears, 1);
-    plays.push(...host.drain().play.filter(p => p[1].includes('/aircraft/')));
+    audio.update(b, ears, 1);
+    const out = host.drain();
+    ended = out.play.map(p => p[0]);
+    assert.ok(out.need.every(p => !p.includes('/aircraft/')));
+    for (const p of out.play) if (p[1].includes('/aircraft/')) plays.push([b.time, p[1]]);
+    mirrored.push(...(worker.snapshot().airSounds || []));
+  }
+  const events = b.sounds.filter(e => e.air);
+  assert.deepEqual(
+    mirrored.map(e => e.seq),
+    events.map(e => e.seq)
+  );
+  const times = Object.entries(schedule).flatMap(([key, ticks]) => ticks.map(t => [key, t]));
+  for (const side of [0, 1]) {
+    assert.deepEqual(
+      events.filter(e => e.side === side).map(e => [e.air, e.t]),
+      times
+    );
   }
   assert.deepEqual(
-    plays.map(p => p[1]),
-    air.slice(0, 2)
+    plays,
+    events.map(e => [e.t, prefix + (files[e.air][e.side] || files[e.air][0])])
   );
 }
-coldStart('?airAudioBuild=air-qa', true, true)
-  .then(() => coldStart('?airAudioBuild=../no', true, false))
-  .then(() => coldStart('?airAudioBuild=air-qa', false, false))
-  .then(() => run(false))
-  .then(() => run(true))
-  .then(() =>
-    console.log(
-      'A2 audio: gated loads, worker mirror, two passes, six releases, six impacts, fallback, mute/skip/reset passed.'
-    )
+async function check() {
+  const bombs = { bomberPass: [2], bombDrop: [5, 5.6, 6.2], bombExplosion: [7, 7.6, 8.2] };
+  await coldStart({ airBombing: true }, bombs);
+  await coldStart({ airBombing: true }, bombs, { invalidBuild: true });
+  await coldStart({ airBombing: false }, {});
+  const drop = { scenario: 'meeting', airDrop: true, respawn: true };
+  const descent = { transportPass: [2], canopyOpen: [5.2], canopyCloth: [6.8], touchdown: [38.7] };
+  await coldStart(drop, descent);
+  await coldStart(drop, descent, { oldCatalog: true });
+  await coldStart({ ...drop, respawn: false }, {});
+  await coldStart({ ...drop, airSupport: false }, {});
+  await coldStart({ ...drop, airDrop: false }, {});
+  await run(false);
+  await run(true);
+  console.log(
+    'Aircraft audio: bombs, drops, isolated loads, timed playback, worker mirror, fallback, mute/skip/reset passed.'
   );
+}
+check();

@@ -364,7 +364,7 @@ async function convert({
       runtime.install(write, tmp, world, quickjs, packed);
       write('data/fx.png', await runtime.fxAtlas());
       // Export optional textures separately; the native client uploads only on opt-in.
-      for (const name of ['aircraft', 'bomb']) {
+      for (const name of ['aircraft', 'bomb', 'jumpers', 'parachutes']) {
         const art = await loadImage(fs.readFileSync(path.join(root, 'sprites/air', name + '.webp')));
         const atlas = createCanvas(art.width, art.height);
         atlas.getContext('2d').drawImage(art, 0, 0);

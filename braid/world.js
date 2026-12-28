@@ -1508,7 +1508,7 @@
       }
       /* The men of one squad, sergeant first, in two files behind (sx, sz): the start
        line's, and (respawn) a fresh squad's. statKey picks their dealt stats. */
-      function spawnMen(side, sqId, sx, sz, north, statKey) {
+      function spawnMen(side, sqId, sx, sz, north, statKey, landing) {
         var dealt = VARIETY ? manStats(side, statKey) : null;
         for (var m = 0; m < perSquad; m++) {
           // The last man of a full squad is its medic.
@@ -1524,8 +1524,8 @@
                     : ROLE.rifleman;
           var row = Math.floor(m / 2),
             sideOffset = m % 2 ? 1 : -1;
-          var x = sx + sideOffset * 4.5;
-          var z = sz - row * 4.5 * (north ? -1 : 1);
+          var x = landing ? landing[m][0] : sx + sideOffset * 4.5;
+          var z = landing ? landing[m][1] : sz - row * 4.5 * (north ? -1 : 1);
           var id = sqId + '-m' + m;
           var build = buildFor(role, dealt ? dealt[m] : null);
           var arm = WEAPONS ? Weapons.issue(side, role) : null;
@@ -4656,7 +4656,7 @@
       }
       function canPay(side) {
         var S = reinforce.sides[side];
-        return S.pool >= perSquad && rt.n + perSquad + 1 <= rt.cap;
+        return S.pool >= perSquad && rt.n + airSlots + perSquad + 1 <= rt.cap;
       }
       function destroyPost(p, why) {
         p.state = 'destroyed';
@@ -4771,37 +4771,156 @@
         }
         return best;
       }
-      function freeNear(x, z) {
-        if (free(x, z, WALL_MARGIN)) return [x, z];
-        for (var r = 1; r <= 12; r += 1)
+      function freeNear(x, z, legal, radius = 12) {
+        if (legal ? legal(x, z) : free(x, z, WALL_MARGIN)) return [x, z];
+        for (var r = 1; r <= radius; r += 1)
           for (var a = 0; a < 16; a++) {
             var qx = clamp(x + Math.sin((a / 16) * Math.PI * 2) * r, 2, size - 2),
               qz = clamp(z + Math.cos((a / 16) * Math.PI * 2) * r, 2, size - 2);
-            if (free(qx, qz, WALL_MARGIN)) return [qx, qz];
+            if (legal ? legal(qx, qz) : free(qx, qz, WALL_MARGIN)) return [qx, qz];
           }
-        return [x, z];
+        return legal ? null : [x, z];
       }
-      function arrive(side) {
+      // Air passengers hold real manpower and room in the same runtime as a ground arrival.
+      // Only a complete set of vacant sites can cross the boundary into ordinary infantry.
+      let airSlots = 0;
+      // Walkable cover includes house floors, trenches, foxholes and craters.
+      // For a landing we want open ground under the man and around his feet.
+      function evenGround(x, z) {
+        if (terrain.featureAt(x, z) || terrain.buildingAt(x, z)) return false;
+        const water = terrain.watercourse;
+        if (!water) return true;
+        const surface = water.surface(x, z);
+        return surface === 'land' || surface === 'sand';
+      }
+      function openLanding(x, z) {
+        const clearance = 1.6;
+        if (!free(x, z, clearance) || !evenGround(x, z) || isClaimed(x, z)) return false;
+        const near = v => dist(v.x, v.z, x, z) < SPACE;
+        if ((armor && armor.tanks.some(near)) || (trucks && trucks.trucks.some(near))) return false;
+        let canWalkOut = false;
+        for (let i = 0; i < 8; i++) {
+          const dx = Math.cos((i * Math.PI) / 4),
+            dz = Math.sin((i * Math.PI) / 4);
+          if (!evenGround(x + dx * clearance, z + dz * clearance)) return false;
+          if (canWalkOut) continue;
+          const px = x + dx * 3,
+            pz = z + dz * 3;
+          canWalkOut =
+            free(px, pz, WALL_MARGIN) &&
+            evenGround(px, pz) &&
+            !terrain.segmentBlocked(x, z, px, pz, WALL_MARGIN);
+        }
+        return canWalkOut;
+      }
+      function reserveDrop(side) {
+        if (perSquad < 1 || perSquad > 16) return null;
+        initReinforcements();
+        const S = reinforce.sides[side];
+        if (S.airHeld || !canPay(side)) return null;
+        S.pool -= perSquad;
+        S.airHeld = perSquad;
+        airSlots += perSquad + 1;
+        let held = true;
+        function release() {
+          if (!held) return;
+          held = false;
+          airSlots -= perSquad + 1;
+          S.pool += S.airHeld;
+          delete S.airHeld;
+        }
+        function sites(x, z, dir) {
+          const points = [],
+            cols = Math.min(4, perSquad),
+            rows = Math.ceil(perSquad / cols);
+          const legal = (px, pz) =>
+            openLanding(px, pz) && points.every(([a, b]) => (px - a) ** 2 + (pz - b) ** 2 >= CLAIM_R2);
+          for (let i = 0; i < perSquad; i++) {
+            const px = clamp(x + dir * ((i % cols) - (cols - 1) / 2) * 6, 2, size - 2);
+            const pz = clamp(z + (Math.floor(i / cols) - (rows - 1) / 2) * 7, 2, size - 2);
+            const site = freeNear(px, pz, legal);
+            if (!site) return null;
+            points.push(site);
+          }
+          return points;
+        }
+        // Preserve every other man's place. Limit corrections to what can be
+        // reached before the flare. A temporary obstruction can clear on its own.
+        function steer(points, radius) {
+          const next = points.slice();
+          points.forEach(([x, z], i) => {
+            if (openLanding(x, z)) return;
+            const legal = (px, pz) =>
+              next.every(([a, b], j) => i === j || (px - a) ** 2 + (pz - b) ** 2 >= CLAIM_R2) &&
+              openLanding(px, pz);
+            const site = freeNear(x, z, legal, radius);
+            if (site) next[i] = site;
+          });
+          return next;
+        }
+        // Move the first slot only. Slide an angled input along a blocked
+        // edge rather than skipping over it, or pushing another man aside.
+        function guide(points, dx, dz) {
+          const [x, z] = points[0];
+          const safe = (px, pz) =>
+            points.every(([a, b], i) => !i || (px - a) ** 2 + (pz - b) ** 2 >= CLAIM_R2) &&
+            openLanding(px, pz);
+          if (safe(x + dx, z + dz)) return [x + dx, z + dz];
+          if (dx && dz) {
+            if (safe(x + dx, z)) return [x + dx, z];
+            if (safe(x, z + dz)) return [x, z + dz];
+          }
+          return null;
+        }
+        function clear(points) {
+          return points.every(([x, z]) => openLanding(x, z));
+        }
+        const player = side === 0 && opts.airDropPlayer === true;
+        let landed = null;
+        function playing() {
+          return landed && rt.player === landed.idx ? landed.id : null;
+        }
+        function land(points, controlled) {
+          if (!held || rt.n + airSlots > rt.cap || !clear(points)) return false;
+          // Consume the escrow in the normal arrival transaction. No second roster or order path.
+          release();
+          const first = arrive(side, points);
+          if (player && controlled && rt.player < 0 && rt.possess(first.idx)) landed = first;
+          return true;
+        }
+        return {
+          sites,
+          steer,
+          clear,
+          land,
+          release,
+          guide,
+          available: () => player && rt.player < 0,
+          playing
+        };
+      }
+      function arrive(side, landing) {
         var S = reinforce.sides[side],
           tag = sideName(side),
           line = startLine[side],
-          post = arrivalPost(side),
-          x = post ? post.x : line.x,
-          z = post ? post.z : line.z,
+          post = landing ? null : arrivalPost(side),
+          x = landing ? landing[0][0] : post ? post.x : line.x,
+          z = landing ? landing[0][1] : post ? post.z : line.z,
           sqId = tag + '-r' + S.next++;
         rt.spawn({ id: sqId, kind: K.SQUAD, side: side, role: 0, parent: tag + '-hq', x: x, z: z });
         var first = order.length;
-        spawnMen(side, sqId, x, z, line.north, 100 + S.next);
+        spawnMen(side, sqId, x, z, line.north, 100 + S.next, landing);
         var fresh = order.slice(first).map(function (id) {
           return bodies[id];
         });
         if (SATCHEL) issueSatchels(fresh);
         if (RIFLE_GRENADES) issueRifleGrenades(fresh);
-        for (var k = first; k < order.length; k++) {
-          var b = bodies[order[k]],
-            at = freeNear(b.x, b.z);
-          if (at[0] !== b.x || at[1] !== b.z) moveBodyTo(b.id, at[0], at[1]);
-        }
+        if (!landing)
+          for (var k = first; k < order.length; k++) {
+            var b = bodies[order[k]],
+              at = freeNear(b.x, b.z);
+            if (at[0] !== b.x || at[1] !== b.z) moveBodyTo(b.id, at[0], at[1]);
+          }
         S.pool -= perSquad;
         S.arrived += perSquad;
         if (post) {
@@ -4814,10 +4933,11 @@
           t: +time.toFixed(1),
           side: tag,
           squad: sqId,
-          at: post ? post.id : 'start line'
+          at: landing ? 'airborne' : post ? post.id : 'start line'
         });
+        return fresh[0];
       }
-      function reinforceStep(dt) {
+      function initReinforcements() {
         var R = reinforce;
         if (!R.sides.length)
           for (var sd = 0; sd < 2; sd++)
@@ -4828,12 +4948,19 @@
               due: null,
               next: 1
             });
+      }
+      function reinforceStep(dt) {
+        var R = reinforce;
+        initReinforcements();
         if (time >= R.nextIncome) {
           R.nextIncome += RF.INCOME_S;
           for (var k = 0; k < objectives.length; k++) {
             var ow = objectives[k].owner,
               si = ow === 'us' ? 0 : ow === 'ge' ? 1 : -1;
-            if (si >= 0) R.sides[si].pool = Math.min(RF.CAP * perSquad, R.sides[si].pool + 1);
+            if (si >= 0) {
+              const ledger = R.sides[si];
+              ledger.pool = Math.min(RF.CAP * perSquad - (ledger.airHeld || 0), ledger.pool + 1);
+            }
           }
         }
         updatePosts(dt);
@@ -5208,14 +5335,18 @@
       // One delayed salvo per side. The world owns the fixed points and the
       // result. Only the scheduled end is acknowledged to the force.
       const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
-      // A2: the world is the only mission and damage owner. Both flags must
-      // explicitly be true; no extra stats, requests or combat draws when off.
+      // Each mission opts in independently. Drops can only spend an existing reinforcement pool.
+      const dropEnabled = opts.airDrop === true && RESPAWN;
       const airSupport =
-        opts.airSupport === true && opts.airBombing === true
+        opts.airSupport === true && (opts.airBombing === true || dropEnabled)
           ? Air.create({
               size,
+              bombing: opts.airBombing === true,
+              reserveDrop: dropEnabled ? reserveDrop : null,
               epoch: () => rt.epoch,
-              clock: () => rt.t,
+              // rt.reset clears the AI clock, but the next world tick resumes at time + dt.
+              // Keep new reservations on that same world timeline across epoch changes.
+              clock: () => time,
               ended: () => ended,
               forceSide: force =>
                 Number.isInteger(force) && force >= 0 && rt.i.kind[force] === K.FORCE ? rt.i.side[force] : -1,
@@ -5237,6 +5368,15 @@
             })
           : null;
       if (airSupport) {
+        // Release an in-flight squad on reset, even if no further tick or snapshot is requested.
+        if (dropEnabled) rt.resetAirSupport = airSupport.sync;
+        if (dropEnabled && opts.airDropPlayer === true) {
+          rt.steerDrop = (x, z, leave) => {
+            // A worker's exit input can cross the exact tick of the handoff.
+            if (leave === true && airSupport.snapshot().landedPlayer) return rt.release();
+            return airSupport.steerDrop(x, z, leave);
+          };
+        }
         rt.adapter.requestAirSupport = airSupport.request;
         rt.adapter.airSupportResult = airSupport.result;
         Object.defineProperty(stats, 'airSupport', {
@@ -5250,7 +5390,8 @@
             airSupport.request(rt.idOf(sideName(side) + '-hq'), {
               id: 'preview-' + side,
               epoch: rt.epoch,
-              kind: 'bomb',
+              kind: opts.airBombing === true ? 'bomb' : 'drop',
+              altitudeFt: opts.airDropAltitudeFt,
               x: size * (side ? 0.68 : 0.32),
               z: size * 0.5
             });
@@ -5749,8 +5890,8 @@
         /* respawn: a side out of men on his feet has lost only when it cannot pay
          for a fresh squad (a side that can, waits for it). */
         if (reinforce && reinforce.sides.length) {
-          if (us === 0 && canPay(0)) us = -1;
-          if (ge === 0 && canPay(1)) ge = -1;
+          if (us === 0 && (reinforce.sides[0].airHeld || canPay(0))) us = -1;
+          if (ge === 0 && (reinforce.sides[1].airHeld || canPay(1))) ge = -1;
         }
         if (us === 0 || ge === 0 || time >= duration) {
           ended = true;
@@ -5934,6 +6075,8 @@
         smokes: smokes,
         marks: marks,
         sounds: sounds,
+        ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),
+        ...(airSupport && dropEnabled ? { airDrop: true } : {}),
         stats: stats,
         charges: CHARGES,
         nests: nests, // the guns in their nests (nests.js), or null
