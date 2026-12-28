@@ -806,7 +806,8 @@ function startBattle(options) {
       frameAt = measured ? Date.now() : 0;
     profileSections = measured;
     const fresh = joined();
-    const air = b.stats.airSupport;
+    // No empty render packets or atlas uploads while both sides still have their sortie.
+    const air = b.airRequested?.() ? b.stats.airSupport : null;
     const drop = rt.steerDrop ? ctl.syncDrop(air) : null;
     const m = viewer(),
       played = rt.player >= 0 ? b.bodies[rt.ext[rt.player]] : null;

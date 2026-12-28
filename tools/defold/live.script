@@ -280,10 +280,25 @@ local function set_tanks(self, view)
     s.toast, s.toast_until = s.mobile and "Tanks: " .. view or range.HELP, socket.gettime() + 8
 end
 
-local function drop_enabled()
-    local respawn = s.option("respawn"):lower()
-    return s.option("airSupport") == "1" and s.option("airDrop") == "1"
-        and respawn ~= "0" and respawn ~= "false" and respawn ~= "off"
+-- The Lab's mission choices, shared by the worker and its art. A positive selection
+-- narrows the available types. A disable alone leaves the other types available.
+local function air_options(opts)
+    local function enabled(value)
+        value = value:lower()
+        return value ~= "0" and value ~= "false" and value ~= "off"
+    end
+    local bomb, drop, strafe = s.option("airBombing"), s.option("airDrop"), s.option("airStrafe")
+    local selected = bomb == "1" or drop == "1" or strafe == "1"
+    opts.airSupport = enabled(s.option("airSupport"))
+    local function allowed(value)
+        return opts.airSupport and (value == "1" or (not selected and enabled(value)))
+    end
+    -- Explicit false values override the defaults in the exported battle.
+    opts.airBombing, opts.airStrafe = allowed(bomb), allowed(strafe)
+    opts.airDrop = allowed(drop) and enabled(s.option("respawn"))
+    opts.airDropPlayer = opts.airDrop and s.option("airDropPlayer") == "1"
+    opts.airDemo = selected and (opts.airBombing or opts.airDrop or opts.airStrafe) and s.option("airDemo") == "1"
+    return opts
 end
 
 -- ?general=g4b: both sides led by the experimental general (specs/004-g4-sustained-offensive), every option of his by its
@@ -317,13 +332,7 @@ local function reset(self, options)
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
     opts.aiSpread = s.flag("aiSpread", true)
-    -- Explicit literal reads keep the perf-guard option registry auditable.
-    if s.option("airSupport") == "1" then opts.airSupport = true end
-    if s.option("airBombing") == "1" then opts.airBombing = true end
-    if s.option("airDropPlayer") == "1" and drop_enabled() then opts.airDropPlayer = true end
-    if drop_enabled() then opts.airDrop = true end
-    if s.option("airStrafe") == "1" then opts.airStrafe = true end
-    if s.option("airDemo") == "1" then opts.airDemo = true end
+    air_options(opts)
     if opts.airDemo and opts.airDrop then
         local height = s.option("airDropAltitudeFt")
         local ft = height and height:match("^%d+$") and tonumber(height)
@@ -564,8 +573,8 @@ function init(self)
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
     fxl.init(meshes, tex, sun_tex)
-    local support = s.option("airSupport") == "1"
-    air.init(support and s.option("airBombing") == "1", drop_enabled(), support and s.option("airStrafe") == "1")
+    local support = air_options({})
+    air.init(support.airBombing, support.airDrop, support.airStrafe)
     ground.art = fxl.art_arrived
     water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
     local stalks = {}

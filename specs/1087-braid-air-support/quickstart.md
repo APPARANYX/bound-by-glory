@@ -1,13 +1,21 @@
 # Validation guide
 
+## Defaults in the experimental build
+
+Defold and the Lab make all three missions available without URL flags. Each side starts with one unused sortie. A mission needs a request. Ordinary battles do not launch the preview, take control of a soldier or enable automatic HQ decisions.
+
+- Use `airSupport=0` to disable every mission. Use `airBombing=0`, `airDrop=0` or `airStrafe=0` to disable individual types. The values `off` and `false` also work. With `respawn=0`, drops are unavailable.
+- A positive selection such as `airStrafe=1` restricts the available missions to the selected types. Add `airDemo=1` for the scripted flight. By itself, `airDemo=1` launches nothing.
+- With no request, verify both budgets remain intact and no aircraft images or audio clips load. The headless world API still takes explicit options.
+
 For direct Defold web previews, add `menus=0` to the demo query so the deployment screen does not pause the simulation or require a ground soldier before the jump. Leave it out when checking normal menu deployment.
 
 ## A2 bombing (isolated preview)
 
 - Offline: `node braid/air-support-check.cjs`, `node braid/air-art-check.cjs`, `node braid/air-flight-check.cjs` and `node braid/air-audio-check.cjs`.
-- Defold (primary) and Lab: append `airSupport=1&airBombing=1&airDemo=1&destruction=1` to the query. The explicit demo requests both sides' one sortie on public map points. There is no general activation or player command yet. Watch aircraft, shadows, falling bombs, all twelve impact stages, ground scars and exit; repeat with either enable switch absent.
+- Defold (primary) and Lab: append `airSupport=1&airBombing=1&airDemo=1&destruction=1` to the query. The explicit demo requests both sides' one sortie on public map points. There is no general activation or player command yet. Watch aircraft, shadows, falling bombs, all twelve impact stages, ground scars and exit; repeat with the master or bombing explicitly disabled.
 - Sound check with Kit. Use the workflow from the source branch, pin its build ref to the tested commit and use a fresh slug. Verify build.json first. On the matching Lab PR preview add airAudioBuild=SLUG for just the five A2 clips. Enable sound before the demo and reset after the clips load. Verify two passes, six releases and six impacts, no doubled grenade blast and no replay on mute or reset. Repeat with bombing off and confirm no aircraft fetch. Hosted Lab defaults to the site library without the build selector.
-- Native asset export adds separate aircraft/bomb PNG resources; they are uploaded only when both enable switches are on. Full native build, visual quality, and paired performance remain Kit/CI gates.
+- Native asset export adds separate aircraft/bomb PNG resources; texture upload waits for a mission request. Full native build, visual quality, and paired performance remain Kit/CI gates.
 
 ## A3 airborne preview
 
@@ -24,10 +32,10 @@ For direct Defold web previews, add `menus=0` to the demo query so the deploymen
 - Run `node braid/air-strafe-check.cjs` for the fighter, combined-kind budget, friendly effects, ground, walls, overhead clearance, tank, termination and reset cases. Keep all earlier checks.
 - For a fighter-only demo select Open Cover, seed 4 and `airSupport=1&airStrafe=1&airDemo=1`. Leave the other kinds absent. The demo picks bombing, then a funded drop option when enabled, then a fighter. Normal play never auto-requests a demo flight.
 - Use the matching build slug as above. Listen for a fighter pass, a dive and three bursts per side. Check mute and reset during a burst. No bomber or transport sounds should load in the fighter-only demo.
-- Check both fighters, three bursts each, moving shadows, terrain strikes and line-of-sight clipping. Record both map and player views through second 16. Test mid-pass restart and either required flag absent. Kit verifies actual engine visuals and performance.
+- Check both fighters, three bursts each, moving shadows, terrain strikes and line-of-sight clipping. Record both map and player views through second 16. Test mid-pass restart, airSupport=0 and airStrafe=0. Kit verifies actual engine visuals and performance.
 
 ## Remaining validation
 1. Run new offline manifest and lifecycle checks when introduced by each slice. Assert flags off, rejected request, both sides, single execution, epoch reset, map boundary, budget, and disabled comparison. Drop tests include blocked placement, abort and one squad.
 2. Export Defold assets using existing pack path; run the export/adapter/payload guards. Compare manifest sizes and screenshot artifacts at pinned head.
 3. Kit: exact-head Defold + Lab preview, both factions, each mission, smoke/terrain/fog/zoom and three parachute layers; check ground activation only at landing and successful reset. Record screenshots/video and raw metrics. Kit alone launches browser checks and sanctioned paired benchmarks.
-4. No merge/default-on unless exact-head CI, Kit gates and Ivan's specific PR approval.
+4. Record exact-head CI and live test results separately. Ivan approved #1240 with default availability in the experimental build. Live testing of automatic HQ decisions remains separate.

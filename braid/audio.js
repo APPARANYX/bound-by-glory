@@ -192,7 +192,7 @@
     }
     var airBase = airPreviewBase();
     function hasAir(battle) {
-      return !!battle && (battle.airBombing === true || battle.airDrop === true || battle.airStrafe === true);
+      return !!battle?.airRequested?.();
     }
     function loadManifest(battle) {
       if (manifest || manifestErr) return Promise.resolve(manifest);
@@ -746,13 +746,18 @@
     /* ---- per frame ---- */
     function update(battle, L, speed) {
       if (!enabled || !ac || !manifest || !battle) return;
-      if (seen.battle !== battle || (airEnabled && airEpoch !== battle.rt.epoch)) {
+      var reset = seen.battle !== battle || (airEnabled && airEpoch !== battle.rt.epoch);
+      if (reset) {
         stopAir();
-        airEnabled = hasAir(battle);
-        if (airEnabled) {
-          airEpoch = battle.rt.epoch;
-          preloadAir(battle);
-        }
+        airEnabled = false;
+      }
+      // The first request can arrive well after the battle starts. Load during the launch delay.
+      if (!airEnabled && hasAir(battle)) {
+        airEnabled = true;
+        airEpoch = battle.rt.epoch;
+        preloadAir(battle);
+      }
+      if (reset) {
         skipAir = false;
         seen.battle = battle;
         seen.seq = battle.sounds && battle.sounds.length ? battle.sounds[battle.sounds.length - 1].seq : 0;

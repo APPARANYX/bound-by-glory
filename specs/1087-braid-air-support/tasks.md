@@ -1,5 +1,5 @@
 # Tasks: BRAID Air Support
-Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the work unless indicated otherwise. Kit passed the isolated A1 art reel only. Ivan approved merging [A3](https://github.com/APPARANYX/bound-by-glory/pull/1249) and [A4](https://github.com/APPARANYX/bound-by-glory/pull/1250) with the earlier [drop](https://github.com/APPARANYX/bound-by-glory/pull/1249#issuecomment-8136506159) and [fighter](https://github.com/APPARANYX/bound-by-glory/pull/1250#issuecomment-8137064136) verdicts recorded as MIXED. T006 and T008 remain open. Live A5 requires both.
+Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the work unless indicated otherwise. Kit passed the isolated A1 art reel only. Ivan approved merging [A3](https://github.com/APPARANYX/bound-by-glory/pull/1249) and [A4](https://github.com/APPARANYX/bound-by-glory/pull/1250) with the earlier [drop](https://github.com/APPARANYX/bound-by-glory/pull/1249#issuecomment-8136506159) and [fighter](https://github.com/APPARANYX/bound-by-glory/pull/1250#issuecomment-8137064136) verdicts recorded as MIXED. T006 and T008 remain open. Live A5 requires both. On 2026-12-28 Ivan approved squashing #1240 with the three mission types available by default in Defold and Lab. Automatic requests remain outside #1240.
 
 ## A1
 - [X] T001 [US1] [US2] Produce six aircraft sprites and detailed blast sequence plus three-layer actual-model parachute animations/manifest. Owner: Astra. FR-001 FR-003 FR-005. Implemented: #1242 (3d41e9f7e2ffc667d5a740ede7633e1e78e47c06).
@@ -17,4 +17,4 @@ Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the w
 - [ ] T009 [US4] Coordinate force seam with #1238; implement optional report-only support request, one ledger, accepted/rejected acknowledgement. FR-010 FR-011 FR-012 FR-013. Depends: T006 T008.
 - [ ] T010 [EV] [US4] Negative controls for hidden truth, stale reports, replan, double spend, flag-off equivalence; Kit natural battle. Depends: T009.
 ## A6
-- [ ] T011 [EV] [US1] [US2] [US3] [US4] Exact-head CI and Kit paired performance, payload/visual review, all acceptance evidence and convergence. Owner: Kit/Astra. Depends: T010. No frozen seeds or default activation.
+- [ ] T011 [EV] [US1] [US2] [US3] [US4] Exact-head CI and Kit paired performance, payload/visual review, all acceptance evidence and convergence. Owner: Kit/Astra. Depends: T010. No frozen seeds or automatic general activation.

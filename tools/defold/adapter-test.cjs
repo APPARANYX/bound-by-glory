@@ -42,8 +42,10 @@ for (const book of roleBooks) {
 const script = bundle(opts, { sheets, atlases });
 const full = vm.runInNewContext(script)('{}');
 const clean = vm.runInNewContext(script)('{}');
-// Optional air data must reach the native adapter in both packet modes,
-// while the unmodified default frame has no extra field.
+// Default availability spends nothing. Only a requested flight has a render packet.
+for (const key of ['airSupport', 'airBombing', 'airDrop', 'airStrafe', 'respawn'])
+  assert.equal(opts[key], true);
+for (const key of ['airDemo', 'airDropPlayer']) assert.ok(!opts[key]);
 {
   const game = vm.runInNewContext(script)(
     JSON.stringify({
@@ -56,11 +58,15 @@ const clean = vm.runInNewContext(script)('{}');
       trucks: 0,
       airSupport: true,
       airBombing: true,
+      airDrop: false,
+      airStrafe: false,
       airDemo: true
     })
   );
-  const off = vm.runInNewContext(script)('{}');
-  assert.ok(!Object.hasOwn(JSON.parse(off(JSON.stringify({ peek: true, packet: 2 }))), 'air'));
+  for (const setup of [{}, { airSupport: false, airDemo: true }]) {
+    const idle = vm.runInNewContext(script)(JSON.stringify(setup));
+    assert.ok(!Object.hasOwn(JSON.parse(idle(JSON.stringify({ peek: true, packet: 2 }))), 'air'));
+  }
   let f = JSON.parse(game(JSON.stringify({ peek: true, packet: 2 })));
   assert.deepEqual(f.air, { shadow: [], flight: [], blast: [] });
   let both = false,
@@ -90,7 +96,9 @@ const clean = vm.runInNewContext(script)('{}');
         armor: 0,
         trucks: 0,
         airSupport: true,
+        airBombing: false,
         airDrop: true,
+        airStrafe: false,
         airDropPlayer,
         airDemo: true
       })
@@ -197,6 +205,8 @@ const clean = vm.runInNewContext(script)('{}');
       armor: 0,
       trucks: 0,
       airSupport: true,
+      airBombing: false,
+      airDrop: false,
       airStrafe: true,
       airDemo: true
     })

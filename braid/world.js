@@ -5426,7 +5426,7 @@
       // on the map and never two at a time. The world owns the fixed points and
       // the result. Only the scheduled end is acknowledged to the force.
       const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
-      // Each mission opts in independently. Drops can only spend an existing reinforcement pool.
+      // The playable clients select the available missions. Drops spend an existing reinforcement pool.
       const dropEnabled = opts.airDrop === true && RESPAWN;
       const airSupport =
         opts.airSupport === true && (opts.airBombing === true || dropEnabled || opts.airStrafe === true)
@@ -6171,6 +6171,7 @@
         smokes: smokes,
         marks: marks,
         sounds: sounds,
+        ...(airSupport ? { airRequested: airSupport.requested } : {}),
         ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),
         ...(airSupport && dropEnabled ? { airDrop: true } : {}),
         ...(airSupport && opts.airStrafe === true ? { airStrafe: true } : {}),

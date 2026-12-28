@@ -45,8 +45,20 @@ async function run(missing) {
     return need.filter(url => url.includes('aircraft/'));
   }
   assert.equal((await preload(off)).length, 0);
+  const idle = createBattle({ seed: 4, squads: 1, perSquad: 4, airSupport: true, airBombing: true });
+  assert.equal((await preload(idle)).length, 0);
+  idle.step();
+  assert.ok(
+    idle.rt.adapter.requestAirSupport(idle.rt.idOf('us-hq'), {
+      id: 'late',
+      epoch: idle.rt.epoch,
+      kind: 'bomb',
+      x: 160,
+      z: 250
+    })
+  );
   assert.deepEqual(
-    Array.from(await preload(b)).sort(),
+    Array.from(await preload(idle)).sort(),
     ['bomberPass', 'bombDrop', 'bombExplosion']
       .flatMap(k => manifest.categories.aircraft[k].map(s => 'audio/' + s))
       .sort()
@@ -194,6 +206,7 @@ async function coldStart(options, schedule, { invalidBuild = false, oldCatalog =
 }
 async function check() {
   const bombs = { bomberPass: [2], bombDrop: [5, 5.6, 6.2], bombExplosion: [7, 7.6, 8.2] };
+  await coldStart({ airDemo: false, airBombing: true, airDrop: true, airStrafe: true, respawn: true }, {});
   await coldStart({ airBombing: true }, bombs);
   await coldStart({ airBombing: true }, bombs, { invalidBuild: true });
   await coldStart({ airBombing: false }, {});

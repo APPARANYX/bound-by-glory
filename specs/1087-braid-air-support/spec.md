@@ -4,7 +4,7 @@
 **Created**: 2026-12-27
 **Owner**: Astra (implementation); Ivan (approval); Kit (QA)
 **Base**: `e78fe5dd258c94f2cc72c73ea9d374abb9a5cf4c` on experiment/braid-solid-world
-**Authorization**: Ivan requested aircraft, bombing runs, airborne drops, optional strafing, and coding slices for the generals. Ivan approved the implementation plan in chat on 2026-12-27 (Go on #1240); merges and default activation remain separate approvals.
+**Authorization** Ivan approved squashing #1240 into the experimental build on 2026-12-28 with bombing, airborne reinforcement and strafing available by default. Live general decisions remain a separate slice.
 
 ## User Scenarios & Testing
 
@@ -45,7 +45,7 @@ General may choose an available mission among its ordinary actions when enabled 
 - **FR-010**: General may optionally request bombing, airborne or strafing through the existing scoped force adapter/order architecture.
 - **FR-011**: General chooses based solely on own-belief reports, own published resources and static scenario availability, never hidden live truth. Support outcomes observed via existing reports; request acknowledgement not hit counts.
 - **FR-012**: One force ledger and one authoritative world mission queue, per-side budget, no double-charge, no replenishment from plan rebuild, no duplicate order path, reserve remains reserve.
-- **FR-013**: Separate opt-in flags (airSupport master, airBombing, airDrop, airStrafe, airGeneral); all default off. Disabled world/AI equivalent to pinned control. No existing general default changes. Defold primary; Lab parity and export/payload budgets required.
+- **FR-013** Defold and Lab enable airSupport, airBombing, airDrop and airStrafe by default. Drops require reinforcements. The airSupport master switch disables all three. The demo, airborne player control and automatic general requests stay off by default. Preserve disabled world and AI behavior, Lab parity and payload budgets.
 
 ## Key Entities
 Air support request (side, type, id, epoch, reported objective/request point, provenance); mission receipt (accepted/rejected, lifecycle, reserved budget); presentation snapshot (aircraft, altitude, heading, jump phase, effect events); reinforcement ledger and support budget (world-owned).

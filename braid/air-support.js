@@ -449,6 +449,9 @@
     }
     return {
       request,
+      // The worker mirror has only the public budget. A reservation consumes a slot until reset.
+      requested: () =>
+        current === epoch() && (mirror ? mirror.budget.some(n => n < LIMIT) : missions.length > 0),
       steerDrop,
       sync,
       result,

@@ -1006,8 +1006,15 @@
       popSettle: flags.popSettle
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(location.search);
-    for (const flag of ['airSupport', 'airBombing', 'airDrop', 'airStrafe', 'airDemo'])
-      if (new RegExp('[?&]' + flag + '=1(&|$)').test(location.search)) made[flag] = true;
+    // Normal play offers all missions. An explicit selection isolates a preview or a subset of tools.
+    const airOff = key => new RegExp('[?&]' + key + '=(0|false|off)(&|$)', 'i').test(location.search);
+    const airOn = key => new RegExp('[?&]' + key + '=1(&|$)').test(location.search);
+    const kinds = ['airBombing', 'airDrop', 'airStrafe'];
+    const selected = kinds.some(airOn);
+    made.airSupport = !airOff('airSupport');
+    for (const key of kinds) made[key] = made.airSupport && !airOff(key) && (!selected || airOn(key));
+    if (!made.respawn) made.airDrop = false;
+    if (selected && kinds.some(key => made[key]) && airOn('airDemo')) made.airDemo = true;
     if (made.airSupport && made.airDrop && made.airDemo) {
       const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
       if (altitude && +altitude[1] >= 300 && +altitude[1] <= 1000) made.airDropAltitudeFt = +altitude[1];
@@ -1972,7 +1979,7 @@
       var q = /[?&]tileKeep=(\d+)(&|$)/.exec(location.search);
       return q ? Math.max(8, Math.floor(+q[1] / 2) - 2) : TILE_TOUCH ? 30 : 56;
     })();
-  // The optional art is loaded once, only in an enabled battle. The worker
+  // Load the art once, when the first mission is reserved, ahead of takeoff. The worker
   // mirrors the world snapshot; neither renderer advances a mission.
   var airImages = null,
     airLoading = false;
@@ -1991,8 +1998,8 @@
     }
   }
   function airPacket(b) {
+    if (!b.airRequested?.()) return null;
     const state = b.stats.airSupport;
-    if (!state) return null;
     if (!airLoading) {
       airLoading = true;
       const base = 'sprites/air/';
@@ -5846,7 +5853,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=12');
+      w = new Worker('sim-worker.js?v=13');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();

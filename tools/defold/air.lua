@@ -1,7 +1,7 @@
 -- Optional native air-art meshes. Draw only the shared JS packet; no combat.
 local s = require "state"
 local M = {}
-local meshes, previous = {}, nil
+local meshes, previous, pending = {}, nil, nil
 local STREAMS = {
     {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
     {name = hash("texcoord0"), type = buffer.VALUE_TYPE_FLOAT32, count = 2},
@@ -20,28 +20,38 @@ local function texture(name)
         format=graphics.TEXTURE_FORMAT_RGBA}, art.buffer), art.width, art.height
 end
 function M.init(bombing, drops, strafing)
-    local loaded = {}
+    pending = {}
     for layer, name in pairs(atlases) do
         local url = msg.url("fxair" .. layer .. "#mesh")
         msg.post(url, "disable")
         if (name == "aircraft" and (bombing or drops or strafing)) or (name == "bomb" and bombing)
             or (drops and (name == "jumpers" or name == "parachutes")) then
-            if not loaded[name] then loaded[name] = {texture(name)} end
-            local art = loaded[name]
-            meshes[layer] = {url=url, buf=buffer.create(caps[layer]*6, STREAMS), active=false,
-                w=art[2], h=art[3]}
-            go.set(url, "texture0", art[1])
-            go.set(url, "texture1", art[1])
+            pending[layer] = url
         end
     end
+end
+-- The first packet arrives before the aircraft enters the map. Keep the art across battle resets.
+local function prepare()
+    local loaded = {}
+    for layer, url in pairs(pending) do
+        local name = atlases[layer]
+        if not loaded[name] then loaded[name] = {texture(name)} end
+        local art = loaded[name]
+        meshes[layer] = {url=url, buf=buffer.create(caps[layer]*6, STREAMS), active=false,
+            w=art[2], h=art[3]}
+        go.set(url, "texture0", art[1])
+        go.set(url, "texture1", art[1])
+    end
+    pending = nil
 end
 function M.reset()
     previous = nil
     for _, m in pairs(meshes) do msg.post(m.url, "disable"); m.active = false end
 end
 function M.take(packet)
-    if not next(meshes) then return end
     if packet == previous then return end
+    if pending and packet then prepare() end
+    if not next(meshes) then return end
     previous = packet
     local U = s.ppm
     for layer, m in pairs(meshes) do

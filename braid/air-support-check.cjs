@@ -40,6 +40,7 @@ for (const options of [
   assert.deepEqual(b.metrics(), base.metrics());
 }
 const b = field(on);
+assert.equal(b.airRequested(), false);
 assert.deepEqual(snapshot(b).budget, [1, 1]);
 assert.equal(request(b, 'us', 'bad', { epoch: b.rt.epoch - 1 }), null);
 assert.equal(request(b, 'us', 'bad', { kind: 'drop' }), null);
@@ -60,8 +61,15 @@ assert.equal(
   b.rt.adapter.requestAirSupport(-1, { id: 'bad', kind: 'bomb', epoch: b.rt.epoch, x: 160, z: 250 }),
   null
 );
+assert.equal(b.airRequested(), false);
 const r = request(b, 'us', 'one');
 assert.ok(r.accepted);
+assert.equal(b.airRequested(), true);
+const mirror = field(on);
+mirror.stats.airSupport = snapshot(b);
+assert.equal(mirror.airRequested(), true);
+mirror.rt.reset(4);
+assert.equal(mirror.airRequested(), false);
 assert.deepEqual(request(b, 'us', 'one'), r);
 assert.equal(request(b, 'us', 'one', { x: 161 }), null);
 assert.equal(request(b, 'us', 'two'), null);

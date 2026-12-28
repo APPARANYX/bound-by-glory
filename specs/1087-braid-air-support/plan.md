@@ -1,5 +1,5 @@
 # Implementation Plan: BRAID Air Support
-Base `e78fe5dd258c94f2cc72c73ea9d374abb9a5cf4c`. Follow AGENTS.md, working rules, constitution, Spec Kit and handoffs. Status: draft, pending Ivan authorization.
+Base `e78fe5dd258c94f2cc72c73ea9d374abb9a5cf4c`. Follow AGENTS.md, working rules, constitution, Spec Kit and handoffs. Ivan approved A1–A4 availability by default in the experimental build on 2026-12-28.
 
 ## Technical context and verified seams
 - Shared authoritative simulation in braid/world.js; current artillery uses installBarrage/requestBarrage, shellBurst/burstMen, terrain.impact and separate RNG. Existing reinforcement arrive()/reinforceStep() use rt.spawn, spawnMen, freeNear, squad pool and normal tactical registration.
@@ -9,9 +9,9 @@ Base `e78fe5dd258c94f2cc72c73ea9d374abb9a5cf4c`. Follow AGENTS.md, working rules
 
 ## Slice order (one draft PR per slice)
 A1 — original aircraft/airborne/VFX art and manifest plus presentation-only preview/asset and payload verification. No simulation change.
-A2 — opt-in world mission lifecycle and bomb effects, finite support resource, flag/reset and one-shot impact proof; reuse existing blast/terrain owner. Wire Defold and Lab from immutable snapshots.
+A2 — world mission lifecycle and bomb effects, finite support resource, flag/reset and one-shot impact proof; reuse existing blast/terrain owner. Wire Defold and Lab from immutable snapshots.
 A3 — airborne resource/arrival, animation timeline, legal touchdown and ordinary squad registration. Reserve and landing ledgers tested; no airborne ground actor.
-A4 — strafing support action, visuals and existing combat resolver; opt-in and independent from bombing/drop.
+A4 — strafing support action, visuals and existing combat resolver; independent from bombing and airborne drops.
 A5 — report-bound Macro requests, budget/availability adapter, acknowledgment and post-mission report behavior. Coordinate with #1238; no second live force arbiter. Final exact-head integration and default-off fidelity.
 A6 — convergence: Kit physical gates and performance/payload; no enablement or merge without separate approval.
 
