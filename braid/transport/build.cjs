@@ -26,9 +26,9 @@ const crops = {
 for (const role of new Set(clips.roles)) {
   const book = require('../sprites/' + role + '/atlas.json');
   for (const [action, crop] of Object.entries(crops)) {
-    const { file, rects, duration, strideM } = book.factions.us.clips[action];
+    const { file, rects, duration, strideM, root } = book.factions.us.clips[action];
     const key = role + '/' + action;
-    clips.sheets[key] = { rects, duration, strideM, crop, ppm: book.pxPerMetre };
+    clips.sheets[key] = { rects, duration, strideM, root, crop, ppm: book.pxPerMetre };
     assets[key] = 'data:image/webp;base64,' + read('../sprites/' + role + '/' + file).toString('base64');
   }
 }

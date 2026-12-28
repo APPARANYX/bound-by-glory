@@ -33,6 +33,7 @@ try {
     const data = Buffer.from(assets[key].split(',')[1], 'base64');
     assert(data.equals(fs.readFileSync(path.join(__dirname, '../sprites', role, src.file))));
     assert.deepEqual(src.rects, book.rects);
+    assert.deepEqual(src.root ?? null, book.root ?? null);
     const sheet = packSoldier({}, book, {
       getContext() {
         return {

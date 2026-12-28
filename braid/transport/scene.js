@@ -91,11 +91,22 @@ function scene(p, A, clips, s) {
       : moving && m && clip.strideM
         ? (m.travel || 0) / clip.strideM + i * 0.21
         : s.elapsed / clip.duration + i * 0.27;
-    const j = down ? Math.min(n - 1, Math.floor(phase * n)) : Math.floor(phase * n) % n;
+    const j = down ? Math.min(n - 1, Math.floor(phase * n)) : Math.floor(phase * n) % n,
+      root = clip.root?.[j] || [0, 0];
     if (down) oval(x, y, 0.43, 0.55, '#61292788');
     oval(x + 0.07, y + 0.14, 0.36, 0.32, '#10130d70');
     local(x, y, a, () =>
-      p.drawImage(A[key], (j % 6) * w, Math.floor(j / 6) * h, w, h, dx / px, dy / px, w / px, h / px)
+      p.drawImage(
+        A[key],
+        (j % 6) * w,
+        Math.floor(j / 6) * h,
+        w,
+        h,
+        (dx - root[0]) / px,
+        (dy - root[1]) / px,
+        w / px,
+        h / px
+      )
     );
     if (player) marker(x, y, 0.53);
   }
