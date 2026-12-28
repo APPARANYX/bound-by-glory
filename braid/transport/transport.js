@@ -64,6 +64,7 @@ function casualty(s, m, q) {
   if (m.dead) return;
   m.hp = 0;
   m.dead = { ...q, moving: false };
+  m.fellAt = s.elapsed;
   s.lost++;
   if (m.id === s.focus) {
     s.focus = s.crew.findIndex(o => o.hp > 0);

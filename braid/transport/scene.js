@@ -64,36 +64,38 @@ function scene(p, A, clips, s) {
     box(x - 0.07, y - r - 0.2, 0.14, 0.14, '#ffe69d');
   }
   function man(x, y, a, moving, player, i, m) {
-    let down = m && m.dead,
-      low = m && m.stance !== 'stand';
-    let f =
-        clips.men[
-          down
-            ? 'death-front'
-            : low
-              ? m.stance + '-' + (moving ? (m.stance === 'prone' ? 'crawl' : 'walk') : 'idle')
-              : moving
-                ? 'run'
-                : 'idle'
-        ],
-      j = Math.floor((t / f.duration + i * 0.27) * f.n) % f.n;
-    if (down) {
-      j = f.n - 1;
-      oval(x, y, 0.43, 0.55, '#61292788');
-    }
+    const down = m && m.dead,
+      stance = m ? m.stance : 'stand';
+    const action = down
+      ? stance === 'prone'
+        ? 'death-prone'
+        : 'death-front'
+      : stance === 'prone'
+        ? moving
+          ? 'prone-crawl'
+          : 'prone-idle'
+        : stance === 'crouch'
+          ? moving
+            ? 'crouch-walk'
+            : 'crouch-idle'
+          : moving
+            ? 'run'
+            : 'idle';
+    const key = clips.roles[i] + '/' + action,
+      clip = clips.sheets[key];
+    const [dx, dy, w, h] = clip.crop,
+      px = clip.ppm;
+    const n = clip.rects.length;
+    const phase = down
+      ? Math.min(1, (s.elapsed - m.fellAt) / clip.duration)
+      : moving && m && clip.strideM
+        ? (m.travel || 0) / clip.strideM + i * 0.21
+        : s.elapsed / clip.duration + i * 0.27;
+    const j = down ? Math.min(n - 1, Math.floor(phase * n)) : Math.floor(phase * n) % n;
+    if (down) oval(x, y, 0.43, 0.55, '#61292788');
     oval(x + 0.07, y + 0.14, 0.36, 0.32, '#10130d70');
     local(x, y, a, () =>
-      p.drawImage(
-        A.men,
-        j * f.pitch,
-        f.y,
-        f.w,
-        f.h,
-        (f.left - 38.5) / f.ppm,
-        (f.top - 38.5) / f.ppm,
-        f.w / f.ppm,
-        f.h / f.ppm
-      )
+      p.drawImage(A[key], (j % 6) * w, Math.floor(j / 6) * h, w, h, dx / px, dy / px, w / px, h / px)
     );
     if (player) marker(x, y, 0.53);
   }
@@ -118,33 +120,55 @@ function scene(p, A, clips, s) {
             'rgba(231,249,242,' + 0.39 * (1 - v) * speed + ')'
           );
         }
-      box(-1.56, -5.33, 3.35, 11.05, '#0c171880');
-      box(-1.58, -5.58, 3.16, 10.98, '#233036');
-      box(-1.42, -5.44, 2.84, 10.65, '#657275');
-      box(-1.25, -2.88, 2.5, 8.19, '#242e31');
-      for (let i = 0; i < 44; i++) {
-        let yy = -2.79 + i * 0.183;
-        box(-1.2, yy, 2.4, 0.167, i % 3 ? '#505a59' : '#535c5b');
-        box(-1.2, yy, 2.4, 0.017, '#929994');
-      }
-      for (let k of [-1, 1]) {
-        box(k * 1.5 - 0.073, -5.5, 0.15, 10.9, '#9ba5a0');
-        box(k * 1.38 - 0.046, -5.4, 0.092, 10.7, '#303c42');
-        for (let j = -5; j < 5.3; j += 0.51) {
-          box(k * 1.25 - 0.09, j, 0.18, 0.082, '#828a86');
-          oval(k * 1.5, j, 0.038, 0.038, '#343e40');
+      // The hinge is at y=1803 in the 726x2167 master. Project the ramp separately.
+      const angle = (ramp * Math.PI) / 2,
+        lip = 5.12 + 0.12 + 2.03 * sin(angle);
+      p.save();
+      p.shadowColor = '#07151c99';
+      p.shadowBlur = 5;
+      p.shadowOffsetX = 3;
+      p.shadowOffsetY = 5;
+      p.drawImage(A.higgins, 0, 0, 726, 1803, -1.8, -5.58, 3.6, 10.76);
+      p.restore();
+      for (const k of [-1, 1]) {
+        man(k * 0.86, -4.63, Math.PI, false, false, 1);
+        // Bow foam curves away from either shoulder as the craft loses speed.
+        for (let j = 0; j < 62; j++) {
+          const v = (s.clock * 0.9 + j * 0.573) % 1,
+            foam = sin(v * Math.PI) * speed;
+          oval(
+            k * (1.31 + v * 0.94 + 0.15 * sin(j * 8)),
+            5.1 - v * 3 + 0.13 * cos(j * 17),
+            0.024 + 0.14 * foam,
+            0.04 + 0.2 * foam,
+            'rgba(237,247,243,' + 0.47 * foam + ')'
+          );
         }
-        oval(k * 0.91, -4.62, 0.51, 0.51, '#283435');
-        oval(k * 0.91, -4.62, 0.4, 0.4, '#151c20');
-        man(k * 0.91, -4.62, 3.14, false, false, 1);
-        line(k * 0.91, -4.5, k * 1.26, -5.75, '#11191b', 0.087);
-        box(k * 0.76 - 0.05, -2.45, 0.1, 7.44, '#222c2e88');
       }
-      box(-0.56, -5.27, 1.12, 2.24, '#354246');
-      for (let i = 0; i < 11; i++) box(-0.48, -5.14 + i * 0.18, 0.96, 0.083, '#77817d');
-      box(-1.51, 5.12, 3.02, 0.27 + 2.02 * ramp, '#273539');
-      for (let i = 0; i < 9; i++) box(-1.39, 5.16 + i * 0.236 * ramp, 2.78, 0.18 * ramp, '#778179');
-      for (let k of [-1, 1]) line(k * 1.53, 3.52, k * 1.38, 5.31 + 2 * ramp, '#262c2c', 0.048);
+      // A raised ramp casts a long shadow back onto the troop well.
+      const shade = p.createLinearGradient(0, 3.66, 0, 5.13);
+      shade.addColorStop(0, 'rgba(0,0,0,0)');
+      shade.addColorStop(1, 'rgba(6,11,13,' + 0.67 * cos(angle) + ')');
+      box(-1.19, 3.66, 2.38, 1.47, shade);
+      p.drawImage(A.higgins, 96, 1803, 534, 364, -1.33, 5.12, 2.66, lip - 5.12);
+      for (const k of [-1, 1]) {
+        line(k * 1.43, 3.41, k * 1.19, lip - 0.05, '#161a1c', 0.042);
+        line(k * 1.42, 3.41, k * 1.18, lip - 0.05, '#aba695', 0.014);
+      }
+      // Use elapsed time so the splash finishes even while waiting for input.
+      const splash = s.elapsed - 6.2 - (hero ? 0 : 0.46);
+      if (splash >= 0 && splash < 0.68) {
+        for (let j = 0; j < 84; j++) {
+          const v = cl(splash * (1.5 + 0.6 * sin(j * 93)));
+          oval(
+            1.15 * sin(j * 7) * (1 + 0.55 * v),
+            lip + 0.55 * v + 0.31 * cos(j * 17) * v,
+            0.018 + 0.055 * v,
+            0.023 + 0.08 * v,
+            'rgba(248,249,234,' + 0.74 * (1 - v) + ')'
+          );
+        }
+      }
       for (let i = 7; i >= 0; i--) {
         let row = i >> 1,
           k = i % 2 ? 1 : -1,
@@ -193,8 +217,12 @@ function scene(p, A, clips, s) {
     let u = Math.max(0, t - 6.2),
       Y =
         3.15 - 4.95 * (Math.max(0, 3.75 - t) + (0.5 * Math.max(0, 1.55 - Math.max(0, t - 3.75)) ** 2) / 1.55);
-    let span = 10.4 + 61 * (1 - ease(t / 3.4)) + 5 * ease(u / 3);
-    camera(watch.x * ease(u / 2), Y + mix(0, watch.y, ease(u / 2)), span);
+    let span = 8.85 + 61 * (1 - ease(t / 3.4)) + 6.55 * ease(u / 3);
+    camera(
+      watch.x * ease(u / 2),
+      Y + mix(0, watch.y, ease(u / 2)) + 2.45 * ease((t - 4.2) / 1.8) * (1 - ease(u / 2)),
+      span
+    );
     p.drawImage(A.shore, -128.125, -182, 500, (500 * A.shore.height) / A.shore.width);
     for (let j = 0; j < 90; j++) {
       let v = (j * 0.618 + s.clock * 0.24) % 1;
@@ -267,7 +295,7 @@ function scene(p, A, clips, s) {
       box(X - 7, Y - 7, 14, 14, g);
     }
     local(0, planeY, 0, () => {
-      p.drawImage(A.plane, 0, 0, 528, 528, -15.4, -13, 30.8, 26);
+      p.drawImage(A.plane, ...clips.aircraft.rect, -15.4, -13, 30.8, 26);
       for (let k of [-1, 1]) {
         oval(k * 3.8, -6.7, 2.24, 0.37, '#ccccbb55');
         line(k * 3.8 - 2, -6.7, k * 3.8 + 2, -6.7, '#eeeade55', 0.16);

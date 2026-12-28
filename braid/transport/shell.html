@@ -71,6 +71,11 @@ let f=dt*(ground?(m.stance==="prone"?1:m.stance==="crouch"?2:3.9):2)/Math.max(1,
 s.move=!!(u||v);m.x=Math.min(10,Math.max(-10,m.x+u*f));m.y=Math.min(10,Math.max(air?-8:7.6-deck(t,m.id).y,m.y+v*f))
 if(s.move)s.face=Math.atan2(u,-v)
 }
+for(const u of s.crew){
+ const pos=position(s,u)
+ if(u.lastPos&&!u.dead)u.travel=(u.travel||0)+Math.hypot(pos.x-u.lastPos.x,pos.y-u.lastPos.y)
+ u.lastPos=pos
+}
 if(!document.hidden)speaker?.update(s)
 scene(p,A,clips,s)
 el('actions').hidden=air||s.focus<0
@@ -80,9 +85,20 @@ go.textContent=t<cue?(air?'Red light':'Approaching shore'):air?(s.jumpQueued?'Ju
 const q=position(s,m),status=s.feedback
 meta.textContent=(air?'C-47 '+s.plane+'%  /  '+Math.ceil(600*unit(1-(q.d||0)/33.3))+' FT':'OMAHA   /   '+s.blocked+' STOPPED BY HULL')+'  •  '+(8-s.lost)+'/8 ALIVE'
 const event=status&&s.elapsed-status.at<.68?(status.block?'Hull impact':status.hit?'Hit!':('Miss   /   '+Math.round(status.angle*180/Math.PI)+'°   /   '+Math.round(status.estimated)+' m')):''
-hint.textContent=s.focus<0?'Squad lost  ·  Replay ↻':'#'+(s.focus+1)+'  ·  '+m.hp+' HP   /   '+(event||(ground?'Drag to move':control?'Drag to steer':s.release?'Move out':t>=cue?'Tap below or press Space':air?'Stand by':'Hold for the ramp'))
+hint.textContent=s.focus<0?'Squad lost  ·  Replay ↻':' '+clips.roles[s.focus].toUpperCase()+'  ·  '+m.hp+' HP   /   '+(event||(ground?'Drag to move':control?'Drag to steer':s.release?'Move out':t>=cue?'Tap below or press Space':air?'Stand by':'Hold for the ramp'))
 if(air&&s.jumpQueued&&!s.release&&s.focus>=0)hint.textContent='Green light  ·  Stand by'
 requestAnimationFrame(frame)
 }
-Promise.all(Object.entries(assets).map(([k,url])=>new Promise((ok,no)=>{let im=A[k]=new Image();im.onload=ok;im.onerror=no;im.src=url}))).then(()=>requestAnimationFrame(frame)).catch(()=>{meta.textContent='Could not decode the artwork';hint.textContent='Open the downloaded file in Safari or Chrome.'})
+Promise.all(Object.entries(assets).filter(([k])=>!clips.sheets[k]).map(([k,url])=>new Promise((ok,no)=>{let im=A[k]=new Image();im.onload=ok;im.onerror=no;im.src=url}))).then(async()=>{
+ let count=0
+ for (const [key,clip] of Object.entries(clips.sheets)){
+   const im=new Image()
+   await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=assets[key]})
+   A[key]=packSoldier(im,clip,document.createElement('canvas'))
+   im.removeAttribute('src')
+   delete assets[key]
+   hint.textContent='Loading squad  ·  '+(++count)+' / '+Object.keys(clips.sheets).length
+ }
+ requestAnimationFrame(frame)
+}).catch(()=>{meta.textContent='Could not decode the artwork';hint.textContent='Open the downloaded file in Safari or Chrome.'})
 </script></html>

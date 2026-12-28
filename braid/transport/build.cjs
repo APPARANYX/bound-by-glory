@@ -3,18 +3,48 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createSight } = require('../world.js');
 const read = name => fs.readFileSync(path.join(__dirname, name));
+const air = require('../sprites/air/air.json');
 const clips = {
-  men: require('./assets/poses.json').unit0_0.clips,
-  air: require('../sprites/air/air.json').drop.us
+  air: air.drop.us,
+  aircraft: air.aircraft['us-c47'],
+  roles: ['sergeant', 'gunner', 'scout', 'rifleman', 'rifleman', 'rifleman', 'rifleman', 'medic'],
+  sheets: {}
 };
 const assets = {};
-for (const name of ['plane', 'shore', 'fields', 'men', 'jumpers', 'parachutes']) {
-  const file = ['shore', 'fields', 'men'].includes(name)
+// Pixel bounds relative to the original pivot, padded around all five US books.
+// Repack transparent margins in the client without scaling or resampling the figures.
+const crops = {
+  idle: [-36, -100, 76, 132],
+  run: [-40, -116, 84, 166],
+  'crouch-idle': [-36, -110, 80, 156],
+  'crouch-walk': [-36, -124, 80, 176],
+  'prone-idle': [-36, -128, 96, 208],
+  'prone-crawl': [-100, -118, 168, 216],
+  'death-front': [-62, -86, 162, 166],
+  'death-prone': [-72, -162, 136, 256]
+};
+for (const role of new Set(clips.roles)) {
+  const book = require('../sprites/' + role + '/atlas.json');
+  for (const [action, crop] of Object.entries(crops)) {
+    const { file, rects, duration, strideM } = book.factions.us.clips[action];
+    const key = role + '/' + action;
+    clips.sheets[key] = { rects, duration, strideM, crop, ppm: book.pxPerMetre };
+    assets[key] = 'data:image/webp;base64,' + read('../sprites/' + role + '/' + file).toString('base64');
+  }
+}
+for (const name of ['plane', 'shore', 'fields', 'higgins', 'jumpers', 'parachutes']) {
+  const file = ['shore', 'fields', 'higgins'].includes(name)
     ? 'assets/' + name
     : '../sprites/air/' + (name === 'plane' ? 'aircraft' : name);
   assets[name] = 'data:image/webp;base64,' + read(file + '.webp').toString('base64');
 }
-const script = [createSight.toString(), read('transport.js'), read('scene.js'), read('sound.js')].join('\n');
+const script = [
+  createSight.toString(),
+  read('transport.js'),
+  read('pack.js'),
+  read('scene.js'),
+  read('sound.js')
+].join('\n');
 const html = read('shell.html')
   .toString()
   .replace('CODE_HERE', () => script)

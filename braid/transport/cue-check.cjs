@@ -24,7 +24,7 @@ const script = read('shell.html')
   .split('Promise.all(Object.entries(assets)')[0]
   .replace('CODE_HERE', () => read('transport.js') + '\n' + read('scene.js') + '\nscene=()=>{};')
   .replace('ASSETS_HERE', '{}')
-  .replace('CLIPS_HERE', '{}');
+  .replace('CLIPS_HERE', "{roles:Array(8).fill('rifleman')}");
 vm.runInContext(script + ';this.state=()=>s;this.tick=frame', context);
 let ms = 0;
 const step = () => context.tick((ms += 25));
