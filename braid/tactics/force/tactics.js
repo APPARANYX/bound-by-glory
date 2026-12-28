@@ -2764,23 +2764,7 @@
       [b, direct.axis]
     ]) {
       if (!proof || !usablePassage(proof)) return 'unknown passage';
-      const eta = proof.footEta,
-        fixes = eta.sources.fixes;
-      if (
-        eta.side !== sideOf(rt, force) ||
-        eta.axis !== axis ||
-        eta.origin !== proof.origin ||
-        eta.direction !== 'inbound' ||
-        eta.mobility !== 'foot' ||
-        eta.issuedAt !== rt.t ||
-        !(eta.validUntil >= rt.t) ||
-        eta.secondsFromDeparture !== proof.travelSeconds ||
-        !Array.isArray(fixes) ||
-        fixes.length !== group.size ||
-        new Set(fixes.map(fix => fix.source)).size !== group.size ||
-        fixes.some(fix => !group.has(fix.source))
-      )
-        return 'unmatched passage';
+      if (!matchingPassage(rt, force, proof, axis, group)) return 'unmatched passage';
     }
     if (
       a.origin !== b.origin ||
@@ -2793,6 +2777,90 @@
     return saferShift({ passage: b }, { passage: a })
       ? 'direct less exposed and no slower than first leg'
       : 'no advantage proven';
+  }
+
+  function matchingPassage(rt, force, proof, axis, group) {
+    const eta = proof.footEta;
+    const fixes = eta.sources.fixes;
+    return (
+      eta.side === sideOf(rt, force) &&
+      eta.axis === axis &&
+      eta.origin === proof.origin &&
+      eta.direction === 'inbound' &&
+      eta.mobility === 'foot' &&
+      eta.issuedAt === rt.t &&
+      eta.validUntil >= rt.t &&
+      eta.secondsFromDeparture === proof.travelSeconds &&
+      Array.isArray(fixes) &&
+      fixes.length === group.size &&
+      new Set(fixes.map(fix => fix.source)).size === group.size &&
+      fixes.every(fix => group.has(fix.source))
+    );
+  }
+
+  // Compare existing plans for one effect. Removing a stop from this view
+  // does not prove that the underlying footpath avoids the defended area.
+  function objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore) {
+    const group = new Set(via.members);
+    const plans = [];
+    for (const option of scored) {
+      if (!option.steps.length || option.steps[option.steps.length - 1] !== effect) continue;
+      const row = rows.find(c => c.plan === option.id);
+      const proof = row.passage;
+      const status = { plan: row.plan, stops: option.steps.slice(), legs: [] };
+      plans.push(status);
+      if (!row.legal) {
+        status.veto = row.veto || 'prior legality';
+        continue;
+      }
+      if (row.course === 'shift' && option.raw < holdScore + PLAN_MARGIN - 1e-9) {
+        status.veto = 'below consolidation margin';
+        continue;
+      }
+      if (
+        !group.size ||
+        group.has(rt.ext[old.reserve]) ||
+        !(row.power.share >= EFFORT_SHARE) ||
+        row.members.length !== group.size ||
+        new Set(row.members).size !== group.size ||
+        row.members.some(m => !group.has(m))
+      ) {
+        status.veto = 'unproven concentration or different movers';
+        continue;
+      }
+      if (
+        !proof ||
+        !usablePassage(proof) ||
+        !matchingPassage(rt, force, proof, row.axis, group) ||
+        !proof.footEta.sources.crossing
+      ) {
+        status.veto = 'no matching first passage';
+        continue;
+      }
+      status.legs.push({
+        from: proof.origin,
+        to: row.axis,
+        access: proof.access,
+        reportedSeconds: proof.travelSeconds,
+        exposedSeconds: proof.exposedSeconds,
+        crossing: proof.footEta.sources.crossing
+      });
+      for (let i = 1; i < option.steps.length; i++) {
+        const from = option.steps[i - 1],
+          to = option.steps[i];
+        const link = rt.reports.objectiveLink?.(from, to) ?? { access: 'unknown', reason: 'no link reader' };
+        status.legs.push({ from, to, ...link });
+      }
+    }
+    const supported = plans.filter(p => !p.veto && p.legs.every(leg => leg.access === 'reported-passable'));
+    return {
+      assessedAt: rt.t,
+      plans,
+      withDefendedStopAvailable: supported.map(p => p.plan),
+      withoutDefendedStop: supported
+        .filter(p => !p.stops.includes(via.axis) && p.legs[0].from !== via.axis)
+        .map(p => p.plan)
+    };
   }
 
   // Use the actual G4 candidates from this commitment, never an earlier brief.
@@ -2810,6 +2878,10 @@
       const via = rows.find(r => r.plan === entry.id);
       const straight = scored.find(e => e.steps.length === 1 && e.steps[0] === effect);
       const direct = straight && rows.find(r => r.plan === straight.id);
+      const holdScore =
+        rt.flags.strongpointLinks || (axis !== effect && straight)
+          ? scorePlan(rt, force, { steps: [] }, avail).score
+          : null;
       const comparison =
         axis === effect
           ? 'terminal objective'
@@ -2819,7 +2891,7 @@
               old,
               via,
               direct,
-              straight && straight.raw < scorePlan(rt, force, { steps: [] }, avail).score + PLAN_MARGIN - 1e-9
+              straight && straight.raw < holdScore + PLAN_MARGIN - 1e-9
             );
       observations.push({
         plan: entry.id,
@@ -2829,7 +2901,10 @@
         sites: works.map(w => ({ site: w.site, source: w.source, age: rt.t - w.observedAt })),
         direct: direct?.plan || null,
         veto: via.veto,
-        directVeto: direct?.veto || null
+        directVeto: direct?.veto || null,
+        ...(rt.flags.strongpointLinks
+          ? { links: objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore) }
+          : {})
       });
     }
     // Keep the arbiter's complete result, including its roster and garrison.

@@ -231,10 +231,25 @@
     }
     return result;
   }
+  // Historical geometry only. A completed leg between two objectives supplies
+  // no evidence that today's movers are at its origin or safe along it.
+  function objectiveLink(flags, now, side, origin, axis, reports) {
+    const scope = { side, axis, direction: 'inbound', mobility: 'foot', approach: origin };
+    const { assessment, reason, evidence } = intel.explain(flags, now, scope, reports);
+    const eta = sourced(forecast(now, side, origin, axis, assessment, now), evidence, []);
+    if (!eta || !Number.isFinite(assessment.exposedSeconds))
+      return { access: assessment.access === 'blocked' ? 'blocked' : 'unknown', reason };
+    return {
+      access: assessment.access,
+      reportedSeconds: assessment.travelSeconds,
+      exposedSeconds: assessment.exposedSeconds,
+      crossing: eta.sources.crossing
+    };
+  }
   function assemblyReport(flags, now, side, axis, area, reports) {
     const scope = { side, axis, approach: area.id, direction: 'inbound', mobility: 'foot' };
     const { assessment, reason } = intel.explain(flags, now, scope, reports);
     return { ...scope, assessment, reason };
   }
-  return Object.freeze({ view, approaches, shift, assemblyAt, assemblyReport });
+  return Object.freeze({ view, approaches, shift, assemblyAt, assemblyReport, objectiveLink });
 });
