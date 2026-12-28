@@ -696,6 +696,7 @@ function shapeFace(g, src, s, paper, coat) {
   }
   if (coat) wearCoat(pixels, coat);
   g.putImageData(dst, 0, 0);
+  return dst;
 }
 
 // Reuse only the current portrait and the colour pass for its sliders. No image
@@ -710,7 +711,7 @@ function faceRenderer(sheets, makeCanvas) {
     final = pad();
   const paper = portraitBackdrop(ink, sheets[0]),
     maskSets = portraitForces.map(() => []);
-  let lastInk, lastPrint, pixels, coat, lastCoat, layer, lastBeard;
+  let lastInk, lastPrint, pixels, coat, lastCoat, layer, lastBeard, print;
   return (canvas, s) => {
     const key = [s.origin, s.head, s.skinDelta, s.hair, s.tint, s.iris].join('/');
     const signature = JSON.stringify(s);
@@ -733,10 +734,19 @@ function faceRenderer(sheets, makeCanvas) {
             : null;
         lastCoat = fitting;
       }
-      shapeFace(final.getContext('2d'), pixels, s, paper, coat);
+      print = shapeFace(final.getContext('2d', { willReadFrequently: true }), pixels, s, paper, coat);
       lastPrint = signature;
     }
-    canvas.getContext('2d').drawImage(final, 0, 0, canvas.width, canvas.height);
+    // Finish scaling before reusing the work surfaces for the next face.
+    // The visible tile receives its own pixels, never a mutable canvas.
+    const display = canvas.getContext('2d');
+    const { width, height } = canvas;
+    let frame = print;
+    if (width !== print.width || height !== print.height) {
+      ink.drawImage(final, 0, 0, width, height);
+      frame = ink.getImageData(0, 0, width, height);
+    }
+    display.putImageData(frame, 0, 0);
   };
 }
 let studioArt;

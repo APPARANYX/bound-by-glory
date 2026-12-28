@@ -401,6 +401,40 @@ async function checkFaces() {
   // cold reload, including the ends of the curls near the jacket.
   const newPrint = () => faceRenderer(sheets, () => createCanvas(512, 512));
   const saved = cleanFace({ origin: 4, uniform: 4, head: 7, skinDelta: -13, jaw: 68, hair: 4, tint: 7 });
+  // Simulate a compositor that reads a display copy one draw later.
+  // A slot must retain its own pixels across the next render, even when
+  // the next person is in a different army or is the same face after edits.
+  const delayed = newPrint();
+  const expected = createCanvas(112, 112);
+  for (const [origin, head, tint] of [
+    [2, 4, 7],
+    [2, 5],
+    [3, 0],
+    [3, 0, 7]
+  ]) {
+    const current = cleanFace({ origin, uniform: origin, head, tint });
+    delayed(expected, current);
+    const tile = createCanvas(112, 112),
+      display = tile.getContext('2d');
+    let flush;
+    const queue = {
+      drawImage(...args) {
+        flush = () => display.drawImage(...args);
+      },
+      putImageData(...args) {
+        flush = () => display.putImageData(...args);
+      }
+    };
+    delayed({ width: 112, height: 112, getContext: () => queue }, current);
+    delayed(proof, saved);
+    flush();
+    assert.ok(
+      Buffer.from(display.getImageData(0, 0, 112, 112).data).equals(
+        Buffer.from(expected.getContext('2d').getImageData(0, 0, 112, 112).data)
+      ),
+      'deferred thumbnail changed ' + origin + '/' + head
+    );
+  }
   const gallery = newPrint();
   gallery(proof, cleanFace({ origin: 4, uniform: 4, head: 10 }));
   gallery(proof, saved);
