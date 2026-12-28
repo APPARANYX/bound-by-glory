@@ -61,6 +61,7 @@ const DEFAULT_ON = [
   'hedgerows',
   'hitFeel',
   'labelsUnder',
+  'laneGrace',
   'medicEdge',
   'medicSteps',
   'nests',
@@ -99,6 +100,8 @@ const DEFAULT_ON = [
   'tileStale', // #1114: an old tile stays up until its new picture replaces it
   'tossLive',
   'touchGuard',
+  'truckGain',
+  'truckRoute',
   'truckTargets',
   'viewMenu',
   'waterMove',

@@ -270,4 +270,74 @@ function ticks(b, n) {
   assert.deepEqual(plan(181), clear, 'remove the old exclusion when replanning');
 }
 
+{
+  /* A truck rocking against a corner (back off, forward, the same corner) is stuck too (?truckGain=0 off): its men
+     get down once it has not made a truck length in GIVE_S. Countryside 29: us-truck1 sat 195 s full before. */
+  const stuckFor = more => {
+    const b = World.createBattle({
+        scenario: 'countryside',
+        seed: 29,
+        trucks: 2,
+        destruction: true,
+        ...more
+      }),
+      mark = {};
+    let worst = 0;
+    for (let i = 0; i < 3000 && b.step(); i++)
+      for (const k of b.trucks.trucks) {
+        const going = k.mission === 'drive' && k.seats.some(Boolean) && !k.wreck,
+          m = mark[k.id];
+        if (!going) mark[k.id] = null;
+        else if (!m || hypot(k.x - m.x, k.z - m.z) >= 2 * Trucks.TRUCK.half[0])
+          mark[k.id] = { x: k.x, z: k.z, t: i / 10 };
+        else worst = Math.max(worst, i / 10 - m.t);
+      }
+    return { worst, stuck: b.trucks.stats.stuck };
+  };
+  // (The old routing, which leaves it rocking there: the rule is tried on its own.)
+  const on = stuckFor({ truckRoute: false });
+  assert.ok(on.worst <= Trucks.MISSION.GIVE_S + 1, 'full and making no ground for ' + on.worst + ' s');
+  assert.ok(on.stuck >= 1, 'gave up there: ' + on.stuck);
+  assert.ok(stuckFor({ truckRoute: false, truckGain: false }).worst > 60, '?truckGain=0: as it was');
+  /* Routing (?truckRoute=0 off): its way keeps its width clear, a caught corner is worked round (backing on the lock
+     that sets it up best for its way) and kept off next time; the same truck gets on its way. */
+  const routed = stuckFor({});
+  assert.equal(routed.stuck, 0, 'routed, it gave up ' + routed.stuck + ' times');
+  assert.ok(routed.worst < 25, 'routed, no ground for ' + routed.worst + ' s');
+}
+
+{
+  /* Grace in the hedges (bocage lanes; ?laneGrace=0 off): poses near a hedgerow bank that only fit by brushing into
+     it, none such by a wall, and never into an orchard or forest tree. */
+  const on = battle({ scenario: 'bocage', seed: 2 }),
+    off = battle({ scenario: 'bocage', seed: 2, laneGrace: false }),
+    differ = (type, onB = on, offB = off) => {
+      let n = 0,
+        tried = 0;
+      for (const f of onB.terrain.features.filter(g => g.type === type).slice(0, 40))
+        for (let i = 0; i < 40; i++) {
+          const a = (i * 2.399) % (2 * Math.PI),
+            r = 2 + (i % 5),
+            x = f.x + r * Math.sin(a),
+            z = f.z + r * Math.cos(a),
+            h = (i * 0.7) % (2 * Math.PI);
+          tried++;
+          const g = onB.trucks.fits(x, z, h),
+            o = offB.trucks.fits(x, z, h);
+          assert.ok(g || !o, 'grace never takes room away');
+          if (g && !o) n++;
+        }
+      return { n, tried };
+    };
+  const bank = differ('hedgerow');
+  assert.ok(bank.n > 0, 'a corner may brush a bank: ' + JSON.stringify(bank));
+  const trees = differ('hedge');
+  assert.equal(trees.n, 0, 'never into a tree: ' + JSON.stringify(trees));
+  for (const type of ['cwall', 'bwall', 'building']) assert.equal(differ(type).n, 0, 'never into a ' + type);
+  const lowOn = battle({ scenario: 'meeting', seed: 2 }),
+    lowOff = battle({ scenario: 'meeting', seed: 2, laneGrace: false }),
+    low = differ('hedge', lowOn, lowOff);
+  assert.ok(low.n > 0, 'a low hedge still brushes: ' + JSON.stringify(low));
+}
+
 console.log('trucks-check: ok');
