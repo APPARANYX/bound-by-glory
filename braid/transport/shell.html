@@ -18,8 +18,9 @@ const assets=ASSETS_HERE, clips=CLIPS_HERE
 const el=id=>document.getElementById(id),canvas=document.querySelector('canvas'),p=canvas.getContext('2d'),A={},go=el('go'),hint=el('hint'),meta=el('meta')
 function size(){let r=Math.min(2,devicePixelRatio||1);canvas.width=innerWidth*r;canvas.height=innerHeight*r}
 size();window.addEventListener('resize',size)
-let s,keys={},touch=null,rate=1,prev=0,audio,gain,hum
+let s,keys={},touch=null,rate=1,prev=0,speaker,sounding=false
 function start(air){
+speaker?.flush()
 s={...combat(air),t:0,clock:0,x:0,y:0,release:false,move:false}
 keys={};touch=null
 el('sky').className=air?'sel':'';el('sea').className=air?'':'sel'
@@ -28,21 +29,18 @@ function setStance(v){if(!s.air&&s.focus>=0)s.crew[s.focus].stance=v}
 for(const v of ['stand','crouch','prone'])el(v).onclick=()=>setStance(v)
 el('next').onclick=()=>{for(let n=1;n<=8;n++){let k=(s.focus+n)%8;if(!s.crew[k].dead){s.focus=k;s.face=null;return}}}
 start(false)
-el('sea').onclick=()=>start(false)
-for(const v of ['stand','crouch','prone'])el(v).onclick=()=>setStance(v)
-el('next').onclick=()=>{for(let n=1;n<=8;n++){let k=(s.focus+n)%8;if(!s.crew[k].dead){s.focus=k;s.face=null;return}}}
-start(false);el('sky').onclick=()=>start(true);el('again').onclick=()=>start(s.air)
+el('sea').onclick=()=>start(false);el('sky').onclick=()=>start(true);el('again').onclick=()=>start(s.air)
 el('fast').onclick=()=>{rate=rate===1?4:1;el('fast').textContent=rate+'×'}
 el('sound').onclick=()=>{
-if(!audio){
-audio=new(window.AudioContext||window.webkitAudioContext)();gain=audio.createGain();gain.gain.value=0;gain.connect(audio.destination)
-hum=audio.createOscillator();hum.type='triangle';hum.frequency.value=64;hum.connect(gain);hum.start()
-let buf=audio.createBuffer(1,audio.sampleRate*3,audio.sampleRate),v=buf.getChannelData(0)
-for(let i=0;i<v.length;i++)v[i]=Math.random()*2-1
-let n=audio.createBufferSource(),f=audio.createBiquadFilter();f.frequency.value=820;n.buffer=buf;n.loop=true;n.connect(f);f.connect(gain);n.start()}
-audio.resume();let on=!el('sound').classList.toggle('muted',el('sound').textContent==='Audio on')
-el('sound').textContent=on?'Audio on':'Audio off';gain.gain.value=on?.12:0
+ try{
+  if(!speaker)speaker=transportOutput(new(window.AudioContext||window.webkitAudioContext)())
+  sounding=!sounding
+  speaker.set(sounding)
+  el('sound').textContent=sounding?'Audio on':'Audio off'
+  el('sound').setAttribute('aria-pressed',String(sounding))
+ }catch{el('sound').textContent='No audio'}
 }
+document.addEventListener('visibilitychange',()=>{if(document.hidden)speaker?.flush()})
 function release(){if(s.t>=(s.air?4.8:6.2))s.release=true}
 go.onclick=release
 onkeydown=e=>{if(e.code==='KeyC')setStance('crouch');if(e.code==='KeyZ')setStance('prone');if(e.code==='KeyX')setStance('stand');if(e.code==='Space'){e.preventDefault();release()}keys[e.code]=1}
@@ -60,13 +58,13 @@ while(step>0&&s.focus>=0){let h=Math.min(step,.025);step-=h;s.t=Math.min(s.relea
 const m=s.crew[Math.max(0,s.focus)]
 
 let t=s.t,ground=air?t>=end+m.id*.6:t>=end,control=s.focus>=0&&(ground||air&&t>7+m.id*.6)
-if(hum)hum.frequency.value=(air?83:52)*(1+.04*Math.sin(s.clock*6))*(s.release?.39:1)
 if(control){
 let u=(touch?.u||0)+Number(!!(keys.KeyD||keys.ArrowRight))-Number(!!(keys.KeyA||keys.ArrowLeft)),v=(touch?.v||0)+Number(!!(keys.KeyS||keys.ArrowDown))-Number(!!(keys.KeyW||keys.ArrowUp))
 let f=dt*(ground?(m.stance==="prone"?1:m.stance==="crouch"?2:3.9):2)/Math.max(1,Math.hypot(u,v))
 s.move=!!(u||v);m.x=Math.min(10,Math.max(-10,m.x+u*f));m.y=Math.min(10,Math.max(air?-8:7.6-deck(t,m.id).y,m.y+v*f))
 if(s.move)s.face=Math.atan2(u,-v)
 }
+if(!document.hidden)speaker?.update(s)
 scene(p,A,clips,s)
 el('actions').hidden=air||s.focus<0
 for(const v of ['stand','crouch','prone'])el(v).className=v===m.stance?'sel':''

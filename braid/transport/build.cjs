@@ -14,7 +14,7 @@ for (const name of ['plane', 'shore', 'fields', 'men', 'jumpers', 'parachutes'])
     : '../sprites/air/' + (name === 'plane' ? 'aircraft' : name);
   assets[name] = 'data:image/webp;base64,' + read(file + '.webp').toString('base64');
 }
-const script = [createSight.toString(), read('transport.js'), read('scene.js')].join('\n');
+const script = [createSight.toString(), read('transport.js'), read('scene.js'), read('sound.js')].join('\n');
 const html = read('shell.html')
   .toString()
   .replace('CODE_HERE', () => script)
