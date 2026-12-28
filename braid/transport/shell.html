@@ -21,7 +21,7 @@ size();window.addEventListener('resize',size)
 let s,keys={},touch=null,rate=1,prev=0,speaker,sounding=false
 function start(air){
 speaker?.flush()
-s={...combat(air),t:0,clock:0,x:0,y:0,release:false,move:false}
+s={...combat(air),t:0,clock:0,x:0,y:0,release:false,jumpQueued:false,greenSince:null,move:false}
 keys={};touch=null
 el('sky').className=air?'sel':'';el('sea').className=air?'':'sel'
 }
@@ -41,7 +41,11 @@ el('sound').onclick=()=>{
  }catch{el('sound').textContent='No audio'}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)speaker?.flush()})
-function release(){if(s.t>=(s.air?4.8:6.2))s.release=true}
+function release(){
+ if(s.focus<0||s.release)return
+ if(s.air){if(s.greenSince!==null)s.jumpQueued=true}
+ else if(s.t>=6.2)s.release=true
+}
 go.onclick=release
 onkeydown=e=>{if(e.code==='KeyC')setStance('crouch');if(e.code==='KeyZ')setStance('prone');if(e.code==='KeyX')setStance('stand');if(e.code==='Space'){e.preventDefault();release()}keys[e.code]=1}
 onkeyup=e=>keys[e.code]=0
@@ -52,9 +56,12 @@ canvas.onpointerup=canvas.onpointercancel=()=>touch=null
 function frame(now){
 let dt=Math.min(.06,(now-prev)/1000);prev=now
 const air=s.air,cue=air?4.8:6.2,end=air?38.1:9.6
+// Count one real second from the first rendered green frame, even at 4x.
+if(air&&s.jumpQueued&&now-s.greenSince>=1000)s.release=true
 s.clock+=dt
 let step=dt*(s.t<end?rate:1)
 while(step>0&&s.focus>=0){let h=Math.min(step,.025);step-=h;s.t=Math.min(s.release?Infinity:cue,s.t+h);advance(s,h)}
+if(air&&s.t>=cue&&s.greenSince===null)s.greenSince=now
 const m=s.crew[Math.max(0,s.focus)]
 
 let t=s.t,ground=air?t>=end+m.id*.6:t>=end,control=s.focus>=0&&(ground||air&&t>7+m.id*.6)
@@ -68,12 +75,13 @@ if(!document.hidden)speaker?.update(s)
 scene(p,A,clips,s)
 el('actions').hidden=air||s.focus<0
 for(const v of ['stand','crouch','prone'])el(v).className=v===m.stance?'sel':''
-go.hidden=s.release||s.focus<0;go.disabled=t<cue
-go.textContent=t<cue?(air?'Red light':'Approaching shore'):air?'Jump':'Disembark'
+go.hidden=s.release||s.focus<0;go.disabled=t<cue||s.jumpQueued
+go.textContent=t<cue?(air?'Red light':'Approaching shore'):air?(s.jumpQueued?'Jump queued':'Jump'):'Disembark'
 const q=position(s,m),status=s.feedback
 meta.textContent=(air?'C-47 '+s.plane+'%  /  '+Math.ceil(600*unit(1-(q.d||0)/33.3))+' FT':'OMAHA   /   '+s.blocked+' STOPPED BY HULL')+'  •  '+(8-s.lost)+'/8 ALIVE'
 const event=status&&s.elapsed-status.at<.68?(status.block?'Hull impact':status.hit?'Hit!':('Miss   /   '+Math.round(status.angle*180/Math.PI)+'°   /   '+Math.round(status.estimated)+' m')):''
 hint.textContent=s.focus<0?'Squad lost  ·  Replay ↻':'#'+(s.focus+1)+'  ·  '+m.hp+' HP   /   '+(event||(ground?'Drag to move':control?'Drag to steer':s.release?'Move out':t>=cue?'Tap below or press Space':air?'Stand by':'Hold for the ramp'))
+if(air&&s.jumpQueued&&!s.release&&s.focus>=0)hint.textContent='Green light  ·  Stand by'
 requestAnimationFrame(frame)
 }
 Promise.all(Object.entries(assets).map(([k,url])=>new Promise((ok,no)=>{let im=A[k]=new Image();im.onload=ok;im.onerror=no;im.src=url}))).then(()=>requestAnimationFrame(frame)).catch(()=>{meta.textContent='Could not decode the artwork';hint.textContent='Open the downloaded file in Safari or Chrome.'})
