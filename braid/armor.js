@@ -1619,7 +1619,14 @@
           Math.abs(dx * Math.sin(a) + dz * Math.cos(a)) - l - l2,
           Math.abs(dx * Math.cos(a) - dz * Math.sin(a)) - b - b2
         );
-      if (f.hw == null) return off(h, L, W, f.r, f.r);
+      if (f.hw == null) {
+        // Round: the true distance to its outline, not the square around it. A square's corner is outside the circle,
+        // so a tank clear of a hedge there could move onto its side and be let in with the same `gap`.
+        const along = dx * Math.sin(h) + dz * Math.cos(h),
+          across = dx * Math.cos(h) - dz * Math.sin(h),
+          q = [Math.abs(along) - L, Math.abs(across) - W];
+        return Math.hypot(Math.max(q[0], 0), Math.max(q[1], 0)) + Math.min(Math.max(q[0], q[1]), 0) - f.r;
+      }
       const way = PI / 2 - (f.a || 0),
         c = Math.abs(Math.cos(h - way)),
         s = Math.abs(Math.sin(h - way));

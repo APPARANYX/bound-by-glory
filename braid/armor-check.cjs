@@ -795,6 +795,43 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     const went = Math.hypot(k.x - x, k.z - z);
     assert.ok(on ? went > 10 && !Object.keys(k.shut).length : went < 1, `out of the lane: ${went} m`);
   }
+  // A round hedge is not a square: clear of its corner, a tank must not drive into it.
+  for (const on of [true, false]) {
+    const b = field({ us: ['M4A3 Sherman'], ge: [] }, { hedgerows: false, tankApart: on }),
+      [k] = b.armor.tanks,
+      [L, W] = k.spec.half,
+      r = 3.1,
+      t = 0.8,
+      x = 40,
+      z = 60,
+      hedge = { type: 'hedge', x: x + W + r - t, z: z + L + r - t, r, h: 2, off: false, reach: r };
+    b.terrain.solids.push(hedge);
+    b.armor.place(k, x, z, 0);
+    const depth = () => {
+      const m = [k.x - k.spec.aft * Math.sin(k.heading), k.z - k.spec.aft * Math.cos(k.heading)],
+        [L, W] = k.spec.half,
+        s = Math.sin(k.heading),
+        c = Math.cos(k.heading);
+      let closest = Infinity;
+      for (let f = -1; f <= 1; f += 0.1)
+        for (let r = -1; r <= 1; r += 0.1) {
+          const px = m[0] + f * L * s + r * W * c,
+            pz = m[1] + f * L * c - r * W * s;
+          closest = Math.min(closest, Math.hypot(px - hedge.x, pz - hedge.z) - hedge.r);
+        }
+      return -closest;
+    };
+    const start = depth();
+    let worst = start;
+    k.outUntil = (b.armor.now || 0) + 1;
+    ticks(b, 80, () => {
+      k.outUntil = b.armor.now + 1;
+      worst = Math.max(worst, depth());
+    });
+    assert.ok(start < 0, `starts clear of the hedge: ${start}`);
+    assert.ok(k.z > z + 0.1, `pushed on: ${k.z - z}`);
+    assert.ok(worst < 0, `round hedge: ${worst} m into it (tankApart=${on})`);
+  }
   console.log(
     'What a tank touches: two tanks part, one drives off a wreck, off the end of a wall, out from before one, out of a lane; into nothing; off flag'
   );
