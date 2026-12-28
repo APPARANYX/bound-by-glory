@@ -20,3 +20,6 @@ Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the w
 - [ ] T010 [EV] [US4] Negative controls for hidden truth, stale reports, replan, double spend, flag-off equivalence; Kit natural battle. Depends: T009.
 ## A6
 - [ ] T011 [EV] [US1] [US2] [US3] [US4] Exact-head CI and Kit paired performance, payload/visual review, all acceptance evidence and convergence. Owner: Kit/Astra. Depends: T010. No frozen seeds or automatic general activation.
+
+## A5 offline bearing selection
+- [ ] T012a [EV] [US4] Verify the report line, single-contact cover fallback, map clipping, receipts and both fighter profiles with Kit. FR-010 FR-011 FR-012. Continues the offline #1251 prototype on the #1267 flight model. Does not activate T009 or T010.

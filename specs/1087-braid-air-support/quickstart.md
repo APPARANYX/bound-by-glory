@@ -36,10 +36,19 @@ For direct Defold web previews, add `menus=0` to the demo query so the deploymen
 
 ### A4.1 fighter comparison
 
-Use `?scenario=open-cover&seed=4&airStrafe=1&airDemo=1&airBattery=1` in both clients. Compare the same run with `airBattery=0`. From 4.1 to 7.1 seconds expect eight P-47 stations (320 rounds) and two Fw 190 MG 131s plus four MG 151/20s (80 rounds and 144 shells). Check overlapping tracers, distinct firing audio, interrupted tracks at cover and larger cannon puffs. The 96 m sweep and small ground fragment radius are game settings. No automatic calls or extra missions. Disable sound and restart during a pass. Record mobile frame times in both modes.
+Launch Defold with `?menus=0&scenario=open-cover&seed=4&airStrafe=1&airDemo=1&airBattery=1&sound=1` to bypass the main menu. Check tracer visibility at starting zoom before zooming in. Compare the same run with `airBattery=0`. From 4.1 to 7.1 seconds expect eight P-47 stations (320 rounds) and two Fw 190 MG 131s plus four MG 151/20s (80 rounds and 144 shells). Check overlapping tracers, distinct firing audio, interrupted tracks at cover and larger cannon puffs. The 96 m sweep and small ground fragment radius are game settings. No automatic calls or extra missions. Disable sound and restart during a pass. Record mobile frame times in both modes.
 
 ## Remaining validation
 1. Run new offline manifest and lifecycle checks when introduced by each slice. Assert flags off, rejected request, both sides, single execution, epoch reset, map boundary, budget, and disabled comparison. Drop tests include blocked placement, abort and one squad.
 2. Export Defold assets using existing pack path; run the export/adapter/payload guards. Compare manifest sizes and screenshot artifacts at pinned head.
 3. Kit: exact-head Defold + Lab preview, both factions, each mission, smoke/terrain/fog/zoom and three parachute layers; check ground activation only at landing and successful reset. Record screenshots/video and raw metrics. Kit alone launches browser checks and sanctioned paired benchmarks.
 4. Record exact-head CI and live test results separately. Ivan approved #1240 with default availability in the experimental build. Live testing of automatic HQ decisions remains separate.
+
+### A5 bearing prototype
+
+Run `node braid/air-general-check.cjs` with the supplied Meeting seed 4 fixtures. This continues the offline #1251 policy. Only the check supplies HQ inputs and enables `airBearing`. There is no automatic mission in either client.
+
+- Each squad report contributes at most one fresh contact. The first distinct pair near the objective that fits the selected fighter sweep sets the midpoint and line. Use the existing 15 m duplicate convention. Resolve orientation consistently for each faction. Widely separated reports outside that sweep retain the previous mission choice.
+- A lone contact stays the aim point. Its bearing follows the nearest eligible mapped wall, hedgerow or trench. The controlled `mappedCover` input contains only scoped scenario geometry for this side and epoch. Skip point cover and moving objects. Without a known line, retain the faction approach.
+- Require valid source, send, observation and delivery times, and independently validate both reports and requested bearing. Reject proximity to reported friendlies including at the shifted map-edge centre. A retry cannot change the bearing. The heading is in radians clockwise from map north.
+- Check both HQs, reversal, duplicate reports, forged inputs, vertical and diagonal passes, wall stops, audio positions, map edges and landing at the receipt deadline. Disabled or absent bearings preserve the old path. Clearing the option rolls back the change. The live map publisher, force arbiter and natural battle are separate work under T009 and T010.
