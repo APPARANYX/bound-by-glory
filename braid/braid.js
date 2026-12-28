@@ -696,6 +696,17 @@
     return best;
   };
 
+  // The contact's tactical fix predicts motion. Only the original visual
+  // fix can place a defender in a mapped work. Do not forward an actor ID.
+  Runtime.prototype.sightedWork = function (i, threat) {
+    if (!this.flags.strongpointEvidence || !this.workAt || threat.src !== SRC.seen || !(threat.sub >= 0))
+      return null;
+    for (let k = i * TRACKS; k < (i + 1) * TRACKS; k++)
+      if (this.tr.src[k] === SRC.seen && this.tr.sub[k] === threat.sub && this.tr.seen[k] === threat.seen)
+        return this.workAt(this.tr.x[k], this.tr.z[k]);
+    return null;
+  };
+
   Runtime.prototype.pressure = function (i) {
     var base = i * TRACKS,
       p = 0;
@@ -1040,6 +1051,19 @@
     this.stats.mailPeak = Math.max(this.stats.mailPeak, this.mailHeap.a.length);
     if (kind === 'directive') {
       this.metrics.ordersIssued++;
+      // HQ remembers what it issued. A return to the same objective, or a
+      // change of posture there, cannot revive reports from the earlier order.
+      if (
+        this.flags.strongpointEvidence &&
+        this.i.kind[from] === KIND.FORCE &&
+        this.i.kind[to] === KIND.SQUAD &&
+        this.i.parent[to] === from
+      ) {
+        const issued = this.workOrders || (this.workOrders = []);
+        const last = issued[to];
+        if (!last || last.from !== from || last.axis !== data.objectiveId || last.posture !== data.posture)
+          issued[to] = { from, axis: data.objectiveId, posture: data.posture, at: data.issuedAt };
+      }
       if (this.i.kind[from] === KIND.FORCE) this.metrics.forceOrders++;
       else if (this.i.kind[from] === KIND.SQUAD) this.metrics.tasksIssued++;
     }
@@ -1150,6 +1174,83 @@
     leg.reply = { ...copy(ack), sentAt: d.sentAt, deliveredAt: this.t };
     (leg.returns || (leg.returns = [])).push(leg.reply);
   };
+
+  // G5a. Soldier and squad use the normal delayed channels. The observation
+  // clock survives both hops. No inference from the projected contact fix.
+  function mappedWork(rt, w) {
+    if (!w || w.epoch !== rt.epoch) return false;
+    const site = rt.workAt(w.x, w.z);
+    return !!site && site.site === w.site && site.axis === w.axis && site.kind === w.kind;
+  }
+  function orderedClocks(...times) {
+    return times.every((t, i) => Number.isFinite(t) && t >= (i ? times[i - 1] : 0));
+  }
+  function hearWork(rt, from, to, d) {
+    const I = rt.i,
+      w = d.work,
+      assignedAt = rt.f.assignedAt[to];
+    if (
+      I.kind[from] !== KIND.SOLDIER ||
+      I.kind[to] !== KIND.SQUAD ||
+      I.parent[from] !== to ||
+      I.side[from] !== I.side[to] ||
+      !Number.isSafeInteger(d.sub) ||
+      d.sub < 0 ||
+      !mappedWork(rt, w) ||
+      w.axis !== rt.orders[to]?.objectiveId ||
+      !orderedClocks(assignedAt, d.observedAt, d.sentAt, rt.t) ||
+      rt.t - d.observedAt > 15
+    )
+      return;
+    const inbox = rt.workSightings || (rt.workSightings = []);
+    const rows = inbox[to] || (inbox[to] = new Map());
+    const old = rows.get(w.site);
+    if (!old || old.observedAt < d.observedAt)
+      rows.set(w.site, {
+        ...w,
+        source: rt.ext[to],
+        assignedAt,
+        observedAt: d.observedAt,
+        sentAt: d.sentAt,
+        heardAt: rt.t
+      });
+  }
+  function receiveWorks(rt, from, to, d, kept) {
+    const I = rt.i;
+    if (
+      I.kind[from] !== KIND.SQUAD ||
+      I.kind[to] !== KIND.FORCE ||
+      I.parent[from] !== to ||
+      I.side[from] !== I.side[to] ||
+      !Array.isArray(d.works)
+    )
+      return;
+    const rows = [];
+    for (const w of d.works) {
+      if (
+        !mappedWork(rt, w) ||
+        w.source !== rt.ext[from] ||
+        w.axis !== d.order ||
+        w.assignedAt !== d.assignedAt ||
+        !orderedClocks(w.assignedAt, w.observedAt, w.sentAt, w.heardAt, d.sentAt, rt.t) ||
+        rt.t - w.observedAt > 15
+      )
+        continue;
+      rows.push({
+        site: w.site,
+        kind: w.kind,
+        axis: w.axis,
+        source: w.source,
+        assignedAt: w.assignedAt,
+        observedAt: w.observedAt,
+        sentAt: w.sentAt,
+        heardAt: w.heardAt,
+        reportedAt: d.sentAt,
+        receivedAt: rt.t
+      });
+    }
+    if (rows.length) kept.works = rows;
+  }
 
   Runtime.prototype.deliver = function (m) {
     var to = m.to;
@@ -1268,8 +1369,10 @@
       }
       if (I.kind[to] === KIND.SQUAD) {
         var prevOrder = this.orders[to];
-        if (!prevOrder || prevOrder.objectiveId !== d.objectiveId || prevOrder.posture !== d.posture)
+        if (!prevOrder || prevOrder.objectiveId !== d.objectiveId || prevOrder.posture !== d.posture) {
           f.assignedAt[to] = d.issuedAt != null ? d.issuedAt : this.t;
+          if (this.flags.strongpointEvidence && this.workSightings) this.workSightings[to] = null;
+        }
         if (this.flags.mutualSupport && this.rearScreen?.[to]) {
           const s = this.rearScreen[to];
           // A helper can drop out while a squad's own grenade is in flight.
@@ -1406,6 +1509,7 @@
       } else return;
       this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'contact') {
+      if (this.flags.strongpointEvidence && d.work) hearWork(this, m.from, to, d);
       var fresh = this.upsertTrack(
         to,
         d.sub,
@@ -1450,6 +1554,8 @@
         (Number.isFinite(d.sentAt) && prior.src <= d.sentAt && d.sentAt <= this.t)
       )
         this.reports[to][this.ext[m.from]] = kept;
+      if (this.flags.strongpointEvidence && d.works && this.reports[to][this.ext[m.from]] === kept)
+        receiveWorks(this, m.from, to, d, kept);
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;
       if (d.size !== undefined) kept.size = d.size;
@@ -2319,6 +2425,8 @@
     delete this.rearScreen;
     delete this.helperRisk;
     delete this.footFix;
+    delete this.workOrders;
+    delete this.workSightings;
     delete this.pendingGround;
     delete this.reports.ground;
     this.ledgers = undefined; // the generals' ledgers, when there are any: of the old clock too

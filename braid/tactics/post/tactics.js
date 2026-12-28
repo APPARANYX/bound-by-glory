@@ -527,22 +527,21 @@
     if (c.threat && c.threat.src === 0 && c.threat.sub >= 0) {
       var p = I.parent[c.i];
       if (p >= 0 && c.t - f.reportAt[c.i] > 1.5) {
-        rt.send(
-          c.i,
-          p,
-          'contact',
-          {
-            sub: c.threat.sub,
-            x: c.threat.x,
-            z: c.threat.z,
-            vx: c.threat.vx,
-            vz: c.threat.vz,
-            conf: c.threat.conf,
-            observedAt: c.threat.seen,
-            sentAt: c.t
-          },
-          'voice'
-        );
+        const contact = {
+          sub: c.threat.sub,
+          x: c.threat.x,
+          z: c.threat.z,
+          vx: c.threat.vx,
+          vz: c.threat.vz,
+          conf: c.threat.conf,
+          observedAt: c.threat.seen,
+          sentAt: c.t
+        };
+        if (rt.flags.strongpointEvidence) {
+          const work = rt.sightedWork(c.i, c.threat);
+          if (work) contact.work = work;
+        }
+        rt.send(c.i, p, 'contact', contact, 'voice');
         f.reportAt[c.i] = c.t;
       }
     }
@@ -820,6 +819,12 @@
           report.reaction = reaction;
       }
       if (report.contact && rt.flags.evidenceAge) report.contact.observedAt = c.threat.seen;
+      if (rt.flags.strongpointEvidence && rt.workSightings?.[c.i]) {
+        const sightings = Array.from(rt.workSightings[c.i].values()).filter(
+          w => w.axis === report.order && w.assignedAt === report.assignedAt && c.t - w.observedAt <= 15
+        );
+        if (sightings.length) report.works = sightings;
+      }
       if (rt.flags.terrainIntel && rt.pendingGround && rt.pendingGround[c.i]) {
         report.ground = rt.pendingGround[c.i];
         rt.pendingGround[c.i] = null;

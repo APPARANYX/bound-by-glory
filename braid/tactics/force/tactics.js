@@ -4462,6 +4462,38 @@
     }
     return { all: all, effort: mine, share: all > 0 ? mine / all : 0 };
   }
+  // A reported defender in a work is evidence of a defended site, never a
+  // head count or clearance of any other route. Read the latest HQ inbox only.
+  function strongpoints(rt, force, plan) {
+    const sites = new Map();
+    for (const j of rt.children[force]) {
+      const r = rt.reports[force]?.[rt.ext[j]];
+      if (!r?.works || !fresh(rt, r, true)) continue;
+      const issued = rt.workOrders?.[j];
+      if (
+        !issued ||
+        issued.from !== force ||
+        issued.axis !== r.order ||
+        issued.posture !== r.posture ||
+        !(issued.at <= r.assignedAt) ||
+        (plan.sent[j] !== undefined && plan.sent[j] !== r.order)
+      )
+        continue;
+      for (const w of r.works) {
+        if (w.axis !== r.order || w.assignedAt !== r.assignedAt || rt.t - w.observedAt > EVIDENCE_HOT)
+          continue;
+        const prior = sites.get(w.site);
+        if (
+          !prior ||
+          prior.observedAt < w.observedAt ||
+          (prior.observedAt === w.observedAt && w.source < prior.source)
+        )
+          sites.set(w.site, { ...w, onFocus: w.axis === plan.focus });
+      }
+    }
+    return { sites: Array.from(sites.values()).sort((a, b) => a.site - b.site) };
+  }
+
   /* The pre-mission brief: the plan as the general holds it, from his
      beliefs only. Null with intention off. */
   function brief(rt, force) {
@@ -4533,6 +4565,7 @@
     if (rt.flags.openingCommitment && P.opening) out.opening = JSON.parse(JSON.stringify(P.opening));
     if (P.reportedPower) out.reportedPower = P.reportedPower;
     if (P.courseChoice) out.courseChoice = P.courseChoice;
+    if (rt.flags.strongpointEvidence) out.strongpoints = strongpoints(rt, force, P);
     // axisLedger: each axis as the ledger has it (the objectives assaulted), and the one consolidated.
     if (rt.flags.axisLedger) {
       out.axes = rt.ledgers && rt.ledgers[force] ? axesBrief(rt, force) : {};
