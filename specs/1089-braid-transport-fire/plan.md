@@ -1,0 +1,1 @@
+Use one deterministic sight estimator for the standalone insertion and opt-in world fire. Keep the original damage, weapon, and suppression paths in BRAID. Validate off and on with a single fixture. The lab switch defaults off. Keep the campaign preview independent until the campaign and airborne roster changes converge.

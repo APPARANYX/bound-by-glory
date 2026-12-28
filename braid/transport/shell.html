@@ -1,0 +1,82 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1, viewport-fit=cover"><title>BRAID • Transport openings</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none}body{margin:0;background:#16252c;color:#f5f3e6;font:600 14px system-ui;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+header,footer{position:fixed;left:50%;transform:translateX(-50%);width:min(92%,500px);text-align:center}
+header{top:max(12px,env(safe-area-inset-top))}footer{bottom:max(16px,env(safe-area-inset-bottom))}nav{display:flex;gap:4px}
+button,#hint{background:#101b20e8;border:1px solid #b7c4ba66;border-radius:5px;color:inherit;padding:13px 9px;font:bold 12px system-ui;letter-spacing:1px;text-transform:uppercase;cursor:pointer;flex:1}
+button.sel,#go{background:#f1ce8d;color:#162025;border-color:#f1ce8d}
+#again,#fast,#sound{flex:0 auto}#again{font:21px/16px system-ui;width:46px}
+#meta{display:inline-block;margin-top:10px;background:#101b20da;padding:8px 13px;color:#f4d494;font:700 11px monospace;letter-spacing:1px}
+#hint{display:inline-block;text-transform:none;letter-spacing:.2px;padding:10px 13px;cursor:default}#go{margin:8px auto 0;min-width:195px;font-size:14px;display:block}#go:disabled{background:#101b20eb;color:#eacf95;cursor:default}#go[hidden]{display:none}
+@media(max-height:490px){#meta{margin:2px}#hint{padding:5px}#go{display:inline-block;margin:0 6px;min-width:120px}header{top:5px}footer{bottom:5px}}
+#actions{margin-bottom:6px}#actions button{font-size:11px;padding:10px}#hint{font-size:11px}#meta{line-height:1.55} @media(max-height:500px){#actions{position:fixed;right:0;bottom:45px;display:grid}#actions[hidden]{display:none}}</style><canvas></canvas><header><nav><button id=sea class=sel>Omaha</button><button id=sky>Airborne</button><button id=fast>1×</button><button id=sound>Audio off</button><button id=again aria-label="Replay">↻</button></nav><div id=meta>Loading transport…</div></header>
+<footer><div id=actions><button id=stand>Stand</button> <button id=crouch>Crouch</button> <button id=prone>Prone</button> <button id=next>Next</button></div><div id=hint>Loading the squad…</div><button hidden id=go></button></footer>
+<script>
+CODE_HERE
+const assets=ASSETS_HERE, clips=CLIPS_HERE
+const el=id=>document.getElementById(id),canvas=document.querySelector('canvas'),p=canvas.getContext('2d'),A={},go=el('go'),hint=el('hint'),meta=el('meta')
+function size(){let r=Math.min(2,devicePixelRatio||1);canvas.width=innerWidth*r;canvas.height=innerHeight*r}
+size();window.addEventListener('resize',size)
+let s,keys={},touch=null,rate=1,prev=0,audio,gain,hum
+function start(air){
+s={...combat(air),t:0,clock:0,x:0,y:0,release:false,move:false}
+keys={};touch=null
+el('sky').className=air?'sel':'';el('sea').className=air?'':'sel'
+}
+function setStance(v){if(!s.air&&s.focus>=0)s.crew[s.focus].stance=v}
+for(const v of ['stand','crouch','prone'])el(v).onclick=()=>setStance(v)
+el('next').onclick=()=>{for(let n=1;n<=8;n++){let k=(s.focus+n)%8;if(!s.crew[k].dead){s.focus=k;s.face=null;return}}}
+start(false)
+el('sea').onclick=()=>function setStance(v){if(!s.air&&s.focus>=0)s.crew[s.focus].stance=v}
+for(const v of ['stand','crouch','prone'])el(v).onclick=()=>setStance(v)
+el('next').onclick=()=>{for(let n=1;n<=8;n++){let k=(s.focus+n)%8;if(!s.crew[k].dead){s.focus=k;s.face=null;return}}}
+start(false);el('sky').onclick=()=>start(true);el('again').onclick=()=>start(s.air)
+el('fast').onclick=()=>{rate=rate===1?4:1;el('fast').textContent=rate+'×'}
+el('sound').onclick=()=>{
+if(!audio){
+audio=new(window.AudioContext||window.webkitAudioContext)();gain=audio.createGain();gain.gain.value=0;gain.connect(audio.destination)
+hum=audio.createOscillator();hum.type='triangle';hum.frequency.value=64;hum.connect(gain);hum.start()
+let buf=audio.createBuffer(1,audio.sampleRate*3,audio.sampleRate),v=buf.getChannelData(0)
+for(let i=0;i<v.length;i++)v[i]=Math.random()*2-1
+let n=audio.createBufferSource(),f=audio.createBiquadFilter();f.frequency.value=820;n.buffer=buf;n.loop=true;n.connect(f);f.connect(gain);n.start()}
+audio.resume();let on=!el('sound').classList.toggle('muted',el('sound').textContent==='Audio on')
+el('sound').textContent=on?'Audio on':'Audio off';gain.gain.value=on?.12:0
+}
+function release(){if(s.t>=(s.air?4.8:6.2))s.release=true}
+go.onclick=release
+onkeydown=e=>{if(e.code==='KeyC')setStance('crouch');if(e.code==='KeyZ')setStance('prone');if(e.code==='KeyX')setStance('stand');if(e.code==='Space'){e.preventDefault();release()}keys[e.code]=1}
+onkeyup=e=>keys[e.code]=0
+onblur=()=>{keys={};touch=null}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);touch={x:e.clientX,y:e.clientY,u:0,v:0}}
+canvas.onpointermove=e=>{if(touch){touch.u=(e.clientX-touch.x)/40;touch.v=(e.clientY-touch.y)/40}}
+canvas.onpointerup=canvas.onpointercancel=()=>touch=null
+function frame(now){
+let dt=Math.min(.06,(now-prev)/1000);prev=now
+const air=s.air,cue=air?4.8:6.2,end=air?38.1:9.6
+s.clock+=dt
+let step=dt*(s.t<end?rate:1)
+while(step>0&&s.focus>=0){let h=Math.min(step,.025);step-=h;s.t=Math.min(s.release?Infinity:cue,s.t+h);advance(s,h)}
+const m=s.crew[Math.max(0,s.focus)]
+
+let t=s.t,ground=air?t>=end+m.id*.6:t>=end,control=s.focus>=0&&(ground||air&&t>7+m.id*.6)
+if(hum)hum.frequency.value=(air?83:52)*(1+.04*Math.sin(s.clock*6))*(s.release?.39:1)
+if(control){
+let u=(touch?.u||0)+Number(!!(keys.KeyD||keys.ArrowRight))-Number(!!(keys.KeyA||keys.ArrowLeft)),v=(touch?.v||0)+Number(!!(keys.KeyS||keys.ArrowDown))-Number(!!(keys.KeyW||keys.ArrowUp))
+let f=dt*(ground?(m.stance==="prone"?1:m.stance==="crouch"?2:3.9):2)/Math.max(1,Math.hypot(u,v))
+s.move=!!(u||v);m.x=Math.min(10,Math.max(-10,m.x+u*f));m.y=Math.min(10,Math.max(air?-8:7.6-deck(t,m.id).y,m.y+v*f))
+if(s.move)s.face=Math.atan2(u,-v)
+}
+scene(p,A,clips,s)
+el('actions').hidden=air||s.focus<0
+for(const v of ['stand','crouch','prone'])el(v).className=v===m.stance?'sel':''
+go.hidden=s.release||s.focus<0;go.disabled=t<cue
+go.textContent=t<cue?(air?'Red light':'Approaching shore'):air?'Jump':'Disembark'
+const q=position(s,m),status=s.feedback
+meta.textContent=(air?'C-47 '+s.plane+'%  /  '+Math.ceil(600*unit(1-(q.d||0)/33.3))+' FT':'OMAHA   /   '+s.blocked+' STOPPED BY HULL')+'  •  '+(8-s.lost)+'/8 ALIVE'
+const event=status&&s.elapsed-status.at<.68?(status.block?'Hull impact':status.hit?'Hit!':('Miss   /   '+Math.round(status.angle*180/Math.PI)+'°   /   '+Math.round(status.estimated)+' m')):''
+hint.textContent=s.focus<0?'Squad lost  ·  Replay ↻':'#'+(s.focus+1)+'  ·  '+m.hp+' HP   /   '+(event||(ground?'Drag to move':control?'Drag to steer':s.release?'Move out':t>=cue?'Tap below or press Space':air?'Stand by':'Hold for the ramp'))
+requestAnimationFrame(frame)
+}
+Promise.all(Object.entries(assets).map(([k,url])=>new Promise((ok,no)=>{let im=A[k]=new Image();im.onload=ok;im.onerror=no;im.src=url}))).then(()=>requestAnimationFrame(frame)).catch(()=>{meta.textContent='Could not decode the artwork';hint.textContent='Open the downloaded file in Safari or Chrome.'})
+</script></html>

@@ -736,6 +736,7 @@
         // ?sightFloor=0 (or the token no-sight-floor): a man seen before is made out in ~0.1 s, as before.
         sightFloor: !/[?&]sightFloor=(0|false|off)(&|$)/i.test(location.search),
         // ?aiSpread=0: show the original centre line for every AI round.
+        observedAim: /[?&]observedAim=1(&|$)/.test(location.search),
         aiSpread: !/[?&]aiSpread=(0|false|off)(&|$)/i.test(location.search),
         // ?aimSettle=0 (or the token no-aim-settle): a man fires the tick he swings onto his aim.
         aimSettle: !/[?&]aimSettle=(0|false|off)(&|$)/i.test(location.search),
@@ -992,6 +993,7 @@
       breakReach: flags.breakReach,
       sightReact: flags.sightReact,
       sightFloor: flags.sightFloor,
+      observedAim: flags.observedAim,
       aiSpread: flags.aiSpread,
       aimSettle: flags.aimSettle,
       respawn: flags.respawn,

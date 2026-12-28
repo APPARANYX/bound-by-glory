@@ -51,6 +51,73 @@
     var clamp = Braid.clamp;
     var dist = Braid.dist;
 
+    // Retain angular bias, range bias and observation latency separately from weapon scatter.
+    function createSight(random) {
+      let track;
+      const signed = () => random() * 2 - 1;
+      function shot(id, time, distance, height, bearing, scatter, visible = true) {
+        const elevation = Math.atan2(height, distance);
+        if (!visible) track = null;
+        if (
+          !track ||
+          track.id !== id ||
+          time - track.time > 3 ||
+          time < track.time ||
+          Math.abs(distance - track.distance) > 12 ||
+          Math.abs(elevation - track.elevation) > 0.15 ||
+          Math.cos(bearing - track.bearing) < 0.985
+        ) {
+          track = {
+            id,
+            yaw: signed() * 0.004,
+            pitch: signed() * 0.003,
+            range: signed() * 0.09,
+            pending: null,
+            count: 0
+          };
+        }
+        const m = track;
+        if (m.pending && time >= m.pending.at) {
+          const o = m.pending;
+          m.yaw -= 0.62 * o.yaw;
+          m.pitch -= 0.62 * o.pitch;
+          m.range -= 0.62 * o.range;
+          m.pending = null;
+          m.count++;
+        }
+        Object.assign(m, { time, distance, elevation, bearing });
+        const estimated = distance * (1 + m.range);
+        const angle = Math.atan2(height, estimated) + m.pitch + (estimated - distance) * 0.000011;
+        const lateral = distance * Math.tan(m.yaw) + scatter * signed();
+        const vertical = distance * Math.tan(angle) - height + scatter * signed();
+        const revision = m.count;
+        return {
+          lateral,
+          vertical,
+          angle,
+          estimated,
+          revision,
+          observe(readable, observedLateral = lateral, observedVertical = vertical) {
+            if (!visible || !readable || m !== track || m.pending || revision !== m.count) return;
+            const residual =
+              observedVertical - distance * (Math.tan(Math.atan2(height, estimated)) - Math.tan(elevation));
+            m.pending = {
+              at: time + 0.27 + Math.hypot(height, distance) / 740,
+              yaw: Math.atan2(observedLateral, distance),
+              pitch: Math.atan2(residual, distance),
+              range: (estimated - distance) / distance
+            };
+          }
+        };
+      }
+      return {
+        shot,
+        reset() {
+          track = null;
+        }
+      };
+    }
+
     function createBattle(opts) {
       opts = opts || {};
       var seed = opts.seed == null ? 7 : opts.seed | 0;
@@ -418,10 +485,17 @@
        M1919A6 or MG 42 on a 250-round belt in bursts. */
       var WEAPONS = opts.weapons !== false && !!Weapons;
       // A separate stream for the path of each AI round. Never advance the combat or player RNG.
+      const observedAim = opts.observedAim === true && WEAPONS;
+      let sightTracks = observedAim ? new WeakMap() : null;
+      let sightNoise = observedAim ? new Braid.Rng(seed ^ 0x70ea31) : null;
       var spreadRng = WEAPONS && opts.aiSpread !== false ? new Braid.Rng(seed ^ 0x6b3f912d) : null;
       // rt.reset starts a new battle clock: rewind this stream with it. The
       // combat RNG is reset separately by Runtime.prototype.reset.
       rt.resetSpread = function (s) {
+        if (observedAim) {
+          sightTracks = new WeakMap();
+          sightNoise = new Braid.Rng((s == null ? 1 : s) ^ 0x70ea31);
+        }
         spreadRng =
           WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
       };
@@ -3405,6 +3479,10 @@
       function sighting(b) {
         var s = rt.sight[b.idx];
         if (!s) s = rt.sight[b.idx] = { from: new Map(), last: new Map(), known: new Set(), back: new Map() };
+        if (observedAim) {
+          const old = sightTracks.get(b);
+          if (old && (!b.visible.has(old.idx) || old.weapon !== b.weapon)) sightTracks.delete(b);
+        }
         noteSeen(s, b.visible);
         if (b.visibleDown) {
           var sd = sightDown[b.idx];
@@ -3833,6 +3911,35 @@
           }
           headOnly = true;
         }
+        // Ranging constrains the existing hit roll. A good estimate never bypasses cover or stress.
+        let rangeShot = null,
+          aligned = true,
+          readable = false;
+        if (observedAim && d > 0 && !target.downed) {
+          let record = sightTracks.get(b);
+          if (!record || record.idx !== target.idx || record.weapon !== b.weapon) {
+            record = { idx: target.idx, weapon: b.weapon, sight: createSight(() => sightNoise.next()) };
+            sightTracks.set(b, record);
+          }
+          const height = terrain.eye(tx, tz, target.stance) - terrain.eye(b.x, b.z, b.stance);
+          rangeShot = record.sight.shot(target.idx, time, d, height, Math.atan2(tz - b.z, tx - b.x), 0);
+          const x = tx + ((tz - b.z) * rangeShot.lateral) / d;
+          const z = tz - ((tx - b.x) * rangeShot.lateral) / d;
+          const clear = clearLane(b, target, x, z, Math.hypot(d, rangeShot.lateral));
+          aligned =
+            clear &&
+            Math.abs(rangeShot.lateral) <= (headOnly ? 0.09 : 0.25) &&
+            Math.abs(rangeShot.vertical) <= (headOnly ? 0.12 : (top * shows) / 2);
+          if (!aligned && clear) {
+            lastShot.tx = fire.tx = x;
+            lastShot.tz = fire.tz = z;
+          }
+          lastShot.elevation = rangeShot.angle;
+          lastShot.rangeEstimate = rangeShot.estimated;
+          lastShot.corrections = rangeShot.revision;
+          // Only a visible trace, never an unseen outcome. The player stays manually aimed.
+          readable = clear && b.visible.has(target.idx) && los(b.x, b.z, x, z, b.stance, target.stance);
+        }
         var hit =
           rng.next() <
           (headOnly ? 0.35 : 1) *
@@ -3846,6 +3953,7 @@
             settled *
             (b.aimMul || 1) *
             (headOnly ? 1 : Math.min(1, shows * 1.25));
+        hit = hit && aligned;
         if (hit) {
           showRound(b, target, fire, d, sigma, true, headOnly);
           noteHit(b, d);
@@ -3855,7 +3963,11 @@
             trucks.struck(target.aboard, b.role === ROLE.gunner);
           rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
           weaponStat(b).suppressed++;
-          showRound(b, target, fire, d, sigma, false);
+          showRound(b, target, fire, d, aligned ? sigma : 0, false);
+        }
+        if (rangeShot && readable) {
+          const observed = ((fire.tx - tx) * (tz - b.z) - (fire.tz - tz) * (tx - b.x)) / d;
+          rangeShot.observe(los(b.x, b.z, fire.tx, fire.tz, b.stance, target.stance), observed);
         }
       }
       /* Rounds, hits, kills and suppression by weapon model (stats.weapons):
@@ -6202,6 +6314,6 @@
       };
     }
 
-    return { createBattle: createBattle };
+    return { createBattle: createBattle, createSight: createSight };
   }
 );
