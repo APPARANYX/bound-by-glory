@@ -4153,7 +4153,9 @@
       guard++ < 4
     ) {
       var taken = rt.objectives.get(P.steps[P.step]);
-      const there = rt.flags.freeObjective && Object.values(P.garrison).includes(taken.id);
+      const there =
+        rt.flags.freeObjective &&
+        Object.entries(P.garrison).some(([j, id]) => id === taken.id && rt.i.alive[j]);
       if (P.effort.length > 1 && !there) {
         var near = -1,
           nd = Infinity;

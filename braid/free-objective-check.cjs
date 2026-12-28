@@ -239,6 +239,36 @@ for (const taken of [true, false]) {
   assert.deepEqual(names(p.effort), ['us-s2']);
 }
 
+// A dead errand holder cannot keep a living squad from taking over the objective.
+{
+  const { act, rt, h } = begin();
+  act(0.1);
+  act(2);
+  const dead = rt.idOf('us-s1'),
+    live = rt.idOf('us-s0'),
+    other = rt.idOf('us-s2');
+  rt.i.alive[dead] = 0;
+  let P = rt.plans[h];
+  P.steps = ['C', 'A'];
+  P.step = 0;
+  P.focus = 'C';
+  P.effort = [live, other];
+  P.garrison = { [dead]: 'C' };
+  P.errand = { [dead]: { id: 'C', since: null } };
+  P.held = [];
+  P.committedAt = rt.t;
+  P.threatAt = 0;
+  P.consolidate = null;
+  P.reserveOut = true;
+  rt.objBelief[h].C = { owner: 'us', t: rt.t };
+  rt.objBelief[h].A = { owner: 'neutral', t: rt.t };
+  P = act(rt.t);
+  assert.ok(
+    Object.entries(P.garrison).some(([j, id]) => id === 'C' && rt.i.alive[j]),
+    'a living squad replaces a dead holder'
+  );
+}
+
 // ---- after a failed attack ---------------------------------------------------------------------------------------
 // Three squads stopped in front of B. The fourth stands 90 m from C, which nobody holds, and nobody shoots at it. He recovers, and
 // it goes all the same (what Ivan saw on 2026-12-28: a squad out of contact beside a free objective).
