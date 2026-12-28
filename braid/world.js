@@ -265,7 +265,10 @@
                                         rt.flags.clearObjective = true;
                                         if (opts.approachBarrage === true) {
                                           rt.flags.approachBarrage = true;
-                                          if (opts.freeMarch === true) rt.flags.freeMarch = true;
+                                          if (opts.freeMarch === true) {
+                                            rt.flags.freeMarch = true;
+                                            if (opts.tankEffort === true) rt.flags.tankEffort = true;
+                                          }
                                         }
                                       }
                                     }
@@ -1910,6 +1913,11 @@
               hedges: opts.hedgerows !== false,
               charges: CHARGES,
               gunner: ROLE.gunner,
+              // tankEffort: where the general of that side sends his tanks (tanksTo() in force/tactics.js), if anywhere.
+              led: function (side) {
+                const hq = rt.idOf(sideName(side) + '-hq');
+                return (hq >= 0 && rt.i.alive[hq] && rt.plans[hq]?.tanks) || null;
+              },
               // Is a man of that side within r m of (x, z) sent to that objective?
               sent: function (side, x, z, r, o) {
                 return bodyList(side, true).some(function (m) {

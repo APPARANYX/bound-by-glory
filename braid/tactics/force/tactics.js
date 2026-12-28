@@ -3757,6 +3757,17 @@
     return !reps.some(on) && reps.some(r => contactState(rt, r, true) && on(r.contact));
   }
 
+  // tankEffort: his tanks go where his main effort goes. To its line until it steps off, then to its objective, and they
+  // stay at the one he recovers at. With none of these they choose for themselves (armor.js order()).
+  function tanksTo(rt, P) {
+    const o = rt.objectives.get(P.consolidate || P.focus),
+      w = P.wave;
+    if (!o) return null;
+    return w && w.axis === o.id && (w.step == null || rt.t < w.step)
+      ? { id: 'line ' + o.id, x: w.x, z: w.z, near: w.r / 2 }
+      : { id: o.id, x: o.x, z: o.z };
+  }
+
   // Keep the attack assignment (including its cost clock) throughout assembly.
   // The rally point is issued geography. The line is perpendicular to that
   // approach, a hold area around its centre, never a list of soldier positions.
@@ -4141,6 +4152,7 @@
     if (rt.flags.approachBarrage) approachSupport(c, P);
     if (rt.flags.recoveryBarrage) recoverySupport(c, P);
     if (rt.flags.coordinatedAssault) coordinate(rt, force, P, livingChildren(rt, force));
+    if (rt.flags.tankEffort) P.tanks = tanksTo(rt, P);
     // Garrisons on objectives no longer believed ours are free again.
     for (var gk in P.garrison) if (ownerOf(rt, force, P.garrison[gk]) !== mine) delete P.garrison[gk];
     var kids = livingChildren(rt, force),

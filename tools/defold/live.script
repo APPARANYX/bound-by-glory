@@ -284,7 +284,7 @@ local GENERAL_G4B = "axisLedger evidenceAge ownForceReports defendObserve pullBa
     "footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice " ..
     "reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel " ..
     "boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse " ..
-    "contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch"
+    "contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort"
 local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
