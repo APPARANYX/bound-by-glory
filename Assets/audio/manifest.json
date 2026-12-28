@@ -167,6 +167,15 @@
       "dive": [
         "aircraft/dive-01.mp3"
       ],
+      "anM2": [
+        "aircraft/p47-an-m2.mp3"
+      ],
+      "mg131": [
+        "aircraft/fw190-a8-mg131.mp3"
+      ],
+      "mg151": [
+        "aircraft/fw190-a8-mg151-20.mp3"
+      ],
       "strafing": [
         "aircraft/strafing-01.mp3",
         "aircraft/strafing-02.mp3"

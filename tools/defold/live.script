@@ -295,6 +295,7 @@ local function air_options(opts)
     end
     -- Explicit false values override the defaults in the exported battle.
     opts.airBombing, opts.airStrafe = allowed(bomb), allowed(strafe)
+    if opts.airStrafe and s.option("airBattery") == "1" then opts.airBattery = true end
     opts.airDrop = allowed(drop) and enabled(s.option("respawn"))
     opts.airDropPlayer = opts.airDrop and s.option("airDropPlayer") == "1"
     opts.airDemo = selected and (opts.airBombing or opts.airDrop or opts.airStrafe) and s.option("airDemo") == "1"

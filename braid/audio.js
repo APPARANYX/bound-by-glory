@@ -226,7 +226,7 @@
       if (b) return b;
       var airClip =
         airBase &&
-        /^aircraft\/(?:bomber-pass-0[12]|bomb-drop-01|bomb-explosion-0[12]|transport-pass-0[12]|canopy-open-01|canopy-cloth-01|touchdown-01|fighter-pass-0[12]|dive-01|strafing-0[12])\.mp3$/.test(
+        /^aircraft\/(?:bomber-pass-0[12]|bomb-drop-01|bomb-explosion-0[12]|transport-pass-0[12]|canopy-open-01|canopy-cloth-01|touchdown-01|fighter-pass-0[12]|dive-01|strafing-0[12]|p47-an-m2|fw190-a8-mg131|fw190-a8-mg151-20)\.mp3$/.test(
           path
         );
       var p = fetch(airClip ? airBase + path : url)
@@ -436,9 +436,14 @@
       canopyCloth: ['aircraft/canopy-cloth-01.mp3'],
       touchdown: ['aircraft/touchdown-01.mp3']
     };
+    var batteryClips = {
+      'anM2': ['aircraft/p47-an-m2.mp3'],
+      'mg131': ['aircraft/fw190-a8-mg131.mp3'],
+      'mg151': ['aircraft/fw190-a8-mg151-20.mp3']
+    };
     function aircraftClips(key) {
       var files = list('aircraft', key);
-      return files.length ? files : dropClips[key] || [];
+      return files.length ? files : dropClips[key] || batteryClips[key] || [];
     }
     function preloadAir(battle) {
       function loadKey(key) {
@@ -446,7 +451,10 @@
       }
       if (battle.airBombing) ['bomberPass', 'bombDrop', 'bombExplosion'].forEach(loadKey);
       if (battle.airDrop) Object.keys(dropClips).forEach(loadKey);
-      if (battle.airStrafe) ['fighterPass', 'dive', 'strafing'].forEach(loadKey);
+      if (battle.airStrafe)
+        ['fighterPass', 'dive', ...(battle.airBattery ? Object.keys(batteryClips) : ['strafing'])].forEach(
+          loadKey
+        );
     }
     var airGain = {
       bombExplosion: 0.9,
@@ -458,7 +466,10 @@
       touchdown: 0.26,
       fighterPass: 0.5,
       dive: 0.28,
-      strafing: 0.45
+      strafing: 0.45,
+      anM2: 0.5,
+      mg131: 0.36,
+      mg151: 0.48
     };
     function airCue(e, L, n) {
       // Only the bomber art has an upstream offset. Other cues already carry their source position.

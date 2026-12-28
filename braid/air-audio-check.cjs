@@ -148,7 +148,7 @@ async function coldStart(options, schedule, { invalidBuild = false, oldCatalog =
   // preview names against the current project catalog in either case.
   const files = { ...catalog.categories.aircraft };
   if (oldCatalog) {
-    for (const key of ['transportPass', 'canopyOpen', 'canopyCloth', 'touchdown'])
+    for (const key of ['transportPass', 'canopyOpen', 'canopyCloth', 'touchdown', 'anM2', 'mg131', 'mg151'])
       delete catalog.categories.aircraft[key];
   }
   const audio = page.BraidAudio.create();
@@ -196,7 +196,7 @@ async function coldStart(options, schedule, { invalidBuild = false, oldCatalog =
   for (const side of [0, 1]) {
     assert.deepEqual(
       events.filter(e => e.side === side).map(e => [e.air, e.t]),
-      times
+      times.filter(([key]) => (side ? key !== 'anM2' : key !== 'mg131' && key !== 'mg151'))
     );
   }
   assert.deepEqual(
@@ -218,6 +218,12 @@ async function check() {
   await coldStart({ ...drop, airSupport: false }, {});
   await coldStart({ ...drop, airDrop: false }, {});
   const fighter = { scenario: 'open-cover', airStrafe: true };
+  for (const stale of [true, false])
+    await coldStart(
+      { ...fighter, airBattery: true },
+      { fighterPass: [2], dive: [3.6], anM2: [4.1], mg131: [4.1], mg151: [4.1] },
+      { oldCatalog: stale }
+    );
   await coldStart(fighter, { fighterPass: [2], dive: [3.6], strafing: [4.6, 5.4, 6.2] });
   await coldStart({ ...fighter, airSupport: false }, {});
   await coldStart({ ...fighter, airStrafe: false }, {});

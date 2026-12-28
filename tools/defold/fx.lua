@@ -992,6 +992,7 @@ function M.tick(fx)
     end
     for _, t in ipairs(fx.tr or {}) do
         flying[#flying + 1] = {x0 = t[1], z0 = t[2], x1 = t[3], z1 = t[4], u0 = t[5], u1 = t[6], T = t[7],
+            battery = t[11] ~= nil, dim = t[11] == 0 or t[11] == 2, cannon = (t[11] or 0) >= 2,
             side = t[8], land = t[9], arc = type(t[10]) == "table" and t[10] or nil}
         if #flying > 240 then table.remove(flying, 1) end
     end
@@ -1149,7 +1150,7 @@ function M.frame(now, alpha, rounds)
         if not t.t0 then t.t0 = now end
         local p = math.max(0, (now - t.t0) / t.T)
         if p >= 1 then
-            if t.land == 1 or t.land == 2 then puffs[#puffs + 1] = {x = t.x1, z = t.z1, t0 = now, wall = t.land == 2} end
+            if t.land == 1 or t.land == 2 then puffs[#puffs + 1] = {x = t.x1, z = t.z1, t0 = now, wall = t.land == 2, cannon = t.cannon} end
         else
             keep[#keep + 1] = t
             local ax, ay = t.x0 * U - 512, t.z0 * U - 512
@@ -1167,7 +1168,11 @@ function M.frame(now, alpha, rounds)
                 local i = math.min(9, math.floor(q))
                 w = w * (t.arc[i + 1] + (t.arc[i + 2] - t.arc[i + 1]) * (q - i))
             end
-            if tail >= 3 then
+            if t.battery and t.u0 == 0 and now - t.t0 < .055 then
+                circle(add, ax, ay, math.max(1.5, scale * (t.cannon and .34 or .19)) * k, 6, {1, .77, .38, .85})
+            end
+            if t.cannon then w = w * 1.75 end
+            if tail >= 3 and not t.dim then
                 local warm = t.side == 0 and {1, 214 / 255, 140 / 255} or {1, 180 / 255, 120 / 255}
                 local glow = {warm[1], warm[2], warm[3], .13}
                 stroke(add, tx, ty, hx, hy, w * 2.2 * k, glow, glow, true)
@@ -1186,6 +1191,10 @@ function M.frame(now, alpha, rounds)
             local x, y = pf.x * U - 512, pf.z * U - 512
             local rr = math.max(2.5 * math.max(.4, zf), .35 * scale) * (.5 + q)
             local c = pf.wall and {170 / 255, 160 / 255, 145 / 255, .6 * (1 - q)} or {132 / 255, 110 / 255, 78 / 255, .6 * (1 - q)}
+            if pf.cannon then
+                rr = rr * 2
+                if q < .2 then c = {1, .73, .3, .92} end
+            end
             circle(earth, x, y, rr * k, segments(rr), c)
             local dc = {90 / 255, 72 / 255, 48 / 255, .5 * (1 - q)}
             for s2 = 0, 2 do

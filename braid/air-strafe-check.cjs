@@ -261,6 +261,91 @@ for (const x of [64, 76]) {
     assert.ok(!shot.ground && shot.tx > 73 && shot.tx < 76);
   }
 }
+// The kit's 3 s animation clock delivers every round exactly once.
+{
+  const b = field({ ...on, airDemo: true, airBattery: true });
+  const stations = [Array(8).fill(0), Array(6).fill(0)];
+  const tracers = [0, 0, 0],
+    marks = [[], []];
+  while (b.time < 12 && !b.ended) {
+    b.step();
+    for (const shot of b.effects.filter(e => e.air)) {
+      const { gun, side, cannon, tracer } = shot;
+      const plane = b.stats.airSupport.planes.find(p => p.side === side);
+      const pair = Math.floor(gun / 2);
+      const px = (side ? [14, 44, 118] : [96, 109, 122, 135])[pair];
+      const py = (side ? [91, 131, 149] : [146, 150, 154, 158])[pair];
+      const dir = side ? -1 : 1;
+      assert.ok(Math.abs(shot.z - plane.z - 6 + (dir * (gun % 2 ? 1 : -1) * px * 18) / 528) < 1e-6);
+      assert.ok(Math.abs(shot.x - plane.x - (dir * (264 - py) * 18) / 528) < 1e-6);
+      assert.equal(cannon, side === 1 && gun >= 2);
+      stations[side][gun]++;
+      if (tracer) tracers[side + Number(cannon)]++;
+      marks[side].push(shot.tx);
+    }
+  }
+  assert.deepEqual(stations, [Array(8).fill(40), [40, 40, 36, 36, 36, 36]]);
+  assert.deepEqual(tracers, [64, 16, 48]);
+  for (const xs of marks) assert.ok(Math.max(...xs) - Math.min(...xs) > 90);
+  assert.equal(b.stats.airSupport.strafeRounds, 544);
+  for (const [model, count] of Object.entries({ anM2: 320, mg131: 80, mg151: 144 }))
+    assert.equal(b.stats.weapons['air-' + model].shots, count);
+}
+{
+  const b = field({ ...on, airBattery: true, duration: 5 });
+  assert.deepEqual(request(b, 'us'), request(b, 'us'));
+  advance(b, 12);
+  assert.equal(result(b, 'us').status, 'aborted');
+  assert.ok(b.stats.airSupport.strafeRounds > 0 && b.stats.airSupport.strafeRounds < 320);
+  b.rt.reset(4);
+  assert.equal(b.stats.airSupport.strafeRounds, 0);
+}
+{
+  let clock = 0;
+  const rounds = [];
+  const edge = create({
+    size: 500,
+    epoch: () => 1,
+    clock: () => clock,
+    ended: () => false,
+    forceSide: s => s,
+    battery: true,
+    strafe: (x, z) => rounds.push([x, z])
+  });
+  for (const side of [0, 1]) {
+    const r = { kind: 'strafe', epoch: 1, id: 'edge', x: side * 500, z: side * 500 };
+    assert.ok(edge.request(side, r).accepted);
+  }
+  clock = 20;
+  edge.step();
+  edge.step();
+  assert.equal(rounds.length, 544);
+  assert.ok(rounds.flat().every(v => v >= 0 && v <= 500));
+}
+for (const wall of [true, false]) {
+  const b = field({ ...on, airBattery: true });
+  if (wall) {
+    const los = b.terrain.los;
+    b.terrain.los = function (...args) {
+      if (args[4] === 6 && args[0] > 256 && args[2] < 256) return false;
+      return los.apply(this, args);
+    };
+  }
+  b.rt.intent = () => ({ stance: 'stand', drag: -1, treat: -1 });
+  assert.ok(request(b, 'ge', { x: 250 }).accepted);
+  // Outside the direct fire strip, close enough for a shell fragment.
+  const m = b.bodies['us-s0-m1'];
+  b.rt.f.x[m.idx] = m.x = 253.23;
+  b.rt.f.z[m.idx] = m.z = 253.9;
+  let direct = false;
+  while (b.time < 7.3 && !b.ended) {
+    b.step();
+    direct ||= b.effects.some(e => e.air && e.hit && Math.abs(e.tz - m.z) < 0.31);
+  }
+  assert.ok(!direct);
+  assert.equal(m.hp < 100, !wall, 'only an unobstructed shell fragments near the soldier');
+}
+console.log('A4.1 passed, 544 rounds across 14 stations, 128 tracers, cannon fragments and reset.');
 console.log(
   'A4 passed: 2 fighters, 30 finite rounds, shared budget, wall stops, ground misses, both friendly and enemy wounds, abort/reset, strict off controls.'
 );

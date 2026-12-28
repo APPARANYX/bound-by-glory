@@ -1014,6 +1014,7 @@
     made.airSupport = !airOff('airSupport');
     for (const key of kinds) made[key] = made.airSupport && !airOff(key) && (!selected || airOn(key));
     if (!made.respawn) made.airDrop = false;
+    if (made.airStrafe && airOn('airBattery')) made.airBattery = true;
     if (selected && kinds.some(key => made[key]) && airOn('airDemo')) made.airDemo = true;
     if (made.airSupport && made.airDrop && made.airDemo) {
       const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
@@ -2773,6 +2774,8 @@
       T: Math.max(0.1, Math.min(0.45, 0.06 + px / 2400)),
       side: fx.side,
       land: u[1] > 0.999 ? land : null,
+      tracer: fx.tracer,
+      cannon: fx.cannon,
       arc: fx.arc || null, // trueFlight: the round's height along its way, for its width
       lenM: Math.hypot(ex - fx.x, ez - fx.z)
     });
@@ -2803,10 +2806,19 @@
       var p = (now - t.t0) / t.T;
       if (p < 0) p = 0;
       if (p >= 1) {
-        if (t.land === 'ground' || t.land === 'wall') puffs.push({ x: t.x1, z: t.z1, t0: now, kind: t.land });
+        if (t.land === 'ground' || t.land === 'wall')
+          puffs.push({ x: t.x1, z: t.z1, t0: now, kind: t.land, cannon: t.cannon });
         continue;
       }
       keep.push(t);
+      if (t.tracer !== undefined && t.u0 === 0 && now - t.t0 < 0.055) {
+        const origin = toScreen(t.x0, t.z0);
+        ctx.fillStyle = 'rgba(255,197,96,.85)';
+        ctx.beginPath();
+        ctx.arc(origin[0], origin[1], Math.max(1.5, scale * (t.cannon ? 0.34 : 0.19)), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (t.tracer === false) continue;
       var a = toScreen(t.x0, t.z0),
         c = toScreen(t.x1, t.z1),
         f = t.u0 + (t.u1 - t.u0) * p,
@@ -2818,6 +2830,7 @@
         ty = hy - ((c[1] - a[1]) / len) * tail,
         w = (TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06))) * Math.max(0.6, zf),
         warm = t.side === 0 ? '255,214,140' : '255,180,120';
+      if (t.cannon) w *= 1.75;
       if (t.arc && typeof BraidWeapons !== 'undefined') {
         var hM = BraidWeapons.roundHeight(t.arc.model, t.arc.st, t.arc.elev, t.arc.bore, f * t.lenM);
         w *= Math.min(TRUE_TRACER_MAX, 1 + 0.8 * Math.log1p(Math.max(0, hM) / 10));
@@ -2850,8 +2863,13 @@
       var sp = toScreen(pf.x, pf.z),
         rr = Math.max(2.5 * Math.max(0.4, zf), 0.35 * scale) * (0.5 + q);
       if (sp[0] < -20 || sp[0] > VW + 20 || sp[1] < -20 || sp[1] > VH + 20) continue;
+      if (pf.cannon) rr *= 2;
       ctx.fillStyle =
-        (pf.kind === 'wall' ? 'rgba(170,160,145,' : 'rgba(132,110,78,') + (0.6 * (1 - q)).toFixed(3) + ')';
+        pf.cannon && q < 0.2
+          ? 'rgba(255,185,76,.92)'
+          : (pf.kind === 'wall' ? 'rgba(170,160,145,' : 'rgba(132,110,78,') +
+            (0.6 * (1 - q)).toFixed(3) +
+            ')';
       ctx.beginPath();
       ctx.arc(sp[0], sp[1], rr, 0, Math.PI * 2);
       ctx.fill();
@@ -5853,7 +5871,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=13');
+      w = new Worker('sim-worker.js?v=14');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();

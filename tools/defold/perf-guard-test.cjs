@@ -111,6 +111,7 @@ const DEFAULT_ON = [
 // The names read as text or numbers (state.lua option()), not on/off.
 const OPTIONS = [
   'aa',
+  'airBattery', // A4.1 fighter battery preview
   'airBombing', // A2: bombing availability
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
   'airDropAltitudeFt', // optional transport height for the A3 preview

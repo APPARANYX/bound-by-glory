@@ -1133,7 +1133,9 @@ function createFx(b, look, climate) {
       Math.round(Math.max(0.1, Math.min(0.45, 0.06 + px / 2400)) * 1000) / 1000,
       fx.side,
       u[1] > 0.999 ? { ground: 1, wall: 2, hit: 3 }[land] || 0 : 0,
-      arc
+      arc,
+      // Optional field 11. Bit 0 lights the tracer, bit 1 marks a cannon shell.
+      ...(fx.gun == null ? [] : [(fx.tracer ? 1 : 0) + (fx.cannon ? 2 : 0)])
     ]);
   }
   // lab.js holeLook: stepping into or out of a foxhole or crater (his figure low in it, and dust off its lip).
