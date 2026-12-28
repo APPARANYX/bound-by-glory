@@ -8,45 +8,46 @@
  * braid-generals-outcomes.js gives both sides the same general. That shows how a battle goes, not who wins it: a general who
  * waits looks careful when the other one waits as well. Here every case is fought twice, sides swapped.
  *
- * arm and case are those of braid-generals-outcomes.js. Both arms need the accepted stack (g4a), whose picture of the reports
- * belongs to the battle and not to one side. --armor is the number of tanks a side.
+ * arm and case are those of braid-generals-outcomes.js, so off is the shipping general. --armor is the number of tanks a side.
  *
- * Read-only for the simulation's code. Each general thinks, hears his reports and makes his first plan with his own options,
- * which are the ones the world gives him in a battle of his own. The held-out seeds are refused.
+ * Read-only for the simulation's code. Each general thinks, hears his reports and makes his first plan with his own options and
+ * his own picture of the reports, which are the ones the world gives him in a battle of his own. The held-out seeds are refused.
  *
  * end objectives held at the end, held minutes with each objective summed, down men dead or down at the end, from objectives
  * taken from the other general. */
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { options, refuseHeldOut, G4A, MEETING_4 } = require('./braid-generals-outcomes.js');
+const { options, refuseHeldOut, MEETING_4 } = require('./braid-generals-outcomes.js');
 const { createBattle } = require('../../braid/world.js');
 const Tactics = require('../../braid/tactics.js');
 const { KIND } = require('../../braid/braid.js');
 
-// The battle of `name` with a general for each side. `split` false: the same battle without the switch, for the check.
-function duel(name, arms, { seconds = 600, armor = 0, split = true } = {}) {
+// The battle of `name` with a general for each side. For the check: `split` false, the same battle without the switch, and
+// `also`, an arm neither of them has and the battle has nevertheless.
+function duel(name, arms, { seconds = 600, armor = 0, split = true, also = arms[1] } = {}) {
   const each = arms.map(arm => options(arm, name, seconds));
   refuseHeldOut(each[0]);
-  for (const [k, opts] of each.entries())
-    if (G4A.some(flag => opts[flag] !== true)) throw Error(arms[k] + ' lacks the accepted stack (g4a)');
   const world = { ...each[0] };
-  for (const [flag, value] of Object.entries(each[1])) if (value === true) world[flag] = true;
+  for (const more of [each[1], options(also, name, seconds)])
+    for (const [flag, value] of Object.entries(more)) if (value === true) world[flag] = true;
   if (armor) world.armor = armor;
   if (!split) return createBattle(world);
   // What the world makes of his options alone: one that lacks what it needs is off.
-  const own = each.map(opts => createBattle({ ...opts, squads: 1, enemySquads: 1, trucks: 0 }).rt),
-    flags = own.map(o => o.flags);
+  const own = each.map(opts => createBattle({ ...opts, squads: 1, enemySquads: 1, trucks: 0 }).rt);
   const prepare = Tactics.prepare;
   // World.js calls this once, when the men stand and nobody has decided anything yet.
   Tactics.prepare = rt => {
     const as = (side, act) => {
-      const all = rt.flags;
-      rt.flags = flags[side];
+      const { flags, cfg } = rt,
+        reports = cfg.ownForceReports;
+      rt.flags = own[side].flags;
+      cfg.ownForceReports = own[side].cfg.ownForceReports;
       try {
         return act();
       } finally {
-        rt.flags = all;
+        rt.flags = flags;
+        cfg.ownForceReports = reports;
       }
     };
     const { think, deliver } = rt,

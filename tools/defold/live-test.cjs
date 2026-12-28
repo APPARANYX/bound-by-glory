@@ -27,16 +27,17 @@ for (const book of roleBooks) {
       sheets.push({ book, file: c.file, clip: c });
 }
 const script = bundle(opts, { sheets, atlases });
-// The factory accepts battle overrides. A default battle never calls the generals' terrain ledger.
+// The factory accepts battle overrides. A default battle is led by the new general (Ivan 2026-12-28).
 {
   const generals = (
     'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover ' +
     'footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice ' +
     'reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel ' +
     'boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse ' +
-    'contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort'
+    'contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort ' +
+    'freeObjective'
   ).split(' ');
-  for (const key of generals) assert.equal(opts[key], false, key + ' must default off');
+  for (const key of generals) assert.equal(opts[key], true, key + ' must default on');
   // The game's ?general=g4b names every one of them.
   const game = require('node:fs').readFileSync(require.resolve('./live.script'), 'utf8');
   const named = game.match(/local GENERAL_G4B = ([\s\S]*?)\nlocal /)[1].match(/[a-z]\w+/gi);

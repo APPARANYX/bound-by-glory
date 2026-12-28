@@ -300,19 +300,22 @@ local function air_options(opts)
     opts.airDropPlayer = opts.airDrop and s.option("airDropPlayer") == "1"
     opts.airDemo = selected and (opts.airBombing or opts.airDrop or opts.airStrafe) and s.option("airDemo") == "1"
     if s.option("airAudit") == "1" then opts.airAudit = true end
-    if opts.airSupport and not opts.airDemo and s.option("airGeneral") == "1" then
-        opts.airGeneral, opts.airBearing = true, true
-    end
+    -- Explicit booleans override the Lab defaults baked into the Defold bundle.
+    opts.airGeneral = opts.airSupport and not opts.airDemo and enabled(s.option("airGeneral"))
+        and enabled(s.option("general")) and (opts.airBombing or opts.airDrop or opts.airStrafe)
+    opts.airBearing = opts.airGeneral
     return opts
 end
 
--- ?general=g4b: both sides led by the experimental general (specs/004-g4-sustained-offensive), every option of his by its
--- name, as in the Lab's address. The battle turns none of them on by itself.
+-- The new general (specs/004-g4-sustained-offensive) leads both sides by default (Ivan 2026-12-28), every
+-- option of his by its name, as in the Lab's address (?general=g4b names the same set). ?general=off rolls
+-- back to the shipping general.
 local GENERAL_G4B = "axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover " ..
     "footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice " ..
     "reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel " ..
     "boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse " ..
-    "contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort"
+    "contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort " ..
+    "freeObjective"
 local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
@@ -345,7 +348,11 @@ local function reset(self, options)
     end
     if s.option("general") == "g4b" then
         for name in GENERAL_G4B:gmatch("%a%w+") do opts[name] = true end
+    elseif s.option("general") == "off" or s.option("general") == "0" or s.option("general") == "false" then
+        for name in GENERAL_G4B:gmatch("%a%w+") do opts[name] = false end
     end
+    -- ?freeObjective=0: he sends no squad to an objective that nobody holds.
+    if not s.flag("freeObjective", true) then opts.freeObjective = false end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
     -- ?tankTrucks=0: tanks do not pick trucks as targets.
@@ -369,6 +376,8 @@ local function reset(self, options)
     if not s.flag("tankScreen", true) then opts.tankScreen = false end
     if not s.flag("tankFallback", true) then opts.tankFallback = false end
     if not s.flag("tankAngles", true) then opts.tankAngles = false end
+    -- ?tankApart=0: a tank that touches another, a truck's wreck or the end of a wall stands there for good.
+    if not s.flag("tankApart", true) then opts.tankApart = false end
     -- ?roofGun=0: the roof gun as it was; ?hedgerows=0: no drill at a hedgerow, and no prongs.
     if not s.flag("roofGun", true) then opts.roofGun = false end
     if not s.flag("hedgerows", true) then opts.hedgerows = false end

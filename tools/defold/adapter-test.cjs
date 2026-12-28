@@ -43,9 +43,9 @@ const script = bundle(opts, { sheets, atlases });
 const full = vm.runInNewContext(script)('{}');
 const clean = vm.runInNewContext(script)('{}');
 // Default availability spends nothing. Only a requested flight has a render packet.
-for (const key of ['airSupport', 'airBombing', 'airDrop', 'airStrafe', 'respawn'])
+for (const key of ['airSupport', 'airBombing', 'airDrop', 'airStrafe', 'respawn', 'airGeneral', 'airBearing'])
   assert.equal(opts[key], true);
-for (const key of ['airDemo', 'airDropPlayer', 'airBattery', 'airAudit', 'airGeneral']) assert.ok(!opts[key]);
+for (const key of ['airDemo', 'airDropPlayer', 'airBattery', 'airAudit']) assert.ok(!opts[key]);
 // Spectator diagnostics cannot activate air support or spend the first slot.
 {
   const probe = opts => {
@@ -53,13 +53,7 @@ for (const key of ['airDemo', 'airDropPlayer', 'airBattery', 'airAudit', 'airGen
     return JSON.parse(game(JSON.stringify({ peek: true, packet: 2 })));
   };
   assert.equal(probe({}).airAudit, undefined);
-  const flags = {
-    airAudit: true,
-    airGeneral: true,
-    axisLedger: true,
-    ownForceReports: true,
-    evidenceAge: true
-  };
+  const flags = { airAudit: true };
   const ready = probe(flags);
   assert.equal(ready.airAudit, 'AIR ON   US --   GE --');
   assert.ok(!ready.air);

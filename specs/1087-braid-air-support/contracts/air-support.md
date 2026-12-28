@@ -23,10 +23,10 @@ Only a successful arrival creates a ground squad through the existing arrival pa
 
 `kind: 'strafe'` requires `airSupport` and `airStrafe`. It spends the same single scenario slot as bombing or a drop. The world schedules three game bursts of five rounds from each fighter, with no target search. Each resolved event uses the common direct-fire resolver for line of sight, body intersection and consequences. The height-aware terrain test accounts for tank hulls without invoking the horizontal player-only tank check. A passing aircraft supplies no ground contact. Only the viewer's normal shot/impact pipeline emits tracers and impacts. No passenger, ground shooter, bomb or strike-specific damage writer is created.
 
-## A5 opt-in HQ decision
+## A5 HQ decision
 
-The existing force decision invokes air support once before considering artillery. Only `airGeneral=1` with air support, own-force reports, evidence age and the axis ledger installs this hook. A demo excludes it. Both clients enable the tested bearing policy with the hook.
+The existing force decision invokes air support once before considering artillery. Defold and Lab default to `airGeneral=1`. The hook requires air support, own-force reports, evidence age and the axis ledger. Set `airGeneral=0` to disable the hook or `airSupport=0` to disable the entire service. A demo excludes it. Both clients enable the tested bearing policy with the hook.
 
 The policy receives an issued objective’s static geometry, the HQ’s belief, active own squad IDs and delivered reports, a setup-time copy of mapped line geometry and a side-specific budget. World validates the claim against a fresh projection before reserving a mission. Only World owns the queue and reinforcement pool. A pending replacement prevents a drop. The same ledger follows the request across plans, and a scheduled or unconfirmed mission prevents artillery. An unresolved barrage prevents air. Terminal receipts expose no casualties or objective truth. Completion still needs a later local report before support is released. Reset clears both the ledger and the reservation.
 
-The opt-in draft continues #1251 via #1269. The original offline check runs with the automatic hook disabled so that only its own fixture produces requests.
+The integration continues #1251 via #1269. The original offline check runs with the automatic hook disabled so that only its own fixture produces requests.

@@ -2,7 +2,7 @@
 
 ## Defaults in the experimental build
 
-Defold and the Lab make all three missions available without URL flags. Each side starts with one unused sortie. A mission needs a request. Ordinary battles do not launch the preview, take control of a soldier or enable automatic HQ decisions.
+Defold and the Lab make all three missions available without URL flags. Each side starts with one unused sortie. A mission needs a request. Both HQs can request support by default from their delivered reports. Ordinary battles do not launch the scripted demo or take control of a soldier. Use `airGeneral=0` to disable automatic requests without disabling the mission types.
 
 - Use `airSupport=0` to disable every mission. Use `airBombing=0`, `airDrop=0` or `airStrafe=0` to disable individual types. The values `off` and `false` also work. With `respawn=0`, drops are unavailable.
 - A positive selection such as `airStrafe=1` restricts the available missions to the selected types. Add `airDemo=1` for the scripted flight. By itself, `airDemo=1` launches nothing.
@@ -13,7 +13,7 @@ For direct Defold web previews, add `menus=0` to the demo query so the deploymen
 ## A2 bombing (isolated preview)
 
 - Offline: `node braid/air-support-check.cjs`, `node braid/air-art-check.cjs`, `node braid/air-flight-check.cjs` and `node braid/air-audio-check.cjs`.
-- Defold (primary) and Lab: append `airSupport=1&airBombing=1&airDemo=1&destruction=1` to the query. The explicit demo requests both sides' one sortie on public map points. There is no general activation or player command yet. Watch aircraft, shadows, falling bombs, all twelve impact stages, ground scars and exit; repeat with the master or bombing explicitly disabled.
+- Defold (primary) and Lab: append `airSupport=1&airBombing=1&airDemo=1&destruction=1` to the query. The explicit demo requests both sides' one sortie on public map points. Scripted demos exclude automatic requests. Watch aircraft, shadows, falling bombs, all twelve impact stages, ground scars and exit; repeat with the master or bombing explicitly disabled.
 - Sound check with Kit. Use the workflow from the source branch, pin its build ref to the tested commit and use a fresh slug. Verify build.json first. On the matching Lab PR preview add airAudioBuild=SLUG for just the five A2 clips. Enable sound before the demo and reset after the clips load. Verify two passes, six releases and six impacts, no doubled grenade blast and no replay on mute or reset. Repeat with bombing off and confirm no aircraft fetch. Hosted Lab defaults to the site library without the build selector.
 - Native asset export adds separate aircraft/bomb PNG resources; texture upload waits for a mission request. Full native build, visual quality, and paired performance remain Kit/CI gates.
 
@@ -53,14 +53,14 @@ Run `node braid/air-general-check.cjs` with the supplied Meeting seed 4 fixtures
 - Require valid source, send, observation and delivery times, and independently validate both reports and requested bearing. Reject proximity to reported friendlies including at the shifted map-edge centre. A retry cannot change the bearing. The heading is in radians clockwise from map north.
 - Check both HQs, reversal, duplicate reports, forged inputs, vertical and diagonal passes, wall stops, audio positions, map edges and landing at the receipt deadline. Disabled or absent bearings preserve the old path. Clearing the option rolls back the change. The integrated checks below cover the force decision separately.
 
-### A5 opt-in integration
+### A5 default integration
 
 Run `node braid/air-hq-check.cjs` for the Meeting 4 integration fixtures. They use the real radio receiver and controlled observations. They do not measure natural frequency.
 
-1. In the exact Defold build, compare `?menus=0&scenario=meeting&seed=4&general=g4b&airBattery=1` with the same query plus `&airGeneral=1`. Leave the demo off. For Lab use `axisLedger=1&evidenceAge=1&ownForceReports=1` in place of the general preset.
+1. In the exact Defold build, compare `?menus=0&scenario=meeting&seed=4` with the same query plus `&airGeneral=0`. Leave the demo off and use the default general. Lab accepts the same rollback switch.
 2. Check the HQ brief and the corresponding world receipt. Each side can spend one slot per epoch. A replan preserves it. A paid drop must respect a pending ordinary replacement. A pending support mission blocks a second support request until acknowledged and observed or aborted.
 3. For Kit’s natural check, record the exact build and options, both sides’ request or abstention, frame cost and any visible or audible faults. A quiet battle alone cannot establish a successful dispatch. Use only Meeting seed 4. No held-out or frozen tests.
-4. Remove `airGeneral=1` and restart to roll back the hook. Verify the ordinary support budget stays untouched without demos. The extra battery option remains independent.
+4. Set `airGeneral=0` and restart to roll back the hook. Verify the ordinary support budget stays untouched without demos. The extra battery option remains independent.
 
 ### Checking a short flight in Defold
 

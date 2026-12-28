@@ -759,42 +759,44 @@
         reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
         popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search),
-        // ?axisLedger=1 (or the token axis-ledger, battle B): the generals' axis ledger (#905). Off by default.
-        evidenceAge: /[?&]evidenceAge=(1|true|on)(&|$)/i.test(location.search),
-        ownForceReports: /[?&]ownForceReports=(1|true|on)(&|$)/i.test(location.search),
-        shiftTies: /[?&]shiftTies=(1|true|on)(&|$)/i.test(location.search),
-        etaSources: /[?&]etaSources=(1|true|on)(&|$)/i.test(location.search),
-        reportedPower: /[?&]reportedPower=(1|true|on)(&|$)/i.test(location.search),
-        singleAssault: /[?&]singleAssault=(1|true|on)(&|$)/i.test(location.search),
-        courseChoice: /[?&]courseChoice=(1|true|on)(&|$)/i.test(location.search),
-        reactionConfidence: /[?&]reactionConfidence=(1|true|on)(&|$)/i.test(location.search),
-        jointRendezvous: /[?&]jointRendezvous=(1|true|on)(&|$)/i.test(location.search),
-        boundedProbe: /[?&]boundedProbe=(1|true|on)(&|$)/i.test(location.search),
-        openingCommitment: /[?&]openingCommitment=(1|true|on)(&|$)/i.test(location.search),
-        measuredProximity: /[?&]measuredProximity=(1|true|on)(&|$)/i.test(location.search),
-        coordinatedAssault: /[?&]coordinatedAssault=(1|true|on)(&|$)/i.test(location.search),
-        haltedCourse: /[?&]haltedCourse=(1|true|on)(&|$)/i.test(location.search),
-        contactAssault: /[?&]contactAssault=(1|true|on)(&|$)/i.test(location.search),
-        resumedAssault: /[?&]resumedAssault=(1|true|on)(&|$)/i.test(location.search),
-        nextObjective: /[?&]nextObjective=(1|true|on)(&|$)/i.test(location.search),
-        clearObjective: /[?&]clearObjective=(1|true|on)(&|$)/i.test(location.search),
-        approachBarrage: /[?&]approachBarrage=(1|true|on)(&|$)/i.test(location.search),
-        freeMarch: /[?&]freeMarch=(1|true|on)(&|$)/i.test(location.search),
-        tankEffort: /[?&]tankEffort=(1|true|on)(&|$)/i.test(location.search),
-        recoveryBarrage: /[?&]recoveryBarrage=(1|true|on)(&|$)/i.test(location.search),
-        assemblyIntel: /[?&]assemblyIntel=(1|true|on)(&|$)/i.test(location.search),
-        selectiveCommitment: /[?&]selectiveCommitment=(1|true|on)(&|$)/i.test(location.search),
-        mutualSupport: /[?&]mutualSupport=(1|true|on)(&|$)/i.test(location.search),
-        holderRelease: /[?&]holderRelease=(1|true|on)(&|$)/i.test(location.search),
-        footEta: /[?&]footEta=(1|true|on)(&|$)/i.test(location.search),
-        shiftAccess: /[?&]shiftAccess=(1|true|on)(&|$)/i.test(location.search),
-        footExposure: /[?&]footExposure=(1|true|on)(&|$)/i.test(location.search),
-        terrainIntel: /[?&]terrainIntel=(1|true|on)(&|$)/i.test(location.search),
-        routeCover: /[?&]routeCover=(1|true|on)(&|$)/i.test(location.search),
-        axisLedger: /[?&]axisLedger=(1|true|on)(&|$)/i.test(location.search),
-        // ?defendObserve=1, ?pullBackObserve=1 (or the tokens, battle B): the generals' distress missions (G2a, G2b; #905). Off.
-        defendObserve: /[?&]defendObserve=(1|true|on)(&|$)/i.test(location.search),
-        pullBackObserve: /[?&]pullBackObserve=(1|true|on)(&|$)/i.test(location.search)
+        // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
+        // axis ledger through freeObjective. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
+        evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(location.search),
+        ownForceReports: !/[?&](general|ownForceReports)=(0|false|off)(&|$)/i.test(location.search),
+        shiftTies: !/[?&](general|shiftTies)=(0|false|off)(&|$)/i.test(location.search),
+        etaSources: !/[?&](general|etaSources)=(0|false|off)(&|$)/i.test(location.search),
+        reportedPower: !/[?&](general|reportedPower)=(0|false|off)(&|$)/i.test(location.search),
+        singleAssault: !/[?&](general|singleAssault)=(0|false|off)(&|$)/i.test(location.search),
+        courseChoice: !/[?&](general|courseChoice)=(0|false|off)(&|$)/i.test(location.search),
+        reactionConfidence: !/[?&](general|reactionConfidence)=(0|false|off)(&|$)/i.test(location.search),
+        jointRendezvous: !/[?&](general|jointRendezvous)=(0|false|off)(&|$)/i.test(location.search),
+        boundedProbe: !/[?&](general|boundedProbe)=(0|false|off)(&|$)/i.test(location.search),
+        openingCommitment: !/[?&](general|openingCommitment)=(0|false|off)(&|$)/i.test(location.search),
+        measuredProximity: !/[?&](general|measuredProximity)=(0|false|off)(&|$)/i.test(location.search),
+        coordinatedAssault: !/[?&](general|coordinatedAssault)=(0|false|off)(&|$)/i.test(location.search),
+        haltedCourse: !/[?&](general|haltedCourse)=(0|false|off)(&|$)/i.test(location.search),
+        contactAssault: !/[?&](general|contactAssault)=(0|false|off)(&|$)/i.test(location.search),
+        resumedAssault: !/[?&](general|resumedAssault)=(0|false|off)(&|$)/i.test(location.search),
+        nextObjective: !/[?&](general|nextObjective)=(0|false|off)(&|$)/i.test(location.search),
+        clearObjective: !/[?&](general|clearObjective)=(0|false|off)(&|$)/i.test(location.search),
+        approachBarrage: !/[?&](general|approachBarrage)=(0|false|off)(&|$)/i.test(location.search),
+        freeMarch: !/[?&](general|freeMarch)=(0|false|off)(&|$)/i.test(location.search),
+        tankEffort: !/[?&](general|tankEffort)=(0|false|off)(&|$)/i.test(location.search),
+        freeObjective: !/[?&](general|freeObjective)=(0|false|off)(&|$)/i.test(location.search),
+        recoveryBarrage: !/[?&](general|recoveryBarrage)=(0|false|off)(&|$)/i.test(location.search),
+        assemblyIntel: !/[?&](general|assemblyIntel)=(0|false|off)(&|$)/i.test(location.search),
+        selectiveCommitment: !/[?&](general|selectiveCommitment)=(0|false|off)(&|$)/i.test(location.search),
+        mutualSupport: !/[?&](general|mutualSupport)=(0|false|off)(&|$)/i.test(location.search),
+        holderRelease: !/[?&](general|holderRelease)=(0|false|off)(&|$)/i.test(location.search),
+        footEta: !/[?&](general|footEta)=(0|false|off)(&|$)/i.test(location.search),
+        shiftAccess: !/[?&](general|shiftAccess)=(0|false|off)(&|$)/i.test(location.search),
+        footExposure: !/[?&](general|footExposure)=(0|false|off)(&|$)/i.test(location.search),
+        terrainIntel: !/[?&](general|terrainIntel)=(0|false|off)(&|$)/i.test(location.search),
+        routeCover: !/[?&](general|routeCover)=(0|false|off)(&|$)/i.test(location.search),
+        axisLedger: !/[?&](general|axisLedger)=(0|false|off)(&|$)/i.test(location.search),
+        // defendObserve/pullBackObserve: the generals' distress missions (G2a, G2b; #905), part of the stack above.
+        defendObserve: !/[?&](general|defendObserve)=(0|false|off)(&|$)/i.test(location.search),
+        pullBackObserve: !/[?&](general|pullBackObserve)=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -945,6 +947,7 @@
       approachBarrage: flags.approachBarrage,
       freeMarch: flags.freeMarch,
       tankEffort: flags.tankEffort,
+      freeObjective: flags.freeObjective,
       recoveryBarrage: flags.recoveryBarrage,
       footEta: flags.footEta,
       shiftAccess: flags.shiftAccess,
@@ -1016,7 +1019,15 @@
     if (!made.respawn) made.airDrop = false;
     if (made.airStrafe && airOn('airBattery')) made.airBattery = true;
     if (selected && kinds.some(key => made[key]) && airOn('airDemo')) made.airDemo = true;
-    if (made.airSupport && !made.airDemo && airOn('airGeneral')) made.airGeneral = made.airBearing = true;
+    made.airGeneral =
+      made.airSupport &&
+      !made.airDemo &&
+      !airOff('airGeneral') &&
+      made.axisLedger &&
+      made.evidenceAge &&
+      made.ownForceReports &&
+      kinds.some(key => made[key]);
+    made.airBearing = made.airGeneral;
     if (made.airSupport && made.airDrop && made.airDemo) {
       const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
       if (altitude && +altitude[1] >= 300 && +altitude[1] <= 1000) made.airDropAltitudeFt = +altitude[1];

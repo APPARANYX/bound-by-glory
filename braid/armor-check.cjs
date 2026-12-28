@@ -662,6 +662,182 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
 }
 
 {
+  /* What a tank touches does not hold it (tankApart): two of a side whose ways met, as they stood in a battle; one with a
+     truck shot to a wreck under it; one with the end of a wall in its flank, between two points of its outline; one with a
+     wall right behind it and a shell hole ahead. Each drives on, and no deeper into the other hull than it stood. Flag off:
+     held there. */
+  const hull = k => ({ x: k.solid.x, z: k.solid.z, q: PI / 2 - k.solid.a, L: k.solid.hw, W: k.solid.hd });
+  // How deep the outline of one stands in the other, m, by points along it: 0 when they are clear of each other.
+  const into = (a, b) => {
+    let deep = 0;
+    for (let f = -1; f <= 1; f += 0.1)
+      for (let r = -1; r <= 1; r += 0.1) {
+        const x = a.x + f * a.L * Math.sin(a.q) + r * a.W * Math.cos(a.q) - b.x,
+          z = a.z + f * a.L * Math.cos(a.q) - r * a.W * Math.sin(a.q) - b.z,
+          along = b.L - Math.abs(x * Math.sin(b.q) + z * Math.cos(b.q)),
+          across = b.W - Math.abs(x * Math.cos(b.q) - z * Math.sin(b.q));
+        deep = Math.max(deep, Math.min(along, across));
+      }
+    return deep;
+  };
+  const drive = (more, second) => {
+    const b = field(
+        { us: [], ge: second ? ['Panzer IV H'] : ['Panzer IV H', 'Tiger I'] },
+        { hedgerows: false, ...more }
+      ),
+      [k, o] = b.armor.tanks,
+      [x, z] = [OPEN[0] + 1.8, OPEN[1] + 2.8];
+    // Its own men by it, or it waits for them. Nobody to fight.
+    of(b, 1).forEach((m, i) => put(b, m, x - 8 + 3 * i, z + 16, 'stand'));
+    of(b, 0).forEach((m, i) => put(b, m, 480, 20 + 4 * i));
+    b.armor.place(k, x + 3.1, z + 3.1, 2.66);
+    if (o) b.armor.place(o, x, z, 2.78);
+    const thing = second && { h: 1.6, off: false, reach: 3.5, ...second(k) };
+    const ahead = { x: k.x + 5 * Math.sin(k.heading), z: k.z + 5 * Math.cos(k.heading) };
+    if (thing) b.terrain.solids.push(thing, { type: 'crater', ...ahead, r: 3, depth: 0.7, reach: 3 });
+    const at = b.armor.tanks.map(t => [t.x, t.z]),
+      other = () => (o ? hull(o) : { x: thing.x, z: thing.z, q: PI / 2 - thing.a, L: thing.hw, W: thing.hd }),
+      start = into(hull(k), other());
+    let worst = 0;
+    ticks(b, 250, () => (worst = Math.max(worst, into(hull(k), other()))));
+    return {
+      went: b.armor.tanks.map((t, i) => Math.hypot(t.x - at[i][0], t.z - at[i][1])),
+      shut: b.armor.tanks.flatMap(t => Object.keys(t.shut)),
+      start,
+      worst
+    };
+  };
+  // As trucks.js leaves one lying.
+  const wreck = k => {
+    const f = { type: 'hull', x: k.x - 0.1, z: k.z + 0.9, a: -1.2, hw: 3.1, hd: 1.25 };
+    return { ...f, end: { ...f, hw: f.hd, hd: f.hw, a: f.a - PI / 2, h: 1.6 } };
+  };
+  // Its end 0.3 m inside the flank, halfway between the middle of the hull and the next point behind it.
+  const wall = k => {
+    const [s, c] = [Math.sin(k.heading), Math.cos(k.heading)],
+      back = 0.25 * k.spec.half[0],
+      out = k.spec.half[1] - 0.3 + 3;
+    return {
+      type: 'cwall',
+      x: k.solid.x - back * s + out * c,
+      z: k.solid.z - back * c - out * s,
+      a: -k.heading,
+      hw: 3,
+      hd: 0.4
+    };
+  };
+  // Across right behind it, 2 cm off: no way back and no room to turn, so it has to go forward first.
+  const behind = k => {
+    const off = k.spec.half[0] + 0.42;
+    return {
+      type: 'cwall',
+      x: k.solid.x - off * Math.sin(k.heading),
+      z: k.solid.z - off * Math.cos(k.heading),
+      a: -k.heading,
+      hw: 6,
+      hd: 0.4,
+      reach: 6
+    };
+  };
+  for (const second of [undefined, wreck, wall, behind]) {
+    const on = drive({}, second),
+      off = drive({ tankApart: false }, second);
+    assert.ok((on.start > 0 || second === behind) && Math.min(...on.went) > 5, `drives on: ${on.went}`);
+    if (second !== wall) assert.ok(on.worst < on.start + 0.05, `not into it: ${on.worst}, from ${on.start}`);
+    assert.deepEqual(on.shut, [], 'a way from beside it: no objective given up');
+    assert.ok(Math.max(...off.went) < 2, `?tankApart=0, held there: ${off.went}`);
+  }
+  // Pushed on all the same, it stops at a wall, a hedge, a hull and the edge of the map.
+  const [x, z] = OPEN;
+  for (const [what, thing] of Object.entries({
+    wall: { type: 'cwall', hw: 6, hd: 0.4 },
+    hedge: { type: 'hedge', r: 3 },
+    hull: { type: 'hull', hw: 3, hd: 1.5 },
+    edge: null
+  })) {
+    const b = field({ us: [], ge: ['Panzer IV H'] }, { hedgerows: false, tankFallback: false }),
+      [k] = b.armor.tanks,
+      way = thing ? 1 : -1; // toward higher z, or to the edge at z 0
+    b.armor.place(k, x, thing ? z : 12, thing ? 0 : PI);
+    const nose = () => k.solid.z + way * k.spec.half[0],
+      face = thing ? nose() + 1 : 2,
+      other = { x, z: face + (thing?.hd || 3), a: 0, h: 1.6, off: false, reach: 6, ...thing };
+    if (thing) b.terrain.solids.push({ ...other, end: { ...other, hw: other.hd, hd: other.hw, a: -PI / 2 } });
+    ticks(b, 100, () => (k.outUntil = b.armor.now + 1));
+    const left = way * (face - nose());
+    assert.ok(left > -0.01 && left < 0.5, `${what}: ${left} m short of it`);
+  }
+  // In a lane shut behind it, what it is to go round lies on the only way out: that way once more, not another objective.
+  for (const on of [true, false]) {
+    const b = field({ us: [], ge: ['Panzer IV H'] }, { hedgerows: false, tankApart: on }),
+      [k] = b.armor.tanks;
+    of(b, 1).forEach((m, i) => put(b, m, x - 8 + 3 * i, z + 30, 'stand'));
+    of(b, 0).forEach((m, i) => put(b, m, 480, 20 + 4 * i));
+    b.armor.place(k, x, z, 0);
+    for (const [dx, dz, a, hw] of [
+      [-5, 4, PI / 2, 12],
+      [5, 4, PI / 2, 12],
+      [0, -7, 0, 5]
+    ])
+      b.terrain.solids.push({
+        type: 'cwall',
+        x: x + dx,
+        z: z + dz,
+        a,
+        hw,
+        hd: 0.4,
+        h: 1.6,
+        off: false,
+        reach: hw
+      });
+    k.avoid = [[x, z + 5]];
+    ticks(b, 200);
+    const went = Math.hypot(k.x - x, k.z - z);
+    assert.ok(on ? went > 10 && !Object.keys(k.shut).length : went < 1, `out of the lane: ${went} m`);
+  }
+  // A round hedge is not a square: clear of its corner, a tank must not drive into it.
+  for (const on of [true, false]) {
+    const b = field({ us: ['M4A3 Sherman'], ge: [] }, { hedgerows: false, tankApart: on }),
+      [k] = b.armor.tanks,
+      [L, W] = k.spec.half,
+      r = 3.1,
+      t = 0.8,
+      x = 40,
+      z = 60,
+      hedge = { type: 'hedge', x: x + W + r - t, z: z + L + r - t, r, h: 2, off: false, reach: r };
+    b.terrain.solids.push(hedge);
+    b.armor.place(k, x, z, 0);
+    const depth = () => {
+      const m = [k.x - k.spec.aft * Math.sin(k.heading), k.z - k.spec.aft * Math.cos(k.heading)],
+        [L, W] = k.spec.half,
+        s = Math.sin(k.heading),
+        c = Math.cos(k.heading);
+      let closest = Infinity;
+      for (let f = -1; f <= 1; f += 0.1)
+        for (let r = -1; r <= 1; r += 0.1) {
+          const px = m[0] + f * L * s + r * W * c,
+            pz = m[1] + f * L * c - r * W * s;
+          closest = Math.min(closest, Math.hypot(px - hedge.x, pz - hedge.z) - hedge.r);
+        }
+      return -closest;
+    };
+    const start = depth();
+    let worst = start;
+    k.outUntil = (b.armor.now || 0) + 1;
+    ticks(b, 80, () => {
+      k.outUntil = b.armor.now + 1;
+      worst = Math.max(worst, depth());
+    });
+    assert.ok(start < 0, `starts clear of the hedge: ${start}`);
+    assert.ok(k.z > z + 0.1, `pushed on: ${k.z - z}`);
+    assert.ok(worst < 0, `round hedge: ${worst} m into it (tankApart=${on})`);
+  }
+  console.log(
+    'What a tank touches: two tanks part, one drives off a wreck, off the end of a wall, out from before one, out of a lane; into nothing; off flag'
+  );
+}
+
+{
   // Among houses it takes a place with a long view toward the enemy and turns its front there; with the flag off it
   // stays where it stopped. And between houses it lets the men go first.
   const run = more => {
@@ -840,6 +1016,24 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   assert.ok(!c.b.terrain.free(wall.x, wall.z, 0), 'the bank stands');
   for (let i = 0; i < 300; i++) c.b.step();
   assert.ok(!c.k.drill && c.b.armor.stats.hedges.drills === 0 && c.k.z < z);
+  // It was after a tank it had heard, and gives that up at the bank: it goes through, and then where it is wanted. Until then it
+  // leads nobody (a man beside it who asked for his place behind it stopped the battle: bocage seed 111, 464 s).
+  {
+    const { b, k, x, z } = run({});
+    k.goal = { id: 'hunt', x, z: 250, near: 3 };
+    k.hunt = { until: Infinity };
+    let through = false;
+    for (let i = 0; i < 900 && !through; i++) {
+      b.step();
+      for (const m of of(b, 0)) b.rt.adapter.tankScreenFor(m.id, x, 250);
+      if (k.drill && k.hunt) k.hunt.until = 0;
+      through = !k.drill && k.z - k.spec.half[0] > z && !!k.goal;
+    }
+    assert.ok(
+      through && !k.hunt && b.objectives.some(o => o.id === k.goal.id),
+      'through, and on to an objective'
+    );
+  }
   // With no prongs they do the same and, with nobody to blow them a hole, go round by the gates.
   const d = World.createBattle({
     seed: 2,

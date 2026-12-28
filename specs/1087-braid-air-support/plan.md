@@ -12,7 +12,7 @@ A1 — original aircraft/airborne/VFX art and manifest plus presentation-only pr
 A2 — world mission lifecycle and bomb effects, finite support resource, flag/reset and one-shot impact proof; reuse existing blast/terrain owner. Wire Defold and Lab from immutable snapshots.
 A3 — airborne resource/arrival, animation timeline, legal touchdown and ordinary squad registration. Reserve and landing ledgers tested; no airborne ground actor.
 A4 — strafing support action, visuals and existing combat resolver; independent from bombing and airborne drops.
-A5 — report-bound Macro requests, budget/availability adapter, acknowledgment and post-mission report behavior. Coordinate with #1238; no second live force arbiter. Final exact-head integration and default-off fidelity.
+A5 — report-bound Macro requests, budget/availability adapter, acknowledgment and post-mission report behavior. Coordinate with #1238; no second live force arbiter. Verify default-on HQ requests in both playable clients and preserve the previous behavior with airGeneral=0.
 A6 — convergence: Kit physical gates and performance/payload; no enablement or merge without separate approval.
 
 ## Constitution check

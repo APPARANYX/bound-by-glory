@@ -158,7 +158,7 @@
     });
   }
   // Go to an objective: defend it if the force believes it ours, else assault it.
-  function orderToObjective(rt, force, j, o, wave, salvo) {
+  function orderToObjective(rt, force, j, o, wave, salvo, hold) {
     var f = rt.f,
       I = rt.i;
     var belief = rt.objBelief[force] || {};
@@ -176,7 +176,7 @@
       dx: d.x,
       dz: d.z,
       r: o.r,
-      posture: owner === sideName ? 'defend' : 'assault',
+      posture: owner === sideName || hold ? 'defend' : 'assault',
       ...(wave && owner !== sideName
         ? {
             wave: {
@@ -261,9 +261,7 @@
      if it believes the enemy holds it. Two squads reporting one enemy (the
      contacts within 15 m) count him once, at the surer report. */
   function believedThreat(rt, force, o) {
-    var mine = sideOf(rt, force),
-      owner = ownerOf(rt, force, o.id),
-      s = owner !== 'neutral' && owner !== mine ? 0.5 : 0,
+    var s = flagThreat(rt, force, o),
       reps = rt.reports[force],
       seen = [];
     if (reps)
@@ -281,6 +279,12 @@
     for (var k = 0; k < seen.length; k++) s += seen[k].conf;
     return Math.min(2.5, s);
   }
+  // What it counts that the enemy holds an objective, with nobody reported there.
+  function flagThreat(rt, force, o) {
+    const owner = ownerOf(rt, force, o.id);
+    return owner !== 'neutral' && owner !== sideOf(rt, force) ? 0.5 : 0;
+  }
+  const enemyReportedAt = (rt, force, o) => believedThreat(rt, force, o) > flagThreat(rt, force, o);
   // A squad of this force reported its attack culminated here in the last 150 s.
   function culminatedAt(rt, force, id) {
     var reps = rt.reports[force];
@@ -2881,6 +2885,7 @@
     // approachBarrage: one salvo an attack, however often its plan is weighed again. freeMarch: and one way to go about it.
     if (old?.salvo && P.steps.length && P.focus === old.salvo.axis) P.salvo = old.salvo;
     if (old?.march && P.steps.length && P.focus === old.march) P.march = old.march;
+    if (old?.errand) P.errand = old.errand;
     var fo = P.focus ? rt.objectives.get(P.focus) : null;
     P.threatAt = fo ? believedThreat(rt, force, fo) : 0;
     logPlan(P, { t: +rt.t.toFixed(1), why: why, id: P.id, score: P.score, kept: same });
@@ -3933,6 +3938,104 @@
     );
   }
 
+  /* freeObjective: an objective that nobody holds, and where he believes no enemy, needs no attack, only somebody who is there
+     first. One squad goes and holds it: the nearest that is out of contact, with a way there clear of the enemy he knows of. It
+     is that objective's garrison from the moment it leaves, so it is no part of an attack. While he attacks, the main effort
+     keeps EFFORT_SHARE of his line, otherwise HOLD_SHARE of the line stays where it is. When his line can spare nobody, the
+     reserve goes. While he attacks nowhere, an objective of the enemy where he knows of nobody is as good as free: the enemy
+     may have gone on from there, and only a squad that goes can tell. Not in the AXIS_DWELL s after the enemy took it, or was
+     met there. */
+  function sendToFree(rt, force, P) {
+    const { errand } = P,
+      lost = ledgerOf(rt, force).lostErrand,
+      reps = rt.reports[force] || {},
+      attacking = P.steps.length > 0 && !P.consolidate;
+    const line = livingChildren(rt, force).filter(j => P.reserveOut || j !== P.reserve),
+      stay = Math.ceil(line.length * (attacking ? EFFORT_SHARE : HOLD_SHARE) - 1e-9),
+      cs = knownContacts(rt, force);
+    const spare = j =>
+      P.garrison[j] == null &&
+      (attacking && P.effort.includes(j)
+        ? P.effort.length > stay
+        : line.filter(k => P.garrison[k] == null).length > stay);
+    // His word on where it is, no older than EVIDENCE_HOT s, out of contact and off its truck.
+    const ready = j => {
+      const r = reps[rt.ext[j]];
+      return (
+        fresh(rt, r, true) &&
+        contactState(rt, r, true) === false &&
+        r.transit === 0 &&
+        r.strength >= 0.3 &&
+        !onMission(rt, P, j) &&
+        !activeLeg(rt, P, j) &&
+        !P.wave?.members.includes(rt.ext[j])
+      );
+    };
+    const free = o => {
+      const { owner, t } = (rt.objBelief[force] || {})[o.id] || { owner: 'neutral' };
+      if (owner === sideOf(rt, force) || o.id === P.consolidate || (attacking && o.id === P.focus))
+        return false;
+      if (Object.values(errand).some(e => e.id === o.id) || enemyReportedAt(rt, force, o)) return false;
+      if (lost[o.id] != null && eyesOn(rt, force, o) > EVIDENCE_HOT) return false;
+      return owner === 'neutral' || (!attacking && rt.t - Math.max(t, lost[o.id] ?? 0) >= AXIS_DWELL);
+    };
+    const nearest = squads => {
+      let best = null;
+      for (const o of objectiveList(rt).filter(free))
+        for (const j of squads) {
+          const r = reps[rt.ext[j]],
+            d = dist(r.x, r.z, o.x, o.z);
+          if ((!best || d < best.d) && !wayBlocked(r.x, r.z, o.x, o.z, cs, 0, WAY_CLEAR)) best = { j, o, d };
+        }
+      return best;
+    };
+    for (;;) {
+      let go = nearest(line.filter(j => spare(j) && ready(j)));
+      if (!go && !P.reserveOut && P.reserve >= 0 && ready(P.reserve)) {
+        go = nearest([P.reserve]);
+        if (go) releaseReserve(rt, force, P, 'free: nobody at ' + go.o.id);
+      }
+      if (!go) return;
+      errand[go.j] = { id: go.o.id, since: null, owner: ownerOf(rt, force, go.o.id) };
+      P.garrison[go.j] = go.o.id;
+      if (P.effort.includes(go.j)) P.effort.splice(P.effort.indexOf(go.j), 1);
+      delete lost[go.o.id];
+      rt.trace(
+        force,
+        'errand',
+        rt.ext[go.j] + ' to ' + go.o.id + ' (' + Math.round(go.d) + ' m): nobody there'
+      );
+    }
+  }
+  /* An errand is over when the objective is his, when the enemy has taken it or has stood on it for EVIDENCE_HOT s with none of
+     his there, or when the squad is in distress. To one that the enemy holds it is over as soon as anybody reports an enemy
+     there: taking it would be an attack. After one that failed he sends nobody until a squad of his sees the place without an
+     enemy. */
+  function endErrands(rt, force, P) {
+    const errand = (P.errand ||= Object.create(null)), // squad -> the objective it is to hold, until it is his
+      lost = (ledgerOf(rt, force).lostErrand ||= Object.create(null)), // objective -> when an errand there failed
+      mine = sideOf(rt, force);
+    for (const j of Object.keys(errand)) {
+      const { id, since, owner: was } = errand[j],
+        o = rt.objectives.get(id),
+        owner = ownerOf(rt, force, id);
+      errand[j].since = enemyOn(rt, force, o) ? (since ?? rt.t) : null;
+      let over;
+      if (owner === mine) over = 'taken';
+      else if (!rt.i.alive[j]) over = 'nobody left';
+      else if (owner !== was || rt.t - (errand[j].since ?? rt.t) >= EVIDENCE_HOT)
+        over = 'the enemy was there first';
+      else if (owner !== 'neutral' && enemyReportedAt(rt, force, o)) over = 'the enemy is still there';
+      else if (onMission(rt, P, +j)) over = 'in distress';
+      else continue;
+      delete errand[j];
+      rt.trace(force, 'errand', rt.ext[j] + ' at ' + id + ': ' + over);
+      if (owner === mine) continue;
+      delete P.garrison[j];
+      lost[id] = rt.t;
+    }
+  }
+
   /* nextObjective: he holds what he took and attacks nowhere. A plan to hold outscores every plan to attack from there: the
      scores were set when the squads outside a defence still went on by themselves, and singleAssault ended that. So a win
      ended the offensive. Now HOLD_SHARE of his line stays as garrisons, one to each objective held before any gets a
@@ -3956,14 +4059,18 @@
     let go = kids.filter(
       j =>
         (P.reserveOut || j !== P.reserve) &&
+        !P.errand?.[j] &&
         !(g2On(rt) && onMission(rt, P, j)) &&
         !(reps[rt.ext[j]]?.strength < 0.3)
     );
     const keep = Math.max(1, Math.ceil(go.length * HOLD_SHARE)),
       garrison = Object.create(null);
+    for (const j in P.errand) garrison[j] = P.garrison[j];
     for (let k = 0; k < keep && go.length; k++) {
       const id = held[k] || held[0];
-      go.sort((a, b) => (b === P.reserve) - (a === P.reserve) || range(a, id) - range(b, id) || a - b);
+      // freeObjective sends the reserve out to hold an objective. From then on it is a squad like the others: the nearest stays.
+      const first = j => !rt.flags.freeObjective && j === P.reserve;
+      go.sort((a, b) => first(b) - first(a) || range(a, id) - range(b, id) || a - b);
       garrison[go.shift()] = id;
     }
     // After a failed attack only the squads out of contact, and only to a destination the ledger's rules allow.
@@ -3982,7 +4089,9 @@
     /* An objective nobody has eyes on does not hold him back. He went to the first one that way, with the whole main
        effort, and on a large map the next is out of sight from the last. His trace says so. */
     const unseen = opposition(rt, force, objective(best.steps[0])) == null ? ' (not seen yet)' : '',
-      stay = Object.entries(garrison).map(([j, id]) => rt.ext[j] + ' stays at ' + id);
+      stay = Object.entries(garrison).map(
+        ([j, id]) => rt.ext[j] + (P.errand?.[j] ? ' goes to ' : ' stays at ') + id
+      );
     return commitPlan(rt, force, 'on to ' + best.steps[0] + unseen + ', ' + stay.join(', '), best);
   }
 
@@ -3992,6 +4101,16 @@
     if (!rt.plans) rt.plans = [];
     var P = rt.plans[force] || commitPlan(rt, force, 'first plan'),
       mine = sideOf(rt, force);
+    // Garrisons on objectives no longer believed ours are free again.
+    const relieve = () => {
+      for (const j in P.garrison)
+        if (ownerOf(rt, force, P.garrison[j]) !== mine && !P.errand?.[j]) delete P.garrison[j];
+    };
+    // freeObjective: before he decides anything. A squad that held what he lost is the nearest to it.
+    if (rt.flags.freeObjective) {
+      endErrands(rt, force, P);
+      relieve();
+    }
     if (rt.flags.axisLedger) ledgerUpdate(rt, force);
     if (g2On(rt)) distressUpdate(rt, force, P);
     const pending = rt.flags.boundedProbe ? { plan: P } : null;
@@ -4034,7 +4153,8 @@
       P = commitPlan(rt, force, 'reinforced by ' + newcomers.join(', '));
     }
     /* Its objective taken (believed ours): the next step. The main-effort
-       squad nearest it stays to hold it, if the main effort has another. */
+       squad nearest it stays to hold it, if the main effort has another.
+       freeObjective: and if none was sent there to hold it. */
     var guard = 0;
     while (
       P.steps.length &&
@@ -4043,7 +4163,10 @@
       guard++ < 4
     ) {
       var taken = rt.objectives.get(P.steps[P.step]);
-      if (P.effort.length > 1) {
+      const there =
+        rt.flags.freeObjective &&
+        Object.entries(P.garrison).some(([j, id]) => id === taken.id && rt.i.alive[j]);
+      if (P.effort.length > 1 && !there) {
         var near = -1,
           nd = Infinity;
         for (var e = 0; e < P.effort.length; e++) {
@@ -4148,6 +4271,7 @@
           : { legal: false, reason: 'no delivered rendezvous access/ETA contract' }
       }));
     }
+    if (rt.flags.freeObjective) sendToFree(rt, force, P);
     if (pending) updateProbe(rt, force, P, pending);
     // One support decision. Observe an existing barrage before requesting air.
     if (!c.considerAir?.()) {
@@ -4156,8 +4280,7 @@
     }
     if (rt.flags.coordinatedAssault) coordinate(rt, force, P, livingChildren(rt, force));
     if (rt.flags.tankEffort) P.tanks = tanksTo(rt, P);
-    // Garrisons on objectives no longer believed ours are free again.
-    for (var gk in P.garrison) if (ownerOf(rt, force, P.garrison[gk]) !== mine) delete P.garrison[gk];
+    relieve();
     var kids = livingChildren(rt, force),
       assigned = Object.create(null);
     for (var q = 0; q < kids.length; q++) {
@@ -4225,12 +4348,12 @@
         rt.flags.coordinatedAssault && P.wave?.axis === o.id && P.wave.members.includes(rt.ext[j])
           ? P.wave
           : null;
-      const line = !P.next && P.march !== o.id;
+      const line = !P.next && P.march !== o.id && !P.errand?.[j];
       if (rt.flags.coordinatedAssault && !wave && line && ownerOf(rt, force, o.id) !== mine) {
         holdGround(rt, force, P, j);
         continue;
       }
-      orderToObjective(rt, force, j, o, wave, P.effort.includes(j) ? salvoFor(P) : null);
+      orderToObjective(rt, force, j, o, wave, P.effort.includes(j) ? salvoFor(P) : null, !!P.errand?.[j]);
     }
   }
   /* axisLedger: a squad outside the main effort, the garrisons and the reserve. No secondary assault:
