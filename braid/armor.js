@@ -1491,10 +1491,13 @@
       } else if (k.drill && !(fights && k.aimAt.e.tank)) {
         [want, turn] = atHedge(k, men, dt);
       } else if (!fights && !k.arrived && k.goal && time >= k.standBy) {
+        const find = avoid => plan(k, k.goal.x, k.goal.z, k.goal.near || STAND_OFF, avoid);
+        // What it is to go round may lie on the only way there, as in a lane (tankApart): then that way once more.
         if (
           !k.way &&
           time - (k.plannedAt || -9) > 3 &&
-          !plan(k, k.goal.x, k.goal.z, k.goal.near || STAND_OFF, k.avoid)
+          !find(k.avoid) &&
+          !(w.apart && k.avoid && find((k.avoid = null)))
         ) {
           k.shut[k.goal.id] = time + 60; // no way for a tank: another objective, for a minute
           k.goal = null;

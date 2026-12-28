@@ -767,8 +767,36 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     const left = way * (face - nose());
     assert.ok(left > -0.01 && left < 0.5, `${what}: ${left} m short of it`);
   }
+  // In a lane shut behind it, what it is to go round lies on the only way out: that way once more, not another objective.
+  for (const on of [true, false]) {
+    const b = field({ us: [], ge: ['Panzer IV H'] }, { hedgerows: false, tankApart: on }),
+      [k] = b.armor.tanks;
+    of(b, 1).forEach((m, i) => put(b, m, x - 8 + 3 * i, z + 30, 'stand'));
+    of(b, 0).forEach((m, i) => put(b, m, 480, 20 + 4 * i));
+    b.armor.place(k, x, z, 0);
+    for (const [dx, dz, a, hw] of [
+      [-5, 4, PI / 2, 12],
+      [5, 4, PI / 2, 12],
+      [0, -7, 0, 5]
+    ])
+      b.terrain.solids.push({
+        type: 'cwall',
+        x: x + dx,
+        z: z + dz,
+        a,
+        hw,
+        hd: 0.4,
+        h: 1.6,
+        off: false,
+        reach: hw
+      });
+    k.avoid = [[x, z + 5]];
+    ticks(b, 200);
+    const went = Math.hypot(k.x - x, k.z - z);
+    assert.ok(on ? went > 10 && !Object.keys(k.shut).length : went < 1, `out of the lane: ${went} m`);
+  }
   console.log(
-    'What a tank touches: two tanks part, one drives off a wreck, off the end of a wall, out from before one; into nothing; off flag'
+    'What a tank touches: two tanks part, one drives off a wreck, off the end of a wall, out from before one, out of a lane; into nothing; off flag'
   );
 }
 

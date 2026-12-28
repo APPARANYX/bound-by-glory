@@ -42,7 +42,8 @@ false`; the soldier's own action `with-tank`), and it keeps to their pace. They 
     at least 15 s (`?tankAngles=0`).
 - What a tank touches does not hold it: another tank, a truck's wreck, the end of a wall. A pose is refused only when it
   brings the tank nearer than 0.2 m to a hull or 0.05 m to a wall, and nearer than it is. With no way back it goes out
-  forward (`?tankApart=0`, `opts.tankApart: false`: it stands there for good).
+  forward, and it tries its only way again, as in a lane, before it gives an objective up (`?tankApart=0`,
+  `opts.tankApart: false`: it stands there for good).
 - The commander's machine gun on an American tank's roof turns on its own ring (`?roofGun=0`, `opts.roofGun: false`: as it
   was; `armor.js` `ROOF`), at 3 rad/s, wherever the turret points and however it turns under it. He stays at it for 30 s
   after the last man he saw, sweeping about, and closes his hatch for a tank, for fire on his own, or a man within 20 m.
