@@ -44,6 +44,8 @@
     // Troop trucks (opts.trucks); a page that does not load trucks.js has none.
     var Trucks =
       typeof module === 'object' && module.exports ? require('./trucks.js') : globalThis.BraidTrucks;
+    var Air =
+      typeof module === 'object' && module.exports ? require('./air-support.js') : globalThis.BraidAirSupport;
     var R = Braid.ROLE || {};
     var ROLE = Tactics.ROLE;
     var clamp = Braid.clamp;
@@ -1506,7 +1508,7 @@
       }
       /* The men of one squad, sergeant first, in two files behind (sx, sz): the start
        line's, and (respawn) a fresh squad's. statKey picks their dealt stats. */
-      function spawnMen(side, sqId, sx, sz, north, statKey) {
+      function spawnMen(side, sqId, sx, sz, north, statKey, landing) {
         var dealt = VARIETY ? manStats(side, statKey) : null;
         for (var m = 0; m < perSquad; m++) {
           // The last man of a full squad is its medic.
@@ -1522,8 +1524,8 @@
                     : ROLE.rifleman;
           var row = Math.floor(m / 2),
             sideOffset = m % 2 ? 1 : -1;
-          var x = sx + sideOffset * 4.5;
-          var z = sz - row * 4.5 * (north ? -1 : 1);
+          var x = landing ? landing[m][0] : sx + sideOffset * 4.5;
+          var z = landing ? landing[m][1] : sz - row * 4.5 * (north ? -1 : 1);
           var id = sqId + '-m' + m;
           var build = buildFor(role, dealt ? dealt[m] : null);
           var arm = WEAPONS ? Weapons.issue(side, role) : null;
@@ -3979,7 +3981,6 @@
           ux = Math.sin(ang),
           uz = Math.cos(ang),
           eye = terrain.eye(b.x, b.z, b.stance),
-          stop = PLAYER_RANGE,
           elev = BALLISTICS ? clamp(rt.playerElev || 0, -Math.PI / 4, Math.PI / 4) : 0,
           model = BALLISTICS
             ? (b.sidearm && b.sidearm.w && b.sidearm.w.model) ||
@@ -4017,12 +4018,32 @@
             grounded = false;
           }
         }
-        if (BALLISTICS) stop = reachM;
-        // Where the line at his rifle's height meets a wall, a hedge or a building.
+        directRound(b, { ux, uz, eye, reachM, grounded, model, st0, elev, bore, rise, audioDelay });
+      }
+
+      // A4 uses the same terrain, hull, first body (either side), wounds and
+      // suppression as a player's round. Only the source and game trajectory differ.
+      function strafeRound(x, z, side, dir) {
+        const arm = {
+          id: 'air-' + side,
+          idx: -1,
+          x: x - dir * 20,
+          z,
+          side,
+          weapon: { model: 'air-mg', damage: Weapons ? Weapons.RIFLE_DAMAGE : 1 }
+        };
+        directRound(arm, { ux: dir, uz: 0, eye: 6, reachM: 20, grounded: true, air: true });
+      }
+      function directRound(
+        b,
+        { ux, uz, eye, reachM, grounded, model, st0, elev, bore, rise, audioDelay, air }
+      ) {
+        var stop = reachM;
+        // Where the line of fire meets a wall, a hedge or a building.
         /* ... or where it would cross a room and leave it (throughHouse: the
          world's rule for every sight line and shot; smoke does not stop it). */
-        for (var r = 1; r <= (BALLISTICS ? reachM : PLAYER_RANGE); r += 1) {
-          if (TRUE_FLIGHT && Weapons.roundHeight(model, st0, elev, bore, r) > TRUE_SKY) continue;
+        for (var r = 1; r <= reachM; r += 1) {
+          if (!air && TRUE_FLIGHT && Weapons.roundHeight(model, st0, elev, bore, r) > TRUE_SKY) continue;
           if (
             !terrain.los(
               b.x,
@@ -4030,7 +4051,11 @@
               b.x + ux * r,
               b.z + uz * r,
               eye,
-              BALLISTICS ? Math.max(0.05, eye + Weapons.roundHeight(model, st0, elev, bore, r) - bore) : eye
+              air
+                ? eye * (1 - r / reachM)
+                : BALLISTICS
+                  ? Math.max(0.05, eye + Weapons.roundHeight(model, st0, elev, bore, r) - bore)
+                  : eye
             ) ||
             throughHouse(b.x, b.z, b.x + ux * r, b.z + uz * r)
           ) {
@@ -4039,8 +4064,9 @@
             break;
           }
         }
-        // A tank's hull stops it (whole m above; here where it struck).
-        var plate = armor ? armor.round(b.x, b.z, ux, uz, stop) : null;
+        // terrain.los already tests hull heights. The horizontal player check also
+        // acts on the commander and would tag a tank the fighter cleared overhead.
+        var plate = armor && !air ? armor.round(b.x, b.z, ux, uz, stop) : null;
         if (plate != null) {
           stop = plate;
           grounded = false;
@@ -4068,9 +4094,11 @@
           var st = m.downed ? 'prone' : m.stance,
             top = FIGURE_TOP[st] || 1.75,
             // the round's height as it reaches him (aimed at his middle), raised or lowered by his elevation
-            h = TRUE_FLIGHT
-              ? Weapons.roundHeight(model, st0, elev, bore, c.t) + rise * c.t
-              : top / 2 + rise * c.t + (elev ? c.t * Math.tan(elev) : 0);
+            h = air
+              ? eye * (1 - c.t / reachM)
+              : TRUE_FLIGHT
+                ? Weapons.roundHeight(model, st0, elev, bore, c.t) + rise * c.t
+                : top / 2 + rise * c.t + (elev ? c.t * Math.tan(elev) : 0);
           if (h < 0 || h > top) continue; // over or under him
           var mask = terrain.maskAt
             ? terrain.maskAt(b.x, b.z, m.x, m.z, eye, terrain.eye(m.x, m.z, st), 2.5)
@@ -4100,21 +4128,48 @@
         var tx = b.x + ux * end,
           tz = b.z + uz * end;
         if (b.protectedMedic) medicShot(b, on, hitMan, end);
-        spendRound(b, null, tx, tz, false, audioDelay);
+        if (air) {
+          stats.shots++;
+          weaponStat(b).shots++;
+          // A transient effect, never a ground entity or a shooter with orders.
+          lastShot = {
+            kind: 'shot',
+            air: true,
+            from: b.id,
+            side: b.side,
+            x: b.x,
+            z: b.z + eye,
+            tx,
+            tz,
+            life: 0.09
+          };
+          effects.push(lastShot);
+        } else spendRound(b, null, tx, tz, false, audioDelay);
         // Presentation only (lab tracers): how the round ended.
         var sfx = effects[effects.length - 1];
         if (sfx && sfx.kind === 'shot') {
-          sfx.player = true;
+          if (!air) sfx.player = true;
           sfx.hit = !!hitMan;
           sfx.ground = !hitMan && grounded && end >= stop - 1e-6;
           // trueFlight: what the Lab needs to draw the round's height along its way (tracer size).
-          if (TRUE_FLIGHT) sfx.arc = { model: model, st: st0, elev: elev, bore: bore };
+          if (!air && TRUE_FLIGHT) sfx.arc = { model: model, st: st0, elev: elev, bore: bore };
         }
         // Rounds cracking past: an enemy within 3 m of its path is pinned.
         for (var q = 0; q < on.length; q++) {
           var w = on[q].o;
           if (w === hitMan || w.side === b.side || w.downed || on[q].t > end + 3) continue;
-          rt.signal(w.idx, 'suppressed', { x: b.x, z: b.z });
+          if (air) {
+            // Closest point on the descending segment to the standing/crouched/prone body.
+            // A pass overhead must not pin everyone along its ground projection.
+            const { t, lat } = on[q];
+            const slope = eye / reachM;
+            const top = FIGURE_TOP[w.stance] || 1.75;
+            const above = Math.max(0, eye - slope * t - top);
+            const near = Math.min(end, t + (above * slope) / (1 + slope * slope));
+            if (Math.hypot(lat, near - t, Math.max(0, eye - slope * near - top)) >= 3) continue;
+          }
+          // Suppression carries no ground contact for a passing aircraft.
+          rt.signal(w.idx, 'suppressed', air ? {} : { x: b.x, z: b.z });
         }
         if (hitMan) strike(b, hitMan, wound);
         else {
@@ -4654,7 +4709,7 @@
       }
       function canPay(side) {
         var S = reinforce.sides[side];
-        return S.pool >= perSquad && rt.n + perSquad + 1 <= rt.cap;
+        return S.pool >= perSquad && rt.n + airSlots + perSquad + 1 <= rt.cap;
       }
       function destroyPost(p, why) {
         p.state = 'destroyed';
@@ -4769,37 +4824,156 @@
         }
         return best;
       }
-      function freeNear(x, z) {
-        if (free(x, z, WALL_MARGIN)) return [x, z];
-        for (var r = 1; r <= 12; r += 1)
+      function freeNear(x, z, legal, radius = 12) {
+        if (legal ? legal(x, z) : free(x, z, WALL_MARGIN)) return [x, z];
+        for (var r = 1; r <= radius; r += 1)
           for (var a = 0; a < 16; a++) {
             var qx = clamp(x + Math.sin((a / 16) * Math.PI * 2) * r, 2, size - 2),
               qz = clamp(z + Math.cos((a / 16) * Math.PI * 2) * r, 2, size - 2);
-            if (free(qx, qz, WALL_MARGIN)) return [qx, qz];
+            if (legal ? legal(qx, qz) : free(qx, qz, WALL_MARGIN)) return [qx, qz];
           }
-        return [x, z];
+        return legal ? null : [x, z];
       }
-      function arrive(side) {
+      // Air passengers hold real manpower and room in the same runtime as a ground arrival.
+      // Only a complete set of vacant sites can cross the boundary into ordinary infantry.
+      let airSlots = 0;
+      // Walkable cover includes house floors, trenches, foxholes and craters.
+      // For a landing we want open ground under the man and around his feet.
+      function evenGround(x, z) {
+        if (terrain.featureAt(x, z) || terrain.buildingAt(x, z)) return false;
+        const water = terrain.watercourse;
+        if (!water) return true;
+        const surface = water.surface(x, z);
+        return surface === 'land' || surface === 'sand';
+      }
+      function openLanding(x, z) {
+        const clearance = 1.6;
+        if (!free(x, z, clearance) || !evenGround(x, z) || isClaimed(x, z)) return false;
+        const near = v => dist(v.x, v.z, x, z) < SPACE;
+        if ((armor && armor.tanks.some(near)) || (trucks && trucks.trucks.some(near))) return false;
+        let canWalkOut = false;
+        for (let i = 0; i < 8; i++) {
+          const dx = Math.cos((i * Math.PI) / 4),
+            dz = Math.sin((i * Math.PI) / 4);
+          if (!evenGround(x + dx * clearance, z + dz * clearance)) return false;
+          if (canWalkOut) continue;
+          const px = x + dx * 3,
+            pz = z + dz * 3;
+          canWalkOut =
+            free(px, pz, WALL_MARGIN) &&
+            evenGround(px, pz) &&
+            !terrain.segmentBlocked(x, z, px, pz, WALL_MARGIN);
+        }
+        return canWalkOut;
+      }
+      function reserveDrop(side) {
+        if (perSquad < 1 || perSquad > 16) return null;
+        initReinforcements();
+        const S = reinforce.sides[side];
+        if (S.airHeld || !canPay(side)) return null;
+        S.pool -= perSquad;
+        S.airHeld = perSquad;
+        airSlots += perSquad + 1;
+        let held = true;
+        function release() {
+          if (!held) return;
+          held = false;
+          airSlots -= perSquad + 1;
+          S.pool += S.airHeld;
+          delete S.airHeld;
+        }
+        function sites(x, z, dir) {
+          const points = [],
+            cols = Math.min(4, perSquad),
+            rows = Math.ceil(perSquad / cols);
+          const legal = (px, pz) =>
+            openLanding(px, pz) && points.every(([a, b]) => (px - a) ** 2 + (pz - b) ** 2 >= CLAIM_R2);
+          for (let i = 0; i < perSquad; i++) {
+            const px = clamp(x + dir * ((i % cols) - (cols - 1) / 2) * 6, 2, size - 2);
+            const pz = clamp(z + (Math.floor(i / cols) - (rows - 1) / 2) * 7, 2, size - 2);
+            const site = freeNear(px, pz, legal);
+            if (!site) return null;
+            points.push(site);
+          }
+          return points;
+        }
+        // Preserve every other man's place. Limit corrections to what can be
+        // reached before the flare. A temporary obstruction can clear on its own.
+        function steer(points, radius) {
+          const next = points.slice();
+          points.forEach(([x, z], i) => {
+            if (openLanding(x, z)) return;
+            const legal = (px, pz) =>
+              next.every(([a, b], j) => i === j || (px - a) ** 2 + (pz - b) ** 2 >= CLAIM_R2) &&
+              openLanding(px, pz);
+            const site = freeNear(x, z, legal, radius);
+            if (site) next[i] = site;
+          });
+          return next;
+        }
+        // Move the first slot only. Slide an angled input along a blocked
+        // edge rather than skipping over it, or pushing another man aside.
+        function guide(points, dx, dz) {
+          const [x, z] = points[0];
+          const safe = (px, pz) =>
+            points.every(([a, b], i) => !i || (px - a) ** 2 + (pz - b) ** 2 >= CLAIM_R2) &&
+            openLanding(px, pz);
+          if (safe(x + dx, z + dz)) return [x + dx, z + dz];
+          if (dx && dz) {
+            if (safe(x + dx, z)) return [x + dx, z];
+            if (safe(x, z + dz)) return [x, z + dz];
+          }
+          return null;
+        }
+        function clear(points) {
+          return points.every(([x, z]) => openLanding(x, z));
+        }
+        const player = side === 0 && opts.airDropPlayer === true;
+        let landed = null;
+        function playing() {
+          return landed && rt.player === landed.idx ? landed.id : null;
+        }
+        function land(points, controlled) {
+          if (!held || rt.n + airSlots > rt.cap || !clear(points)) return false;
+          // Consume the escrow in the normal arrival transaction. No second roster or order path.
+          release();
+          const first = arrive(side, points);
+          if (player && controlled && rt.player < 0 && rt.possess(first.idx)) landed = first;
+          return true;
+        }
+        return {
+          sites,
+          steer,
+          clear,
+          land,
+          release,
+          guide,
+          available: () => player && rt.player < 0,
+          playing
+        };
+      }
+      function arrive(side, landing) {
         var S = reinforce.sides[side],
           tag = sideName(side),
           line = startLine[side],
-          post = arrivalPost(side),
-          x = post ? post.x : line.x,
-          z = post ? post.z : line.z,
+          post = landing ? null : arrivalPost(side),
+          x = landing ? landing[0][0] : post ? post.x : line.x,
+          z = landing ? landing[0][1] : post ? post.z : line.z,
           sqId = tag + '-r' + S.next++;
         rt.spawn({ id: sqId, kind: K.SQUAD, side: side, role: 0, parent: tag + '-hq', x: x, z: z });
         var first = order.length;
-        spawnMen(side, sqId, x, z, line.north, 100 + S.next);
+        spawnMen(side, sqId, x, z, line.north, 100 + S.next, landing);
         var fresh = order.slice(first).map(function (id) {
           return bodies[id];
         });
         if (SATCHEL) issueSatchels(fresh);
         if (RIFLE_GRENADES) issueRifleGrenades(fresh);
-        for (var k = first; k < order.length; k++) {
-          var b = bodies[order[k]],
-            at = freeNear(b.x, b.z);
-          if (at[0] !== b.x || at[1] !== b.z) moveBodyTo(b.id, at[0], at[1]);
-        }
+        if (!landing)
+          for (var k = first; k < order.length; k++) {
+            var b = bodies[order[k]],
+              at = freeNear(b.x, b.z);
+            if (at[0] !== b.x || at[1] !== b.z) moveBodyTo(b.id, at[0], at[1]);
+          }
         S.pool -= perSquad;
         S.arrived += perSquad;
         if (post) {
@@ -4812,10 +4986,11 @@
           t: +time.toFixed(1),
           side: tag,
           squad: sqId,
-          at: post ? post.id : 'start line'
+          at: landing ? 'airborne' : post ? post.id : 'start line'
         });
+        return fresh[0];
       }
-      function reinforceStep(dt) {
+      function initReinforcements() {
         var R = reinforce;
         if (!R.sides.length)
           for (var sd = 0; sd < 2; sd++)
@@ -4826,12 +5001,19 @@
               due: null,
               next: 1
             });
+      }
+      function reinforceStep(dt) {
+        var R = reinforce;
+        initReinforcements();
         if (time >= R.nextIncome) {
           R.nextIncome += RF.INCOME_S;
           for (var k = 0; k < objectives.length; k++) {
             var ow = objectives[k].owner,
               si = ow === 'us' ? 0 : ow === 'ge' ? 1 : -1;
-            if (si >= 0) R.sides[si].pool = Math.min(RF.CAP * perSquad, R.sides[si].pool + 1);
+            if (si >= 0) {
+              const ledger = R.sides[si];
+              ledger.pool = Math.min(RF.CAP * perSquad - (ledger.airHeld || 0), ledger.pool + 1);
+            }
           }
         }
         updatePosts(dt);
@@ -5206,6 +5388,69 @@
       // One delayed salvo per side. The world owns the fixed points and the
       // result. Only the scheduled end is acknowledged to the force.
       const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
+      // Each mission opts in independently. Drops can only spend an existing reinforcement pool.
+      const dropEnabled = opts.airDrop === true && RESPAWN;
+      const airSupport =
+        opts.airSupport === true && (opts.airBombing === true || dropEnabled || opts.airStrafe === true)
+          ? Air.create({
+              size,
+              bombing: opts.airBombing === true,
+              reserveDrop: dropEnabled ? reserveDrop : null,
+              strafe: opts.airStrafe === true ? strafeRound : null,
+              epoch: () => rt.epoch,
+              // rt.reset clears the AI clock, but the next world tick resumes at time + dt.
+              // Keep new reservations on that same world timeline across epoch changes.
+              clock: () => time,
+              ended: () => ended,
+              forceSide: force =>
+                Number.isInteger(force) && force >= 0 && rt.i.kind[force] === K.FORCE ? rt.i.side[force] : -1,
+              cue(air, x, z, side) {
+                sound({ kind: 'air', air, x, z, side });
+              },
+              impact(x, z, side) {
+                const bomb = { damage: 185, core: 4, reach: 24 };
+                shellBurst(x, z, side, bomb);
+                if (armor) armor.airBlast(x, z);
+                sound({ kind: 'explosion', air: 'bombExplosion', x, z, side });
+                mark({ kind: 'scorch', x, z, r: 6 });
+                if (terrain.damage) {
+                  const before = terrain.damage.revision;
+                  terrain.impact(x, z, time, 'shell');
+                  if (terrain.damage.revision !== before) groundChanged(x, z, bodyList(null, true));
+                }
+              }
+            })
+          : null;
+      if (airSupport) {
+        // Release an in-flight squad on reset, even if no further tick or snapshot is requested.
+        if (dropEnabled) rt.resetAirSupport = airSupport.sync;
+        if (dropEnabled && opts.airDropPlayer === true) {
+          rt.steerDrop = (x, z, leave) => {
+            // A worker's exit input can cross the exact tick of the handoff.
+            if (leave === true && airSupport.snapshot().landedPlayer) return rt.release();
+            return airSupport.steerDrop(x, z, leave);
+          };
+        }
+        rt.adapter.requestAirSupport = airSupport.request;
+        rt.adapter.airSupportResult = airSupport.result;
+        Object.defineProperty(stats, 'airSupport', {
+          enumerable: true,
+          get: airSupport.snapshot,
+          set: airSupport.mirror
+        });
+        // Explicit isolated preview, not a general policy. Public map points only.
+        if (opts.airDemo === true)
+          for (const side of [0, 1]) {
+            airSupport.request(rt.idOf(sideName(side) + '-hq'), {
+              id: 'preview-' + side,
+              epoch: rt.epoch,
+              kind: opts.airBombing === true ? 'bomb' : dropEnabled ? 'drop' : 'strafe',
+              altitudeFt: opts.airDropAltitudeFt,
+              x: size * (side ? 0.68 : 0.32),
+              z: size * 0.5
+            });
+          }
+      }
       function installBarrage() {
         const shell = { damage: 145, core: 1.8, reach: 16 };
         const delay = 5,
@@ -5666,6 +5911,7 @@
         }
         updateGrenades(dt);
         if (updateBarrage) updateBarrage();
+        if (airSupport) airSupport.step();
         if (armor) armor.step(time);
         if (trucks) trucks.step(time);
       }
@@ -5698,11 +5944,12 @@
         /* respawn: a side out of men on his feet has lost only when it cannot pay
          for a fresh squad (a side that can, waits for it). */
         if (reinforce && reinforce.sides.length) {
-          if (us === 0 && canPay(0)) us = -1;
-          if (ge === 0 && canPay(1)) ge = -1;
+          if (us === 0 && (reinforce.sides[0].airHeld || canPay(0))) us = -1;
+          if (ge === 0 && (reinforce.sides[1].airHeld || canPay(1))) ge = -1;
         }
         if (us === 0 || ge === 0 || time >= duration) {
           ended = true;
+          if (airSupport) airSupport.abort();
           if (us === 0 && ge !== 0) winner = 'ge';
           else if (ge === 0 && us !== 0) winner = 'us';
           else {
@@ -5824,6 +6071,7 @@
           smokes: stats.smokes,
           explosions: stats.explosions,
           ...(updateBarrage ? { barrages: stats.barrages } : {}),
+          ...(airSupport ? { airSupport: stats.airSupport } : {}),
           armor: armor ? armor.stats : undefined,
           trucks: trucks ? trucks.stats : undefined,
           accuracy: stats.shots ? +((stats.hits / stats.shots) * 100).toFixed(1) : 0,
@@ -5881,6 +6129,9 @@
         smokes: smokes,
         marks: marks,
         sounds: sounds,
+        ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),
+        ...(airSupport && dropEnabled ? { airDrop: true } : {}),
+        ...(airSupport && opts.airStrafe === true ? { airStrafe: true } : {}),
         stats: stats,
         charges: CHARGES,
         nests: nests, // the guns in their nests (nests.js), or null

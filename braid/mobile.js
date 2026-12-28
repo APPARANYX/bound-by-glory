@@ -388,6 +388,37 @@
     last = now;
     var c = lab(),
       pad = activePad();
+    if (c && PLAYER && c.takeDrop) {
+      const jump = c.takeDrop();
+      if (jump && (!pl || !pl.dropping || pl.battle !== jump.battle)) {
+        letGo();
+        touchRelease();
+        pl = freshPlayer((jump.pilot || jump.landed).side);
+        pl.battle = jump.battle;
+        pl.dropping = playing = true;
+        showCross(false);
+        if (jump.pilot)
+          toast(
+            pad
+              ? 'Steer · left stick · View to exit'
+              : TOUCH_PLAYER
+                ? 'Steer with the stick'
+                : 'Steer · WASD · V to exit',
+            3600
+          );
+      }
+      if (pl && pl.dropping) {
+        if (!jump) stopPlayer(c, 'Back to the map');
+        else if (jump.landed) {
+          pl.dropping = false;
+          pl.spent = true; // release a held trigger before firing on foot
+          toast(
+            jump.landed.id + (pad || TOUCH_PLAYER ? ' · on foot' : ' · on foot · click the map to aim'),
+            2000
+          );
+        }
+      }
+    }
     if (c && pad) {
       if (pad.id !== padId) {
         // Seen by polling before (or without) the connect event.
@@ -400,7 +431,7 @@
     }
     // Player mode takes the pad and the desktop together; otherwise the pad drives the camera.
     // The pad is polled: its L3 edges are found here, once a frame.
-    if (c && PLAYER && playing && pl && pl.gesture) {
+    if (c && PLAYER && playing && pl && !pl.dropping && pl.gesture) {
       var l3 = !!pad && value(pad, 10) > 0.5;
       if (pl.padHold) {
         // After a cancel an L3 still held stays dead until it is let go (review #970): no new press from it.
@@ -412,6 +443,9 @@
         pl.padRun = l3;
       }
     }
+    // An airborne player keeps the stick on foot. A View press giving him
+    // back must not also switch tabs in the map controls later this frame.
+    const dropPad = pl && pl.dropping != null;
     if (c && PLAYER && playing)
       stepPlayer(
         c,
@@ -425,7 +459,7 @@
     if (TOUCH_PLAYER) showTouch(pad);
     /* The pad's map controls (Menu plays, pan, zoom, select). padHidesTouch: on the phone too, outside
        play, since the touch Play is gone while a pad is connected; in play stepPlayer has the pad. */
-    if (c && pad && (!TOUCH_PLAYER || (PAD_HIDES_TOUCH && !playing))) stepPad(c, pad, dt, now);
+    if (c && pad && !dropPad && (!TOUCH_PLAYER || (PAD_HIDES_TOUCH && !playing))) stepPad(c, pad, dt, now);
     if (pad) remember(pad);
     deskClear();
     requestAnimationFrame(frame);
@@ -573,7 +607,8 @@
     desk.fire = desk.aim = false;
     if (pl && pl.adsZoomed) c.zoom(1 / pl.adsZoomed);
     letGo();
-    c.release();
+    if (pl && pl.dropping) c.steerDrop(pl.battle, 0, 0, true);
+    else c.release();
     playing = false;
     pl = null;
     touchRelease();
@@ -673,6 +708,11 @@
     }
     if (inp.exit) {
       stopPlayer(c, 'Camera · he is himself again');
+      return;
+    }
+    if (pl.dropping) {
+      // North is up during descent. No ground actions or soldier cycling until the handoff.
+      c.steerDrop(pl.battle, inp.mx, inp.mz);
       return;
     }
     if (inp.next) {
@@ -1261,10 +1301,8 @@
       cancelRun();
     }
     touch.ui.play.style.display = hide || playing ? 'none' : 'flex';
-    touch.ui.exit.style.display =
-      touch.ui.stick.style.display =
-      touch.ui.run.style.display =
-        !hide && playing ? 'flex' : 'none';
+    touch.ui.exit.style.display = touch.ui.stick.style.display = !hide && playing ? 'flex' : 'none';
+    touch.ui.run.style.display = pl && pl.dropping ? 'none' : touch.ui.stick.style.display;
   }
 
   function deskInput() {
@@ -1312,6 +1350,7 @@
         }
         if (!playing) return;
         if ('wasd'.indexOf(key) >= 0 && key.length === 1) desk.keys[key] = true;
+        else if (pl && pl.dropping && key !== 'v') return;
         else if (key === 'shift') {
           if (!ev.repeat && !desk.keys.shift) runPress();
           desk.keys.shift = true;
@@ -1332,6 +1371,7 @@
       delete desk.keys[key];
     });
     window.addEventListener('blur', function () {
+      if (pl && pl.dropping) lab().steerDrop(pl.battle, 0, 0);
       desk.keys = Object.create(null);
       desk.fire = desk.aim = false;
       touchRelease(); // the stick and Run fingers are let go too, not only Run (review #970)
@@ -1353,7 +1393,7 @@
     });
     if (viewEl) {
       viewEl.addEventListener('mousedown', function (ev) {
-        if (!playing) return;
+        if (!playing || (pl && pl.dropping)) return;
         if (!locked()) takeMouse();
         if (ev.button === 0) desk.fire = true;
         else if (ev.button === 2) desk.aim = true;

@@ -646,7 +646,7 @@
     return state.view === 'B' ? state.a : state.b;
   }
 
-  function makeBattle(which) {
+  function makeBattle(which, comparing) {
     var sc = scenario();
     var doctrine = DOCTRINES[el('doctrine').value].doctrine;
     var config = null,
@@ -992,6 +992,22 @@
       popSettle: flags.popSettle
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(location.search);
+    for (const flag of ['airSupport', 'airBombing', 'airDrop', 'airStrafe', 'airDemo'])
+      if (new RegExp('[?&]' + flag + '=1(&|$)').test(location.search)) made[flag] = true;
+    if (made.airSupport && made.airDrop && made.airDemo) {
+      const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
+      if (altitude && +altitude[1] >= 300 && +altitude[1] <= 1000) made.airDropAltitudeFt = +altitude[1];
+    }
+    // A/B comparisons stay autonomous, as does a camera-only Lab.
+    if (
+      !comparing &&
+      made.airSupport &&
+      made.airDrop &&
+      made.respawn &&
+      /[?&]airDropPlayer=1(&|$)/.test(location.search) &&
+      !NO_PLAYER
+    )
+      made.airDropPlayer = true;
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
     return built;
@@ -999,6 +1015,7 @@
 
   function reset() {
     // A new battle ends the player's session: nobody of the old one is played.
+    endDropView();
     fps = null;
     state.playerSession = false;
     if (mapCam) {
@@ -1941,6 +1958,78 @@
       var q = /[?&]tileKeep=(\d+)(&|$)/.exec(location.search);
       return q ? Math.max(8, Math.floor(+q[1] / 2) - 2) : TILE_TOUCH ? 30 : 56;
     })();
+  // The optional art is loaded once, only in an enabled battle. The worker
+  // mirrors the world snapshot; neither renderer advances a mission.
+  var airImages = null,
+    airLoading = false;
+  function airDraw(packet, layer) {
+    if (!packet || !packet[layer] || !airImages) return;
+    const image = airImages[layer];
+    if (!image) return;
+    for (const [x, z, heading, w, h, alpha, sx, sy, sw, sh] of packet[layer]) {
+      const p = xy(x, z);
+      ctx.save();
+      ctx.translate(p[0], p[1]);
+      ctx.rotate(heading);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(image, sx, sy, sw, sh, (-w * scale) / 2, (-h * scale) / 2, w * scale, h * scale);
+      ctx.restore();
+    }
+  }
+  function airPacket(b) {
+    const state = b.stats.airSupport;
+    if (!state) return null;
+    if (!airLoading) {
+      airLoading = true;
+      const base = 'sprites/air/';
+      const load = name =>
+        new Promise((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => resolve(image);
+          image.onerror = reject;
+          image.src = base + name + '?v=4';
+        });
+      fetch(base + 'air.json?v=4')
+        .then(r => {
+          if (!r.ok) throw new Error('Air art manifest ' + r.status);
+          return r.json();
+        })
+        .then(async manifest => {
+          const drops = b.__opts.airDrop && b.__opts.respawn;
+          const [aircraft, bomb, jumpers, parachutes] = await Promise.all([
+            load(manifest.atlases.aircraft.file),
+            b.__opts.airBombing && load(manifest.atlases.bomb.file),
+            drops && load(manifest.atlases.jumpers.file),
+            drops && load(manifest.atlases.parachutes.file)
+          ]);
+          function shadowOf(art) {
+            const shadow = document.createElement('canvas');
+            shadow.width = art.width;
+            shadow.height = art.height;
+            const g = shadow.getContext('2d');
+            g.drawImage(art, 0, 0);
+            g.globalCompositeOperation = 'source-in';
+            g.fillStyle = '#000';
+            g.fillRect(0, 0, shadow.width, shadow.height);
+            return shadow;
+          }
+          airImages = {
+            manifest,
+            flight: aircraft,
+            blast: bomb,
+            shadow: shadowOf(aircraft),
+            soldier: jumpers,
+            straps: parachutes,
+            canopy: parachutes,
+            chuteShadow: drops && shadowOf(parachutes)
+          };
+        })
+        .catch(err => {
+          console.warn('BRAID air art unavailable', err);
+        });
+    }
+    return airImages ? BraidAirArt.sampleBattle(airImages.manifest, state, fps ? fpsSees : null) : null;
+  }
   function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
@@ -2082,6 +2171,9 @@
     hitchMark('scenery');
     drawMarks(b);
     drawPools(b);
+    const air = airPacket(b);
+    airDraw(air, 'shadow');
+    airDraw(air, 'chuteShadow');
     hitchMark('marks');
     if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
@@ -2154,7 +2246,9 @@
         if (hqI < 0) continue;
         text(
           'pool ' +
-            rs.pool +
+            (b.__opts?.airDrop && b.__summary?.reinforce
+              ? b.__summary.reinforce.pool[ps === 0 ? 'us' : 'ge']
+              : rs.pool) +
             (rs.due != null ? ', squad in ' + Math.max(0, Math.ceil(rs.due - b.time)) + ' s' : ''),
           b.rt.f.x[hqI],
           b.rt.f.z[hqI],
@@ -2412,6 +2506,11 @@
     hitchMark('roofs');
     if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
+    airDraw(air, 'blast');
+    airDraw(air, 'soldier');
+    airDraw(air, 'straps');
+    airDraw(air, 'canopy');
+    airDraw(air, 'flight');
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
       drawDaylight(sceneryTime);
     if (scenery) {
@@ -2439,6 +2538,12 @@
     bob = { x: 0, y: 0 };
     if (HIT_FEEL) drawFeel();
     if (fps) drawMedicRange();
+    if (!fps && dropView && b === dropView.battle) {
+      const j = dropView.pilot;
+      // Match the airborne sprite's height. A second, smaller ring tracks its shadow on the ground.
+      ring(j.x, j.z + 12 * j.h, 2.2, '#ffe094', 2);
+      if (j.h > 0.24) ring(j.x, j.z, 0.85, '#ffe094', 1.5, [3, 3]);
+    }
 
     if (clean) {
       // Keep the battlefield and fog, skip selection. playerHud: his aim line and HUD stay.
@@ -2607,8 +2712,8 @@
     fx.flown = true;
     var ex = fx.tx,
       ez = fx.tz,
-      land = fx.player ? (fx.hit ? 'hit' : fx.ground ? 'ground' : 'wall') : fx.hit ? 'hit' : null;
-    if (!fx.player && !fx.hit && typeof BraidWeapons !== 'undefined') {
+      land = fx.player || fx.air ? (fx.hit ? 'hit' : fx.ground ? 'ground' : 'wall') : fx.hit ? 'hit' : null;
+    if (!fx.player && !fx.air && !fx.hit && typeof BraidWeapons !== 'undefined') {
       // An AI round that missed: on along its line to where it meets the ground, or the first wall.
       var d = Math.hypot(fx.tx - fx.x, fx.tz - fx.z) || 1,
         ux = (fx.tx - fx.x) / d,
@@ -2921,6 +3026,7 @@
   // An effect he can see: shots from men he knows of, strikes and dust where he looks.
   function fpsEffect(fx) {
     if (fx.kind === 'shot') {
+      if (fx.air) return fpsSees(fx.tx, fx.tz, 'prone');
       var sh = fps.b.bodies[fx.from];
       if (!sh) return false;
       if (sh === fps.m || (sh.side === fps.m.side ? fpsKnowsQuiet(sh) : fps.m.visible.has(sh.idx)))
@@ -5229,8 +5335,9 @@
       updatePanel(true);
       return;
     }
-    state.a = makeBattle('A');
-    state.b = makeBattle('B');
+    endDropView();
+    state.a = makeBattle('A', true);
+    state.b = makeBattle('B', true);
     state.view = 'A';
     state.selected = null;
     state.accumulator = 0;
@@ -5677,7 +5784,7 @@
       /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) &&
       typeof Worker === 'function',
     SIM_SCRIPTS =
-      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|world)\.js(\?|$)|\/tactics\/[a-z]+\/(tactics|route-cover|mutual-support|terrain-intel|terrain-ledger)\.js(\?|$)/,
+      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|air-support|world)\.js(\?|$)|\/tactics\/[a-z]+\/(tactics|route-cover|mutual-support|terrain-intel|terrain-ledger)\.js(\?|$)/,
     // One worker per battle: A, and B while A/B compare runs. { w, b, queue, ready, running, speed, lastAt }
     sims = { A: null, B: null };
   function simStop(slot) {
@@ -5721,7 +5828,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=9');
+      w = new Worker('sim-worker.js?v=11');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5801,10 +5908,14 @@
   }
   function simApply(b, m) {
     var rt = b.rt,
+      firstNew = rt.n,
       k;
     for (k in m.f) setArr(rt.f[k], m.f[k]);
     for (k in m.i) setArr(rt.i[k], m.i[k]);
     for (k in m.rt) rt[k] = m.rt[k];
+    // Airborne arrivals were created in the worker only. Make the new ids
+    // resolvable on the page before the player camera and inspector attach.
+    if (rt.steerDrop) for (k = firstNew; k < rt.n; k++) rt.ids.set(rt.ext[k], k);
     for (var id in m.bodies) {
       var part = m.bodies[id],
         gone = part.__gone;
@@ -5824,6 +5935,11 @@
     fill(b.effects, m.effects);
     fill(b.grenades, m.grenades);
     fill(b.smokes, m.smokes);
+    if (m.airSounds) {
+      for (const e of m.airSounds)
+        if (!b.sounds.length || e.seq > b.sounds[b.sounds.length - 1].seq) b.sounds.push(e);
+      if (b.sounds.length > 800) b.sounds.splice(0, b.sounds.length - 800);
+    }
     Object.assign(b.stats, m.stats);
     for (k = 0; k < m.objectives.length && k < b.objectives.length; k++)
       Object.assign(b.objectives[k], m.objectives[k]);
@@ -5954,7 +6070,7 @@
   window.addEventListener('keydown', function (ev) {
     if (typing(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     var k = ev.key.toLowerCase();
-    if (state.playerSession) return; // the keys are the player's (mobile.js)
+    if (state.playerSession || dropView) return; // the keys are the player's (mobile.js)
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') {
       keys[k] = true;
       ev.preventDefault();
@@ -5969,7 +6085,42 @@
   window.addEventListener('blur', function () {
     keys = Object.create(null);
   });
+  // The drop is still on the map. Keep the canopy and shadow in the same view.
+  var dropView = null;
+  function endDropView() {
+    if (!dropView) return;
+    cam.mul = dropView.mul;
+    dropView = null;
+    clampCam();
+    syncZoomSelect();
+  }
   function camera(dt) {
+    const b = state.a;
+    const air = b?.__opts?.airDropPlayer && !b.__dropDone && !b.ended && b.stats.airSupport;
+    if (air && air.playerDrop && b.rt.player < 0) {
+      const pilot = air.playerDrop;
+      if (!dropView) {
+        dropView = { battle: b, mul: cam.mul };
+        keys = Object.create(null);
+        state.follow = null;
+        zoomTo(MAP / 36);
+      }
+      dropView.pilot = pilot;
+      cam.x = pilot.x;
+      cam.z = pilot.z + 6 * pilot.h;
+      clampCam();
+      return;
+    }
+    endDropView();
+    if (air && air.landedPlayer && b.rt.ext[b.rt.player] === air.landedPlayer) {
+      // The world already took possession. Only attach the interface to that exact man.
+      b.__dropDone = true;
+      b.__dropLanded = true;
+      state.playerSession = true;
+      state.selected = state.follow = air.landedPlayer;
+      if (!PLAYER_CAM && cam.mul < 4) zoomTo(4);
+      updatePanel(true);
+    }
     var dx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0),
       dy = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
     /* Following a man (picked with the controller): the camera eases onto
@@ -6009,7 +6160,7 @@
       var on = soundBtn.getAttribute('aria-pressed') !== 'true';
       soundBtn.textContent = on ? 'Sound on' : 'Sound off';
       soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      sound.setEnabled(on).then(function (ok) {
+      sound.setEnabled(on, battle()).then(function (ok) {
         if (on && !ok) {
           soundBtn.textContent = 'Sound off';
           soundBtn.setAttribute('aria-pressed', 'false');
@@ -6030,6 +6181,23 @@
     el('run').textContent = state.running ? 'Pause' : 'Run';
   }
   var controls = {
+    takeDrop: function () {
+      const b = state.a;
+      if (dropView && dropView.battle === b) return dropView;
+      if (!b || !b.__dropLanded) return null;
+      delete b.__dropLanded;
+      const p = this.player();
+      return p ? { battle: b, landed: p.body } : null;
+    },
+    steerDrop: function (b, x, z, leave) {
+      if (b !== state.a || !b.rt.steerDrop) return;
+      if (leave) {
+        b.__dropDone = true;
+        endDropView();
+      }
+      simCall(b, 'steerDrop', [x, z, !!leave]);
+      b.rt.steerDrop(x, z, !!leave);
+    },
     // Pan by screen pixels.
     pan: function (dx, dy) {
       state.follow = null;

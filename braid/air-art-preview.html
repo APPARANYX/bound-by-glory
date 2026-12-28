@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BRAID Air Art | Offline reel</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#20251f;color:#e9e9df}body{max-width:1000px;margin:auto;padding:20px}h1{font-size:24px;margin:0 0 5px}p{color:#b7c2b1;margin:0 0 15px}section{background:#2d372c;border:1px solid #53604f;border-radius:9px;padding:12px;margin-bottom:12px}h2{font-size:17px;margin:0 0 9px}canvas{display:block;width:100%;height:auto;background:#526348;border-radius:4px}button{font:inherit;padding:8px 13px;border-radius:5px;border:1px solid #899780;background:#414d3f;color:white;cursor:pointer}label{font-size:14px;display:inline-flex;gap:6px;align-items:center;margin-left:14px}.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:10px}
+</style></head>
+<body><h1>BRAID air art reel</h1><p>Asset-only preview. No simulation, gameplay effects or command logic.</p>
+<section><h2>Aircraft · US / German</h2><canvas id="planes" width="960" height="320"></canvas></section>
+<section><h2>Airborne · actual paratrooper models</h2><div class="toolbar"><button id="pause">Pause</button><label><input id="layers" type="checkbox"> Separate layers</label><label><input id="high" type="checkbox" checked> High altitude (50% canopy)</label></div><canvas id="drop" width="960" height="405"></canvas></section>
+<section><h2>Bomb impact · 12 authored frames</h2><canvas id="blast" width="960" height="360"></canvas></section>
+<script src="air-art.js"></script><script>
+(async()=>{
+ const status=document.querySelector('p');
+ try{
+  const m=await fetch('sprites/air/air.json').then(r=>{if(!r.ok)throw Error('Manifest HTTP '+r.status);return r.json()});
+  const sheets={};await Promise.all(Object.entries(m.atlases).map(([key,a])=>new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>{sheets[key]=im;resolve()};im.onerror=()=>reject(Error('Could not load '+a.file));im.src='sprites/air/'+a.file})));
+  function stamp(ctx,f,x,y,size){if(!f)return;ctx.save();ctx.globalAlpha=f.alpha??1;ctx.drawImage(sheets[f.atlas],...f.rect,x-size/2,y-size*(f.quad?f.quad[1]/f.quad[0]:1)/2,size,size*(f.quad?f.quad[1]/f.quad[0]:1));ctx.restore()}
+  function label(ctx,s,x,y){ctx.fillStyle='#eef2e8';ctx.font='16px system-ui';ctx.textAlign='center';ctx.fillText(s,x,y)}
+  function field(c){c.fillStyle='#526348';c.fillRect(0,0,c.canvas.width,c.canvas.height);}
+  const p=document.getElementById('planes').getContext('2d');field(p);
+  Object.entries(m.aircraft).forEach(([key,a],i)=>{const x=(i%3)*320+160,y=Math.floor(i/3)*160+72;stamp(p,a,x,y,146);label(p,key.toUpperCase(),x,y+78)});
+  const g=document.getElementById('drop').getContext('2d'),b=document.getElementById('blast').getContext('2d');
+  let pause=false,start=performance.now(),hold=0;
+  const toggle=document.getElementById('pause');toggle.onclick=()=>{pause=!pause;if(pause){hold=performance.now()-start;toggle.textContent='Play'}else{start=performance.now()-hold;toggle.textContent='Pause'}};
+  function tick(now){
+   const age=(pause?hold:now-start)/1000;
+   field(g);field(b);
+   // Use the live draw packets and the first jumper's timing. His pack
+   // stays centred here so the door travels away from him on this reel.
+   const touch=33.3,join=touch+.6,t=age%(join+3.8),landed=t>=join;
+   const phase=t<.4?'exit':t<2?'deploy':t<touch?'descent':t<join?'touchdown':'drift';
+   const progress=t<.4?t/.4:t<2?(t-.4)/1.6:t<touch?(t-2)%1:t<join?(t-touch)/.6:(t-join)/3.2;
+   const alt=document.getElementById('high').checked&&t<touch?1:0;
+   for(let i=0;i<2;i++){
+    const dir=i?-1:1,x=240+i*480;
+    const j={side:i,x:0,z:0,h:alt,phase,progress,heading:dir*Math.PI/2,age:t};
+    if(t<2){j.doorX=dir*13*t;j.doorZ=12*(alt-1)-dir*4*Math.min(1,t/.3);}
+    const state={planes:[],blasts:[],falling:[],jumpers:landed?[]:[j],silks:landed?[j]:[]};
+    const packet=BraidAirArt.sampleBattle(m,state);
+    label(g,i?'German paratrooper':'US paratrooper',x,24);
+    const split=document.getElementById('layers').checked;
+    g.save();g.beginPath();g.rect(x-239,44,478,302);g.clip();
+    const scale=split?13:t<2?28:29;
+    for(const [k,layer] of ['soldier','straps','canopy'].entries()){
+      const image=sheets[k?'parachutes':'jumpers'];
+      for(const [px,pz,angle,w,h,alpha,...rect] of packet[layer]||[]){
+        g.save();
+        const off=t<2?dir*1.5:landed?progress*4:0;
+        g.translate(x+(split?(k-1)*151:0)+(px-off)*scale,198-(pz-12*alt)*scale);
+        g.rotate(angle);g.globalAlpha=alpha;
+        g.drawImage(image,...rect,-w*scale/2,-h*scale/2,w*scale,h*scale);g.restore();
+      }
+    }
+    g.restore();
+    if(split)for(const [k,name] of ['Soldier','Lines','Canopy'].entries())label(g,name,x+(k-1)*151,355);
+   }
+   label(g,phase.toUpperCase(),480,397);
+   const blast=BraidAirArt.sampleBomb(m,(age%5.4)/5.0);stamp(b,blast,480,171,320);
+   if(blast)label(b,'Frame '+(blast.frame+1)+' / 12 · '+blast.phase,480,347);
+   requestAnimationFrame(tick);
+  }requestAnimationFrame(tick);
+ }catch(e){status.textContent='Preview failed: '+e.message}
+})();
+</script></body></html>

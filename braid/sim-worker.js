@@ -45,7 +45,7 @@ var battle = null,
     'inspect'
   ],
   // What lab.js may do to this battle (stage 2). inspect is a field, the rest are Runtime methods.
-  CALLS = { possess: 1, release: 1, playerInput: 1, inspect: 1 };
+  CALLS = { possess: 1, release: 1, playerInput: 1, steerDrop: 1, inspect: 1 };
 
 // A list that only grows at the end and drops from the front (marks, rt.traces): what lab.js drops and adds.
 function listDelta(list, sent) {
@@ -86,7 +86,7 @@ function changed(sent, key, arr, n) {
   sent[key] = copy.slice();
   return copy;
 }
-function bodiesToSend(bodies) {
+function bodiesToSend(bodies, player) {
   var out = {};
   for (var id in bodies) {
     var m = bodies[id],
@@ -99,7 +99,9 @@ function bodiesToSend(bodies) {
       part = {};
     }
     for (k in m) {
-      j = JSON.stringify(m[k]);
+      // A Set always stringifies to {}. Track its members for the landed
+      // player's sight changes, while still sending the original Set.
+      j = JSON.stringify(m.idx === player && m[k] instanceof Set ? Array.from(m[k]) : m[k]);
       if (j === undefined) j = 'u';
       if (was[k] === j) continue;
       was[k] = j;
@@ -143,6 +145,12 @@ function snapshot() {
   }
   var td = listDelta(rt.traces || [], sentTraces);
   sentTraces = td.sent;
+  // The worker does not normally ship sound. Forward just this tick's A2 cues (not the 800-entry ring).
+  var airSounds;
+  if (Object.prototype.hasOwnProperty.call(b.stats, 'airSupport')) {
+    for (var j = b.sounds.length - 1; j >= 0 && b.sounds[j].t === b.time; j--)
+      if (b.sounds[j].air) (airSounds || (airSounds = [])).unshift(b.sounds[j]);
+  }
   var orderLen = sentOrder;
   sentOrder = b.order.length;
   return {
@@ -153,13 +161,14 @@ function snapshot() {
     f: f,
     i: i,
     rt: rtx,
-    bodies: bodiesToSend(b.bodies),
+    bodies: bodiesToSend(b.bodies, rt.steerDrop ? rt.player : -1),
     traces: td.delta,
     marks: marksDelta(b.marks),
     effects: b.effects,
     grenades: b.grenades,
     smokes: b.smokes,
     stats: b.stats,
+    ...(airSounds ? { airSounds } : {}),
     objectives: objs,
     order: b.order.length !== orderLen ? b.order : null, // new men (respawns) only
     // The panel reads these, and on lab.js's copy they would read its own (never stepped) world state.
@@ -210,7 +219,7 @@ self.onmessage = function (e) {
       running = false;
       self.postMessage({ type: 'ready', time: battle.time });
     } else if (m.cmd === 'call') {
-      if (battle && CALLS[m.fn]) {
+      if (battle && CALLS[m.fn] && (m.fn !== 'steerDrop' || battle.rt.steerDrop)) {
         if (m.fn === 'inspect') battle.rt.inspect = m.args[0];
         else battle.rt[m.fn].apply(battle.rt, m.args || []);
       }

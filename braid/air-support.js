@@ -1,0 +1,465 @@
+// BRAID air support: finite, world-owned missions. No AI orders, targeting,
+// RNG, renderer callbacks, or autonomous contact queries. All times are game seconds.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BraidAirSupport = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  const BLAST_LIFE = 3.6,
+    LIMIT = 1,
+    // Port-side visual offsets from the transported aircraft atlases.
+    // The Ju 52 hull and tail are wider than the C-47's at these stations.
+    DOOR_SIDE = [0.62, 1.15],
+    TAIL_CLEARANCE = [4.8, 5.4],
+    // Mission altitude sets door-to-ground time. The effective average
+    // includes the opening, so the static line still snaps taut on time.
+    STANDARD_FT = 600,
+    DESCENT_FT_PER_SECOND = 18,
+    FIRST_EXIT = 2.8,
+    EXIT_TIME = 0.4,
+    OPEN_TIME = 2,
+    FLARE_TIME = 0.6,
+    SILK_TIME = 3.2;
+  const copy = v => JSON.parse(JSON.stringify(v));
+  const cap = (v, a, b) => Math.max(a, Math.min(b, v));
+  const round = t => +t.toFixed(6);
+  function create({
+    size,
+    epoch,
+    clock,
+    ended,
+    forceSide,
+    impact,
+    cue,
+    bombing = true,
+    reserveDrop,
+    strafe
+  }) {
+    let current = epoch(),
+      missions = [],
+      mirror = null;
+    function sync() {
+      if (current === epoch()) return;
+      for (const m of missions) if (m.drop && !m.terminal) m.drop.release();
+      current = epoch();
+      missions = [];
+      mirror = null;
+    }
+    function request(force, req) {
+      sync();
+      const side = forceSide(force);
+      if (
+        ended() ||
+        (side !== 0 && side !== 1) ||
+        !req ||
+        req.epoch !== current ||
+        !(
+          (req.kind === 'bomb' && bombing) ||
+          (req.kind === 'drop' && reserveDrop) ||
+          (req.kind === 'strafe' && typeof strafe === 'function')
+        ) ||
+        typeof req.id !== 'string' ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(req.id) ||
+        !Number.isFinite(req.x) ||
+        !Number.isFinite(req.z) ||
+        req.x < 0 ||
+        req.z < 0 ||
+        req.x > size ||
+        req.z > size
+      )
+        return null;
+      const altitudeFt =
+        req.kind === 'drop' ? (req.altitudeFt === undefined ? STANDARD_FT : req.altitudeFt) : undefined;
+      if (req.kind === 'drop' && (!Number.isFinite(altitudeFt) || altitudeFt < 300 || altitudeFt > 1000))
+        return null;
+      const previous = missions.find(m => m.side === side && m.id === req.id);
+      if (previous)
+        return previous.receipt.kind === req.kind &&
+          previous.x === req.x &&
+          previous.z === req.z &&
+          previous.altitudeFt === altitudeFt
+          ? copy(previous.receipt)
+          : null;
+      if (missions.filter(m => m.side === side).length >= LIMIT) return null;
+      const now = clock();
+      if (!Number.isFinite(now) || now < 0) return null;
+      const launch = round(now + 2),
+        exit = round(now + 12);
+      const dir = side === 0 ? 1 : -1;
+      // Authored game effect pattern; not a target search. Clamp near the map edges.
+      const fighter = req.kind === 'strafe';
+      const center = fighter ? cap(req.x, 20, size - 20) : cap(req.x, 12, size - 12);
+      const drop = req.kind === 'drop' ? reserveDrop(side) : null;
+      if (req.kind === 'drop' && !drop) return null;
+      const bombs =
+        req.kind === 'bomb'
+          ? [-12, 0, 12].map((offset, i) => ({
+              x: center + dir * offset,
+              z: req.z,
+              release: round(now + 5 + i * 0.6),
+              due: round(now + 7 + i * 0.6),
+              resolved: false
+            }))
+          : [];
+      // Three authored game bursts. The ground marks advance with the fighter
+      // and never track units. Any intervening cover is resolved by the world.
+      const rounds = [];
+      if (fighter)
+        for (const offset of [-16, 0, 16])
+          for (const [i, lane] of [-0.8, 0.4, 0, -0.4, 0.8].entries()) {
+            const dx = offset + (i - 2) * 2;
+            rounds.push({
+              due: round(now + 5.6 + dx / 20),
+              first: i === 0,
+              x: center + dir * dx,
+              z: cap(req.z + lane, 0, size),
+              resolved: false
+            });
+          }
+      const receipt = { id: req.id, kind: req.kind, epoch: current, accepted: true, launch, end: exit };
+      // A transport clears the map with the other aircraft, while the
+      // passengers and their reservation remain active until they land.
+      if (drop) {
+        const airborne = Math.round((altitudeFt * 10) / DESCENT_FT_PER_SECOND) / 10;
+        receipt.end = round(launch + FIRST_EXIT + airborne + FLARE_TIME);
+      }
+      missions.push({
+        id: req.id,
+        side,
+        x: req.x,
+        z: req.z,
+        center,
+        altitudeFt,
+        launch,
+        exit,
+        dir,
+        bombs,
+        drop,
+        rounds,
+        receipt,
+        terminal: null,
+        aborted: false
+      });
+      return copy(receipt);
+    }
+    function result(force, id, requestEpoch) {
+      sync();
+      if (requestEpoch !== current) return null;
+      const side = forceSide(force);
+      const m = missions.find(m => m.side === side && m.id === id);
+      return m && m.terminal ? copy(m.terminal) : null;
+    }
+    function cancel(m) {
+      if (m.drop) m.drop.release();
+      m.aborted = true;
+      m.terminal = { id: m.id, epoch: current, status: 'aborted', time: clock() };
+    }
+    function abort() {
+      sync();
+      for (const m of missions) if (!m.terminal) cancel(m);
+    }
+    // Held movement is sampled once per world tick, independent of the render rate.
+    function steerDrop(x, z, leave) {
+      sync();
+      const m = missions.find(v => v.pilot && !v.terminal);
+      if (!m || ended()) return false;
+      if (leave === true) {
+        m.pilot = null;
+        return true;
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+      const length = Math.max(1, Math.hypot(x, z));
+      m.pilot.x = x / length;
+      m.pilot.z = z / length;
+      return true;
+    }
+    function playerGlide(m, now, touch) {
+      const path = m.glide[0];
+      if (now < path.at) return;
+      // Offer this seat only at exit. Giving it up never triggers a second takeover.
+      if (m.pilot === undefined && now < touch) {
+        m.pilot = m.drop.available() ? { at: now, x: 0, z: 0 } : null;
+      }
+      if (!m.pilot) return;
+      if (!m.drop.available()) {
+        m.pilot = null;
+        return;
+      }
+      const p = m.pilot;
+      const dt = cap(now - p.at, 0, 0.2);
+      p.at = now;
+      // The harness takes load as the canopy opens. Ease off for the flare.
+      const speed = 2 * cap((now - path.at) / OPEN_TIME, 0, 1) * cap((touch - now) / 0.8, 0, 1);
+      if (!dt || !speed || (!p.x && !p.z)) return;
+      const old = m.points[0];
+      const target = m.drop.guide(m.points, p.x * speed * dt, p.z * speed * dt);
+      if (!target) return;
+      // Translate the remaining arc with the canopy. The same displacement
+      // reaches both the visible jumper this tick and the final arrival site.
+      const from = path.turn || path;
+      from.x += target[0] - old[0];
+      from.z += target[1] - old[1];
+      m.points[0] = target;
+    }
+    // A shared cue per formation keeps simultaneous canopies from stacking.
+    // Never replay events that a time jump, cancellation or reset skipped.
+    function once(m, key, at, x, now) {
+      if (!cue || m[key] || now < at || now - at > 0.4) return;
+      m[key] = true;
+      cue(key, x, m.z, m.side);
+    }
+    function step() {
+      sync();
+      if (ended()) {
+        abort();
+        return;
+      }
+      const now = clock(),
+        due = [];
+      for (const m of missions) {
+        if (m.aborted || m.terminal) continue;
+        // Emit only on the first active tick. A skipped flight never plays on catch-up.
+        if (cue && m.receipt.kind === 'bomb' && !m.passSent && now >= m.launch && now < m.exit) {
+          m.passSent = true;
+          cue('bomberPass', flightX(m, now), m.z, m.side);
+        }
+        if (m.rounds.length && cue && now >= m.launch && now < m.exit) {
+          const x = flightX(m, now) - m.dir * 20;
+          once(m, 'fighterPass', m.launch, x, now);
+          once(m, 'dive', round(m.launch + 1.6), x, now);
+        }
+        for (const r of m.rounds) if (!r.resolved && r.due <= now) due.push({ m, b: r });
+        for (const b of m.bombs) {
+          if (b.resolved) continue;
+          if (b.due <= now) due.push({ m, b });
+          else if (cue && !b.released && now >= b.release) {
+            b.released = true;
+            cue('bombDrop', b.x, b.z, m.side);
+          }
+        }
+      }
+      due.sort((a, b) => a.b.due - b.b.due || a.m.side - b.m.side);
+      for (const { m, b } of due) {
+        // Mark first; a renderer, retry, or snapshot cannot replay the damage.
+        b.resolved = true;
+        if (m.rounds.length) {
+          if (cue && b.first && now - b.due <= 0.4) cue('strafing', b.x - m.dir * 20, m.z, m.side);
+          strafe(b.x, b.z, m.side, m.dir);
+        } else impact(b.x, b.z, m.side);
+      }
+      for (const m of missions) {
+        if (m.terminal || now < m.launch) continue;
+        // Choose a complete formation before release. Flight paths stay private
+        // to the world; rendering a snapshot never changes the landing plan.
+        if (m.drop && !m.points) {
+          m.points = m.drop.sites(m.center, m.z, m.dir);
+          if (!m.points) {
+            cancel(m);
+            continue;
+          }
+          m.glide = m.points.map((_, i) => {
+            const at = round(m.launch + FIRST_EXIT + 0.4 * (i % 4) + 0.1 * Math.floor(i / 4));
+            return {
+              at,
+              side: m.side,
+              dir: m.dir,
+              x: flightX(m, at) - m.dir * 5,
+              z: m.z + DOOR_SIDE[m.side] * m.dir
+            };
+          });
+          m.nextCheck = round(m.launch + 6.5); // all canopies fully open
+        }
+        if (m.drop && now < m.receipt.end) {
+          const touch = round(m.receipt.end - FLARE_TIME);
+          playerGlide(m, now, touch);
+          if (now >= touch && !m.drop.clear(m.points)) {
+            cancel(m);
+            continue;
+          }
+          if (now >= m.nextCheck && touch - now >= 0.8) {
+            const next = m.drop.steer(m.points, Math.min(12, Math.floor(2 * (touch - now))));
+            next.forEach((point, i) => {
+              if (point === m.points[i]) return;
+              // Start the new glide at the current position, never at a new door.
+              const path = m.glide[i];
+              const [x, z] = position(path, m.points[i], now, touch);
+              path.turn = { at: now, x, z };
+            });
+            m.points = next;
+            m.nextCheck = round(now + 0.5);
+          }
+        }
+        if (now < m.receipt.end) {
+          if (m.drop && cue) {
+            once(m, 'transportPass', m.launch, flightX(m, now), now);
+            once(m, 'canopyOpen', round(m.launch + FIRST_EXIT + EXIT_TIME), m.center, now);
+            once(m, 'canopyCloth', round(m.launch + FIRST_EXIT + OPEN_TIME), m.center, now);
+          }
+          continue;
+        }
+        if (m.drop && !m.drop.land(m.points, !!m.pilot)) {
+          cancel(m);
+          continue;
+        }
+        m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.receipt.end };
+        if (m.drop) once(m, 'touchdown', m.receipt.end, m.center, now);
+      }
+    }
+    function flightX(m, t) {
+      return m.center + m.dir * (t - m.launch - 3.6) * 20;
+    }
+    // Carry forward out of the door, then ease out to zero lateral speed
+    // at the start of the collapse clip. The last frame is the exact spawn.
+    function position(path, point, t, touch) {
+      const from = path.turn || path;
+      if (t <= from.at) return [from.x, from.z];
+      if (t >= touch) return point;
+      const drift = ((touch - t) / (touch - from.at)) ** 2;
+      // Initial forward momentum dies away as the static line extends.
+      // A correction under canopy starts at the current point without a second launch.
+      const carry = path.turn ? 0 : path.dir * 6 * (1 - Math.exp(-2.75 * (t - path.at)));
+      // Push away from the port door before gliding toward the assigned
+      // slot. Reference the actual door, never the center of the fuselage.
+      // Hold the port offset through the tail crossing before steering
+      // toward the designated row, including for a full 16-person flight.
+      const clear = path.turn ? 0 : 0.58;
+      const step = path.turn
+        ? 0
+        : path.dir * TAIL_CLEARANCE[path.side] * (1 - (1 - cap((t - path.at) / 0.3, 0, 1)) ** 2);
+      const lateral = Math.min(1, (touch - t) / (touch - from.at - clear)) ** 2;
+      // A visual coordinate repeats in four draw layers. Keep in-flight packets
+      // compact without rounding either the exit or the exact landing point.
+      return [
+        round(point[0] + (from.x + carry - point[0]) * drift),
+        round(point[1] + (from.z + step - point[1]) * lateral)
+      ];
+    }
+    // Timed art only. All passengers finish the touchdown clip together at activation.
+    function passengers(m, t, heading, out) {
+      const touch = round(m.receipt.end - FLARE_TIME);
+      m.points.forEach((point, i) => {
+        const release = m.glide[i].at;
+        if (t < release) return;
+        const age = round(t - release),
+          settled = t >= touch;
+        const phase = settled
+          ? 'touchdown'
+          : age < EXIT_TIME
+            ? 'exit'
+            : age < OPEN_TIME
+              ? 'deploy'
+              : 'descent';
+        const progress = settled
+          ? (t - touch) / FLARE_TIME
+          : age < EXIT_TIME
+            ? age / EXIT_TIME
+            : age < OPEN_TIME
+              ? (age - EXIT_TIME) / (OPEN_TIME - EXIT_TIME)
+              : (age - OPEN_TIME) % 1;
+        // Ease into the opening drop, then coast at the suspended rate.
+        const h =
+          age < EXIT_TIME
+            ? 1
+            : age < OPEN_TIME
+              ? 1 - 0.11 * progress ** 2 * (2 - progress)
+              : 0.89 * cap((touch - t) / (touch - release - OPEN_TIME), 0, 1);
+        const [x, z] = position(m.glide[i], point, t, touch);
+        out.push({
+          side: m.side,
+          x,
+          z,
+          heading,
+          age,
+          ...(age < OPEN_TIME
+            ? { doorX: flightX(m, t) - m.dir * 5, doorZ: m.z + DOOR_SIDE[m.side] * m.dir }
+            : {}),
+          phase,
+          progress,
+          h
+        });
+      });
+    }
+    function snapshot() {
+      // A stale view sees an empty queue. Only the world may release a reservation.
+      const fresh = current === epoch();
+      const visible = fresh ? missions : [];
+      if (fresh && mirror) return copy(mirror);
+      const t = clock(),
+        jumpers = reserveDrop ? [] : null,
+        planes = [],
+        falling = [],
+        blasts = [],
+        silks = [];
+      let playerDrop, landedPlayer;
+      for (const m of visible) {
+        const heading = (m.dir * Math.PI) / 2;
+        // Fictional visual movement only. No aircraft collision/ground unit.
+        if (!m.aborted && t >= m.launch && t < m.exit) {
+          const fighter = m.receipt.kind === 'strafe';
+          planes.push({
+            side: m.side,
+            ...(m.receipt.kind !== 'bomb' ? { kind: m.receipt.kind } : {}),
+            x: flightX(m, t) - (fighter ? m.dir * 20 : 0),
+            z: m.z,
+            heading,
+            altitude: fighter ? 0.5 : 1,
+            alpha: Math.min(1, (t - m.launch) * 2, (m.exit - t) * 2)
+          });
+        }
+        if (!m.aborted && m.points && t < m.receipt.end) {
+          const start = jumpers.length;
+          passengers(m, t, heading, jumpers);
+          if (m.pilot && jumpers[start]) {
+            const { x, z, side, phase, h } = jumpers[start];
+            playerDrop = { x, z, side, phase, h };
+          }
+        }
+        if (m.drop && m.terminal && !m.aborted) {
+          landedPlayer = landedPlayer || m.drop.playing();
+          // Only detached fabric outlives the roster handoff.
+          if (t >= m.receipt.end && t < round(m.receipt.end + SILK_TIME)) {
+            const progress = round((t - m.receipt.end) / SILK_TIME);
+            for (const [x, z] of m.points) silks.push({ side: m.side, x, z, heading, progress });
+          }
+        }
+        for (const b of m.bombs) {
+          if (!m.aborted && !b.resolved && t >= b.release && t < b.due)
+            falling.push({ x: b.x, z: b.z, h: cap((b.due - t) / (b.due - b.release), 0, 1), heading });
+          if (b.resolved && t >= b.due && t < b.due + BLAST_LIFE)
+            blasts.push({ x: b.x, z: b.z, progress: (t - b.due) / BLAST_LIFE });
+        }
+      }
+      // Only visible active events, and bounded accounting; no future target coordinates.
+      return {
+        time: t,
+        planes,
+        falling,
+        blasts,
+        ...(silks.length ? { silks } : {}),
+        ...(playerDrop ? { playerDrop } : {}),
+        ...(landedPlayer ? { landedPlayer } : {}),
+        ...(jumpers ? { jumpers } : {}),
+        budget: [0, 1].map(side => LIMIT - visible.filter(m => m.side === side).length),
+        ...(strafe
+          ? { strafeRounds: visible.reduce((n, m) => n + m.rounds.filter(r => r.resolved).length, 0) }
+          : {}),
+        impacts: visible.reduce((n, m) => n + m.bombs.filter(b => b.resolved).length, 0),
+        aborted: visible.filter(m => m.aborted).length
+      };
+    }
+    return {
+      request,
+      steerDrop,
+      sync,
+      result,
+      step,
+      abort,
+      snapshot,
+      mirror: v => {
+        sync();
+        mirror = v ? copy(v) : null;
+      }
+    };
+  }
+  return { create };
+});

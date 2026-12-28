@@ -1077,8 +1077,8 @@ function createFx(b, look, climate) {
     seen.add(fx);
     let ex = fx.tx,
       ez = fx.tz,
-      land = fx.player ? (fx.hit ? 'hit' : fx.ground ? 'ground' : 'wall') : fx.hit ? 'hit' : null;
-    if (!fx.player && !fx.hit && typeof BraidWeapons !== 'undefined') {
+      land = fx.player || fx.air ? (fx.hit ? 'hit' : fx.ground ? 'ground' : 'wall') : fx.hit ? 'hit' : null;
+    if (!fx.player && !fx.air && !fx.hit && typeof BraidWeapons !== 'undefined') {
       const d = Math.hypot(fx.tx - fx.x, fx.tz - fx.z) || 1,
         ux = (fx.tx - fx.x) / d,
         uz = (fx.tz - fx.z) / d,

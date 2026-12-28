@@ -15,6 +15,7 @@ function createSoundHost(local) {
   const waiting = new Map(), // clip url -> the fetch's resolvers, until the game has it (or not)
     asked = [],
     played = [],
+    stopped = [],
     sources = new Map(); // id -> source, until the game says it ended
 
   function node(extra) {
@@ -56,6 +57,12 @@ function createSoundHost(local) {
         one.delay = Math.max(0, (when || 0) - clock);
         if (!one.url) return;
         sources.set(one.id, s);
+        // AudioBufferSource.stop(): only the requested one-shot, never a tank or soldier.
+        s.stop = () => {
+          if (!sources.delete(one.id)) return;
+          stopped.push(one.id);
+          if (s.onended) s.onended();
+        };
         played.push([one.id, one.url, one.gain, one.pan, one.rate, one.delay, one.lowpass || 0]);
         // A clip started past its first offset seconds (audio.js: a take's lead-in): 8th.
         if (offset > 0) played[played.length - 1].push(offset);
@@ -113,7 +120,9 @@ function createSoundHost(local) {
     hasManifest: () => !!manifest,
     // What to play ([id, url, gain, pan, rate, delay s, low-pass Hz]) and the clips to fetch, since last asked.
     drain() {
-      return { play: played.splice(0), need: asked.splice(0) };
+      const out = { play: played.splice(0), need: asked.splice(0) };
+      if (stopped.length) out.stop = stopped.splice(0);
+      return out;
     }
   };
 }
