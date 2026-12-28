@@ -22,7 +22,7 @@ const logo = fs.readFileSync(__dirname + '/field-logo.png', 'base64');
 assert.equal(fragment.split('data:image/png;base64,' + logo).length - 1, 1, 'embed the supplied logo once');
 const portraits = fs.readFileSync(__dirname + '/field-portraits.webp', 'base64');
 assert.ok(fragment.includes('data:image/webp;base64,' + portraits));
-const script = fragment.split('<script>')[1].split('</script>')[0];
+const script = new vm.Script(fragment.split('<script>')[1].split('</script>')[0]);
 const saved = new Map();
 function client(search = '', denied = false) {
   const listeners = {},
@@ -40,7 +40,14 @@ function client(search = '', denied = false) {
       if (k === '.seal') return seal;
       if (k === '.zoom') return zoom;
       if (k === '.desk') return desk;
+      if (k === '.atelier') return { remove() {} };
+      if (k === '.sections button' || k === '[data-action="portrait"]') return { focus() {} };
+      if (k === '#fm-collection') return { value: values.collection, options: [{}, {}, {}, {}, {}] };
+      if (k === '#fm-proof') return null;
       return k === '#fm-map' ? map : k.startsWith('#fm-') ? { value: values[k.slice(4)] } : null;
+    },
+    insertAdjacentHTML(position, html) {
+      this.atelier = html;
     },
     addEventListener(k, fn) {
       listeners[k] = fn;
@@ -59,7 +66,7 @@ function client(search = '', denied = false) {
     }
   };
   const host = vm.createContext({ window, document, location: { search }, URLSearchParams, localStorage });
-  vm.runInContext(script, host);
+  script.runInContext(host);
   return {
     host,
     ui: window.braidMenu,
@@ -101,13 +108,20 @@ function campaignClient(search = '?menus=1&sound=0', denied = false) {
   const { document } = host;
   const assets = [],
     fields = new Map();
-  let track;
+  let track,
+    now = 0,
+    paintFrame;
   Object.assign(host, {
     innerWidth: 1024,
     clearTimeout,
-    performance,
-    requestAnimationFrame: () => 1,
-    cancelAnimationFrame() {},
+    performance: { now: () => now },
+    requestAnimationFrame: fn => {
+      paintFrame = fn;
+      return 1;
+    },
+    cancelAnimationFrame() {
+      paintFrame = null;
+    },
     matchMedia: () => ({ matches: true }),
     Audio: class {
       constructor() {
@@ -160,7 +174,21 @@ function campaignClient(search = '?menus=1&sound=0', denied = false) {
     script.onload();
     return track;
   }
-  return { load, click, ui, root, fields, assets };
+  return {
+    host,
+    load,
+    click,
+    ui,
+    root,
+    fields,
+    assets,
+    advance(ms) {
+      now += ms;
+      const fn = paintFrame;
+      paintFrame = null;
+      fn?.(now);
+    }
+  };
 }
 
 // When Defold finishes loading under a pressed pointer, a full repaint would detach the target.
@@ -225,7 +253,7 @@ function campaignTest() {
       assert.ok((j === 0 ? t === 0 : t > brief.at[j - 1]) && t < brief.duration);
       click('rd-cue', {}, j);
       assert.equal(track.currentTime, t);
-      assert.equal(fields.get('.subtitle').textContent, brief.captions[j]);
+      assert.equal(fields.get('.subtitle').textContent, brief.captions[j].split(/(?<=\.) /)[0]);
       assert.match(fields.get('.draw').innerHTML, /marker-end/);
     }
     click('rd-movie');
@@ -311,9 +339,9 @@ function narratorTest() {
   for (let i = 0; i < 6; i++) {
     reload.click('rd-choose', {}, i);
     reload.click('rd-brief');
-    const suffix = i === 4 ? '' : '-veteran';
+    const suffix = '-veteran';
     assert.ok(audio.src.includes('/voices/m0' + (i + 1) + suffix + '.mp3?'));
-    if (i === 4) assert.ok(reload.root.innerHTML.includes('Female recording only'));
+    assert.ok(!reload.root.innerHTML.includes('Female recording only'));
     reload.click('rd-back');
   }
   reload.click('rd-back');
@@ -331,10 +359,100 @@ function narratorTest() {
   assert.ok(session.src.includes('/voices/m01-veteran.mp3?'));
   saved.clear();
   console.log(
-    'Narrator preview, per-faction saves, profile changes, blocked storage, cue switches and mission 05 fallback passed'
+    'Narrator preview, per-faction saves, profile changes, blocked storage, cue switches and all six veterans passed'
   );
 }
 narratorTest();
+function captionTest() {
+  saved.clear();
+  const briefs = require('./road/briefings.json');
+  const { click, load, fields, advance } = campaignClient('?menus=1');
+  click('campaign');
+  const track = load();
+  const caption = () => fields.get('.subtitle').textContent;
+  let lines = 0;
+  for (const voice of ['female', 'veteran']) {
+    click('rd-' + voice);
+    for (const [i, brief] of briefs.entries()) {
+      click('rd-choose', {}, i);
+      click('rd-brief');
+      const timing = voice === 'female' ? brief : brief.veteran;
+      track.onplaying();
+      for (const [j, starts] of timing.sentenceAt.entries()) {
+        const sentences = brief.captions[j].split(/(?<=\.) /);
+        assert.equal(starts[0], timing.at[j]);
+        assert.equal(starts.length, sentences.length);
+        for (const [k, t] of starts.entries()) {
+          track.currentTime = t + 0.001;
+          advance(16);
+          assert.equal(caption(), sentences[k]);
+          lines++;
+        }
+      }
+      click('rd-back');
+    }
+  }
+  assert.equal(lines, 76);
+  click('rd-choose', {}, 4);
+  click('rd-brief');
+  const first = caption();
+  advance(7000);
+  assert.equal(caption(), first, 'media startup must not skip opening words');
+  track.onplaying();
+  assert.equal(track.currentTime, 0, 'do not seek to a wall clock when audio starts');
+  track.currentTime = 6;
+  advance(16);
+  assert.equal(caption(), 'Bring the engineers up to the bank.');
+  track.onwaiting();
+  advance(12500);
+  assert.equal(caption(), 'Bring the engineers up to the bank.', 'waiting holds the map');
+  track.onplaying();
+  assert.equal(track.currentTime, 6);
+  track.currentTime = 10;
+  advance(16);
+  assert.equal(caption(), 'Open a gap wide enough for the first tank.');
+  click('rd-play');
+  click('rd-cue', {}, 2);
+  assert.equal(track.currentTime, briefs[4].veteran.at[2]);
+  assert.equal(track.paused, true);
+  const stale = track.onerror;
+  click('rd-female');
+  stale();
+  assert.equal(track.currentTime, briefs[4].at[2]);
+  assert.equal(track.paused, true);
+  click('rd-play');
+  track.onplaying();
+  track.currentTime = 18;
+  advance(16);
+  assert.equal(caption(), 'The far field is still under fire.');
+  click('rd-back');
+  click('rd-brief');
+  track.readyState = 0;
+  advance(8100);
+  assert.equal(track.paused, true, 'startup timeout stops the delayed audio');
+  track.onplaying();
+  advance(7000);
+  assert.equal(caption(), 'Bring the engineers up to the bank.');
+  click('rd-back');
+  track.readyState = 1;
+  track.play = () => ({ catch: fn => fn(new Error('playback denied')) });
+  click('rd-brief');
+  assert.equal(fields.get('#speech').textContent, 'Captions');
+  advance(7000);
+  assert.equal(caption(), 'Bring the engineers up to the bank.');
+  click('rd-play');
+  advance(8000);
+  assert.equal(caption(), 'Bring the engineers up to the bank.');
+  click('rd-play');
+  advance(7000);
+  assert.equal(caption(), 'Get the armor through, then cover the men on foot.');
+  click('rd-back');
+  saved.clear();
+  console.log(
+    'All 76 timed sentences, loading, buffering, stale errors, paused seek, timeout and denied audio passed'
+  );
+}
+captionTest();
 const first = client();
 assert.match(first.root.innerHTML, /class="wordmark" aria-label="Bound by Glory" role="img"/);
 assert.doesNotMatch(first.root.innerHTML, />BOUND<|>GLORY</);
@@ -345,17 +463,19 @@ assert.equal((off.root.innerHTML.match(/Coming soon/g) || []).length, 2);
 assert.doesNotMatch(off.root.innerHTML, /data-action="campaign"/);
 const prefs = { call: '<West>', unit: 'Fox', crest: 1, side: 1, slot: 0, role: 4 };
 first.click('profile');
-assert.equal((first.root.innerHTML.match(/data-action="face"/g) || []).length, 4);
+assert.equal((first.root.innerHTML.match(/data-action="face"/g) || []).length, 6);
 first.click('face', prefs, 2);
-assert.match(first.seal.innerHTML, /photo face2/);
+assert.match(first.seal.innerHTML, /photo custom-photo/);
 first.click('save', prefs);
+const key = 'braid.field.v1';
+assert.equal(JSON.parse(saved.get(key)).appearance.origin, 1);
 const blocked = client('', true);
 blocked.click('profile');
 blocked.click('save', prefs);
 assert.match(blocked.root.innerHTML, /session only/);
 const { ui, root, click } = client();
 assert.match(root.innerHTML, /&lt;West&gt;/);
-assert.match(root.innerHTML, /photo face2/);
+assert.match(root.innerHTML, /photo custom-photo/);
 click('quick');
 ui.boot(cfg);
 assert.deepEqual(JSON.parse(ui.take()), { action: 'field', side: 1 });
@@ -398,6 +518,7 @@ roster.locked = true;
 roster.groups[0].men[1].state = 'you';
 ui.receive(roster);
 assert.match(root.innerHTML, /Human/);
+assert.match(root.innerHTML, /photo custom-photo/);
 assert.doesNotMatch(root.innerHTML, /fm-force/);
 click('take');
 assert.deepEqual(JSON.parse(ui.take()), { action: 'resume' });
@@ -465,10 +586,62 @@ console.log(
 );
 
 // A classic picture remains a valid choice, including after editing a new portrait.
-const key = 'braid.field.v1';
+saved.delete(key + '.settings');
 for (let portrait = 0; portrait < 4; portrait++) {
   saved.set(key, JSON.stringify({ portrait }));
-  assert.match(client().root.innerHTML, new RegExp('photo face' + portrait));
+  const classic = client();
+  assert.match(classic.root.innerHTML, new RegExp('photo face' + portrait));
+  classic.click('profile');
+  assert.equal((classic.root.innerHTML.match(/data-action="face"/g) || []).length, 4);
+  // Old service photos used two men and two women per army, independent of
+  // the last custom face. Preserve the sex and slot when upgrading them.
+  saved.set(key, JSON.stringify({ portrait, appearance: { uniform: 3, head: 10 } }));
+  const migrated = client();
+  migrated.click('profile');
+  migrated.click('save', prefs);
+  const next = JSON.parse(saved.get(key));
+  assert.equal(next.portrait, 4);
+  assert.equal(next.appearance.origin, 3);
+  assert.equal(next.appearance.head, [0, 1, 6, 7][portrait]);
+}
+// Every selection opens the corresponding studio proof, survives a reload,
+// and keeps the Quick Play team independent of the portrait collection.
+const thumbs = html => Array.from(html.matchAll(/data-index="(\d+)"/g), m => +m[1]);
+for (const collection of [1, 2, 3, 4]) {
+  for (const sex of [0, 1]) {
+    const input = { ...prefs, collection, side: (collection + sex) % 2 };
+    let editor = client();
+    editor.click('profile');
+    assert.match(editor.root.innerHTML, /British Army/);
+    assert.match(editor.root.innerHTML, /Soviet Red Army/);
+    editor.click('profile-sex', input, sex);
+    const indices = Array.from({ length: 6 }, (_, i) => sex * 6 + i);
+    for (const head of indices) {
+      editor.click('face', input, head);
+      assert.match(editor.seal.innerHTML, /photo custom-photo/);
+      editor.click('portrait');
+      const { atelier } = editor.root;
+      assert.deepEqual(thumbs(atelier), indices);
+      assert.match(atelier, new RegExp('data-action="base" data-i="' + head + '"[^>]*aria-pressed="true"'));
+      const options = atelier.split('id="fm-look-uniform"')[1].split('</select>')[0];
+      assert.ok(options.includes('value="' + collection + '" selected'));
+      editor.click('use-face', input);
+      editor.click('save', input);
+      const { appearance, portrait } = JSON.parse(saved.get(key));
+      assert.equal(portrait, 4);
+      assert.equal(appearance.head, head);
+      assert.equal(appearance.origin, collection);
+      assert.equal(appearance.uniform, collection);
+      editor = client();
+      assert.match(editor.root.innerHTML, /photo custom-photo/);
+      editor.click('profile');
+      assert.deepEqual(thumbs(editor.root.innerHTML), indices);
+    }
+    editor.click('back');
+    editor.ui.boot(cfg);
+    editor.click('quick');
+    assert.deepEqual(JSON.parse(editor.ui.take()), { action: 'field', side: input.side });
+  }
 }
 saved.set(
   key,
@@ -480,7 +653,7 @@ saved.set(
 const custom = client();
 assert.match(custom.root.innerHTML, /photo custom-photo/);
 custom.click('profile');
-assert.match(custom.root.innerHTML, /Edit portrait/);
+assert.match(custom.root.innerHTML, /Custom portrait/);
 custom.click('face', prefs, 1);
 custom.click('save', prefs);
 const record = JSON.parse(saved.get(key));
@@ -499,12 +672,17 @@ for (const [head, skinDelta] of [
   [6, 17],
   [11, -13]
 ]) {
-  saved.set(key, JSON.stringify({ portrait: 4, appearance: { head, skinDelta, hair: 2, beard: 3 } }));
+  saved.set(
+    key,
+    JSON.stringify({ portrait: 4, appearance: { head, skinDelta, hair: 2, beard: 3, uniform: 2 } })
+  );
   const restored = client();
   restored.click('profile');
   restored.click('save', prefs);
   const { appearance } = JSON.parse(saved.get(key));
   assert.equal(appearance.head, head);
+  assert.equal(appearance.origin, 0, 'keep original faces on prior custom portraits');
+  assert.equal(appearance.uniform, 2);
   assert.equal(appearance.hair, 2);
   assert.equal(appearance.beard, head < 6 ? 3 : 0);
   assert.equal(appearance.skinDelta, skinDelta);
@@ -512,22 +690,34 @@ for (const [head, skinDelta] of [
 
 async function checkFaces() {
   const sheets = [];
-  for (const name of ['faces', 'women']) {
+  for (const [name, width, height] of [
+    ['faces', 1536, 1024],
+    ['women', 1536, 1024],
+    ['armies', 1254, 1254],
+    ['german', 1086, 1448],
+    ['british', 1086, 1448],
+    ['soviet', 1086, 1448]
+  ]) {
     const sheet = fs.readFileSync(__dirname + '/field-' + name + '.webp');
     assert.equal(fragment.split('data:image/webp;base64,' + sheet.toString('base64')).length - 1, 1);
     const image = await require('@napi-rs/canvas').loadImage(sheet);
-    assert.equal(image.width, 1536);
-    assert.equal(image.height, 1024);
+    assert.equal(image.width, width, name);
+    assert.equal(image.height, height, name);
     sheets.push(image);
   }
-  const source = ['whiskers', 'face']
+  const source = ['whiskers', 'uniform', 'roster', 'ears', 'hair', 'face']
     .map(id => fs.readFileSync(__dirname + '/field-' + id + '.js', 'utf8'))
     .join('\n');
-  const { cleanFace, faceRenderer } = vm.runInThisContext(
-    '(function(){\n' + source + '\nreturn {cleanFace,faceRenderer};})()'
+  const { cleanFace, faceRenderer, earContours, skinChannel } = vm.runInThisContext(
+    '(function(){\n' + source + '\nreturn {cleanFace,faceRenderer,earContours,skinChannel};})()'
   );
   for (const skinDelta of [-21, 21, 0.5, '7', null]) assert.equal(cleanFace({ skinDelta }).skinDelta, 0);
   for (const skinDelta of [-20, -1, 0, 1, 20]) assert.equal(cleanFace({ skinDelta }).skinDelta, skinDelta);
+  for (const bad of [-1, 5, '1', null, 0.5]) {
+    assert.equal(cleanFace({ uniform: bad }).uniform, 0);
+    assert.equal(cleanFace({ uniform: 1, origin: bad }).origin, 0);
+  }
+  assert.equal(cleanFace({ uniform: 3, origin: 2 }).origin, 0);
   const render = faceRenderer(sheets, () => createCanvas(512, 512));
   const canvas = createCanvas(320, 320);
   function sample(overrides) {
@@ -537,6 +727,7 @@ async function checkFaces() {
   const first = sample({});
   const changes = {
     head: 1,
+    uniform: 3,
     skinDelta: -12,
     shape: 3,
     hair: 5,
@@ -554,7 +745,8 @@ async function checkFaces() {
     lips: 70,
     expression: 80
   };
-  assert.deepEqual(Object.keys(changes).sort(), Object.keys(cleanFace()).sort());
+  // A new origin is only valid with its matching uniform. Test that pair below.
+  assert.deepEqual([...Object.keys(changes), 'origin'].sort(), Object.keys(cleanFace()).sort());
   for (const [field, value] of Object.entries(changes)) {
     assert.ok(!first.equals(sample({ [field]: value })), field + ' should alter the print');
   }
@@ -569,6 +761,108 @@ async function checkFaces() {
   const ctx = proof.getContext('2d');
   const pixel = (x, y) => ctx.getImageData(x, y, 1, 1).data;
   const region = (...bounds) => Buffer.from(ctx.getImageData(...bounds).data);
+  // After a thumbnail has been painted, a borrowed haircut must match a
+  // cold reload, including the ends of the curls near the jacket.
+  const newPrint = () => faceRenderer(sheets, () => createCanvas(512, 512));
+  const saved = cleanFace({ origin: 4, uniform: 4, head: 7, skinDelta: -13, jaw: 68, hair: 4, tint: 7 });
+  // Simulate a compositor that reads a display copy one draw later.
+  // A slot must retain its own pixels across the next render, even when
+  // the next person is in a different army or is the same face after edits.
+  const delayed = newPrint();
+  const expected = createCanvas(112, 112);
+  for (const [origin, head, tint] of [
+    [2, 4, 7],
+    [2, 5],
+    [3, 0],
+    [3, 0, 7]
+  ]) {
+    const current = cleanFace({ origin, uniform: origin, head, tint });
+    delayed(expected, current);
+    const tile = createCanvas(112, 112),
+      display = tile.getContext('2d');
+    let flush;
+    const queue = {
+      drawImage(...args) {
+        flush = () => display.drawImage(...args);
+      },
+      putImageData(...args) {
+        flush = () => display.putImageData(...args);
+      }
+    };
+    delayed({ width: 112, height: 112, getContext: () => queue }, current);
+    delayed(proof, saved);
+    flush();
+    assert.ok(
+      Buffer.from(display.getImageData(0, 0, 112, 112).data).equals(
+        Buffer.from(expected.getContext('2d').getImageData(0, 0, 112, 112).data)
+      ),
+      'deferred thumbnail changed ' + origin + '/' + head
+    );
+  }
+  const gallery = newPrint();
+  gallery(proof, cleanFace({ origin: 4, uniform: 4, head: 10 }));
+  gallery(proof, saved);
+  const edited = region(0, 0, 512, 512);
+  newPrint()(proof, saved);
+  assert.ok(edited.equals(region(0, 0, 512, 512)), 'saved hairstyle changed after reload');
+  // Exclude the collar, background, hair and eyes. A different uniform or
+  // iris on a recycled face must not pass as a new identity. Change only the
+  // collection between renders of each slot to catch stale print caches.
+  const identities = [];
+  for (let head = 0; head < 12; head++) {
+    for (const origin of [1, 2, 3, 4]) {
+      render(proof, cleanFace({ head, origin, uniform: origin }));
+      const face = region(201, 240, 114, 98);
+      assert.ok(
+        identities.every(other => !other.equals(face)),
+        'duplicate face ' + origin + '/' + head
+      );
+      identities.push(face);
+      // Compare both ears with the face's tone curve. Sample the inner rim
+      // and ignore background pixels along the outside of the ear.
+      const rims = earContours[origin - 1][head].map(([top, bottom, , , x], side) => [
+        x + (side ? -10 : 10) - 5,
+        Math.round((top + bottom) / 2) - 9,
+        11,
+        19
+      ]);
+      const ears = () => rims.map(bounds => region(...bounds));
+      const baseEars = ears();
+      const withTone = skinDelta => render(proof, cleanFace({ head, origin, uniform: origin, skinDelta }));
+      withTone(-20);
+      const darkEars = ears();
+      withTone(20);
+      ears().forEach((light, side) => {
+        const base = baseEars[side];
+        let actual = 0,
+          expected = 0;
+        for (let i = 0; i < base.length; i += 4) {
+          const red = base[i];
+          if (red - base[i + 1] < 17 || red - base[i + 2] < 22) continue;
+          actual += light[i] - darkEars[side][i];
+          expected += skinChannel(red, 20) - skinChannel(red, -20);
+        }
+        assert.ok(
+          expected > 0 && actual > expected * 0.9 && actual < expected * 1.1,
+          'ear tone ' + origin + '/' + head + '/' + side
+        );
+      });
+      withTone(0);
+      if (origin === 1) continue;
+      const trim = region(0, 0, 44, 395);
+      const proofPixels = region(0, 0, 512, 512);
+      render(
+        proof,
+        cleanFace({ head, origin, uniform: origin, skinDelta: -12, shape: 3, chin: 90, jaw: 15 })
+      );
+      assert.ok(trim.equals(region(0, 0, 44, 395)), 'roster backdrop moved');
+      assert.ok(!face.equals(region(201, 240, 114, 98)), 'new portrait is not editable');
+      render(proof, cleanFace({ head, origin, uniform: origin, hair: (head + 1) % 6, tint: 7 }));
+      assert.ok(face.equals(region(201, 240, 114, 98)), 'hair swap changed identity');
+      render(proof, cleanFace({ head, origin, uniform: origin }));
+      assert.ok(proofPixels.equals(region(0, 0, 512, 512)), 'restored print changed after edits');
+    }
+  }
   // Fixed areas of the print outside even the widest silhouette. Include the
   // gaps alongside the jaw, where a displaced background is especially visible.
   const background = () =>
@@ -613,6 +907,20 @@ async function checkFaces() {
     assert.ok(region(185, 170, 150, 171).equals(originalFace), 'base face differs from photo ' + head);
     assert.ok(region(218, 56, 80, 17).equals(originalHair), 'hair does not match photo ' + head);
     assert.ok(collar().equals(shirt), 'uniform clipped on head ' + head);
+    const identity = region(0, 0, 512, 350);
+    const prints = [shirt];
+    for (const uniform of [1, 2, 3, 4]) {
+      render(proof, cleanFace({ head, uniform }));
+      assert.ok(identity.equals(region(0, 0, 512, 350)), 'uniform changed face ' + head);
+      const next = collar();
+      assert.ok(
+        prints.every(p => !p.equals(next)),
+        'duplicate uniform ' + uniform + ' on ' + head
+      );
+      prints.push(next);
+    }
+    render(proof, preset);
+    assert.ok(collar().equals(shirt), 'classic uniform did not return');
     assert.ok(neckShadow.equals(region(316, 367, 21, 9)), 'neck shadow clipped on head ' + head);
     if (!common) common = background();
     assert.ok(common.equals(background()), 'backdrop changed on selecting head ' + head);
@@ -669,6 +977,65 @@ async function checkFaces() {
     }
     sample({ head, hair: 5 - hair, skinDelta: head - 3, tint: hair, shape: hair, beard: head % 5 });
   }
+  // On the dark center part the hair continues below the tops of the ears.
+  // A light tint should follow it, with no horizontal stop or bright outline.
+  const light = (x, y, w, h) =>
+    region(x, y, w, h).reduce((sum, v, i) => sum + (i % 4 === 1 ? v : 0), 0) / (w * h);
+  // The wavy Soviet portrait previously left dark temples and a short
+  // beard floating inside the jaw. Exercise tint changes and cached layers.
+  const waves = (tint, beard) =>
+    render(proof, cleanFace({ origin: 4, uniform: 4, head: 3, hair: 3, tint, beard }));
+  waves(7, 0);
+  const bare = region(0, 0, 512, 512);
+  const lips = region(241, 319, 42, 11);
+  const hairAndBeard = () =>
+    [
+      [122, 123],
+      [381, 123],
+      [158, 322],
+      [350, 322],
+      [230, 380],
+      [243, 292]
+    ].map(([x, y]) => light(x, y, 14, 12));
+  waves(0, 4);
+  const black = hairAndBeard();
+  waves(7, 4);
+  hairAndBeard().forEach((v, index) =>
+    assert.ok(v > black[index] + 6, 'missed hair or beard patch ' + index)
+  );
+  assert.ok(lips.equals(region(241, 319, 42, 11)), 'beard over lips');
+  waves(7, 0);
+  assert.ok(bare.equals(region(0, 0, 512, 512)), 'facial hair remained on clean portrait');
+  const temples = () => [136, 370].map(x => [175, 200, 208].map(y => light(x, y, 10, 6)));
+  const skinAtTemples = () => Buffer.concat([region(161, 202, 6, 10), region(347, 202, 6, 10)]);
+  render(proof, cleanFace({ head: 8 }));
+  const native = temples(),
+    bareSkin = skinAtTemples();
+  for (const tint of [4, 5, 6, 7]) {
+    render(proof, cleanFace({ head: 8, tint }));
+    for (const [side, strip] of temples().entries()) {
+      const [above, middle, tip] = strip.map((v, i) => v - native[side][i]);
+      assert.ok(
+        above > 12 && middle > 0.45 * above && tip > 0.2 * above,
+        'light color cut off at temple ' + side + ' tint ' + tint
+      );
+    }
+    assert.ok(bareSkin.equals(skinAtTemples()), 'color reached temple skin');
+    // A narrow transition pixel includes both hair and skin or backdrop.
+    // It should not be brighter than both neighbors by more than local texture.
+    for (const [left, edge, right] of [
+      [115, 119, 123],
+      [153, 159, 165],
+      [348, 356, 360],
+      [392, 396, 400]
+    ]) {
+      const band = x => light(x, 156, 2, 7);
+      assert.ok(
+        band(edge) < Math.max(band(left), band(right)) + 15,
+        'bright outline at x=' + edge + ' tint ' + tint
+      );
+    }
+  }
   // A shaved temple must be bare on both sides without replacing the eyes.
   for (const [head, cx] of [263, 258, 263, 262, 260].entries()) {
     render(proof, cleanFace({ head }));
@@ -686,10 +1053,77 @@ async function checkFaces() {
   assert.ok(first.equals(sample({})), 'restoring the default face must restore the same pixels');
   assert.ok(beard.equals(sample({ ...changes, beard: 4 })), 'hair detail must survive redrawing');
   console.log(
-    '2D portrait export, four classic IDs, bounded saves, 12 male and female presets, relative skin tones, 17 edits, fixed backgrounds, collar, shaved temples, tint contrast and repeatable prints passed'
+    '2D portraits passed for classic IDs, 48 distinct army faces, editor selections, 48 uniform fittings, bounded saves, skin tones, fixed backgrounds, collar, shaved temples, light hair edges and repeatable prints'
   );
 }
 checkFaces().catch(err => {
   console.error(err);
   process.exitCode = 1;
 });
+
+// Exercise the lazy real-time campaign through the actual title API. This
+// checks the emitted code, assets, selection, and origin-bound return path.
+{
+  const paths = Object.keys(build).filter(p => /^bundle\/web\/road-field-[0-9a-f]{12}\.html$/.test(p));
+  assert.equal(paths.length, 1);
+  const page = build[paths[0]];
+  assert.doesNotMatch(page, /data:audio/);
+  assert.match(page, /media-src 'self'/);
+  assert.match(page, /m05-veteran\.mp3\?v=[0-9a-f]{12}/);
+  assert.match(page, /road-us-treat-/);
+  assert.match(page, /road-us-satchel-place-/);
+  const sheets = new Set(page.match(/road-[\w-]+-[a-f0-9]{12}\.webp/g));
+  assert.equal(sheets.size, 51);
+  for (const sheet of sheets) assert.equal(build['bundle/web/' + sheet].toString('ascii', 8, 12), 'WEBP');
+  new vm.Script(page.split('<script>')[1].split('</script>')[0]);
+  const { load, click, ui, root, host } = campaignClient('?menus=1');
+  let handler,
+    frame,
+    removed = false;
+  const origin = (host.location.origin = 'https://example.invalid');
+  host.window.addEventListener = (k, f) => {
+    if (k === 'message') handler = f;
+  };
+  host.window.removeEventListener = (k, f) => {
+    if (k === 'message' && handler === f) handler = null;
+  };
+  root.appendChild = child => {
+    frame = child;
+    child.contentWindow = {};
+    child.remove = () => {
+      removed = true;
+    };
+    child.focus = () => {};
+  };
+  click('campaign');
+  load();
+  click('rd-choose', {}, 4);
+  click('rd-veteran');
+  click('rd-field');
+  assert.equal('bundle/web/' + frame.src.split('?')[0], paths[0]);
+  const params = new URLSearchParams(frame.src.split('?')[1]);
+  assert.equal(params.get('chapter'), '5');
+  assert.equal(params.get(params.get('side')), 'veteran');
+  const source = frame.contentWindow;
+  const data = { type: 'road-exit', chapter: 5, finished: [4, 4, 80] };
+  handler({ origin: 'https://other.invalid', source, data });
+  handler({ origin, source: {}, data });
+  assert.equal(removed, false);
+  handler({ origin, source, data: { type: 'road-ready' } });
+  assert.equal(frame.className, 'road-field loaded');
+  handler({ origin, source, data });
+  assert(removed && !handler);
+  assert.match(root.innerHTML, /Battlefields 1 \/ 6/);
+  assert.equal(ui.take(), '');
+  click('rd-field');
+  handler({ origin, source: frame.contentWindow, data: { type: 'road-error' } });
+  assert(!handler);
+  click('rd-back');
+  click('rd-back');
+  const off = campaignClient('?menus=1&battlefields=0');
+  off.click('campaign');
+  off.load();
+  assert.doesNotMatch(off.root.innerHTML, /rd-field"/);
+  assert.match(off.root.innerHTML, /rd-brief"/);
+  console.log('Campaign field export, 51 images, M05 choice, frame return, recovery and rollback passed');
+}

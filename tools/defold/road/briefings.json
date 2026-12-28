@@ -1,7 +1,7 @@
 [
   {
-    "duration": 21.216,
-    "at": [0, 6.84, 14.61],
+    "duration": 21.15,
+    "at": [0, 6.98, 14.735],
     "captions": [
       "Omaha Beach. Seven ten in the morning. Two platoons of B Company are coming ashore.",
       "Most of our gear is gone. Recover the tools on the left and the stores on the right.",
@@ -14,11 +14,25 @@
         "A shovel. A coil of rope. Enough to start again.",
         "Above the shingle, the men turn inland. A wall blocks the exit."
       ]
+    },
+    "sentenceAt": [
+      [0, 1.585, 3.495],
+      [6.98, 9.905],
+      [14.735, 17.585]
+    ],
+    "veteran": {
+      "duration": 21.216,
+      "at": [0, 6.83, 14.605],
+      "sentenceAt": [
+        [0, 1.475, 2.995],
+        [6.83, 9.06],
+        [14.605, 17.375]
+      ]
     }
   },
   {
-    "duration": 22.56,
-    "at": [0, 7.6, 15.49],
+    "duration": 22.5,
+    "at": [0, 7.72, 15.64],
     "captions": [
       "Look at the trucks backed up along the beach. They all need the same exit. D-1.",
       "Bring the equipment up from the sand. Work with C Company to open the gap in the wall.",
@@ -31,11 +45,25 @@
         "A front wheel clears the last slab of concrete.",
         "By nine that evening, the road into Vierville is open."
       ]
+    },
+    "sentenceAt": [
+      [0, 3.54, 6.08],
+      [7.72, 10.785],
+      [15.64, 17.73]
+    ],
+    "veteran": {
+      "duration": 22.56,
+      "at": [0, 7.6, 15.58],
+      "sentenceAt": [
+        [0, 3.26, 5.525],
+        [7.6, 10.71],
+        [15.58, 17.835]
+      ]
     }
   },
   {
-    "duration": 19.56,
-    "at": [0, 5.38, 12.46],
+    "duration": 19.5,
+    "at": [0, 5.515, 12.585],
     "captions": [
       "The attack is coming from the south. Our men are still out at the manor.",
       "Pull them back through the orchard. Keep a rear guard there until the last party passes.",
@@ -48,11 +76,25 @@
         "One more man under the arch. Now they can fall back.",
         "The road holds. At last, American tanks come up the street."
       ]
+    },
+    "sentenceAt": [
+      [0, 2.73],
+      [5.515, 7.98],
+      [12.585, 14.885]
+    ],
+    "veteran": {
+      "duration": 19.56,
+      "at": [0, 5.37, 12.495],
+      "sentenceAt": [
+        [0, 2.9],
+        [5.37, 7.93],
+        [12.495, 15.055]
+      ]
     }
   },
   {
-    "duration": 20.016,
-    "at": [0, 6.66, 12.98],
+    "duration": 19.957583,
+    "at": [0, 6.795, 13.115],
     "captions": [
       "The infantry is moving south. Every truck behind them has to come through this junction.",
       "Reopen the main road first. Then split the company between the two damaged stretches.",
@@ -65,28 +107,56 @@
         "The new surface sinks under the first truck. It holds.",
         "At the fork, the drivers split off. Both roads are carrying supplies."
       ]
+    },
+    "sentenceAt": [
+      [0, 2.705],
+      [6.795, 9.005],
+      [13.115, 15.195]
+    ],
+    "veteran": {
+      "duration": 20.016,
+      "at": [0, 6.655, 12.975],
+      "sentenceAt": [
+        [0, 2.675],
+        [6.655, 9.35],
+        [12.975, 15.175]
+      ]
     }
   },
   {
-    "duration": 21.048,
-    "at": [0, 5.88, 12.91],
+    "duration": 21.0,
+    "at": [0, 6.015, 13.045],
     "captions": [
       "Yesterday's attack stopped in these fields. This morning we're going in with tanks.",
       "Bring the engineers up to the bank. Open a gap wide enough for the first tank.",
       "Get the armor through, then cover the men on foot. The far field is still under fire."
     ],
-    "veteran_voice": null,
+    "veteran_voice": "open-the-road/voices/m05-veteran.mp3",
     "ending": {
       "title": "The far side",
       "captions": [
         "The Sherman gets through. The men on foot are still pinned.",
         "The infantry digs in. The position ahead is still in German hands."
       ]
+    },
+    "sentenceAt": [
+      [0, 3.025],
+      [6.015, 9.2],
+      [13.045, 17.59]
+    ],
+    "veteran": {
+      "duration": 21.048,
+      "at": [0, 5.88, 12.905],
+      "sentenceAt": [
+        [0, 3.24],
+        [5.88, 9.14],
+        [12.905, 17.025]
+      ]
     }
   },
   {
-    "duration": 20.808,
-    "at": [0, 7.06, 14.15],
+    "duration": 20.75,
+    "at": [0, 7.195, 14.285],
     "captions": [
       "The road to Saint-Lô runs through these fields. Our first obstacle is a sunken lane.",
       "Lead the infantry past the mines. Keep the tanks with them through the next two hedges.",
@@ -98,6 +168,20 @@
       "captions": [
         "One last strip of tape marks a path through the bank.",
         "By eleven, the column is six hedgerows forward. Saint-Lô still lies ahead."
+      ]
+    },
+    "sentenceAt": [
+      [0, 3.96],
+      [7.195, 10.54],
+      [14.285, 16.265]
+    ],
+    "veteran": {
+      "duration": 20.808,
+      "at": [0, 7.055, 14.15],
+      "sentenceAt": [
+        [0, 3.435],
+        [7.055, 9.725],
+        [14.15, 16.295]
       ]
     }
   }

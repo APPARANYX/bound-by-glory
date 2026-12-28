@@ -4,35 +4,39 @@ const portraitGroups = ['Face', 'Eyes', 'Nose & mouth', 'Hair'];
 const tintLabels = ['Black', 'Dark brown', 'Chestnut', 'Auburn', 'Sandy', 'Blond', 'Ash', 'Silver'];
 const eyeLabels = ['Dark brown', 'Brown', 'Hazel', 'Green', 'Blue', 'Grey'];
 const sexLabels = ['Male', 'Female'];
-function sexPicker() {
+const portraitPreset = (uniform, head) => cleanFace({ head, uniform, origin: uniform });
+function sexPicker(head, action) {
   return (
     '<div class="sex-picker" role="group" aria-label="Sex"><span>Sex</span>' +
     sexLabels
       .map((label, i) =>
-        btn('sex', label, '', 'data-i="' + i + '" aria-pressed="' + (i === faceSet(studio.face.head)) + '"')
+        btn(action, label, '', 'data-i="' + i + '" aria-pressed="' + (i === faceSet(head)) + '"')
       )
       .join('') +
     '</div>'
   );
 }
-function baseFaces(set) {
-  return Array.from({ length: facesPerSheet }, (_, i) => thumb(set * facesPerSheet + i)).join('');
-}
-function thumb(n) {
-  return btn(
-    'base',
-    '<canvas width="112" height="112" data-index="' + n + '" aria-hidden="true"></canvas>',
-    '',
-    'data-i="' +
-      n +
-      '" aria-label="' +
-      sexLabels[faceSet(n)] +
-      ' base face ' +
-      ((n % facesPerSheet) + 1) +
-      '" aria-pressed="' +
-      (n === studio.face.head) +
-      '"'
-  );
+function baseFaces(face, action) {
+  const set = faceSet(face.head);
+  return Array.from({ length: facesPerSheet }, (_, i) => {
+    const n = set * facesPerSheet + i;
+    const label = portraitForces[face.uniform] + ' ' + sexLabels[set] + ' base face ' + (i + 1);
+    return btn(
+      action,
+      '<canvas width="112" height="112" data-index="' +
+        n +
+        '" aria-hidden="true"></canvas>' +
+        (action === 'face' ? icon('check') : ''),
+      '',
+      'data-i="' +
+        n +
+        '" aria-label="' +
+        label +
+        '" aria-pressed="' +
+        (n === face.head && face.origin === face.uniform) +
+        '"'
+    );
+  }).join('');
 }
 function faceChoice(key, label) {
   const options = key === 'hair' && faceSet(studio.face.head) ? womenHairStyles : faceOptions[key];
@@ -74,9 +78,10 @@ function toneLabel(value) {
   return Math.abs(value) + (value < 0 ? '% darker' : '% lighter');
 }
 function skinControl() {
-  const { head, skinDelta } = studio.face;
+  const { skinDelta } = studio.face;
+  const skin = faceLandmarks(studio.face)[9];
   const colors = [-skinLimit, 0, skinLimit].map(
-    delta => 'rgb(' + facePoints[head][9].map(v => Math.round(skinChannel(v, delta))).join(',') + ')'
+    delta => 'rgb(' + skin.map(v => Math.round(skinChannel(v, delta))).join(',') + ')'
   );
   return (
     '<div class="skin-control"><label class="slider"><span class="line"><b>Skin tone</b><output>' +
@@ -153,15 +158,19 @@ function editPortrait() {
   root.insertAdjacentHTML(
     'beforeend',
     '<section class="atelier"><div class="studio-head"><div><div class="kicker">Character customization</div><h1>Edit portrait</h1></div>' +
-      sexPicker() +
+      sexPicker(studio.face.head, 'sex') +
       '</div>' +
       '<div class="bench"><div class="proof"><div class="print"><canvas id="fm-proof" width="512" height="512" aria-label="Live portrait"></canvas></div>' +
       '<div class="bases" role="group" aria-label="Base face" data-set="' +
+      studio.face.uniform +
+      '/' +
       faceSet(studio.face.head) +
       '">' +
-      baseFaces(faceSet(studio.face.head)) +
+      baseFaces(studio.face, 'base') +
       '</div></div>' +
-      '<div class="features"><div class="sections" role="group" aria-label="Portrait features">' +
+      '<div class="features">' +
+      select('Portrait collection', 'look-uniform', portraitForces, studio.face.uniform) +
+      '<div class="sections" role="group" aria-label="Portrait features">' +
       portraitGroups
         .map((label, i) => btn('section', label, '', 'data-i="' + i + '" aria-pressed="' + (i === 0) + '"'))
         .join('') +
@@ -183,12 +192,18 @@ function editPortrait() {
 }
 function checkPortraitButtons() {
   for (const el of root.querySelectorAll('.faces button'))
-    el.setAttribute('aria-pressed', +el.dataset.i === portrait);
+    el.setAttribute(
+      'aria-pressed',
+      +el.dataset.i === (appearance.uniform ? appearance.head : portrait) &&
+        appearance.origin === appearance.uniform
+    );
 }
 function finishPortrait(apply) {
   if (apply) {
     appearance = { ...studio.face };
     portrait = 4;
+    get('collection').options[appearance.uniform].selected = true;
+    refreshCollection();
   }
   studio = null;
   root.querySelector('.atelier').remove();
@@ -203,16 +218,22 @@ function keepUndo() {
 }
 function refreshProof() {
   root.querySelector('[data-action="undo"]').disabled = !studio.undo.length;
+  const uniform = get('look-uniform');
+  if (+uniform.value !== studio.face.uniform) uniform.options[studio.face.uniform].selected = true;
   const set = faceSet(studio.face.head);
+  const collection = studio.face.uniform + '/' + set;
   const bases = root.querySelector('.bases');
-  if (+bases.dataset.set !== set) {
-    bases.dataset.set = String(set);
-    bases.innerHTML = baseFaces(set);
-    for (const el of root.querySelectorAll('.sex-picker button'))
+  if (bases.dataset.set !== collection) {
+    bases.dataset.set = collection;
+    bases.innerHTML = baseFaces(studio.face, 'base');
+    for (const el of root.querySelectorAll('.studio-head .sex-picker button'))
       el.setAttribute('aria-pressed', +el.dataset.i === set);
   }
   for (const el of root.querySelectorAll('.bases button'))
-    el.setAttribute('aria-pressed', +el.dataset.i === studio.face.head);
+    el.setAttribute(
+      'aria-pressed',
+      +el.dataset.i === studio.face.head && studio.face.origin === studio.face.uniform
+    );
   showPortrait(get('proof'), studio.face);
 }
 function changePortrait(el, commit) {
@@ -223,7 +244,10 @@ function changePortrait(el, commit) {
   if (value !== s.face[k]) {
     if (s.drag !== k) keepUndo();
     s.drag = k;
-    s.face[k] = value;
+    if (k === 'uniform') {
+      s.face = portraitPreset(value, s.face.head);
+      root.querySelector('.options').innerHTML = faceControls();
+    } else s.face[k] = value;
     if (el.type === 'range') {
       const display = k === 'skinDelta' ? toneLabel(value) : value;
       el.closest('label').querySelector('output').textContent = display;
@@ -247,7 +271,7 @@ function studioAction(action, i) {
   } else if (action === 'shuffle') {
     keepUndo();
     const set = faceSet(s.face.head);
-    s.face.head = set * facesPerSheet + Math.floor(Math.random() * facesPerSheet);
+    s.face = portraitPreset(s.face.uniform, set * facesPerSheet + Math.floor(Math.random() * facesPerSheet));
     for (const key of Object.keys(faceOptions)) {
       if (key === 'head' || (set && key === 'beard')) continue;
       s.face[key] = Math.floor(Math.random() * faceOptions[key].length);
@@ -260,7 +284,10 @@ function studioAction(action, i) {
       if (i === faceSet(head)) return;
       head = i * facesPerSheet + (head % facesPerSheet);
     } else if (action === 'base') head = i;
-    const preset = cleanFace({ head });
+    const preset =
+      action === 'reset'
+        ? cleanFace({ head, uniform: s.face.uniform, origin: s.face.origin })
+        : portraitPreset(s.face.uniform, head);
     if (Object.keys(preset).every(key => s.face[key] === preset[key])) return;
     keepUndo();
     s.face = preset;

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#171d1b">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src data:; connect-src 'none'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Open the Road · Fieldworks</title>
+<!--NOTICE-->
+<style>/*CSS*/</style>
+</head>
+<body class="survey">
+<section id="paperFallback"><h1>Open the Road</h1><p>Company B · 121st Engineer Combat Battalion</p>
+<p>Normandy, June and July 1944. Gold arrows trace the company’s route.</p>
+<p>Loading the six battlefields…</p></section>
+<div id="atlasHead"></div>
+<header id="mast"><button data-do="survey" title="Battlefields">Maps</button>
+ <div class="brand">
+  <svg viewBox="0 0 48 54" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 4H44V32L24 49 4 32Z"/><path fill="currentColor" d="m24 8 3.3 7.9 8.7.7-6.6 5.6 2.1 8.6-7.5-4.5-7.5 4.5 2.1-8.6-6.6-5.6 8.7-.7zM8 26l16 12L40 26v5L24 44 8 31z"/></svg>
+  <div><b>BOUND BY GLORY</b><span>MISSION BUILDER</span></div>
+ </div>
+ <button class="titleBtn" data-do="rename" aria-label="Rename mission"><span id="title">Bocage Crossroads</span><i data-icon="pencil"></i></button>
+ <div class="topActions">
+  <button data-do="files" title="My missions, templates and import"><i data-icon="folder"></i><span>Missions</span></button>
+  <button data-do="save" title="Save a named copy"><i data-icon="save"></i><span>Save</span></button>
+  <button data-do="export" title="Export mission file"><i data-icon="download"></i><span>Export</span></button>
+  <button data-do="play" class="gold"><i data-icon="play"></i><span>Play mission</span></button>
+ </div>
+</header>
+<main><div id="sectorList"></div>
+<aside id="tools">
+ <div class="cap"><h2>MAP TOOLS</h2><button class="flat" data-do="help" title="Controls and shortcuts"><i data-icon="help"></i></button><button data-do="close" class="smallOnly flat" title="Close tools"><i data-icon="close"></i></button></div>
+ <div id="basic" class="tri"></div>
+ <button data-do="works" class="wide worksTool">Defense palette</button>
+ <div class="sectionTitle">Terrain</div>
+ <div id="palette" class="tri"></div>
+ <div class="sectionTitle">Deployment</div>
+ <div id="deploy"></div>
+ <button class="wide" data-do="new"><i data-icon="plus"></i>New mission</button>
+</aside>
+<section id="view">
+ <canvas id="map" tabindex="0" aria-label="Mission map. Select a tool, then click or drag to edit."></canvas>
+ <div class="float editOnly" id="undoBar">
+  <button data-do="undo" title="Undo (Ctrl Z)"><i data-icon="undo"></i></button>
+  <button data-do="redo" title="Redo (Ctrl Shift Z)"><i data-icon="redo"></i></button>
+  <b></b>
+  <button data-do="grid" title="Toggle grid (G)"><i data-icon="grid"></i></button>
+  <button data-do="snap" title="Snap to 5 metre grid"><i data-icon="snap"></i></button>
+ </div>
+ <div id="layers"></div><div id="worksInfo" hidden></div><div id="north"><svg viewBox="0 0 64 76"><g fill="none" stroke="currentColor"><circle cx="32" cy="43" r="25" stroke-width="1.3"/><path d="M3 43h58M32 16v54M15 26l34 34M49 26 15 60" opacity=".55"/><path fill="#1a221fbf" d="M32 20l8.5 34L32 49l-8.5 5Z"/></g><path fill="currentColor" d="M32 20V49l-8.5 5Z"/><text x="32" y="13" text-anchor="middle" font-size="14" font-family="Sans" font-weight="700" fill="currentColor">N</text></svg></div>
+ <div id="scale"></div>
+ <div class="float" id="zooms">
+  <button data-do="out" title="Zoom out"><i data-icon="minus"></i></button><span id="percent"></span><button data-do="in" title="Zoom in"><i data-icon="plus"></i></button><b></b><button data-do="fit" title="Fit map (F)"><i data-icon="fit"></i></button>
+ </div>
+ <div id="tip" role="status" hidden></div>
+ <div id="editChip" class="smallOnly" hidden><button data-do="properties">Edit selection</button></div>
+ <div id="match" hidden>
+  <div id="matchTop">
+   <button data-do="exit"><i data-icon="back"></i><span>Return</span></button>
+   <div id="score"></div>
+   <div class="buttons"><button data-do="sound" title="Sound"></button><button data-do="speed" title="Simulation speed">1×</button><button data-do="pause" title="Pause or resume"></button></div>
+  </div>
+  <canvas id="overview" hidden width="360" height="360" aria-label="Tactical overview"></canvas>
+  <div id="battleEnd" hidden></div>
+  <div id="playerHud"></div>
+  <div id="workBox" hidden><div class="jobCell"><span id="jobCount"></span><strong id="jobName"></strong><span id="jobDir"></span></div><button id="workPrompt" hidden>Hold E</button></div>
+  <div id="controls"></div>
+  <div id="stick" hidden><div></div></div>
+ </div>
+ <div id="planBox" hidden></div><div id="loading"><h2>Preparing map…</h2></div>
+</section>
+<aside id="details"></aside>
+</main>
+<nav class="smallOnly" id="mobile"><button data-do="tools"><i data-icon="stack"></i>Tools</button><button data-tool="select"><i data-icon="select"></i>Select</button><button data-tool="pan"><i data-icon="hand"></i>Pan</button><button data-do="mission"><i data-icon="list"></i>Mission</button><button data-do="play" class="gold"><i data-icon="play"></i>Play</button></nav>
+<footer><div id="hint"></div><div id="coords"></div><span id="saveState"></span></footer>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<input hidden id="upload" type="file" accept=".json,application/json">
+<div id="reel" hidden></div><script>/*JS*/</script>
+</body></html>

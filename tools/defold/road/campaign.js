@@ -48,7 +48,9 @@ window.braidRoad = function ({
     paused = false,
     time = 0,
     stamp = 0,
-    sync = false,
+    mediaMode = 'idle',
+    attempt = 0,
+    deadline = 0,
     duration = 0,
     frame,
     finished = false;
@@ -87,12 +89,14 @@ window.braidRoad = function ({
     }
   }
   function recording() {
-    return (voices[faction] === 'veteran' && veteranSpeech[idx]) || speech[idx];
+    return voices[faction] === 'veteran' ? veteranSpeech[idx] : speech[idx];
+  }
+  function timing() {
+    return timelines[idx][voices[faction]];
   }
   function voiceHint() {
-    const info = !veteranSpeech[idx]
-      ? 'Female recording only for this mission. Your choice carries forward.'
-      : faction === 'ge'
+    const info =
+      faction === 'ge'
         ? 'German preset · English narration. You still lead Company B.'
         : 'English narration · Saved per faction';
     return voiceStorage ? info : info.replace('Saved per faction', 'Session only');
@@ -122,17 +126,8 @@ window.braidRoad = function ({
       updateSample();
       return;
     }
-    runClip(recording(), cues[idx][1], () => {});
-    sampling = true;
+    runClip(recording(), timing().at[1], () => {}, 0, false, true);
     updateSample();
-    const id = playID;
-    track.onerror = () => {
-      if (id === playID) {
-        silenceAll();
-        updateSample();
-        Q('.voice-hint').textContent = 'Audio unavailable. Captions are ready.';
-      }
-    };
   }
   function changeVoice(key) {
     const before = recording();
@@ -152,9 +147,13 @@ window.braidRoad = function ({
     }
     if (view === 'brief') {
       const hold = paused && !finished;
-      const at = cues[idx][Math.max(0, step)];
+      const { at: marks, duration: len } = timing();
+      const at = marks[Math.max(0, step)];
+      root
+        .querySelectorAll('.track s')
+        .forEach((el, i) => (el.style.left = (100 * marks[i + 1]) / len + '%'));
       step = -1;
-      runClip(recording(), lengths[idx], frame, at, hold);
+      runClip(recording(), len, frame, at, hold);
       updateTransport();
     }
   }
@@ -184,7 +183,8 @@ window.braidRoad = function ({
     clearTimeout(flight);
     turnBusy = false;
     playID++;
-    sync = false;
+    mediaMode = 'idle';
+    attempt++;
     sampling = false;
     track.pause();
     track.onloadedmetadata = track.onended = track.onerror = track.onplaying = track.onwaiting = null;
@@ -207,6 +207,70 @@ window.braidRoad = function ({
     step = 0;
   }
   const count = () => wins.filter(Boolean).length;
+  // This frame owns its simulation and inputs. Leave the live title paused.
+  const fieldEnabled = new URLSearchParams(location.search).get('battlefields') !== '0';
+  let unmount = null,
+    fieldWins = [];
+  const validChapters = value =>
+    Array.isArray(value) ? [...new Set(value.filter(i => Number.isInteger(i) && i >= 0 && i < 6))] : [];
+  try {
+    fieldWins = validChapters(JSON.parse(localStorage.getItem('bbg.road.field.v1')));
+  } catch {}
+  function openField() {
+    if (!fieldEnabled || view !== 'menu') return;
+    show('field', folio('<p id="road-status" role="status">Loading the battlefields…</p>'));
+    const frame = document.createElement('iframe');
+    const parameters = new URLSearchParams({
+      field: '1',
+      chapter: String(idx + 1),
+      mute: sound ? '0' : '1',
+      side: faction,
+      us: voices.us,
+      ge: voices.ge,
+      done: fieldWins.join(',')
+    });
+    frame.title = 'Open the Road • Company B';
+    frame.className = 'road-field';
+    frame.allow = 'autoplay';
+    frame.src = battlefieldPage + '?' + parameters;
+    function fail() {
+      if (!unmount) return;
+      unmount();
+      Q('#road-status').textContent = 'The battlefield could not load. Return to Campaign to retry.';
+    }
+    function receive(e) {
+      if (!unmount || e.source !== frame.contentWindow || e.origin !== location.origin) return;
+      const data = e.data;
+      if (data?.type === 'road-ready') {
+        frame.className = 'road-field loaded';
+        frame.focus();
+      }
+      if (data?.type === 'road-error') return fail();
+      if (data?.type !== 'road-exit') return;
+      if (Number.isInteger(data.chapter) && data.chapter > 0 && data.chapter <= 6) idx = data.chapter - 1;
+      if (['us', 'ge'].includes(data.voice?.active)) {
+        faction = data.voice.active;
+        for (const k of ['us', 'ge'])
+          if (['female', 'veteran'].includes(data.voice[k])) voices[k] = data.voice[k];
+        saveVoices();
+      }
+      if (typeof data.quiet === 'boolean') {
+        sound = !data.quiet;
+        storeWins();
+      }
+      fieldWins = validChapters(data.finished);
+      back();
+    }
+    unmount = () => {
+      window.removeEventListener('message', receive);
+      unmount = null;
+      frame.onerror = null;
+      frame.remove();
+    };
+    window.addEventListener('message', receive);
+    frame.onerror = fail;
+    root.appendChild(frame);
+  }
   function menu(i = idx, scroll = false) {
     watching = false;
     ending = false;
@@ -230,13 +294,13 @@ window.braidRoad = function ({
  <h1>Open the Road</h1>
  <div class="fine" style="margin-bottom:10px;color:#f8d188">${number(idx)} &nbsp; ${m.title} &nbsp; · &nbsp; ${m.place}</div>
  <p>${m.hook}</p>${narrator(true)}
- <div class="row">${call('brief', icon('play') + (wins[idx] ? 'Replay briefing' : 'Start briefing'), 'hot')}
+ <div class="row">${fieldEnabled ? call('field', icon('play') + 'Play battlefield', 'hot') : ''}${call('brief', wins[idx] ? 'Replay orders' : 'Turn-based orders', fieldEnabled ? '' : 'hot')}
  ${call('watch', icon('skip') + 'Watch story')}${call('archive', icon('book') + 'Field record')}${complete ? call('epilogue', 'Epilogue') : ''}</div>
  </div>
- <div class="chapters"><div class="wide row"><span class="fine ochre">Normandy &nbsp; / &nbsp; 1944</span><span class="fine">${count()} / 6 complete</span></div>
+ <div class="chapters"><div class="wide row"><span class="fine ochre">Normandy &nbsp; / &nbsp; 1944</span><span class="fine">Orders · ${count()} / 6 complete</span></div>
  ${select}
- <div class="archiveNote">${complete ? 'All six missions complete. Choose a mission to replay.' : 'Play in order or select any mission.'} ${memory ? 'Progress lasts for this session.' : 'Best turns save on this device.'}</div></div></div>`;
-    show('menu', folio(body, 'Main menu'), 'brief');
+ <div class="archiveNote">${fieldEnabled ? 'Battlefields ' + fieldWins.length + ' / 6 · ' : ''}${complete ? 'All six missions complete. Choose a mission to replay.' : 'Play in order or select any mission.'} ${memory ? 'Progress lasts for this session.' : 'Best turns save on this device.'}</div></div></div>`;
+    show('menu', folio(body, 'Main menu'), fieldEnabled ? 'field' : 'brief');
     updateSample();
     if (scroll && innerWidth > 800) root.scrollTop = y;
   }
@@ -345,56 +409,81 @@ window.braidRoad = function ({
         });
       }
   }
-  // Run captions on elapsed time until audio starts. A failed or blocked clip must leave the map usable.
-  function runClip(file, len, fn, at = 0, hold = false) {
+  // Playback owns the clock. Only a rejected, missing or unresponsive clip
+  // can switch to elapsed time. Buffering never advances the map by itself.
+  function runClip(file, len, fn, at = 0, hold = false, previewOnly = false) {
     silenceAll();
     const version = playID;
+    sampling = previewOnly;
     time = at;
     paused = hold;
     finished = false;
     duration = len;
     frame = fn;
-    stamp = performance.now();
     track.src = file;
     track.muted = !sound;
     track.preload = 'auto';
-    track.onplaying = () => {
-      if (version === playID && !paused) {
-        if (!sync && time > track.currentTime + 0.3 && time < duration) track.currentTime = time;
-        sync = true;
-        stamp = performance.now();
-      }
-    };
-    track.onwaiting = () => {
-      if (version === playID) {
-        sync = false;
-        stamp = performance.now();
-      }
+    track.onended = () => {
+      if (version === playID && !paused && mediaMode !== 'captions') endClip();
     };
     track.onerror = () => {
-      if (version !== playID) return;
-      sync = false;
-      stamp = performance.now();
-      if (Q('#speech')) Q('#speech').textContent = 'Captions';
+      if (version === playID) captionFallback();
     };
-    track.onended = () => {
-      if (version === playID && !paused) endClip();
+    track.onplaying = () => {
+      if (version !== playID || paused || finished || mediaMode === 'captions') {
+        if (version === playID) track.pause();
+        return;
+      }
+      mediaMode = 'playing';
     };
-    if (at) track.currentTime = at;
+    track.onwaiting = () => {
+      if (
+        version === playID &&
+        (mediaMode === 'playing' || (mediaMode === 'loading' && track.readyState > 0))
+      )
+        mediaMode = 'waiting';
+    };
+    positionMedia(at);
     fn(at);
-    if (!hold) {
-      resumeMedia();
-      clockID = requestAnimationFrame(tick);
+    if (!hold) resumeMedia();
+  }
+  function positionMedia(at) {
+    const version = playID;
+    track.onloadedmetadata = null;
+    if (track.readyState > 0) track.currentTime = at;
+    else if (at)
+      track.onloadedmetadata = () => {
+        if (version !== playID || mediaMode === 'captions') return;
+        track.onloadedmetadata = null;
+        track.currentTime = at;
+      };
+  }
+  function captionFallback() {
+    if (finished || mediaMode === 'captions') return;
+    if (sampling) {
+      silenceAll();
+      updateSample();
+      Q('.voice-hint').textContent = 'Audio unavailable. Captions are ready.';
+      return;
     }
+    attempt++;
+    mediaMode = 'captions';
+    track.pause();
+    stamp = performance.now();
+    if (Q('#speech')) Q('#speech').textContent = 'Captions';
   }
   function resumeMedia() {
-    const a = playID;
+    const version = playID,
+      request = ++attempt;
+    stamp = performance.now();
+    cancelAnimationFrame(clockID);
+    clockID = requestAnimationFrame(tick);
+    if (mediaMode === 'captions') return;
+    mediaMode = 'loading';
+    deadline = stamp + 8000;
+    if (Q('#speech')) Q('#speech').textContent = sound ? 'Narration' : 'Captions';
     function fallback() {
-      if (playID !== a || paused) return;
-      if (sampling) return track.onerror?.();
-      sync = false;
-      stamp = performance.now();
-      if (Q('#speech')) Q('#speech').textContent = 'Captions';
+      if (version === playID && request === attempt && !paused && !finished) captionFallback();
     }
     try {
       track.play()?.catch(fallback);
@@ -427,8 +516,22 @@ window.braidRoad = function ({
     if (paused || finished) return;
     const elapsed = (now - stamp) * 0.001;
     stamp = now;
-    if (sync) time = track.currentTime;
-    else time += Math.max(0, elapsed);
+    // A seek within a buffered track need not dispatch another playing event.
+    if (
+      mediaMode === 'loading' &&
+      !track.paused &&
+      track.readyState >= 2 &&
+      !track.seeking &&
+      track.currentTime > time
+    )
+      mediaMode = 'playing';
+    if (mediaMode === 'captions') time += Math.max(0, elapsed);
+    else if (mediaMode === 'playing' && !track.seeking && Number.isFinite(track.currentTime))
+      time = track.currentTime;
+    else if (mediaMode === 'loading' && !track.seeking && now >= deadline) {
+      captionFallback();
+      if (mediaMode !== 'captions') return;
+    }
     if (time >= duration) {
       endClip();
       return;
@@ -449,44 +552,34 @@ window.braidRoad = function ({
     if (finished) return seek(0);
     paused = !paused;
     if (paused) {
+      attempt++;
       track.pause();
       cancelAnimationFrame(clockID);
-    } else {
-      stamp = performance.now();
-      if (track.readyState > 0) track.currentTime = time;
-      resumeMedia();
-      clockID = requestAnimationFrame(tick);
-    }
+    } else resumeMedia();
     updateTransport();
   }
   function seek(n) {
-    time = cues[idx][n];
-    stamp = performance.now();
+    const hold = paused && !finished;
+    time = timing().at[n];
     finished = false;
-    paused = false;
-    if (track.readyState > 0) track.currentTime = time;
-    else
-      track.onloadedmetadata = () => {
-        if (view === 'brief') track.currentTime = time;
-        track.onloadedmetadata = null;
-      };
+    paused = hold;
     cancelAnimationFrame(clockID);
-    resumeMedia();
-    clockID = requestAnimationFrame(tick);
     step = -1;
+    if (mediaMode !== 'captions') positionMedia(time);
     frame(time);
+    if (!hold) resumeMedia();
     updateTransport();
   }
   function briefing() {
     ending = false;
     finished = false;
-    const len = lengths[idx];
+    const len = timing().duration;
     step = -1;
     const left = `<div><div class="cartoblock">${topInfo('Field briefing &nbsp; / &nbsp; ' + number(idx))}${chart()}
  <div class="voicebar"><div class="soundline">${glyph('play', 'pause', 'Pause')}
  <span class="fine ochre" id="speech">${sound ? 'Narration' : 'Captions'}</span>
- <div class="track"><i></i>${cues[idx]
-   .slice(1)
+ <div class="track"><i></i>${timing()
+   .at.slice(1)
    .map(t => `<s style="left:${(100 * t) / len}%"></s>`)
    .join('')}</div>
  <span class="fine" id="timeleft"></span></div>
@@ -496,11 +589,16 @@ window.braidRoad = function ({
     show('brief', folio(`<div class="deskgrid">${left + right}</div>`), 'movie');
     base();
     runClip(recording(), len, t => {
-      const n = t >= cues[idx][2] ? 2 : t >= cues[idx][1] ? 1 : 0;
+      const { at, duration: len, sentenceAt } = timing();
+      const n = t >= at[2] ? 2 : t >= at[1] ? 1 : 0;
+      let line = 0;
+      while (line + 1 < sentenceAt[n].length && t >= sentenceAt[n][line + 1]) line++;
+      const caption = timelines[idx].sentences[n][line];
+      const subtitle = Q('.subtitle');
+      if (subtitle.textContent !== caption) subtitle.textContent = caption;
       if (step !== n) {
         step = n;
         drawMap(true, true);
-        Q('.subtitle').textContent = ordersText[idx][n];
         root.querySelectorAll('.phase').forEach((p, i) => {
           p.classList.toggle('here', i === n);
           p.setAttribute('aria-current', i === n ? 'step' : 'false');
@@ -825,6 +923,10 @@ window.braidRoad = function ({
   }
   function back() {
     if (turnBusy) return;
+    if (view === 'field') {
+      unmount?.();
+      return menu();
+    }
     if (view === 'menu') {
       silenceAll();
       view = '';
@@ -840,6 +942,8 @@ window.braidRoad = function ({
   function actRoad(act, i) {
     if (turnBusy) return;
     switch (act) {
+      case 'field':
+        return openField();
       case 'sample':
         return preview();
       case 'us':
@@ -901,7 +1005,8 @@ window.braidRoad = function ({
         k.setAttribute('aria-label', k.title);
         if (Q('#speech')) Q('#speech').textContent = sound ? 'Narration' : 'Captions';
         if (sound && !paused && (view === 'brief' || view === 'cinema') && track.paused) {
-          if (track.readyState > 0) track.currentTime = time;
+          mediaMode = 'idle';
+          positionMedia(time);
           resumeMedia();
         }
       }
@@ -921,7 +1026,10 @@ window.braidRoad = function ({
   return {
     act: actRoad,
     back,
-    close: silenceAll,
+    close() {
+      unmount?.();
+      silenceAll();
+    },
     open() {
       if (!soundEnabled()) sound = false;
       openVoices();

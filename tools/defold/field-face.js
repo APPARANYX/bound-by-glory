@@ -1,8 +1,10 @@
-// All points are in one 512-pixel print, in the order of the two 3 x 2 sheets.
-// The saved head determines both the sheet and local style set. This keeps
-// old IDs stable and prevents sex and head selections from drifting apart.
+// Head 0-5 selects men, 6-11 selects women within each collection.
+// The original sheets are the US roster and remain available on legacy saves.
 const facesPerSheet = 6;
 const faceSet = head => Math.floor(head / facesPerSheet);
+// Portrait collections are independent from the two combat team IDs.
+const portraitForces = ['Classic', 'US Army', 'German Army', 'British Army', 'Soviet Red Army'];
+const armyArt = 'data:image/webp;base64,ARMIES_WEBP';
 // Eye centres, tip of nose, mouth centre, temple centre and skin reference RGB.
 const facePoints = [
   [213, 207, 316, 206, 266, 273, 264, 321, 263, [205, 155, 127]],
@@ -81,7 +83,14 @@ const faceOptions = {
 const proportions = ['jaw', 'chin', 'spacing', 'nose', 'bridge', 'mouth', 'lips', 'expression'];
 function cleanFace(raw) {
   const head = Number.isInteger(raw?.head) && facePoints[raw.head] ? raw.head : 0;
-  const defaults = { hair: head % facesPerSheet, tint: nativeTint[head], iris: nativeIris[head] };
+  const uniform = Number.isInteger(raw?.uniform) && portraitForces[raw.uniform] ? raw.uniform : 0;
+  const origin = raw?.origin === uniform ? uniform : 0;
+  const photo = rosterPhoto({ origin, head });
+  const defaults = {
+    hair: head % facesPerSheet,
+    tint: photo?.[9] ?? nativeTint[head],
+    iris: photo?.[10] ?? nativeIris[head]
+  };
   const out = {};
   for (const k of [...Object.keys(faceOptions), ...proportions]) {
     const n = raw?.[k],
@@ -91,6 +100,8 @@ function cleanFace(raw) {
   // An old skin index is an absolute palette choice, never a signed percentage.
   const d = raw?.skinDelta;
   out.skinDelta = Number.isInteger(d) && Math.abs(d) <= skinLimit ? d : 0;
+  out.uniform = uniform;
+  out.origin = origin;
   if (faceSet(head)) out.beard = 0;
   return out;
 }
@@ -99,27 +110,6 @@ function faceRamp(x) {
 }
 function faceBand(x, solid, outer) {
   return faceRamp((outer - Math.abs(x)) / (outer - solid));
-}
-// Estimated hairline, every 20 px from -100 to +100 relative to the temples.
-const hairEdge = [
-  [147, 109, 94, 98, 105, 111, 102, 97, 94, 106, 150],
-  [132, 99, 88, 83, 78, 77, 76, 80, 87, 108, 146],
-  [155, 119, 105, 99, 96, 96, 94, 96, 104, 120, 151],
-  [145, 135, 111, 105, 112, 119, 108, 101, 103, 119, 150],
-  [130, 103, 96, 94, 96, 99, 99, 97, 100, 111, 134],
-  null, // Shaved
-  [190, 153, 117, 105, 107, 111, 106, 104, 111, 137, 185],
-  [185, 135, 109, 99, 93, 94, 94, 98, 123, 155, 197],
-  [175, 126, 107, 99, 95, 94, 97, 105, 115, 136, 182],
-  [190, 140, 118, 107, 105, 107, 104, 104, 117, 141, 191],
-  [190, 133, 115, 105, 100, 100, 100, 102, 110, 143, 193],
-  [193, 155, 124, 109, 104, 100, 98, 108, 134, 159, 194]
-];
-function hairBoundary(dx, style) {
-  const column = Math.max(0, Math.min(9.999, (dx + 100) / 20)),
-    i = Math.floor(column);
-  const edge = hairEdge[style];
-  return edge[i] + (edge[i + 1] - edge[i]) * (column - i) + Math.max(0, Math.abs(dx) - 100) * 5;
 }
 // Apply a percentage of each original channel to the midtones. Roll the
 // adjustment off near white so a lightened face keeps its highlights.
@@ -391,9 +381,10 @@ const tintLevels = [
   [21, 68, 120],
   [29, 96, 155]
 ];
-function hairLut(face, tint) {
-  if (!strandLevels[face] || tint === nativeTint[face]) return null;
-  const [lo, mid, hi] = strandLevels[face];
+function hairLut(face, tint, photo) {
+  const levels = photo ? photo[13] : strandLevels[face];
+  if (!levels || tint === (photo?.[9] ?? nativeTint[face])) return null;
+  const [lo, mid, hi] = levels;
   const [dark, body, light] = tintLevels[tint];
   const rgb = hairTones[tint];
   const strength = [0.65, 0.81, 0.74, 0.49, 0.86, 1.04, 0.72, 0.75][tint];
@@ -411,52 +402,53 @@ function hairLut(face, tint) {
   }
   return table;
 }
-// Weight roots and the part by their source color. Treat highlights inside
-// the style as hair even if they are brighter than nearby skin.
-function strandMask(face, dx, y, line, r, g, b) {
-  if (!hairEdge[face] || y > 238 || y > line + 18) return 0;
-  const ax = Math.abs(dx);
-  // Where curls overlap, the silhouette can contain small gaps of cloth.
-  const nearEdge = Math.max(faceRamp((62 - y) / 24), faceRamp((ax - 70) / 42));
-  const cloth = faceBand(g - 78, 9, 24) * faceBand(r - g - 10, 3, 9) * faceBand(g - b - 10, 4, 10);
-  const part = face === 8 ? faceBand(dx + 1, 4, 16) * faceRamp((g - 26) / 47) : 0;
-  const pale = face === 4 || face === 10;
-  const darkSkin = face === 1 || face === 7;
-  const offset = pale ? 12 : darkSkin ? -4 : 0;
-  const warm = faceRamp((r - g - 9 - offset) / 17);
-  const root = faceRamp((y - line + 43) / 39);
-  const skin = warm * faceRamp((g - 18 - offset) / 37);
-
-  const blend = faceRamp((line + 13 - y) / 25);
-  const density = 1 - root * skin;
-  const overEar = faceRamp((ax - 93) / 10) * (1 - faceRamp((ax - 114) / 12));
-  const end = faceSet(face) ? 207 : 193 + 43 * overEar;
-  return blend * density * (1 - part) * (1 - nearEdge * cloth) * faceRamp((end - y) / 25);
-}
 function portraitInk(g, sheets, face, s, top, masks) {
-  drawFaceTile(g, sheets, face, 512, 512);
-  const h = top && masks[face] ? 256 : 512,
+  const photo = rosterPhoto(s, face);
+  if (photo) rosterTile(g, sheets, s.origin, face);
+  else drawFaceTile(g, sheets, face, 512, 512);
+  // A thumbnail can exist before its hair mask. Build the mask from the
+  // complete print on the first edit, including the rows below long curls.
+  const h = top && masks[face]?.dye !== undefined ? (photo ? 375 : 256) : 512,
     img = g.getImageData(0, 0, 512, h),
     p = img.data;
-  if (!masks[face]) masks[face] = portraitMask(p, face);
-  const [lx, ly, rx, ry, , , , , cx, ref] = facePoints[face],
+  if (
+    photo &&
+    !top &&
+    s.hair === face % facesPerSheet &&
+    s.skinDelta === 0 &&
+    s.tint === photo[9] &&
+    s.iris === photo[10]
+  ) {
+    // Unedited prints already contain their original colors. Postpone
+    // tracing the hairline until the player actually edits the picture.
+    if (!masks[face]) masks[face] = {};
+    return img;
+  }
+  if (photo && masks[face]?.dye === undefined) masks[face] = { dye: hairCoverage(p, s, face) };
+  if (!masks[face]) {
+    const alpha = portraitMask(p, face);
+    masks[face] = { alpha, dye: hairCoverage(p, s, face, alpha) };
+  }
+  const strands = masks[face].dye;
+  const coverage = strands?.mask;
+  const [lx, ly, rx, ry, , , , , cx, ref] = faceLandmarks(s, face),
     tone = hairTones[s.tint],
     iris = eyeTones[s.iris];
-  const skinLut = foreheadRGB[face].map((mid, k) =>
+  const baseSkin = rosterPhoto(s)?.[12] ?? foreheadRGB[s.head];
+  const skinLut = (photo?.[12] ?? foreheadRGB[face]).map((mid, k) =>
     Float32Array.from({ length: 256 }, (_, v) => {
       if (top) {
-        const target = foreheadRGB[s.head][k];
+        const target = baseSkin[k];
         v = v <= mid ? (v * target) / mid : target + ((255 - target) * (v - mid)) / (255 - mid);
       }
       return skinChannel(v, s.skinDelta);
     })
   );
-  const dye = hairLut(face, s.tint);
+  const dye = !top && s.hair !== face % facesPerSheet ? null : hairLut(face, s.tint, photo);
   for (let x = 0; x < 512; x++) {
     const dx = x - cx,
       ax = Math.abs(dx);
-    if (ax >= 170) continue;
-    const line = hairEdge[face] ? hairBoundary(dx, face) : -100;
+    if (ax >= (photo ? 212 : 170)) continue;
     const eyeX = x < (lx + rx) / 2 ? lx : rx,
       eyeY = eyeX === lx ? ly : ry,
       ex = x - eyeX;
@@ -470,19 +462,29 @@ function portraitInk(g, sheets, face, s, top, masks) {
         skin = Math.max(skin, faceBand(dx, 84, 107) * faceBand(y - 254, 86, 136));
       if (y > 355) skin *= faceRamp((105 - ax - Math.max(0, y - 390) * 0.23) / 14);
       // Keep a borrowed hairstyle's highlights independent of the skin slider.
-      const strand = y < 239 ? strandMask(face, dx, y, line, r, green, b) : 0;
+      const ear = earCoverage(s, face, x, y, r, green, b);
+      const strand = coverage && i / 4 < coverage.length ? ((1 - ear) * coverage[i / 4]) / 255 : 0;
+      if (photo) {
+        const temple = faceBand(dx, 97, 139);
+        const neck = faceRamp((y - 350) / 72);
+        skin *= (temple + (faceBand(dx, 69, 99) - temple) * neck) * faceRamp((472 - y) / 56);
+        if (photo[11]) skin *= faceRamp((y - 78) / 42);
+        if (top && !photo[11])
+          skin = Math.max(skin, faceRamp((r - green - 12) / 19) * temple * faceRamp((y - 10) / 32));
+      }
       skin *= 1 - strand;
       const ey = y - eyeY;
       const eye = faceBand(ex, 13, 27) * faceBand(ey, 5, 11);
       skin *= 1 - eye;
       skin *= faceRamp((153 - ax) / 14);
+      skin = Math.max(skin, ear);
       const a = skinLut[0][r],
         m = skinLut[1][green],
         c = skinLut[2][b];
       p[i] = r + (a - r) * skin;
       p[i + 1] = green + (m - green) * skin;
       p[i + 2] = b + (c - b) * skin;
-      if (eye && s.iris !== nativeIris[face]) {
+      if (eye && s.iris !== (photo?.[10] ?? nativeIris[face])) {
         const d2 = ex * ex + ey * ey;
         if (d2 < 103) {
           const tint =
@@ -498,11 +500,12 @@ function portraitInk(g, sheets, face, s, top, masks) {
       }
       if (dye && strand) {
         for (let k = 0; k < 3; k++) {
-          const target = dye[3 * green + k] + 0.12 * (p[i + k] - green);
+          const target =
+            dye[3 * strands.light[i / 4] + k] + (s.tint === 7 ? 0.025 : 0.08) * (p[i + k] - green);
           p[i + k] += (target - p[i + k]) * strand;
         }
       }
-      if (!top && s.tint !== nativeTint[face] && Math.abs(ex) < 43 && ey < -6 && ey > -41) {
+      if (!top && s.tint !== (photo?.[9] ?? nativeTint[face]) && Math.abs(ex) < 43 && ey < -6 && ey > -41) {
         const brow = faceBand(ex, 25, 43) * faceBand(ey + 20, 6, 16) * faceRamp((ref[1] * 0.68 - green) / 45);
         for (let k = 0; k < 3; k++) p[i + k] += (tone[k] * (0.16 + green * 0.007) - p[i + k]) * brow * 0.29;
       }
@@ -515,8 +518,10 @@ function portraitInk(g, sheets, face, s, top, masks) {
 function facePrint(g, sheets, s, masks) {
   const hair = faceSet(s.head) * facesPerSheet + s.hair;
   const p = portraitInk(g, sheets, s.head, s, false, masks);
-  const alpha = masks[s.head].slice();
-  if (hair !== s.head) {
+  const alpha = masks[s.head].alpha?.slice();
+  if (!alpha && hair !== s.head) {
+    fitRosterHair(p.data, portraitInk(g, sheets, hair, s, true, masks).data, s, hair);
+  } else if (hair !== s.head) {
     const q = portraitInk(g, sheets, hair, s, true, masks).data;
     const shift = facePoints[hair][8] - facePoints[s.head][8];
     for (let x = 0; x < 512; x++) {
@@ -536,8 +541,8 @@ function facePrint(g, sheets, s, masks) {
         const i = 4 * (512 * y + x),
           j = 4 * (512 * sy + Math.min(511, Math.max(0, x + shift)));
         const mix = faceRamp((seam + 15 - y) / 30);
-        const from = masks[s.head][i / 4] * (1 - mix),
-          to = masks[hair][j / 4] * mix;
+        const from = masks[s.head].alpha[i / 4] * (1 - mix),
+          to = masks[hair].alpha[j / 4] * mix;
         alpha[i / 4] = from + to;
         if (!to) continue;
         const t = to / (from + to);
@@ -545,9 +550,14 @@ function facePrint(g, sheets, s, masks) {
       }
     }
   }
+  return { p, alpha };
+}
+// Reset the beard layer to the same colored face before each change.
+function finishPrint(g, { p, alpha }, s) {
   g.putImageData(p, 0, 0);
-  if (s.beard) fieldWhiskers(g, s.head, s.beard, hairTones[s.tint]);
-  const pixels = s.beard ? g.getImageData(0, 0, 512, 512).data : p.data;
+  if (s.beard) fieldWhiskers(g, s.head, s.beard, hairTones[s.tint], rosterPhoto(s), s.hair);
+  const pixels = s.beard ? g.getImageData(0, 0, 512, 512).data : alpha ? p.data.slice() : p.data;
+  if (!alpha) return pixels;
   // Premultiply only after drawing facial hair. Sampling all four channels
   // together prevents a borrowed backdrop from bleeding into hair tips.
   for (let i = 0; i < alpha.length; i++) {
@@ -560,9 +570,10 @@ function facePrint(g, sheets, s, masks) {
 }
 // Continuous inverse maps on the painted sheet. Geometry is local to the
 // feature and fades to the original portrait at the edge of its support.
-function shapeFace(g, src, s, paper) {
+function shapeFace(g, src, s, paper, coat) {
   const size = 512;
-  const [lx, ly, rx, ry, nx, ny, mx, my, cx] = facePoints[s.head];
+  const [lx, ly, rx, ry, nx, ny, mx, my, cx] = faceLandmarks(s);
+  const fullPhoto = !!rosterPhoto(s);
   const dst = g.createImageData(size, size),
     pixels = dst.data;
   const [width, jaw, height] = [
@@ -592,7 +603,11 @@ function shapeFace(g, src, s, paper) {
     const widen = width * faceBand(v - 225, 80, 160) + mandible * faceBand(v - 321, 23, 103);
     for (let col = 0; col < size; col++) {
       const pos = row * 512 + col;
-      if (col < 80 || col >= 432) {
+      if (fullPhoto && (col < cx - 141 || col > cx + 141)) {
+        out[pos] = original[pos];
+        continue;
+      }
+      if (!fullPhoto && (col < 80 || col >= 432)) {
         if (y < 410) {
           out[pos] = backdrop[pos];
           continue;
@@ -605,7 +620,12 @@ function shapeFace(g, src, s, paper) {
       let x = col;
       const dx = x - cx;
       // Pin the shoulders and outer neck while allowing the chin to move.
-      const weight = 1 - neck * (1 - faceBand(dx, 40, 91));
+      // Full photos already include a fixed background. Keep the inverse map
+      // local to the face, tapering it before it can sample the backdrop.
+      const falloff = fullPhoto
+        ? faceBand(dx, 78, 125) * faceRamp((y - 99) / 70) * faceRamp((454 - y) / 45)
+        : 1;
+      const weight = (1 - neck * (1 - faceBand(dx, 40, 91))) * falloff;
       const contour = 0.52 + 0.48 * faceBand(dx, 60, 114);
       x -= dx * widen * contour * faceBand(dx, 123, 164) * faceRamp(Math.abs(dx) / 85) * weight;
       let z = y + (v - y) * weight;
@@ -674,7 +694,9 @@ function shapeFace(g, src, s, paper) {
       pixels[j + 3] = 255;
     }
   }
+  if (coat) wearCoat(pixels, coat);
   g.putImageData(dst, 0, 0);
+  return dst;
 }
 
 // Reuse only the current portrait and the colour pass for its sliders. No image
@@ -688,28 +710,51 @@ function faceRenderer(sheets, makeCanvas) {
   const ink = pad().getContext('2d', { willReadFrequently: true }),
     final = pad();
   const paper = portraitBackdrop(ink, sheets[0]),
-    masks = [];
-  let lastInk, lastPrint, pixels;
+    maskSets = portraitForces.map(() => []);
+  let lastInk, lastPrint, pixels, coat, lastCoat, layer, lastBeard, print;
   return (canvas, s) => {
-    const key = [s.head, s.skinDelta, s.hair, s.tint, s.beard, s.iris].join('/');
+    const key = [s.origin, s.head, s.skinDelta, s.hair, s.tint, s.iris].join('/');
     const signature = JSON.stringify(s);
     if (lastInk !== key) {
-      pixels = facePrint(ink, sheets, s, masks);
+      layer = facePrint(ink, sheets, s, maskSets[s.origin || 0]);
       lastInk = key;
+      lastBeard = -1;
+    }
+    if (lastBeard !== s.beard) {
+      pixels = finishPrint(ink, layer, s);
+      lastBeard = s.beard;
     }
     if (signature !== lastPrint) {
-      shapeFace(final.getContext('2d'), pixels, s, paper);
+      const fitting = [s.origin, s.head, s.uniform].join('/');
+      if (lastCoat !== fitting) {
+        const photo = rosterPhoto(s);
+        coat =
+          s.uniform && (!photo || s.origin === 2)
+            ? serviceCoat(ink, sheets[2], s.head, s.uniform, paper, photo)
+            : null;
+        lastCoat = fitting;
+      }
+      print = shapeFace(final.getContext('2d', { willReadFrequently: true }), pixels, s, paper, coat);
       lastPrint = signature;
     }
-    canvas.getContext('2d').drawImage(final, 0, 0, canvas.width, canvas.height);
+    // Finish scaling before reusing the work surfaces for the next face.
+    // The visible tile receives its own pixels, never a mutable canvas.
+    const display = canvas.getContext('2d');
+    const { width, height } = canvas;
+    let frame = print;
+    if (width !== print.width || height !== print.height) {
+      ink.drawImage(final, 0, 0, width, height);
+      frame = ink.getImageData(0, 0, width, height);
+    }
+    display.putImageData(frame, 0, 0);
   };
 }
 let studioArt;
-function decodeSheet(src) {
+function decodeSheet(src, width = 1536, height = 1024) {
   return new Promise((resolve, reject) => {
     const sheet = new Image();
     sheet.onload = () => {
-      if (sheet.naturalWidth !== 1536 || sheet.naturalHeight !== 1024)
+      if (sheet.naturalWidth !== width || sheet.naturalHeight !== height)
         return reject(Error('Wrong face sheet size'));
       resolve(sheet);
     };
@@ -721,7 +766,11 @@ function loadFaceArt() {
   if (!studioArt)
     studioArt = Promise.all([
       decodeSheet('data:image/webp;base64,FACES_WEBP'),
-      decodeSheet('data:image/webp;base64,WOMEN_WEBP')
+      decodeSheet('data:image/webp;base64,WOMEN_WEBP'),
+      decodeSheet(armyArt, 1254, 1254),
+      decodeSheet('data:image/webp;base64,GERMAN_WEBP', 1086, 1448),
+      decodeSheet('data:image/webp;base64,BRITISH_WEBP', 1086, 1448),
+      decodeSheet('data:image/webp;base64,SOVIET_WEBP', 1086, 1448)
     ]).then(sheets => ({ sheets, draw: faceRenderer(sheets, () => document.createElement('canvas')) }));
   return studioArt;
 }
@@ -731,14 +780,19 @@ function showPortrait(canvas, face) {
   const pending = {};
   canvas.paintRequest = pending;
   loadFaceArt()
-    .then(({ sheets, draw }) => {
+    .then(({ draw }) => {
       if (!canvas.isConnected || canvas.paintRequest !== pending) return;
-      draw(canvas, face);
-      for (const tile of root.querySelectorAll('.bases canvas:not([data-ready])')) {
+      const gallery = canvas.id === 'fm-proof' ? '.bases' : '.faces';
+      for (const tile of root.querySelectorAll(gallery + ' canvas[data-index]')) {
         const i = +tile.dataset.index;
-        drawFaceTile(tile.getContext('2d'), sheets, i, tile.width, tile.height);
-        tile.dataset.ready = '1';
+        const choice =
+          i === face.head && face.origin === face.uniform ? face : portraitPreset(face.uniform, i);
+        const id = JSON.stringify(choice);
+        if (tile.dataset.ready === id) continue;
+        draw(tile, choice);
+        tile.dataset.ready = id;
       }
+      draw(canvas, face);
       if (canvas.id === 'fm-proof') {
         root.querySelector('[data-action="use-face"]').disabled = false;
         root.querySelector('.portrait-error').textContent = '';

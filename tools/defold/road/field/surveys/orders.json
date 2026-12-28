@@ -1,0 +1,581 @@
+[
+ {
+  "title": "The Shingle",
+  "date": "06 JUN",
+  "place": "Omaha Beach",
+  "time": "0710",
+  "briefing": [
+   {
+    "at": 0,
+    "caption": "Omaha Beach. Seven ten in the morning. Two platoons of B Company are coming ashore.",
+    "title": "Land on Omaha",
+    "points": [],
+    "paths": [
+     "M288 37 Q249 77 208 145",
+     "M497 36 Q553 70 587 148"
+    ]
+   },
+   {
+    "at": 6.84,
+    "caption": "Most of our gear is gone. Recover the tools on the left and the stores on the right.",
+    "title": "Recover both loads",
+    "points": [
+     1,
+     2
+    ],
+    "paths": [
+     "M154 157 Q176 158 192 183",
+     "M637 162 Q623 172 606 191"
+    ]
+   },
+   {
+    "at": 14.61,
+    "caption": "Get both parties up to the shingle. We need a working crew before we can open the road.",
+    "title": "Rally behind the shingle",
+    "points": [
+     3
+    ],
+    "paths": [
+     "M223 220 Q277 291 367 315",
+     "M570 231 Q516 300 425 318"
+    ]
+   }
+  ],
+  "names": [
+   "Tools",
+   "Stores",
+   "Shingle"
+  ],
+  "loc": [
+   [
+    205,
+    204
+   ],
+   [
+    590,
+    213
+   ],
+   [
+    395,
+    325
+   ]
+  ],
+  "goal": "Secure both loads and hold the shingle with them.",
+  "start": [
+   404,
+   118
+  ],
+  "hook": "The tide is coming in. Get enough men and tools off the sand to put the company back to work.",
+  "scene": [
+   {
+    "at": 0,
+    "image": "m01/wide.webp",
+    "caption": "The ramps drop. A box breaks loose in the surf."
+   },
+   {
+    "at": 4.35,
+    "image": "m01/detail.webp",
+    "caption": "Somebody catches the handle. Two more hands take the weight."
+   }
+  ],
+  "ending": [
+   {
+    "at": 0,
+    "caption": "A shovel. A coil of rope. Enough to start again.",
+    "image": "m01/end1.webp"
+   },
+   {
+    "at": 3.5,
+    "caption": "Above the shingle, the men turn inland. A wall blocks the exit.",
+    "image": "m01/end2.webp"
+   }
+  ],
+  "voice_seconds": 21.216,
+  "ending_title": "Above the tide"
+ },
+ {
+  "title": "Exit D-1",
+  "date": "06 JUN",
+  "place": "Vierville draw",
+  "time": "AFTERNOON",
+  "briefing": [
+   {
+    "at": 0,
+    "caption": "Look at the trucks backed up along the beach. They all need the same exit. D-1.",
+    "title": "Find the blocked exit",
+    "points": [
+     1
+    ],
+    "paths": [
+     "M71 113 Q135 117 201 138"
+    ]
+   },
+   {
+    "at": 7.6,
+    "caption": "Bring the equipment up from the sand. Work with C Company to open the gap in the wall.",
+    "title": "Get the wall open",
+    "points": [
+     2
+    ],
+    "paths": [
+     "M264 150 Q322 159 363 222"
+    ]
+   },
+   {
+    "at": 15.49,
+    "caption": "Follow the road uphill. Clear the rubble all the way to the village before nightfall.",
+    "title": "Clear the uphill road",
+    "points": [
+     3
+    ],
+    "paths": [
+     "M396 275 Q428 349 518 371"
+    ]
+   }
+  ],
+  "names": [
+   "Beach stores",
+   "Wall",
+   "Road"
+  ],
+  "loc": [
+   [
+    235,
+    145
+   ],
+   [
+    375,
+    250
+   ],
+   [
+    550,
+    380
+   ]
+  ],
+  "goal": "Hold the beach stores, wall breach and road to Vierville.",
+  "start": [
+   146,
+   115
+  ],
+  "hook": "A concrete wall bars the way inland. Open the exit with C Company and get the first vehicles up the draw.",
+  "scene": [
+   {
+    "at": 0,
+    "image": "m02/wide.webp",
+    "caption": "The trucks have come as far as they can."
+   },
+   {
+    "at": 4.35,
+    "image": "m02/detail.webp",
+    "caption": "A blade drops into the rubble. The driver waits for a wave."
+   }
+  ],
+  "ending": [
+   {
+    "at": 0,
+    "caption": "A front wheel clears the last slab of concrete.",
+    "image": "m02/end1.webp"
+   },
+   {
+    "at": 3.5,
+    "caption": "By nine that evening, the road into Vierville is open.",
+    "image": "m02/end2.webp"
+   }
+  ],
+  "voice_seconds": 22.56,
+  "ending_title": "The first truck"
+ },
+ {
+  "title": "The Rear Guard",
+  "date": "07 JUN",
+  "place": "Château de Vaumicel",
+  "time": "0530",
+  "briefing": [
+   {
+    "at": 0,
+    "caption": "The attack is coming from the south. Our men are still out at the manor.",
+    "title": "Leave the manor",
+    "points": [
+     1
+    ],
+    "paths": [
+     "M656 466 Q626 422 580 397"
+    ]
+   },
+   {
+    "at": 5.38,
+    "caption": "Pull them back through the orchard. Keep a rear guard there until the last party passes.",
+    "title": "Cover the orchard",
+    "points": [
+     2
+    ],
+    "paths": [
+     "M532 364 Q500 301 449 278"
+    ]
+   },
+   {
+    "at": 12.46,
+    "caption": "Get everybody into the village. Hold the road until the Rangers and the tanks arrive.",
+    "title": "Hold in Vierville",
+    "points": [
+     3
+    ],
+    "paths": [
+     "M406 238 Q335 152 288 139"
+    ]
+   }
+  ],
+  "names": [
+   "Manor",
+   "Orchard",
+   "Vierville"
+  ],
+  "loc": [
+   [
+    552,
+    383
+   ],
+   [
+    430,
+    258
+   ],
+   [
+    255,
+    130
+   ]
+  ],
+  "goal": "Keep at least one U.S. position until relief arrives.",
+  "start": [
+   610,
+   405
+  ],
+  "hook": "An attack from the south has reached the manor. Cover the retreat and hold the road back in Vierville.",
+  "scene": [
+   {
+    "at": 0,
+    "image": "m03/wide.webp",
+    "caption": "At first light a shot breaks the quiet south of the manor."
+   },
+   {
+    "at": 4.35,
+    "image": "m03/detail.webp",
+    "caption": "The last men through the gate look back for the others."
+   }
+  ],
+  "ending": [
+   {
+    "at": 0,
+    "caption": "One more man under the arch. Now they can fall back.",
+    "image": "m03/end1.webp"
+   },
+   {
+    "at": 3.5,
+    "caption": "The road holds. At last, American tanks come up the street.",
+    "image": "m03/end2.webp"
+   }
+  ],
+  "voice_seconds": 19.56,
+  "ending_title": "All the way back"
+ },
+ {
+  "title": "Two Roads",
+  "date": "MID JUN",
+  "place": "St-Clair-sur-l’Elle · Couvains",
+  "time": "1944",
+  "briefing": [
+   {
+    "at": 0,
+    "caption": "The infantry is moving south. Every truck behind them has to come through this junction.",
+    "title": "Locate the junction",
+    "points": [
+     1
+    ],
+    "paths": [
+     "M77 62 Q123 100 179 114"
+    ]
+   },
+   {
+    "at": 6.66,
+    "caption": "Reopen the main road first. Then split the company between the two damaged stretches.",
+    "title": "Split the work parties",
+    "points": [
+     2,
+     3
+    ],
+    "paths": [
+     "M218 152 Q244 281 346 322",
+     "M242 118 Q486 105 580 193"
+    ]
+   },
+   {
+    "at": 12.98,
+    "caption": "Get both routes working. Once the supply trucks are through, the infantry can keep moving.",
+    "title": "Keep both routes open",
+    "points": [
+     2,
+     3
+    ],
+    "paths": [
+     "M396 352 Q443 373 500 387",
+     "M630 236 Q672 262 690 305"
+    ]
+   }
+  ],
+  "names": [
+   "Junction",
+   "Lower road",
+   "Upper road"
+  ],
+  "loc": [
+   [
+    210,
+    120
+   ],
+   [
+    370,
+    340
+   ],
+   [
+    600,
+    220
+   ]
+  ],
+  "goal": "Hold the junction and both damaged stretches of road.",
+  "start": [
+   100,
+   74
+  ],
+  "hook": "Two damaged stretches of road stand between the supply trucks and the advancing 116th Infantry.",
+  "scene": [
+   {
+    "at": 0,
+    "image": "m04/wide.webp",
+    "caption": "The lead truck rolls to a stop. Engines idle all the way back down the lane."
+   },
+   {
+    "at": 4.35,
+    "image": "m04/detail.webp",
+    "caption": "The men in the ditch hear the next convoy before they see it."
+   }
+  ],
+  "ending": [
+   {
+    "at": 0,
+    "caption": "The new surface sinks under the first truck. It holds.",
+    "image": "m04/end1.webp"
+   },
+   {
+    "at": 3.5,
+    "caption": "At the fork, the drivers split off. Both roads are carrying supplies.",
+    "image": "m04/end2.webp"
+   }
+  ],
+  "voice_seconds": 20.016,
+  "ending_title": "Two columns"
+ },
+ {
+  "title": "The Bank",
+  "date": "20 JUN",
+  "place": "The Couvains sector",
+  "time": "0700",
+  "briefing": [
+   {
+    "at": 0,
+    "caption": "Yesterday's attack stopped in these fields. This morning we're going in with tanks.",
+    "title": "Bring up the team",
+    "points": [
+     1
+    ],
+    "paths": [
+     "M74 75 Q114 98 149 119"
+    ]
+   },
+   {
+    "at": 5.88,
+    "caption": "Bring the engineers up to the bank. Open a gap wide enough for the first tank.",
+    "title": "Make a tank gap",
+    "points": [
+     2
+    ],
+    "paths": [
+     "M207 145 Q286 166 342 229"
+    ]
+   },
+   {
+    "at": 12.91,
+    "caption": "Get the armor through, then cover the men on foot. The far field is still under fire.",
+    "title": "Protect the infantry",
+    "points": [
+     3
+    ],
+    "paths": [
+     "M390 268 Q513 285 569 347"
+    ]
+   }
+  ],
+  "names": [
+   "Approach",
+   "Earth bank",
+   "Far field"
+  ],
+  "loc": [
+   [
+    177,
+    130
+   ],
+   [
+    362,
+    252
+   ],
+   [
+    595,
+    365
+   ]
+  ],
+  "goal": "Secure the approach, the gap and the far field for the column.",
+  "start": [
+   118,
+   94
+  ],
+  "hook": "The infantry has run into the main German line. Help the tanks cross a living wall of earth and roots.",
+  "scene": [
+   {
+    "at": 0,
+    "image": "m05/wide.webp",
+    "caption": "The tank commander can see the whole field. His driver sees only roots."
+   },
+   {
+    "at": 4.35,
+    "image": "m05/detail.webp",
+    "caption": "A sleeve lifts above the dust. The driver edges forward."
+   }
+  ],
+  "ending": [
+   {
+    "at": 0,
+    "caption": "The Sherman gets through. The men on foot are still pinned.",
+    "image": "m05/end1.webp"
+   },
+   {
+    "at": 3.5,
+    "caption": "The infantry digs in. The position ahead is still in German hands.",
+    "image": "m05/end2.webp"
+   }
+  ],
+  "voice_seconds": 21.048,
+  "ending_title": "The far side"
+ },
+ {
+  "title": "Six Hedgerows",
+  "date": "11 JUL",
+  "place": "Approaches to Saint-Lô",
+  "time": "MORNING",
+  "briefing": [
+   {
+    "at": 0,
+    "caption": "The road to Saint-Lô runs through these fields. Our first obstacle is a sunken lane.",
+    "title": "Clear the sunken lane",
+    "points": [
+     1,
+     2
+    ],
+    "paths": [
+     "M62 45 Q102 80 136 90",
+     "M192 108 Q258 117 296 148"
+    ]
+   },
+   {
+    "at": 7.06,
+    "caption": "Lead the infantry past the mines. Keep the tanks with them through the next two hedges.",
+    "title": "Keep the column together",
+    "points": [
+     3,
+     4
+    ],
+    "paths": [
+     "M354 164 Q435 165 507 190",
+     "M559 219 Q590 236 605 265"
+    ]
+   },
+   {
+    "at": 14.15,
+    "caption": "Two more fields to go. Mark a safe way through the sixth hedge and bring the column up.",
+    "title": "Mark the sixth hedge",
+    "points": [
+     5,
+     6
+    ],
+    "paths": [
+     "M589 310 Q561 351 509 366",
+     "M447 379 Q369 402 291 403"
+    ]
+   }
+  ],
+  "names": [
+   "Lane",
+   "Bank II",
+   "Bank III",
+   "Bank IV",
+   "Bank V",
+   "Bank VI"
+  ],
+  "loc": [
+   [
+    164,
+    102
+   ],
+   [
+    323,
+    162
+   ],
+   [
+    536,
+    198
+   ],
+   [
+    615,
+    294
+   ],
+   [
+    480,
+    375
+   ],
+   [
+    259,
+    402
+   ]
+  ],
+  "goal": "Hold all six crossings together to keep the column moving.",
+  "start": [
+   90,
+   53
+  ],
+  "hook": "Six banks of earth separate the column from the ridge road. Lead the infantry through, field by field.",
+  "scene": [
+   {
+    "at": 0,
+    "image": "m06/wide.webp",
+    "caption": "From the first bank, the next field looks almost empty."
+   },
+   {
+    "at": 4.35,
+    "image": "m06/detail.webp",
+    "caption": "A strip of tape stirs in the grass. The file of men starts forward."
+   }
+  ],
+  "ending": [
+   {
+    "at": 0,
+    "caption": "One last strip of tape marks a path through the bank.",
+    "image": "m06/end1.webp"
+   },
+   {
+    "at": 3.5,
+    "caption": "By eleven, the column is six hedgerows forward. Saint-Lô still lies ahead.",
+    "image": "m06/end2.webp"
+   }
+  ],
+  "voice_seconds": 20.808,
+  "ending_title": "Six hedgerows forward"
+ }
+]

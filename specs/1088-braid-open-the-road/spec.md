@@ -4,7 +4,7 @@
 **Feature Branch**: `work/braid-open-the-road`
 **Created**: 2026-12-27
 
-Bring the approved six-mission campaign to the Defold web title in #1244. It follows Company B, 121st Engineer Combat Battalion, 29th Infantry Division, from Omaha Beach to the hedgerows outside Saint-Lô. Only Campaign changes from the two reserved modes. The campaign uses turn-based engineer orders. Live combat, deployments, AI, the native game, multiplayer and the Lab are outside this slice.
+Bring the approved six-mission campaign to the Defold web title in #1244. It follows Company B, 121st Engineer Combat Battalion, 29th Infantry Division, from Omaha Beach to the hedgerows outside Saint-Lô. Only Campaign changes from the two reserved modes. The campaign offers turn-based orders and a separate real-time battlefield. Quick Play, live AI, the native client, multiplayer and the Lab keep their existing behavior.
 
 ### User Story 1 - Follow a company briefing
 
@@ -27,13 +27,23 @@ Bring the approved six-mission campaign to the Defold web title in #1244. It fol
 **Owner (layer and capability)**: Astra, Defold web menu and private audio overlay.
 **Requirements**: FR-005, FR-006
 
-- **FR-005** Offer a female narrator and a male veteran in English, with separate U.S. Army and German preferences. The preset follows the roster faction on a side change. Let players preview and switch at the map's current step. Keep mute and pause intact. The Bank offers the original recording only and announces this on both screens. Resume the saved voice on Six Hedgerows.
+- **FR-005** Offer a female narrator and a male veteran in English, with separate U.S. Army and German preferences. The preset follows the roster faction on a side change. Let players preview and switch at the map's current step. Keep mute and pause intact. Both voices cover all six missions. Follow the selected recording’s map and sentence timings, including when playback stalls, and advance captions without sound if playback fails.
 - **FR-006** Watch story plays a briefing, opening and ending without awarding progress. A playable win saves before the eight-second closing scene. A loss goes straight to the debrief. Keep the briefing and both scenes independently skippable.
+
+### User Story 4 - Work on the battlefield
+
+**Owner** Astra, campaign maps, independent simulation and web controls.
+
+- **FR-007** Open a real-time battlefield from any chapter. Use the same surveyed landmarks for the animated briefing and the battle, with authored unit positions, collision and indoor visibility. Preserve the turn-based mode and its scores.
+- **FR-008** Require a U.S. non-medic on foot to reach and face a marked worksite. Hold E or the touch action. Reuse treatment poses for wire, rubble and marking, and placement poses for demolition. Moving, firing, a fresh hit, release or changing soldiers interrupts work. A finished charge remains where the hands released it and opens the obstacle after three seconds.
+- **FR-009** Require completed work and simultaneous control of the flags on missions 1, 2, 4, 5 and 6. Keep mission 3 as a timed defense. Record only a field victory in field progress. Preserve authored clocks, rosters and weapon values. Difficulty tuning is deferred.
 
 ## Acceptance Evidence
 
 - SC-001. Offline checks cover the exported script, all 18 cues, six scene transitions, a win and timeout for each mission, invalid orders, the reserve and mission-specific hazards.
 - SC-002. Kit verifies the pinned release on desktop and phone, listens to all six openings, checks caption timing and blocked playback, wins and loses, then reloads and deploys through Quick Play.
-- SC-003. Compare the title and live deployment with `?campaign=0` and the field-menu parent. Confirm no campaign payload before selection and no battle requests in Campaign. `?menus=0` retains direct launch. No tactical or movement behavior changes, so no paired AI benchmark.
+- SC-003. Compare the title and live deployment with `?campaign=0` and the field-menu parent. Confirm no campaign payload before selection and no orders sent to the Quick Play worker from either campaign mode. `?menus=0` retains direct launch. No live controller changes, so no paired AI benchmark.
 
-- SC-004. Preview both voices, save different preferences for each faction, change a voice during step two, check caption and audio alignment and reload. Check the single recording on mission 05 and the restored preference on 06. Watch story must leave scores untouched. A real win must survive skipping the ending.
+- SC-004. Preview both voices, save different preferences for each faction, change a voice during step two, check caption and audio alignment and reload. Verify both voices on mission 05 and the saved preference on 06. Confirm the map and caption freeze while a playing track buffers and that a failed track continues in captions. Watch story must leave scores untouched. A real win must survive skipping the ending.
+
+- SC-005. Exercise all nine pieces of work from both sides, interruption, blocked reach, obstruction removal, control and timeout. In the web preview verify a field win, a loss, the saved chapter on return, held work on touch and keyboard and an ordinary Quick Play start. Compare with `?battlefields=0` for the original turn-based route.

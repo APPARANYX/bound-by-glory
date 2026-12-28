@@ -1,0 +1,894 @@
+[
+  {
+    "orders": {
+      "duration": 21.15,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "Omaha Beach. Seven ten in the morning. Two platoons of B Company are coming ashore.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "Omaha Beach."
+            },
+            {
+              "at": 1.585,
+              "caption": "Seven ten in the morning."
+            },
+            {
+              "at": 3.495,
+              "caption": "Two platoons of B Company are coming ashore."
+            }
+          ]
+        },
+        {
+          "at": 6.98,
+          "caption": "Most of our gear is gone. Recover the tools on the left and the stores on the right.",
+          "lines": [
+            {
+              "at": 6.98,
+              "caption": "Most of our gear is gone."
+            },
+            {
+              "at": 9.905,
+              "caption": "Recover the tools on the left and the stores on the right."
+            }
+          ]
+        },
+        {
+          "at": 14.735,
+          "caption": "Get both parties up to the shingle. We need a working crew before we can open the road.",
+          "lines": [
+            {
+              "at": 14.735,
+              "caption": "Get both parties up to the shingle."
+            },
+            {
+              "at": 17.585,
+              "caption": "We need a working crew before we can open the road."
+            }
+          ]
+        }
+      ]
+    },
+    "veteran": {
+      "duration": 21.216,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "Omaha Beach. Seven ten in the morning. Two platoons of B Company are coming ashore.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "Omaha Beach."
+            },
+            {
+              "at": 1.475,
+              "caption": "Seven ten in the morning."
+            },
+            {
+              "at": 2.995,
+              "caption": "Two platoons of B Company are coming ashore."
+            }
+          ]
+        },
+        {
+          "at": 6.83,
+          "caption": "Most of our gear is gone. Recover the tools on the left and the stores on the right.",
+          "lines": [
+            {
+              "at": 6.83,
+              "caption": "Most of our gear is gone."
+            },
+            {
+              "at": 9.06,
+              "caption": "Recover the tools on the left and the stores on the right."
+            }
+          ]
+        },
+        {
+          "at": 14.605,
+          "caption": "Get both parties up to the shingle. We need a working crew before we can open the road.",
+          "lines": [
+            {
+              "at": 14.605,
+              "caption": "Get both parties up to the shingle."
+            },
+            {
+              "at": 17.375,
+              "caption": "We need a working crew before we can open the road."
+            }
+          ]
+        }
+      ]
+    },
+    "scene": {
+      "duration": 9.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The ramps drop. A box breaks loose in the surf.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The ramps drop. A box breaks loose in the surf."
+            }
+          ]
+        },
+        {
+          "at": 4.35,
+          "caption": "Somebody catches the handle. Two more hands take the weight.",
+          "lines": [
+            {
+              "at": 4.35,
+              "caption": "Somebody catches the handle. Two more hands take the weight."
+            }
+          ]
+        }
+      ]
+    },
+    "ending": {
+      "duration": 8.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "A shovel. A coil of rope. Enough to start again.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "A shovel. A coil of rope. Enough to start again."
+            }
+          ]
+        },
+        {
+          "at": 3.5,
+          "caption": "Above the shingle, the men turn inland. A wall blocks the exit.",
+          "lines": [
+            {
+              "at": 3.5,
+              "caption": "Above the shingle, the men turn inland. A wall blocks the exit."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "orders": {
+      "duration": 22.5,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "Look at the trucks backed up along the beach. They all need the same exit. D-1.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "Look at the trucks backed up along the beach."
+            },
+            {
+              "at": 3.54,
+              "caption": "They all need the same exit."
+            },
+            {
+              "at": 6.08,
+              "caption": "D-1."
+            }
+          ]
+        },
+        {
+          "at": 7.72,
+          "caption": "Bring the equipment up from the sand. Work with C Company to open the gap in the wall.",
+          "lines": [
+            {
+              "at": 7.72,
+              "caption": "Bring the equipment up from the sand."
+            },
+            {
+              "at": 10.785,
+              "caption": "Work with C Company to open the gap in the wall."
+            }
+          ]
+        },
+        {
+          "at": 15.64,
+          "caption": "Follow the road uphill. Clear the rubble all the way to the village before nightfall.",
+          "lines": [
+            {
+              "at": 15.64,
+              "caption": "Follow the road uphill."
+            },
+            {
+              "at": 17.73,
+              "caption": "Clear the rubble all the way to the village before nightfall."
+            }
+          ]
+        }
+      ]
+    },
+    "veteran": {
+      "duration": 22.56,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "Look at the trucks backed up along the beach. They all need the same exit. D-1.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "Look at the trucks backed up along the beach."
+            },
+            {
+              "at": 3.26,
+              "caption": "They all need the same exit."
+            },
+            {
+              "at": 5.525,
+              "caption": "D-1."
+            }
+          ]
+        },
+        {
+          "at": 7.6,
+          "caption": "Bring the equipment up from the sand. Work with C Company to open the gap in the wall.",
+          "lines": [
+            {
+              "at": 7.6,
+              "caption": "Bring the equipment up from the sand."
+            },
+            {
+              "at": 10.71,
+              "caption": "Work with C Company to open the gap in the wall."
+            }
+          ]
+        },
+        {
+          "at": 15.58,
+          "caption": "Follow the road uphill. Clear the rubble all the way to the village before nightfall.",
+          "lines": [
+            {
+              "at": 15.58,
+              "caption": "Follow the road uphill."
+            },
+            {
+              "at": 17.835,
+              "caption": "Clear the rubble all the way to the village before nightfall."
+            }
+          ]
+        }
+      ]
+    },
+    "scene": {
+      "duration": 9.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The trucks have come as far as they can.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The trucks have come as far as they can."
+            }
+          ]
+        },
+        {
+          "at": 4.35,
+          "caption": "A blade drops into the rubble. The driver waits for a wave.",
+          "lines": [
+            {
+              "at": 4.35,
+              "caption": "A blade drops into the rubble. The driver waits for a wave."
+            }
+          ]
+        }
+      ]
+    },
+    "ending": {
+      "duration": 8.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "A front wheel clears the last slab of concrete.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "A front wheel clears the last slab of concrete."
+            }
+          ]
+        },
+        {
+          "at": 3.5,
+          "caption": "By nine that evening, the road into Vierville is open.",
+          "lines": [
+            {
+              "at": 3.5,
+              "caption": "By nine that evening, the road into Vierville is open."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "orders": {
+      "duration": 19.5,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The attack is coming from the south. Our men are still out at the manor.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The attack is coming from the south."
+            },
+            {
+              "at": 2.73,
+              "caption": "Our men are still out at the manor."
+            }
+          ]
+        },
+        {
+          "at": 5.515,
+          "caption": "Pull them back through the orchard. Keep a rear guard there until the last party passes.",
+          "lines": [
+            {
+              "at": 5.515,
+              "caption": "Pull them back through the orchard."
+            },
+            {
+              "at": 7.98,
+              "caption": "Keep a rear guard there until the last party passes."
+            }
+          ]
+        },
+        {
+          "at": 12.585,
+          "caption": "Get everybody into the village. Hold the road until the Rangers and the tanks arrive.",
+          "lines": [
+            {
+              "at": 12.585,
+              "caption": "Get everybody into the village."
+            },
+            {
+              "at": 14.885,
+              "caption": "Hold the road until the Rangers and the tanks arrive."
+            }
+          ]
+        }
+      ]
+    },
+    "veteran": {
+      "duration": 19.56,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The attack is coming from the south. Our men are still out at the manor.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The attack is coming from the south."
+            },
+            {
+              "at": 2.9,
+              "caption": "Our men are still out at the manor."
+            }
+          ]
+        },
+        {
+          "at": 5.37,
+          "caption": "Pull them back through the orchard. Keep a rear guard there until the last party passes.",
+          "lines": [
+            {
+              "at": 5.37,
+              "caption": "Pull them back through the orchard."
+            },
+            {
+              "at": 7.93,
+              "caption": "Keep a rear guard there until the last party passes."
+            }
+          ]
+        },
+        {
+          "at": 12.495,
+          "caption": "Get everybody into the village. Hold the road until the Rangers and the tanks arrive.",
+          "lines": [
+            {
+              "at": 12.495,
+              "caption": "Get everybody into the village."
+            },
+            {
+              "at": 15.055,
+              "caption": "Hold the road until the Rangers and the tanks arrive."
+            }
+          ]
+        }
+      ]
+    },
+    "scene": {
+      "duration": 9.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "At first light a shot breaks the quiet south of the manor.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "At first light a shot breaks the quiet south of the manor."
+            }
+          ]
+        },
+        {
+          "at": 4.35,
+          "caption": "The last men through the gate look back for the others.",
+          "lines": [
+            {
+              "at": 4.35,
+              "caption": "The last men through the gate look back for the others."
+            }
+          ]
+        }
+      ]
+    },
+    "ending": {
+      "duration": 8.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "One more man under the arch. Now they can fall back.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "One more man under the arch. Now they can fall back."
+            }
+          ]
+        },
+        {
+          "at": 3.5,
+          "caption": "The road holds. At last, American tanks come up the street.",
+          "lines": [
+            {
+              "at": 3.5,
+              "caption": "The road holds. At last, American tanks come up the street."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "orders": {
+      "duration": 19.957583,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The infantry is moving south. Every truck behind them has to come through this junction.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The infantry is moving south."
+            },
+            {
+              "at": 2.705,
+              "caption": "Every truck behind them has to come through this junction."
+            }
+          ]
+        },
+        {
+          "at": 6.795,
+          "caption": "Reopen the main road first. Then split the company between the two damaged stretches.",
+          "lines": [
+            {
+              "at": 6.795,
+              "caption": "Reopen the main road first."
+            },
+            {
+              "at": 9.005,
+              "caption": "Then split the company between the two damaged stretches."
+            }
+          ]
+        },
+        {
+          "at": 13.115,
+          "caption": "Get both routes working. Once the supply trucks are through, the infantry can keep moving.",
+          "lines": [
+            {
+              "at": 13.115,
+              "caption": "Get both routes working."
+            },
+            {
+              "at": 15.195,
+              "caption": "Once the supply trucks are through, the infantry can keep moving."
+            }
+          ]
+        }
+      ]
+    },
+    "veteran": {
+      "duration": 20.016,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The infantry is moving south. Every truck behind them has to come through this junction.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The infantry is moving south."
+            },
+            {
+              "at": 2.675,
+              "caption": "Every truck behind them has to come through this junction."
+            }
+          ]
+        },
+        {
+          "at": 6.655,
+          "caption": "Reopen the main road first. Then split the company between the two damaged stretches.",
+          "lines": [
+            {
+              "at": 6.655,
+              "caption": "Reopen the main road first."
+            },
+            {
+              "at": 9.35,
+              "caption": "Then split the company between the two damaged stretches."
+            }
+          ]
+        },
+        {
+          "at": 12.975,
+          "caption": "Get both routes working. Once the supply trucks are through, the infantry can keep moving.",
+          "lines": [
+            {
+              "at": 12.975,
+              "caption": "Get both routes working."
+            },
+            {
+              "at": 15.175,
+              "caption": "Once the supply trucks are through, the infantry can keep moving."
+            }
+          ]
+        }
+      ]
+    },
+    "scene": {
+      "duration": 9.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The lead truck rolls to a stop. Engines idle all the way back down the lane.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The lead truck rolls to a stop. Engines idle all the way back down the lane."
+            }
+          ]
+        },
+        {
+          "at": 4.35,
+          "caption": "The men in the ditch hear the next convoy before they see it.",
+          "lines": [
+            {
+              "at": 4.35,
+              "caption": "The men in the ditch hear the next convoy before they see it."
+            }
+          ]
+        }
+      ]
+    },
+    "ending": {
+      "duration": 8.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The new surface sinks under the first truck. It holds.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The new surface sinks under the first truck. It holds."
+            }
+          ]
+        },
+        {
+          "at": 3.5,
+          "caption": "At the fork, the drivers split off. Both roads are carrying supplies.",
+          "lines": [
+            {
+              "at": 3.5,
+              "caption": "At the fork, the drivers split off. Both roads are carrying supplies."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "orders": {
+      "duration": 21.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "Yesterday's attack stopped in these fields. This morning we're going in with tanks.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "Yesterday's attack stopped in these fields."
+            },
+            {
+              "at": 3.025,
+              "caption": "This morning we're going in with tanks."
+            }
+          ]
+        },
+        {
+          "at": 6.015,
+          "caption": "Bring the engineers up to the bank. Open a gap wide enough for the first tank.",
+          "lines": [
+            {
+              "at": 6.015,
+              "caption": "Bring the engineers up to the bank."
+            },
+            {
+              "at": 9.2,
+              "caption": "Open a gap wide enough for the first tank."
+            }
+          ]
+        },
+        {
+          "at": 13.045,
+          "caption": "Get the armor through, then cover the men on foot. The far field is still under fire.",
+          "lines": [
+            {
+              "at": 13.045,
+              "caption": "Get the armor through, then cover the men on foot."
+            },
+            {
+              "at": 17.59,
+              "caption": "The far field is still under fire."
+            }
+          ]
+        }
+      ]
+    },
+    "veteran": {
+      "duration": 21.048,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "Yesterday's attack stopped in these fields. This morning we're going in with tanks.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "Yesterday's attack stopped in these fields."
+            },
+            {
+              "at": 3.24,
+              "caption": "This morning we're going in with tanks."
+            }
+          ]
+        },
+        {
+          "at": 5.88,
+          "caption": "Bring the engineers up to the bank. Open a gap wide enough for the first tank.",
+          "lines": [
+            {
+              "at": 5.88,
+              "caption": "Bring the engineers up to the bank."
+            },
+            {
+              "at": 9.14,
+              "caption": "Open a gap wide enough for the first tank."
+            }
+          ]
+        },
+        {
+          "at": 12.905,
+          "caption": "Get the armor through, then cover the men on foot. The far field is still under fire.",
+          "lines": [
+            {
+              "at": 12.905,
+              "caption": "Get the armor through, then cover the men on foot."
+            },
+            {
+              "at": 17.025,
+              "caption": "The far field is still under fire."
+            }
+          ]
+        }
+      ]
+    },
+    "scene": {
+      "duration": 9.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The tank commander can see the whole field. His driver sees only roots.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The tank commander can see the whole field. His driver sees only roots."
+            }
+          ]
+        },
+        {
+          "at": 4.35,
+          "caption": "A sleeve lifts above the dust. The driver edges forward.",
+          "lines": [
+            {
+              "at": 4.35,
+              "caption": "A sleeve lifts above the dust. The driver edges forward."
+            }
+          ]
+        }
+      ]
+    },
+    "ending": {
+      "duration": 8.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The Sherman gets through. The men on foot are still pinned.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The Sherman gets through. The men on foot are still pinned."
+            }
+          ]
+        },
+        {
+          "at": 3.5,
+          "caption": "The infantry digs in. The position ahead is still in German hands.",
+          "lines": [
+            {
+              "at": 3.5,
+              "caption": "The infantry digs in. The position ahead is still in German hands."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "orders": {
+      "duration": 20.75,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The road to Saint-Lô runs through these fields. Our first obstacle is a sunken lane.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The road to Saint-Lô runs through these fields."
+            },
+            {
+              "at": 3.96,
+              "caption": "Our first obstacle is a sunken lane."
+            }
+          ]
+        },
+        {
+          "at": 7.195,
+          "caption": "Lead the infantry past the mines. Keep the tanks with them through the next two hedges.",
+          "lines": [
+            {
+              "at": 7.195,
+              "caption": "Lead the infantry past the mines."
+            },
+            {
+              "at": 10.54,
+              "caption": "Keep the tanks with them through the next two hedges."
+            }
+          ]
+        },
+        {
+          "at": 14.285,
+          "caption": "Two more fields to go. Mark a safe way through the sixth hedge and bring the column up.",
+          "lines": [
+            {
+              "at": 14.285,
+              "caption": "Two more fields to go."
+            },
+            {
+              "at": 16.265,
+              "caption": "Mark a safe way through the sixth hedge and bring the column up."
+            }
+          ]
+        }
+      ]
+    },
+    "veteran": {
+      "duration": 20.808,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "The road to Saint-Lô runs through these fields. Our first obstacle is a sunken lane.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "The road to Saint-Lô runs through these fields."
+            },
+            {
+              "at": 3.435,
+              "caption": "Our first obstacle is a sunken lane."
+            }
+          ]
+        },
+        {
+          "at": 7.055,
+          "caption": "Lead the infantry past the mines. Keep the tanks with them through the next two hedges.",
+          "lines": [
+            {
+              "at": 7.055,
+              "caption": "Lead the infantry past the mines."
+            },
+            {
+              "at": 9.725,
+              "caption": "Keep the tanks with them through the next two hedges."
+            }
+          ]
+        },
+        {
+          "at": 14.15,
+          "caption": "Two more fields to go. Mark a safe way through the sixth hedge and bring the column up.",
+          "lines": [
+            {
+              "at": 14.15,
+              "caption": "Two more fields to go."
+            },
+            {
+              "at": 16.295,
+              "caption": "Mark a safe way through the sixth hedge and bring the column up."
+            }
+          ]
+        }
+      ]
+    },
+    "scene": {
+      "duration": 9.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "From the first bank, the next field looks almost empty.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "From the first bank, the next field looks almost empty."
+            }
+          ]
+        },
+        {
+          "at": 4.35,
+          "caption": "A strip of tape stirs in the grass. The file of men starts forward.",
+          "lines": [
+            {
+              "at": 4.35,
+              "caption": "A strip of tape stirs in the grass. The file of men starts forward."
+            }
+          ]
+        }
+      ]
+    },
+    "ending": {
+      "duration": 8.0,
+      "cues": [
+        {
+          "at": 0,
+          "caption": "One last strip of tape marks a path through the bank.",
+          "lines": [
+            {
+              "at": 0,
+              "caption": "One last strip of tape marks a path through the bank."
+            }
+          ]
+        },
+        {
+          "at": 3.5,
+          "caption": "By eleven, the column is six hedgerows forward. Saint-Lô still lies ahead.",
+          "lines": [
+            {
+              "at": 3.5,
+              "caption": "By eleven, the column is six hedgerows forward. Saint-Lô still lies ahead."
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

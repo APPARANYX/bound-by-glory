@@ -1474,3 +1474,20 @@
     margin-top: 4px;
   }
 }
+
+#field-menu.road .road-field {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+  background: #18221f;
+}
+#field-menu.road .road-field.loaded {
+  visibility: visible;
+}
+#field-menu.road #road-status {
+  margin: auto;
+}

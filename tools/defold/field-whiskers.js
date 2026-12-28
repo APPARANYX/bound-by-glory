@@ -1,78 +1,133 @@
-// Coordinates in the 512 px source cells, before face shaping. Draw in small
-// batches so even the short beard needs only a handful of canvas strokes.
-function fieldWhiskers(ctx, face, style, rgb) {
-  if (!style) return;
-  // Center, nose base, upper lip, mouth seam, lower lip, half mouth,
-  // half jaw and bottom of chin.
-  const [cx, nose, upper, seam, lower, lip, jaw, chin] = [
-    [265, 285, 310, 320, 335, 43, 105, 401],
-    [261, 277, 299, 322, 344, 48, 109, 404],
-    [264, 297, 319, 333, 351, 40, 106, 407],
-    [264, 291, 312, 324, 342, 43, 104, 400],
-    [263, 287, 310, 322, 340, 45, 107, 399],
-    [263, 283, 307, 320, 338, 44, 106, 400]
-  ][face];
+// Measured on the 512px prints before shaping. Nose base, cupid's bow,
+// lip seam and bottom, chin, mouth half-width, jaw half-width at the
+// corner of the mouth and halfway to the chin, horizontal jaw offset.
+// prettier-ignore
+const whiskerFits = [
+  [[286,310,320,336,398,44,101,78,0],[278,301,321,344,401,49,109,88,0],
+   [297,319,333,351,405,42,107,94,0],[292,312,324,341,399,44,104,82,0],
+   [287,310,322,340,397,44,106,84,0],[283,307,320,338,395,45,106,82,0]],
+  [[286,315,328,343,405,47,102,86,0],[287,314,327,342,404,45,108,85,-2],
+   [300,327,337,350,410,45,94,83,0],[285,309,322,341,400,45,103,91,0],
+   [269,299,308,325,392,47,109,82,0],[275,305,318,334,396,43,97,78,1]],
+  [[294,321,336,353,414,44,95,77,-1],[277,305,323,342,405,57,116,94,0],
+   [291,316,327,345,404,51,107,90,-1],[290,319,327,341,410,51,113,95,-2],
+   [288,315,326,342,407,47,112,88,-1],[267,291,310,333,393,53,115,95,-2]],
+  [[299,325,337,353,407,42,96,78,-2],[291,319,327,340,411,47,114,93,-2],
+   [302,329,341,359,417,44,112,98,-4],[282,306,320,337,406,51,119,103,-4],
+   [297,323,334,349,413,43,99,78,-1],[272,305,313,326,398,54,119,99,-1]]
+];
+
+// A repeated tint or haircut only needs to relight the same hair fibres.
+// Retain the four small density maps for the current head only.
+let whiskerCache;
+function whiskerFibres(fit, style, seed) {
+  const [nose, upper, seam, lower, chin, lip, jaw, angle, offset] = fit;
   const pencil = style === 1,
     stubble = style === 3;
-  let seed = 6214 + face;
+  const coverage = new Float32Array(256 * 208),
+    light = new Float32Array(coverage.length);
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  ctx.save();
-  ctx.lineCap = 'round';
-  for (let pass = 0; pass < 12; pass++) {
-    const shade = [0.35, 0.43, 0.72, 0.54, 0.8, 0.6, 0.5, 0.92, 0.56, 1.1, 0.65, 1.45][pass];
-    const highlight = pass > 8 && shade > 1;
-    ctx.strokeStyle =
-      'rgb(' + rgb.map(v => Math.min(255, Math.round(v * shade + (highlight ? 25 : 0)))).join(',') + ')';
-    ctx.globalAlpha = (highlight ? 0.22 : pass < 2 ? 0.31 : 0.56) * (stubble ? 0.56 : 1);
-    ctx.lineWidth = pass < 2 ? (stubble ? 1.6 : 2.4) : highlight ? 0.55 : stubble ? 0.78 : 0.85;
-    ctx.beginPath();
-    if (style >= 3) {
-      for (let i = 0; i < (stubble ? 740 : 1040); i++) {
-        const dx = (rand() * 2 - 1) * jaw,
-          d = Math.abs(dx),
-          u = d / jaw;
-        const y = 240 + rand() * 168;
-        // Sideburns narrow toward the ears. Keep a clean strip around the
-        // lower lip and leave two lighter areas on either side of the chin.
-        const top =
-          d < lip
-            ? lower + 2 + 14 * Math.sin(Math.min(d / 50, 1) * Math.PI) ** 2
-            : seam + 13 - 104 * ((d - lip) / (jaw - lip)) ** 2.25;
-        const bottom = chin - 72 * u * u - 39 * u ** 25;
-        if (y < top + (rand() - 0.5) * 22 || y > bottom + (rand() - 0.5) * 7) continue;
-        if ((d < lip && y < lower + 3) || (d > 24 && d < lip && y < lower + 10 && rand() < 0.75)) continue;
-        const x = cx + dx;
-        const len = (stubble ? 2.4 : 10) * (0.45 + 0.8 * rand());
-        const flow = -dx * 0.0028 + (rand() - 0.5) * 0.9;
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + flow * len, y + len);
+  // Draw a softly tapered, slightly curved fibre into a local matte.
+  function strand(x, y, dx, length, strength) {
+    const bend = (rand() - 0.5) * length * 0.38;
+    const shade = 0.34 + rand() ** 1.35 * 1.4 + (rand() > 0.94 ? 0.53 : 0);
+    for (let n = 0; n < length; n++) {
+      const t = n / length;
+      const u = x + 128 + t * (dx + bend * (1 - t)),
+        v = y - 225 + n;
+      if (u < 0 || u >= 255 || v >= 208) continue;
+      const j = (v | 0) * 256 + (u | 0);
+      const f = u - (u | 0);
+      const a = strength * (1 - t * t) * 0.86;
+      const l = shade * (0.67 + 0.66 * t);
+      for (let k = 0; k < 2; k++) {
+        const w = (k ? f : 1 - f) * a;
+        coverage[j + k] += (1 - coverage[j + k]) * w;
+        light[j + k] += (l - light[j + k]) * w;
       }
     }
-    // The center hairs fall vertically. Outer hairs follow the lip toward
-    // the corners and end slightly lower on the chevron.
-    const width = lip + (pencil ? -4 : style === 4 ? 7 : 4);
-    for (let i = 0; i < (pencil ? 50 : stubble ? 47 : 120); i++) {
-      const dx = (rand() * 2 - 1) * width,
-        d = Math.abs(dx),
-        u = d / width;
-      if (d < rand() * (pencil ? 3 : 1) || u > 0.83 + rand() * 0.22) continue;
-      const end =
-        upper +
-        (pencil ? -2 : stubble ? -2 : 4) +
-        (seam - upper + (pencil ? 0 : 2)) * u ** 2.35 +
-        (rand() - 0.5) * (pencil ? 2 : 6);
-      const start = pencil
-        ? end - 6
-        : nose + 6 + (seam - nose - 7) * u ** 1.95 + Math.max(0, 3 - d * 0.45) + (rand() - 0.5) * 8;
-      const length = end - start;
-      const y = start + Math.max(0, length) * rand();
-      const len = stubble ? rand() * 2 : Math.min(Math.max(1, end - y + rand() * 3), 4 + 12 * rand());
-      const x = cx + dx;
-      const flow = (dx / width) * 0.85 + Math.sign(dx) * Math.min(0.2, d * 0.03) + (rand() - 0.5) * 0.49;
-      ctx.moveTo(x, y - 1);
-      ctx.quadraticCurveTo(x + flow * len * 0.65, y + len * 0.35, x + flow * len, y + len);
-    }
-    ctx.stroke();
   }
-  ctx.restore();
+  if (style >= 3) {
+    for (let i = 0; i < 16000; i++) {
+      const y = 231 + rand() * (chin - 231);
+      const v = (y - seam) / (chin - seam);
+      const edge =
+        v < 0
+          ? jaw - v * (118 - jaw) * 0.75
+          : v < 0.5
+            ? jaw - (jaw - angle - 5) * (2 * v) ** 1.5
+            : (angle + 5) * Math.sqrt(2 - 2 * v);
+      const x = (rand() * 2 - 1) * 122;
+      const d = Math.abs(x);
+      const cheek = faceRamp((d - lip + 9) / (jaw - lip + 9));
+      const patch = faceRamp((25 - d) / 15);
+      const corner = faceRamp((d - lip + 22) / 36);
+      const start = (lower + 20 - 16 * patch) * (1 - corner) + (seam + 7 - 71 * cheek) * corner;
+      const side = faceRamp((d - jaw + 20) / 20) * faceRamp((y - 228) / 73);
+      // Leave a soft hollow either side of the soul patch, then blend
+      // towards the cheek gradually, including below the mouth corners.
+      const amount = Math.max(faceRamp((y - start + 31) / 64) ** 1.7, side) * faceRamp((edge - d) / 12);
+      if (!amount || (d < lip + 2 && y < lower + 1 - 8 * (d / lip) ** 2)) continue;
+      const len = (stubble ? 2.5 : 9) * (0.45 + 0.99 * rand());
+      const flow = -x * 0.004 + (rand() - 0.5) * 0.95 + 0.18 * Math.sin(x * 0.25 + y * 0.09);
+      strand(x + offset, y, flow * len, len, amount * (stubble ? 0.27 : 0.72));
+    }
+  }
+  // Both moustache styles taper at the mouth corners. Preserve the cleft
+  // over the upper lip and keep the tips out of the lip seam.
+  const half = lip + (pencil ? -1 : style === 4 ? 14 : 7);
+  for (let i = 0; i < (pencil ? 450 : style === 3 ? 770 : 1050); i++) {
+    const x = (rand() * 2 - 1) * half;
+    const d = Math.abs(x),
+      u = d / half;
+    const end =
+      upper +
+      (seam - upper + 4) * u * u +
+      (pencil ? -1 : 1) +
+      (rand() - 0.5) * (pencil ? 3 : 6) +
+      (style === 4 ? 13 * u ** 5 : 0);
+    const start = pencil ? end - 7 : nose + 1 + (seam - nose - 9) * u * u + (rand() - 0.5) * 7;
+    if (end <= start) continue;
+    const y = start + rand() * (end - start);
+    const len = Math.min(end - y + rand() * 2, (stubble ? 2 : 10) * (0.65 + rand()));
+    const strength =
+      (0.4 + 0.6 * faceRamp(d / 10)) *
+      faceRamp((half - d) / 16) *
+      faceRamp((y - start + 2) / (pencil ? 4 : 13));
+    const flow = (x / half) * 0.42 + Math.sign(x) * 0.22 + (rand() - 0.5) * 0.55;
+    strand(x, y, flow * len, len, strength * (stubble ? 0.33 : 0.68));
+  }
+  return { coverage, light };
+}
+function fieldWhiskers(ctx, face, style, rgb, photo, hair = face) {
+  if (!style) return;
+  const army = photo ? 1 + rosterPhotos.findIndex(sheet => sheet[face] === photo) : 0;
+  const fit = whiskerFits[army][face];
+  const cx = photo ? printPoint(photo[6]) : facePoints[face][6];
+  if (whiskerCache?.fit !== fit) whiskerCache = { fit };
+  const { coverage, light } = (whiskerCache[style] ??= whiskerFibres(fit, style, 8954 + army * 12 + face));
+  // Take the actual rendered hair pigment from inside the crown. A shaved
+  // head has no such reference, so use the selected dye's midtone alone.
+  const tint = hairTones.indexOf(rgb);
+  const mid = tintLevels[tint]?.[1] ?? rgb[1] * 0.6;
+  const tone = rgb.map(c => mid * (1 + 0.75 * (c / rgb[1] - 1)));
+  if (hair !== 5) {
+    const crown = ctx.getImageData(225, 39, 70, 24).data;
+    const mean = [0, 0, 0];
+    for (let i = 0; i < crown.length; i += 4) for (let k = 0; k < 3; k++) mean[k] += crown[i + k];
+    for (let k = 0; k < 3; k++) tone[k] = tone[k] * 0.47 + (mean[k] * 0.53) / 1680;
+  }
+  const image = ctx.getImageData(cx - 128, 225, 256, 208);
+  const p = image.data;
+  const ref = photo ? photo[12][1] : facePoints[face][9][1];
+  for (let i = 0; i < coverage.length; i++) {
+    const a = coverage[i];
+    if (!a) continue;
+    const j = i * 4;
+    const illumination = 0.67 + 0.57 * Math.min(1.4, p[j + 1] / ref);
+    const shine = light[i] * illumination;
+    const shadow = 1 - Math.sqrt(a) * (style === 3 ? 0.21 : 0.36) - a * 0.55;
+    for (let k = 0; k < 3; k++) p[j + k] = p[j + k] * shadow + tone[k] * shine + Math.max(0, shine - a) * 16;
+  }
+  ctx.putImageData(image, cx - 128, 225);
 }

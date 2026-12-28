@@ -35,15 +35,12 @@ module.exports = function exportRoad(write) {
     const expected = briefings.map((brief, i) => {
       const path = `open-the-road/${folder}/m0${i + 1}${suffix}.mp3`;
       if (group !== 'veteran') return path;
-      // A missing take is a gap in the mission index, never a reason to shift the next recording forward.
-      if (brief.veteran_voice === null) return null;
       if (brief.veteran_voice !== path) throw Error('Invalid veteran briefing: ' + path);
       return path;
     });
-    if (!Array.isArray(list) || list.length !== expected.filter(Boolean).length)
+    if (!Array.isArray(list) || list.length !== expected.length)
       throw Error('Missing campaign audio: ' + group);
     return expected.map(rel => {
-      if (rel === null) return null;
       if (!list.includes(rel)) throw Error('Missing campaign audio: ' + rel);
       const local = path.join(audioRoot, rel);
       if (fs.existsSync(local)) write('bundle/web/Assets/audio/' + rel, fs.readFileSync(local));
@@ -64,10 +61,25 @@ module.exports = function exportRoad(write) {
     lastAudio: clips('endings', 'ambience', '-ending'),
     endTitles: briefings.map(b => b.ending.title),
     endLines: briefings.map(b => b.ending.captions),
-    lengths: briefings.map(b => b.duration),
-    cues: briefings.map(b => b.at),
-    ordersText: briefings.map(b => b.captions)
+    timelines: briefings.map(brief => {
+      const sentences = brief.captions.map(s => s.split(/(?<=\.) /));
+      function timeline({ at, duration, sentenceAt }) {
+        const times = sentenceAt.flat();
+        if (
+          at.length !== 3 ||
+          sentenceAt.length !== 3 ||
+          times[0] !== 0 ||
+          !Number.isFinite(duration) ||
+          times.some((t, i) => !Number.isFinite(t) || t >= duration || (i > 0 && t <= times[i - 1])) ||
+          sentenceAt.some((line, i) => line[0] !== at[i] || line.length !== sentences[i].length)
+        )
+          throw Error('Invalid briefing cues for ' + brief.veteran_voice);
+        return { at, duration, sentenceAt };
+      }
+      return { sentences, female: timeline(brief), veteran: timeline(brief.veteran) };
+    })
   };
+  data.battlefieldPage = require('./field/export.cjs')(write, data);
   const body = [
     "(function(){'use strict';",
     read('history.js'),

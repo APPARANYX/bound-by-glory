@@ -14,8 +14,16 @@ module.exports = function fieldPage(roadBundle = 'road.js') {
 ${read('chart.js')}
 ${read('kit.js')}
 ${read('whiskers.js')}
+${read('uniform.js')}
+${read('roster.js')}
+${read('ears.js')}
+${read('hair.js')}
 ${read('face.js')
   .replace('FACES_WEBP', () => read('faces.webp', 'base64'))
+  .replace('ARMIES_WEBP', () => read('armies.webp', 'base64'))
+  .replace('GERMAN_WEBP', () => read('german.webp', 'base64'))
+  .replace('BRITISH_WEBP', () => read('british.webp', 'base64'))
+  .replace('SOVIET_WEBP', () => read('soviet.webp', 'base64'))
   .replace('WOMEN_WEBP', () => read('women.webp', 'base64'))}
 ${read('studio.js')}
 ${read('page.js').replace('ROAD_BUNDLE', () => roadBundle)}

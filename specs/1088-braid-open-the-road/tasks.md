@@ -6,3 +6,6 @@
 - [ ] T004 [US2] [EV] Record the Node suites and Kit's return to Quick Play, including the rollback and direct launch checks.
 - [ ] T005 [US3] Exercise per-faction narrator choice, first-line preview, pause, mute, cue changes, reload and the 05 to 06 transition.
 - [ ] T006 [US3] [EV] Record first Campaign click, explicit Skip briefing, Watch story without progress and victory before closing on release and debug.
+
+- [x] T007 [US4] Test all 18 approaches, nine actions, cancellation, timeout and flag requirements with the exported world. Check the frame entry, origin, cleanup and rollback in the title suite.
+- [ ] T008 [US4] [EV] On the published head verify field interaction, mounted crews, film and caption changes, progress isolation and return to Quick Play on desktop and phone.
