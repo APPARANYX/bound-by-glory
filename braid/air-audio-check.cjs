@@ -158,7 +158,7 @@ async function coldStart(options, schedule, { invalidBuild = false, oldCatalog =
   const mirrored = [],
     plays = [];
   let ended = [];
-  for (let i = 0; i < 125; i++) {
+  for (let i = 0; i < (options.airDrop ? 392 : 125); i++) {
     b.step();
     host.input(
       b.time,
@@ -198,7 +198,7 @@ async function check() {
   await coldStart({ airBombing: true }, bombs, { invalidBuild: true });
   await coldStart({ airBombing: false }, {});
   const drop = { scenario: 'meeting', airDrop: true, respawn: true };
-  const descent = { transportPass: [2], canopyOpen: [5.2], canopyCloth: [6], touchdown: [12] };
+  const descent = { transportPass: [2], canopyOpen: [5.2], canopyCloth: [6.8], touchdown: [38.7] };
   await coldStart(drop, descent);
   await coldStart(drop, descent, { oldCatalog: true });
   await coldStart({ ...drop, respawn: false }, {});
