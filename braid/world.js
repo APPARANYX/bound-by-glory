@@ -4067,13 +4067,14 @@
           x: shot ? shot.x : x - dir * 20,
           z: shot ? shot.z : z,
           side,
-          shot,
+          shot: shot?.model ? shot : undefined,
           weapon: {
-            model: shot ? 'air-' + shot.model : 'air-mg',
+            model: shot?.model ? 'air-' + shot.model : 'air-mg',
             damage: (Weapons ? Weapons.RIFLE_DAMAGE : 1) * (shot?.cannon ? 2 : 1)
           }
         };
         const d = shot ? Math.hypot(x - arm.x, z - arm.z) : 20;
+        if (d < 1e-6) return;
         directRound(arm, {
           ux: shot ? (x - arm.x) / d : dir,
           uz: shot ? (z - arm.z) / d : 0,
@@ -5462,6 +5463,7 @@
               size,
               bombing: opts.airBombing === true,
               reserveDrop: dropEnabled ? reserveDrop : null,
+              bearings: opts.airBearing === true,
               battery: opts.airBattery === true,
               strafe: opts.airStrafe === true ? strafeRound : null,
               epoch: () => rt.epoch,
