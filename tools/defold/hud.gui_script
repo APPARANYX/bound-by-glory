@@ -623,6 +623,13 @@ function update(self,dt)
         string.format("BRAID    /    %s    SEED %d      US %d     GE %d",s.scenario:upper(),s.seed,f.living[1],f.living[2]))
     gui.set_text(self.status,(s.menu or played) and "" or
         s.mobile and string.format("SHOTS %d     BLASTS %d",f.shots,f.explosions) or string.format("SHOTS %d     BLASTS %d          P  Play    Arrows  Pan    Q / E  Zoom    N  New battle    H  Keys",f.shots,f.explosions))
+    -- Keep the receipt visible between passes. Never expose the other HQ in soldier view.
+    if f.airAudit and not s.menu and not played then
+        local width=math.min(996,a.full and a.R-a.L-20 or 996)
+        local scale=math.min(1.08*k,(width-32*k)/math.max(1,wide(self,f.airAudit,1)))
+        gui.set_text(self.status,f.airAudit)
+        gui.set_scale(self.status,v(scale,scale,1))
+    end
     if s.menu then hideline(self) else hudline(self,f) end
     local toast=s.toast and socket.gettime()<s.toast_until and s.toast or nil
     -- Over the HUD line; on a phone under the top edge, clear of the stick.

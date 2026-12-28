@@ -113,6 +113,7 @@ const OPTIONS = [
   'aa',
   'airBattery', // A4.1 fighter battery preview
   'airBombing', // A2: bombing availability
+  'airAudit', // Spectator receipt display only
   'airGeneral', // A5 requires explicit opt-in and the report-enabled general
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
   'airDropAltitudeFt', // optional transport height for the A3 preview

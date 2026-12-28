@@ -61,3 +61,9 @@ Run `node braid/air-hq-check.cjs` for the Meeting 4 integration fixtures. They u
 2. Check the HQ brief and the corresponding world receipt. Each side can spend one slot per epoch. A replan preserves it. A paid drop must respect a pending ordinary replacement. A pending support mission blocks a second support request until acknowledged and observed or aborted.
 3. For Kit’s natural check, record the exact build and options, both sides’ request or abstention, frame cost and any visible or audible faults. A quiet battle alone cannot establish a successful dispatch. Use only Meeting seed 4. No held-out or frozen tests.
 4. Remove `airGeneral=1` and restart to roll back the hook. Verify the ordinary support budget stays untouched without demos. The extra battery option remains independent.
+
+### Checking a short flight in Defold
+
+Add `&airAudit=1` to both Meeting 4 URLs above. In spectator map view this replaces the secondary status line. `AIR ON` means the automatic decision hook is installed. `AIR OFF` is the control. A dash pair means that HQ has no request in the current epoch. A demo is labelled separately. The readout is hidden when playing a soldier and absent by default.
+
+Each HQ retains the mission type, request time in game seconds and ledger status after a plane leaves. A scheduled request requires a spent World slot. A rejected or unconfirmed request does not establish dispatch. A completed receipt alone cannot prove graphics or sound. Capture the status and the flight separately, with continuous video through the first contact and a final screenshot at 180 seconds. Verify that a reload clears both entries. No US or GE reinforcement pool movement is required for a fighter or bomber.
