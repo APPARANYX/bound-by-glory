@@ -246,10 +246,59 @@
       crossing: eta.sources.crossing
     };
   }
+  // The duration witness selected by sourced can differ from the observer
+  // whose exposure G3 retained on a tie. Credit only a joint measurement.
+  function legReference(flags, now, side, leg, reports) {
+    const scope = { side, axis: leg.to, approach: leg.from, direction: 'inbound', mobility: 'foot' };
+    const { assessment, evidence } = intel.explain(flags, now, scope, reports);
+    const point = assessment.reference;
+    const trip = leg.crossing;
+    if (
+      !point ||
+      !trip ||
+      assessment.access !== 'reported-passable' ||
+      assessment.observedAt !== trip.observedAt ||
+      assessment.travelSeconds !== leg.reportedSeconds ||
+      assessment.exposedSeconds !== leg.exposedSeconds
+    )
+      return null;
+    // A relay cannot turn a single observation into two different legs.
+    if (
+      reports.some(
+        r =>
+          Number.isFinite(r?.receivedAt) &&
+          r.receivedAt >= 0 &&
+          r.receivedAt <= now &&
+          r.side === side &&
+          r.source === trip.source &&
+          r.observation === trip.observation &&
+          (r.axis !== leg.to || r.approach !== leg.from || r.direction !== 'inbound' || r.mobility !== 'foot')
+      )
+    )
+      return null;
+    const witness = evidence.find(
+      r =>
+        r.reading === 'complete' &&
+        r.source === trip.source &&
+        r.observation === trip.observation &&
+        r.observedAt === trip.observedAt &&
+        r.receivedAt === trip.receivedAt
+    );
+    const facts = witness?.facts;
+    if (
+      facts?.reference?.x !== point.x ||
+      facts.reference.z !== point.z ||
+      facts.reference.observedAt !== point.observedAt ||
+      facts.travelSeconds !== leg.reportedSeconds ||
+      facts.exposedSeconds !== leg.exposedSeconds
+    )
+      return null;
+    return point;
+  }
   function assemblyReport(flags, now, side, axis, area, reports) {
     const scope = { side, axis, approach: area.id, direction: 'inbound', mobility: 'foot' };
     const { assessment, reason } = intel.explain(flags, now, scope, reports);
     return { ...scope, assessment, reason };
   }
-  return Object.freeze({ view, approaches, shift, assemblyAt, assemblyReport, objectiveLink });
+  return Object.freeze({ view, approaches, shift, assemblyAt, assemblyReport, objectiveLink, legReference });
 });

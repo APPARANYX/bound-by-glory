@@ -2798,6 +2798,61 @@
     );
   }
 
+  // Historical crossing totals only. They exclude time spent at a stop and
+  // say nothing about the cost in men, current clearance or permission to move.
+  function routeTotals(rt, plan) {
+    const legs = [];
+    let travelSeconds = 0,
+      exposedSeconds = 0;
+    for (const leg of plan.legs) {
+      const reference = rt.reports.legReference?.(leg);
+      if (
+        !reference ||
+        (legs.length && (reference.x !== legs[0].reference.x || reference.z !== legs[0].reference.z))
+      )
+        return null;
+      legs.push({ crossing: leg.crossing, reference });
+      travelSeconds += leg.reportedSeconds;
+      exposedSeconds += leg.exposedSeconds;
+    }
+    // Use G3's microsecond precision. Tick sums like 0.1 + 0.2 must tie 0.3.
+    return {
+      plan: plan.plan,
+      origin: plan.legs[0].from,
+      travelSeconds: Math.round(travelSeconds * 1e6) / 1e6,
+      exposedSeconds: Math.round(exposedSeconds * 1e6) / 1e6,
+      legs
+    };
+  }
+
+  function routeComparison(rt, links, via, effect) {
+    if (via.axis === effect) return { reason: 'terminal objective' };
+    if (!links.withDefendedStopAvailable.includes(via.plan)) return { reason: 'unsupported defended route' };
+    if (!links.withoutDefendedStop.length) return { reason: 'no supported alternative' };
+    const through = routeTotals(
+      rt,
+      links.plans.find(p => p.plan === via.plan)
+    );
+    if (!through) return { reason: 'incomparable defended route' };
+    const point = through.legs[0].reference;
+    const alternatives = links.withoutDefendedStop.map(plan => {
+      const route = routeTotals(
+        rt,
+        links.plans.find(p => p.plan === plan)
+      );
+      if (!route) return { plan, reason: 'incomparable alternative' };
+      const ref = route.legs[0].reference;
+      if (route.origin !== through.origin || ref.x !== point.x || ref.z !== point.z)
+        return { plan, reason: 'different origin or reference' };
+      return {
+        ...route,
+        lessExposedAndNoSlower:
+          route.travelSeconds <= through.travelSeconds && route.exposedSeconds < through.exposedSeconds
+      };
+    });
+    return { via: through, alternatives };
+  }
+
   // Compare existing plans for one effect. Removing a stop from this view
   // does not prove that the underlying footpath avoids the defended area.
   function objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore) {
@@ -2853,7 +2908,7 @@
       }
     }
     const supported = plans.filter(p => !p.veto && p.legs.every(leg => leg.access === 'reported-passable'));
-    return {
+    const links = {
       assessedAt: rt.t,
       plans,
       withDefendedStopAvailable: supported.map(p => p.plan),
@@ -2861,6 +2916,8 @@
         .filter(p => !p.stops.includes(via.axis) && p.legs[0].from !== via.axis)
         .map(p => p.plan)
     };
+    if (rt.flags.strongpointComparison) links.comparison = routeComparison(rt, links, via, effect);
+    return links;
   }
 
   // Use the actual G4 candidates from this commitment, never an earlier brief.

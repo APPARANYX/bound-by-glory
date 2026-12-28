@@ -67,6 +67,8 @@
       const rear = flags.assemblyIntel ? rt.assemblyAreas?.[hq] : undefined;
       picture.shiftAccess = (axis, movers) =>
         Land.shift(flags, now, side, axis, issued, reports, delivered, movers, rear);
+      if (flags.strongpointComparison)
+        picture.legReference = leg => Land.legReference(flags, now, side, leg, delivered);
       if (flags.strongpointLinks)
         picture.objectiveLink = (origin, axis) =>
           origin !== axis && issued.some(o => o.id === origin) && issued.some(o => o.id === axis)

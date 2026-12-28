@@ -1874,7 +1874,10 @@
         rt.flags.strongpointEvidence = true;
         if (opts.strongpointCourses === true) {
           rt.flags.strongpointCourses = true;
-          if (opts.strongpointLinks === true) rt.flags.strongpointLinks = true;
+          if (opts.strongpointLinks === true) {
+            rt.flags.strongpointLinks = true;
+            if (opts.strongpointComparison === true) rt.flags.strongpointComparison = true;
+          }
         }
         const works = terrain.features
           .filter(f => f.type === 'trench' || f.type === 'foxhole')

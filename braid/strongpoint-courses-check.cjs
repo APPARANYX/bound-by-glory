@@ -21,6 +21,7 @@ const options = {
 };
 const enabled = { ...options, strongpointCourses: true };
 const linksOn = { ...enabled, strongpointLinks: true };
+const comparisonOn = { ...linksOn, strongpointComparison: true };
 const fs = require('node:fs');
 const vm = require('node:vm');
 // Test the production closure without exporting private decision methods.
@@ -57,10 +58,28 @@ assert.equal(
   world.createBattle({ ...linksOn, strongpointLinks: 'false' }).rt.flags.strongpointLinks,
   undefined
 );
+for (const missing of [
+  ...stack,
+  'intention',
+  'strongpointEvidence',
+  'strongpointCourses',
+  'strongpointLinks'
+]) {
+  assert.equal(
+    world.createBattle({ ...comparisonOn, [missing]: false }).rt.flags.strongpointComparison,
+    undefined,
+    missing
+  );
+}
+assert.equal(
+  world.createBattle({ ...comparisonOn, strongpointComparison: 'true' }).rt.flags.strongpointComparison,
+  undefined
+);
+assert.equal(world.createBattle(comparisonOn).rt.flags.strongpointComparison, true);
 const control = process.env.BRAID_CONTROL
   ? require(path.resolve(process.env.BRAID_CONTROL, 'world.js'))
   : world;
-function compare(b, c, linksOnly = false) {
+function compare(b, c, linksOnly = false, compareRoutes = false) {
   assert.deepEqual(b.rt.orders, c.rt.orders);
   assert.deepEqual(b.rt.traces, c.rt.traces);
   assert.deepEqual(b.rt.mailHeap.a, c.rt.mailHeap.a);
@@ -72,7 +91,9 @@ function compare(b, c, linksOnly = false) {
       prior = c.tactics.brief(c.rt, c.rt.idOf(id));
     if (b.rt.flags.strongpointCourses && br.courseChoice) {
       const copy = structuredClone(br);
-      if (linksOnly) {
+      if (compareRoutes) {
+        for (const row of copy.courseChoice.defended?.observations ?? []) delete row.links.comparison;
+      } else if (linksOnly) {
         for (const row of copy.courseChoice.defended?.observations ?? []) delete row.links;
       } else delete copy.courseChoice.defended;
       assert.deepEqual(copy, structuredClone(prior));
@@ -88,18 +109,23 @@ const reviewed = process.env.BRAID_G5B_CONTROL
   : on;
 const links = world.createBattle(linksOn);
 const linksOff = world.createBattle({ ...linksOn, strongpointLinks: false });
-const battles = new Set([baseline, off, omit, on, reviewed, links, linksOff]);
+const priorLinks = process.env.BRAID_G5C_CONTROL
+  ? require(path.resolve(process.env.BRAID_G5C_CONTROL, 'world.js')).createBattle(linksOn)
+  : links;
+const measured = world.createBattle(comparisonOn);
+const disabled = world.createBattle({ ...comparisonOn, strongpointComparison: false });
+const battles = new Set([baseline, off, omit, on, reviewed, links, linksOff, priorLinks, measured, disabled]);
 const h = on.rt.idOf('us-hq');
 // Run the worker serializer and Lab receiver in separate contexts, including
 // their delta handling. Compare to the enabled battle on the same tick.
 const worker = vm.createContext({
-  BraidWorld: { createBattle: () => links },
+  BraidWorld: { createBattle: () => measured },
   importScripts() {},
   postMessage() {}
 });
 worker.self = worker;
 vm.runInContext(fs.readFileSync(require.resolve('./sim-worker.js'), 'utf8'), worker);
-worker.onmessage({ data: { cmd: 'init', opts: linksOn } });
+worker.onmessage({ data: { cmd: 'init', opts: comparisonOn } });
 const lab = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
 function cut(a, b) {
   const start = lab.indexOf(a),
@@ -113,7 +139,7 @@ vm.runInContext(
     cut('function setArr(', "// The worker's battle A, this"),
   page
 );
-const mirror = world.createBattle(linksOn);
+const mirror = world.createBattle(comparisonOn);
 for (let step = 1; step <= 400; step++) {
   for (const b of battles) {
     b.step();
@@ -124,7 +150,7 @@ for (let step = 1; step <= 400; step++) {
   if (step % 10 === 0) {
     for (const id of [h, on.rt.idOf('ge-hq')]) {
       const shown = structuredClone(page.briefOf(mirror, id)),
-        actual = structuredClone(links.tactics.brief(links.rt, id));
+        actual = structuredClone(measured.tactics.brief(measured.rt, id));
       shown.t = actual.t = 0;
       assert.deepEqual(shown, actual);
     }
@@ -132,7 +158,15 @@ for (let step = 1; step <= 400; step++) {
     compare(links, reviewed, true);
     compare(linksOff, reviewed, true);
     compare(on, reviewed, true);
+    compare(measured, priorLinks, false, true);
+    for (const b of [links, disabled]) {
+      for (const id of [h, on.rt.idOf('ge-hq')])
+        assert.deepEqual(b.tactics.brief(b.rt, id), priorLinks.tactics.brief(priorLinks.rt, id));
+      compare(b, priorLinks, false, true);
+    }
     if (step === 200) {
+      const decision = measured.rt.plans[h].courseChoice.defended.observations.find(r => r.plan === 'direct');
+      assert.equal(decision.links.comparison.reason, 'terminal objective');
       const observed = links.rt.plans[h].courseChoice.defended.observations.find(r => r.plan === 'direct');
       assert.equal(observed.links.assessedAt, links.rt.plans[h].committedAt);
       assert.deepEqual(observed.links.withoutDefendedStop, []);
@@ -156,7 +190,7 @@ for (let step = 1; step <= 400; step++) {
     }
   }
 }
-for (const b of new Set([on, reviewed, links, linksOff])) {
+for (const b of new Set([on, reviewed, links, linksOff, priorLinks, measured, disabled])) {
   b.rt.reset(4);
   b.tactics.prepare(b.rt);
   for (const id of [h, b.rt.idOf('ge-hq')]) {
@@ -166,6 +200,7 @@ for (const b of new Set([on, reviewed, links, linksOff])) {
   }
 }
 for (const b of [on, links, linksOff]) compare(b, reviewed, true);
+for (const b of [measured, disabled, links]) compare(b, priorLinks, false, true);
 console.log('40 s parity on both HQs, orders, pending mail, traces, metrics and outcome');
 // Feed G3 controlled crossings and use its real scope, conflict and source checks.
 const now = 40,
@@ -193,13 +228,13 @@ function trip(axis, travelSeconds, exposedSeconds) {
     reference: { x: 25, z: 33, observedAt: 18 }
   };
 }
-function comparison(change = () => {}, recordLinks = false) {
+function comparison(change = () => {}, recordLinks = false, measure = false) {
   const reports = [trip('A', 15, 8), trip('B', 12, 4)];
   if (recordLinks) reports.push({ ...trip('B', 10, 2), approach: 'A', observation: 'A-B-walk' });
   const old = { reserve: 3, sent: { 1: 'A' } };
   const rt = {
     t: now,
-    flags: recordLinks ? linksOn : enabled,
+    flags: measure ? comparisonOn : recordLinks ? linksOn : enabled,
     ext: ['us-hq', ...movers, 'us-s2'],
     i: { side: [0] },
     children: [[1, 2, 3]],
@@ -237,6 +272,7 @@ function comparison(change = () => {}, recordLinks = false) {
   const before = JSON.stringify(candidates);
   if (recordLinks)
     rt.reports.objectiveLink = (from, to) => land.objectiveLink(enabled, now, side, from, to, reports);
+  if (measure) rt.reports.legReference = leg => land.legReference(comparisonOn, now, side, leg, reports);
   assert.equal(F.defendedCourses(rt, 0, old, scored, course, [], ['C']), false);
   assert.equal(JSON.stringify(candidates), before);
   const observation = course.defended?.observations[0];
@@ -364,6 +400,93 @@ console.log(
   'Reported objective links passed direction, closure, contradiction, expiry and prior-veto checks'
 );
 console.log('Same effect, eligibility, delivery, expiry, reserve, route and exposure controls passed');
+// A historical second leg can change the comparison even though the direct
+// alternative is slower than the first leg. Never infer a loss estimate.
+const routeCase = change =>
+  structuredClone(
+    comparison(
+      ({ reports, ...rest }) => {
+        reports[1].travelSeconds = 16;
+        reports[2].source = movers[1];
+        change?.({ reports, ...rest });
+      },
+      true,
+      true
+    ).comparison
+  );
+const complete = routeCase();
+assert.equal(complete.via.travelSeconds, 25);
+assert.equal(complete.via.exposedSeconds, 10);
+assert.deepEqual(
+  complete.via.legs.map(l => [l.crossing.observation, l.reference.observedAt]),
+  [
+    ['A-walk', 18],
+    ['A-B-walk', 18]
+  ]
+);
+const shortcut = complete.alternatives[0];
+assert.equal(shortcut.plan, 'direct');
+assert.equal(shortcut.travelSeconds, 16);
+assert.equal(shortcut.exposedSeconds, 4);
+assert.equal(shortcut.lessExposedAndNoSlower, true);
+const fractionalTie = routeCase(({ reports }) => {
+  reports[0].exposedSeconds = 0.1;
+  reports[2].exposedSeconds = 0.2;
+  reports[1].exposedSeconds = 0.3;
+});
+assert.equal(fractionalTie.via.exposedSeconds, 0.3);
+assert.equal(fractionalTie.alternatives[0].lessExposedAndNoSlower, false);
+assert.deepEqual(
+  routeCase(({ reports }) => reports.reverse()),
+  complete
+);
+assert.deepEqual(
+  routeCase(({ reports }) => reports.push({ ...reports[0], axis: 'B', receivedAt: 41 })),
+  complete
+);
+for (const [travelSeconds, exposedSeconds, expected] of [
+  [25, 10, false],
+  [25, 9, true],
+  [12, 11, false],
+  [26, 4, false]
+]) {
+  const result = routeCase(({ reports }) =>
+    Object.assign(reports[1], { travelSeconds, exposedSeconds, reference: { x: 25, z: 33, observedAt: 10 } })
+  );
+  assert.equal(result.alternatives[0].lessExposedAndNoSlower, expected);
+}
+assert.equal(routeCase(({ reports }) => reports[2].reference.z++).reason, 'incomparable defended route');
+assert.equal(
+  routeCase(({ reports }) => reports[1].reference.x++).alternatives[0].reason,
+  'different origin or reference'
+);
+for (const patch of [
+  { kind: 'blocked' },
+  { complete: false },
+  { receivedAt: 41 },
+  { reference: { x: 25, z: 33, observedAt: 9 } }
+]) {
+  assert.equal(
+    routeCase(({ reports }) => Object.assign(reports[2], patch)).reason,
+    'unsupported defended route'
+  );
+}
+assert.equal(routeCase(({ via }) => (via.legal = false)).reason, 'unsupported defended route');
+assert.equal(routeCase(({ old }) => (old.reserve = 2)).reason, 'unsupported defended route');
+assert.equal(routeCase(({ direct }) => (direct.legal = false)).reason, 'no supported alternative');
+// A tied trip may witness duration without measuring exposure. Never attach the
+// other observer's point to that source, even when the two durations agree.
+const mixedSource = routeCase(({ reports }) =>
+  reports.push({ ...reports[2], source: 'other', observation: 'early', receivedAt: 37, reference: null })
+);
+assert.equal(mixedSource.reason, 'incomparable defended route');
+assert.equal(
+  routeCase(({ reports }) =>
+    Object.assign(reports[2], { source: reports[0].source, observation: reports[0].observation })
+  ).reason,
+  'incomparable defended route'
+);
+console.log('Full route, tradeoff, witness, reference and veto checks passed');
 // A real delivered sighting, then controlled plan states at the last G4 decision.
 function override(active, retained, stopped = true, hidden = false) {
   const b = world.createBattle({ ...enabled, strongpointCourses: active });
