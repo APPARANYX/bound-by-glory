@@ -1,6 +1,6 @@
 # G4 sustained offensive
 
-**Status**: Draft. Ivan asked for what is missing and its fixes in one pull request (#1238): Claude diagnoses and builds, Astra reviews and runs the gate. On 2026-12-28 he asked for a general who can bombard an objective as he approaches it (User Story 5). The six behaviors wait for his decision. Experimental parent #1230 failed. Accepted reference #1209 stays fixed.
+**Status**: Draft. Ivan asked for what is missing and its fixes in one pull request (#1238): Claude diagnoses and builds, Astra reviews and runs the gate. On 2026-12-28 he asked for a general who can bombard an objective as he approaches it (User Story 5). On the same day he asked for a try with a tank or two a side (User Story 7). The seven behaviors wait for his decision. Experimental parent #1230 failed. Accepted reference #1209 stays fixed.
 
 ### User Story 1 — Attack into contact (P1)
 
@@ -50,15 +50,22 @@
 
 - **FR-013** With freeMarch, the main effort forms up at a line only for an objective where he believes an enemy (his to take from the enemy, or an enemy reported within 50 m of it in the last 30 s, the existing estimate). Where he believes nobody, the whole main effort goes straight to it, as it already does after a win (FR-005). Meeting the enemy on the way calls nobody back to a line, also when the plan is weighed again: the march is then the attack, and FR-009 to FR-012 and the ledger decide it. An attack after one that failed is on an enemy he knows of, so it forms up. Both generals start out knowing who holds each objective, as the scenario has always told the defender, so a defended position is never taken for an empty one. This replaces, with the option on, the rule of [G4 coordinated main assault](../004-g4-coordinated-assault/spec.md) FR-001 that every main effort has a departure area first.
 
-### User Story 7 — Keep the experiment reversible (P1)
+### User Story 7 — Take his tanks along (P1)
+
+**Requirements**: FR-014
+**Owner (layer and capability)**: Claude, force intent (`armor.js` still owns the tanks)
+
+- **FR-014** With tankEffort, the general sends his tanks where his main effort goes: to its line until it steps off, then to its objective, and they stay at the one he recovers at. Without any of these, or without a general, each chooses for itself as before, and also for a minute where it found no way. What a tank does on its own comes before his order, as it does now: hunting an enemy tank, a hedgerow, holding an angle, falling back from men. Without tanks the option changes nothing.
+
+### User Story 8 — Keep the experiment reversible (P1)
 
 **Requirements**: FR-007
 **Owner (layer and capability)**: Claude, force opt-in
 
-- **FR-007** Each option needs the whole stack before it: haltedCourse, contactAssault, resumedAssault, nextObjective, clearObjective, approachBarrage, freeMarch. Omission or false restores the stack before it exactly. The same options reach both Lab paths. Reports-only beliefs, one arbiter, the existing order channel and the existing constants.
+- **FR-007** Each option needs the whole stack before it: haltedCourse, contactAssault, resumedAssault, nextObjective, clearObjective, approachBarrage, freeMarch, tankEffort. Omission or false restores the stack before it exactly. The same options reach both Lab paths. Reports-only beliefs, one arbiter, the existing order channel and the existing constants.
 
 ## Acceptance Evidence
 
-SC-001. Each rule has a check that fails on the parent: step-off in contact, sightings on the way, small efforts, stragglers, own halts, a lost race; changed and unchanged balance, shut ways, a win while recovering; garrisons and concentration, culminated axes, a second win, a failed follow-up; an attack that stands on its objective, encirclement there, what it costs, the nearest enemy, the search, houses; one salvo an attack, old and distant sightings, own men near, a refusal, waiting squads, going in, the number of salvos; straight orders, a known enemy, contact on the way, the attack after a failed one, a defended position. Options off reproduce the parent and the shipping general exactly.
+SC-001. Each rule has a check that fails on the parent: step-off in contact, sightings on the way, small efforts, stragglers, own halts, a lost race; changed and unchanged balance, shut ways, a win while recovering; garrisons and concentration, culminated axes, a second win, a failed follow-up; an attack that stands on its objective, encirclement there, what it costs, the nearest enemy, the search, houses; one salvo an attack, old and distant sightings, own men near, a refusal, waiting squads, going in, the number of salvos; straight orders, a known enemy, contact on the way, the attack after a failed one, a defended position; where the tanks belong, an order changed and taken back, no general, no way, no tanks. Options off reproduce the parent and the shipping general exactly.
 SC-002. Pair the four fixed 600 s Meeting 4 cells against accepted #1209 with unchanged ground, response, cost, long-episode and adverse-window rules, and the frozen judge's zero rows (a split main effort, unnamed secondary assaults, reinforcement of a culminated axis, exits from a recovery on time alone). Require independent review and required CI. No activation, held-out tests, judge changes, G5 or merge.
-SC-003. Against the accepted general in the same battle, sides swapped (`scripts/probes/braid-generals-duel.js`), on seeds used for nothing before: he ends more battles with more objectives than with fewer, on the open maps and over all. Battles with the same general on both sides do not show who wins.
+SC-003. Against the accepted general in the same battle, sides swapped (`scripts/probes/braid-generals-duel.js`), on seeds used for nothing before, without tanks and with two a side: he ends more battles with more objectives than with fewer, on the open maps and over all. Battles with the same general on both sides do not show who wins.
