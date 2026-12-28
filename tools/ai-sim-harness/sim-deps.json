@@ -2719,6 +2719,7 @@
   "tools/ai-sim-harness/squad-command-stack.js"
  ],
  "tools/ai-sim-harness/generals-duel-probe-check.js": [
+  "braid/air-general.js",
   "braid/air-support.js",
   "braid/armor.js",
   "braid/braid.js",
@@ -2747,6 +2748,7 @@
   "scripts/probes/braid-generals-outcomes.js"
  ],
  "tools/ai-sim-harness/generals-outcomes-probe-check.js": [
+  "braid/air-general.js",
   "braid/air-support.js",
   "braid/armor.js",
   "braid/braid.js",

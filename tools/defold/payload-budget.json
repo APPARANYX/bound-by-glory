@@ -40,7 +40,8 @@
         "pv": 0.14,
         "fx.e": 0.25,
         "fx.s": 1.74,
-        "fx.u": 0.08
+        "fx.u": 0.08,
+        "air": 0.11
       }
     },
     "metropolitan~sunset": {

@@ -299,6 +299,11 @@ local function air_options(opts)
     opts.airDrop = allowed(drop) and enabled(s.option("respawn"))
     opts.airDropPlayer = opts.airDrop and s.option("airDropPlayer") == "1"
     opts.airDemo = selected and (opts.airBombing or opts.airDrop or opts.airStrafe) and s.option("airDemo") == "1"
+    if s.option("airAudit") == "1" then opts.airAudit = true end
+    -- Explicit booleans override the Lab defaults baked into the Defold bundle.
+    opts.airGeneral = opts.airSupport and not opts.airDemo and enabled(s.option("airGeneral"))
+        and enabled(s.option("general")) and (opts.airBombing or opts.airDrop or opts.airStrafe)
+    opts.airBearing = opts.airGeneral
     return opts
 end
 

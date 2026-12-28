@@ -560,6 +560,11 @@
     }
     return {
       request,
+      remaining(side) {
+        sync();
+        if (side !== 0 && side !== 1) return 0;
+        return mirror ? mirror.budget[side] : LIMIT - missions.filter(m => m.side === side).length;
+      },
       // The worker mirror has only the public budget. A reservation consumes a slot until reset.
       requested: () =>
         current === epoch() && (mirror ? mirror.budget.some(n => n < LIMIT) : missions.length > 0),

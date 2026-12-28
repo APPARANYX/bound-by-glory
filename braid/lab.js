@@ -1023,6 +1023,15 @@
     if (!made.respawn) made.airDrop = false;
     if (made.airStrafe && airOn('airBattery')) made.airBattery = true;
     if (selected && kinds.some(key => made[key]) && airOn('airDemo')) made.airDemo = true;
+    made.airGeneral =
+      made.airSupport &&
+      !made.airDemo &&
+      !airOff('airGeneral') &&
+      made.axisLedger &&
+      made.evidenceAge &&
+      made.ownForceReports &&
+      kinds.some(key => made[key]);
+    made.airBearing = made.airGeneral;
     if (made.airSupport && made.airDrop && made.airDemo) {
       const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
       if (altitude && +altitude[1] >= 300 && +altitude[1] <= 1000) made.airDropAltitudeFt = +altitude[1];
@@ -5834,7 +5843,7 @@
       /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) &&
       typeof Worker === 'function',
     SIM_SCRIPTS =
-      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|air-support|world)\.js(\?|$)|\/tactics\/[a-z]+\/(tactics|route-cover|mutual-support|terrain-intel|terrain-ledger)\.js(\?|$)/,
+      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|air-support|air-general|world)\.js(\?|$)|\/tactics\/[a-z]+\/(tactics|route-cover|mutual-support|terrain-intel|terrain-ledger)\.js(\?|$)/,
     // One worker per battle: A, and B while A/B compare runs. { w, b, queue, ready, running, speed, lastAt }
     sims = { A: null, B: null };
   function simStop(slot) {

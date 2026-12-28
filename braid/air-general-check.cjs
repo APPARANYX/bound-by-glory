@@ -12,7 +12,15 @@ const flags = {
   airBombing: true,
   airGeneral: true
 };
-const b = createBattle({ scenario: 'meeting', seed: 4, squads: 2, enemySquads: 2, perSquad: 4, ...flags });
+const b = createBattle({
+  scenario: 'meeting',
+  seed: 4,
+  squads: 2,
+  enemySquads: 2,
+  perSquad: 4,
+  ...flags,
+  airGeneral: false
+});
 const { rt } = b;
 function to(t) {
   while (b.time < t && !b.ended) b.step();
@@ -62,7 +70,7 @@ for (const side of ['us', 'ge']) {
     squads,
     axis,
     reports: structuredClone(rt.reports[hq]),
-    // The live publication of own resources is a later dependency.
+    // Explicit resource fixture for the offline policy.
     available: { side, epoch: rt.epoch, at: rt.t, budget: 1, bomb: true }
   };
   assert.deepEqual(Object.keys(view.reports).sort(), squads);
@@ -352,7 +360,8 @@ for (const [kind, airBattery] of [
     squads: 2,
     enemySquads: 2,
     perSquad: 4,
-    ...options
+    ...options,
+    airGeneral: false // Exercise the policy independently of the force loop.
   });
   const sim = game.rt;
   while (game.time < 20 && !game.ended) game.step();

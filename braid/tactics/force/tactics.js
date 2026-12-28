@@ -4345,8 +4345,11 @@
     }
     if (rt.flags.freeObjective) sendToFree(rt, force, P);
     if (pending) updateProbe(rt, force, P, pending);
-    if (rt.flags.approachBarrage) approachSupport(c, P);
-    if (rt.flags.recoveryBarrage) recoverySupport(c, P);
+    // One support decision. Observe an existing barrage before requesting air.
+    if (!c.considerAir?.()) {
+      if (rt.flags.approachBarrage) approachSupport(c, P);
+      if (rt.flags.recoveryBarrage) recoverySupport(c, P);
+    }
     if (rt.flags.coordinatedAssault) coordinate(rt, force, P, livingChildren(rt, force));
     if (rt.flags.tankEffort) P.tanks = tanksTo(rt, P);
     relieve();
@@ -4725,6 +4728,8 @@
     };
     if (rt.flags.recoveryBarrage && rt.ledgers?.[force]?.barrage)
       out.barrage = JSON.parse(JSON.stringify(rt.ledgers[force].barrage));
+    if (rt.ledgers?.[force]?.air)
+      out.air = { ...rt.ledgers[force].air, axis: { ...rt.ledgers[force].air.axis } };
     if (rt.flags.boundedProbe && P.probes) out.probes = JSON.parse(JSON.stringify(P.probes));
     if (rt.flags.coordinatedAssault && P.wave) out.wave = JSON.parse(JSON.stringify(P.wave));
     if (rt.flags.openingCommitment && P.opening) out.opening = JSON.parse(JSON.stringify(P.opening));

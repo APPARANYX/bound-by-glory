@@ -1,5 +1,5 @@
 # Tasks: BRAID Air Support
-Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the work unless indicated otherwise. Kit passed the isolated A1 art reel only. Ivan approved merging [A3](https://github.com/APPARANYX/bound-by-glory/pull/1249) and [A4](https://github.com/APPARANYX/bound-by-glory/pull/1250) with the earlier [drop](https://github.com/APPARANYX/bound-by-glory/pull/1249#issuecomment-8136506159) and [fighter](https://github.com/APPARANYX/bound-by-glory/pull/1250#issuecomment-8137064136) verdicts recorded as MIXED. T006 and T008 remain open. Live A5 requires both. On 2026-12-28 Ivan approved squashing #1240 with the three mission types available by default in Defold and Lab. Automatic requests remain outside #1240.
+Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the work unless indicated otherwise. Kit passed the isolated A1 art reel only. Ivan approved merging [A3](https://github.com/APPARANYX/bound-by-glory/pull/1249) and [A4](https://github.com/APPARANYX/bound-by-glory/pull/1250) with the earlier [drop](https://github.com/APPARANYX/bound-by-glory/pull/1249#issuecomment-8136506159) and [fighter](https://github.com/APPARANYX/bound-by-glory/pull/1250#issuecomment-8137064136) verdicts recorded as MIXED. T006 and T008 remain open. Both remain required for full acceptance. On 2026-12-28 Ivan approved squashing #1240 with the three mission types available by default in Defold and Lab. Automatic requests remain outside #1240.
 
 ## A1
 - [X] T001 [US1] [US2] Produce six aircraft sprites and detailed blast sequence plus three-layer actual-model parachute animations/manifest. Owner: Astra. FR-001 FR-003 FR-005. Implemented: #1242 (3d41e9f7e2ffc667d5a740ede7633e1e78e47c06).
@@ -16,10 +16,13 @@ Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the w
 ## A4.1
 - [ ] T008a [EV] [US3] Compare the optional fighter batteries with A4 in both clients. Verify station counts, cover, cannon fragments, audio, restart and mobile frame cost. Keep automatic requests separate.
 ## A5
-- [ ] T009 [US4] Coordinate force seam with #1238; implement optional report-only support request, one ledger, accepted/rejected acknowledgement. FR-010 FR-011 FR-012 FR-013. Depends: T006 T008.
+
+On 2026-12-28 Ivan accepted the outstanding MIXED findings on T006, T008 and [#1267](https://github.com/APPARANYX/bound-by-glory/pull/1267#issuecomment-8155051329) for an opt-in draft only. [Ownership and prediction](https://github.com/APPARANYX/bound-by-glory/issues/905#issuecomment-8156948444) cover the single support decision after #1238. T010 and T011 still need evidence. On 2026-12-28 Ivan then authorized #1274 with default HQ requests after checking all three types. [Kit’s retest](https://github.com/APPARANYX/bound-by-glory/pull/1274#issuecomment-8159607236) confirmed both HQs completed live requests on the previous opt-in head. Its MIXED presentation findings remain open.
+
+- [X] T009 [US4] Coordinate force seam with #1238; implement optional report-only support request, one ledger, accepted/rejected acknowledgement. FR-010 FR-011 FR-012 FR-013. Draft exception above. Full acceptance depends on T006 and T008.
 - [ ] T010 [EV] [US4] Negative controls for hidden truth, stale reports, replan, double spend, flag-off equivalence; Kit natural battle. Depends: T009.
 ## A6
-- [ ] T011 [EV] [US1] [US2] [US3] [US4] Exact-head CI and Kit paired performance, payload/visual review, all acceptance evidence and convergence. Owner: Kit/Astra. Depends: T010. No frozen seeds or automatic general activation.
+- [ ] T011 [EV] [US1] [US2] [US3] [US4] Exact-head CI and Kit paired performance, payload/visual review, all acceptance evidence and convergence. Owner: Kit/Astra. Depends: T010. No frozen seeds. Record the default and rollback arms separately.
 
 ## A5 offline bearing selection
-- [ ] T012a [EV] [US4] Verify the report line, single-contact cover fallback, map clipping, receipts and both fighter profiles with Kit. FR-010 FR-011 FR-012. Continues the offline #1251 prototype on the #1267 flight model. Does not activate T009 or T010.
+- [X] T012a [EV] [US4] Verify the report line, single-contact cover fallback, map clipping, receipts and both fighter profiles with Kit. FR-010 FR-011 FR-012. Continues the offline #1251 prototype on the #1267 flight model. [Kit passed the offline files](https://github.com/APPARANYX/bound-by-glory/pull/1269#issuecomment-8156539820) and [confirmed the identical retargeted tree](https://github.com/APPARANYX/bound-by-glory/pull/1269#issuecomment-8156912619). This evidence covers only the offline scope.
