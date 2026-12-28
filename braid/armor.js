@@ -751,7 +751,7 @@
       if (k.hunt && (time > k.hunt.until || k.aimAt?.e.tank)) {
         k.hunt = null;
         k.huntAt = time + HUNT_AFTER;
-        if (!k.aimAt?.e.tank) k.goal = null;
+        if (!k.aimAt?.e.tank) k.goal = k.way = null; // no way without a goal: in a drill order() waits
       }
       if (k.hunt || k.drill || !k.tracks || !k.gun || k.rounds.ap <= 0) return;
       if (!k.arrived || k.aimAt?.e.tank) {

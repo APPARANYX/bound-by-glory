@@ -979,6 +979,24 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   assert.ok(!c.b.terrain.free(wall.x, wall.z, 0), 'the bank stands');
   for (let i = 0; i < 300; i++) c.b.step();
   assert.ok(!c.k.drill && c.b.armor.stats.hedges.drills === 0 && c.k.z < z);
+  // It was after a tank it had heard, and gives that up at the bank: it goes through, and then where it is wanted. Until then it
+  // leads nobody (a man beside it who asked for his place behind it stopped the battle: bocage seed 111, 464 s).
+  {
+    const { b, k, x, z } = run({});
+    k.goal = { id: 'hunt', x, z: 250, near: 3 };
+    k.hunt = { until: Infinity };
+    let through = false;
+    for (let i = 0; i < 900 && !through; i++) {
+      b.step();
+      for (const m of of(b, 0)) b.rt.adapter.tankScreenFor(m.id, x, 250);
+      if (k.drill && k.hunt) k.hunt.until = 0;
+      through = !k.drill && k.z - k.spec.half[0] > z && !!k.goal;
+    }
+    assert.ok(
+      through && !k.hunt && b.objectives.some(o => o.id === k.goal.id),
+      'through, and on to an objective'
+    );
+  }
   // With no prongs they do the same and, with nobody to blow them a hole, go round by the gates.
   const d = World.createBattle({
     seed: 2,
