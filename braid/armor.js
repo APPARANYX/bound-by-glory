@@ -1422,18 +1422,50 @@
       best.q -= 0.6 * hypot(x - k.x, z - k.z);
       return Object.assign(best, { x, z });
     }
+    /* Into the objective (Ivan 2026-12-28: they stopped short of it). STAND_OFF m from its middle is outside a small circle, or at
+       its edge: from there a tank covers those who clear it. Once it knows of no enemy in the circle it drives in, all of its hull,
+       and holds it with them. */
+    const inside = (k, o, x, z) => hypot(o.x - x, o.z - z) <= o.r - k.spec.half[0];
+    function enter(k) {
+      if (
+        !w.inside ||
+        !k.arrived ||
+        k.hunt ||
+        k.drill ||
+        k.falling ||
+        !k.goal ||
+        !k.tracks ||
+        time < k.enterAt
+      )
+        return;
+      const o = w.objectives.find(x => x.id === k.goal.id);
+      if (!o || inside(k, o, k.x, k.z)) return;
+      for (const e of k.known.values()) if (!e.truck && hypot(e.x - o.x, e.z - o.z) <= o.r) return;
+      k.enterAt = time + ANGLE.HOLD_S;
+      // It stops within 2.2 m of the end of its way (drive).
+      const r = o.r - k.spec.half[0] - 2.2;
+      if (!plan(k, o.x, o.z, r, null, 2 * STAND_OFF)) return;
+      k.goal = { id: o.id, x: o.x, z: o.z, near: r };
+      k.post = k.search = null;
+      k.arrived = false;
+      stats.tactics.entered = (stats.tactics.entered || 0) + 1;
+    }
     // Where it has come to, one place tried a tick; then it goes to the best and stays.
     function angle(k) {
       if (!k.arrived || k.hunt || k.post || k.drill || k.falling || !k.goal || !k.tracks) return;
       if (!k.search) {
         if (!built(k.x, k.z, 45)) return;
         const c = [Math.floor(k.x / CELL), Math.floor(k.z / CELL)],
-          list = [];
+          list = [],
+          // Once inside the objective it stays inside.
+          o = w.inside && w.objectives.find(x => x.id === k.goal.id),
+          within = o && inside(k, o, k.x, k.z) ? o : null;
         for (let j = -12; j <= 12; j += 3)
           for (let i = -12; i <= 12; i += 3) {
             const x = (c[0] + i + 0.5) * CELL,
               z = (c[1] + j + 0.5) * CELL;
             if (hypot(x - k.x, z - k.z) > ANGLE.REACH || hypot(x - k.goal.x, z - k.goal.z) > 55) continue;
+            if (within && !inside(k, within, x, z)) continue;
             if ((i || j) && open(c[0] + i, c[1] + j)) list.push([x, z]);
           }
         k.search = { list, here: rate(k, k.x, k.z), best: null };
@@ -2363,6 +2395,7 @@
           if ((tick + k.n) % 30 === 0 || !k.goal) order(k);
         }
         if (w.hedges) hedges(k, men);
+        enter(k);
         if (w.angles) angle(k);
         // Between looks, what it aims at is where it was seen; a man or tank gone since is dropped.
         if (
@@ -2686,6 +2719,7 @@
           standBy: 0,
           trail: [],
           post: null, // {x, z, a: the way it watches, until}
+          enterAt: 0, // when it may look again for a way into the objective
           search: null,
           drill: null, // at a hedgerow (hedges)
           nose: null, // its gun through one: {0, 1: the far face before it, brush: the pieces it is through}

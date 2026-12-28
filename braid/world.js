@@ -2089,6 +2089,8 @@
               angles: opts.tankAngles !== false,
               // An angle close by is worth no long way round (armor.js angle; ?tankNear=0: any way there is).
               near: opts.tankNear !== false,
+              // Into an objective it knows of nobody in (armor.js enter; ?tankInside=0: 32 m from its middle, however small it is).
+              inside: opts.tankInside !== false,
               // What it touches does not hold it (armor.js nearer; ?tankApart=0: it stands there for good).
               apart: opts.tankApart !== false,
               // The roof gun on its own ring, and the drill at a hedgerow (armor.js ROOF, HEDGE).

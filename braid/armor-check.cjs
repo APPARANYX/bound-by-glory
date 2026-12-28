@@ -846,6 +846,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
         armor: 1,
         scenario: 'urban-village',
         mapType: 'urban-village',
+        tankInside: false, // any angle about it: with that it would look for one inside the objective alone
         ...more
       }),
       k = b.armor.tanks[0],
@@ -897,6 +898,68 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   assert.ok(shut.most > 0 && shut.most < 30000, `one search looked at ${shut.most} neighbours`);
   assert.ok(run({ tankNear: false }, k.post).most > 100000, '?tankNear=0: over the whole map');
   console.log('Among houses: a long view held, front to it; off flag');
+}
+
+{
+  // Into the objective (Ivan 2026-12-28: they stopped short of it). STAND_OFF from the middle of a town's small circle is outside
+  // it. Once a tank knows of nobody in there it drives in, hull and all, and looks for its angle only inside. While it knows of
+  // an enemy in there it covers from where it is, and with the flag off always.
+  const run = (more, enemy) => {
+    const b = World.createBattle({
+        seed: 4,
+        armor: 1,
+        scenario: 'urban-village',
+        mapType: 'urban-village',
+        ...more
+      }),
+      [k, other] = b.armor.tanks,
+      o = b.objectives[1],
+      men = b.bodyList(null, true);
+    men.forEach((m, i) => put(b, m, 6 + i * 2, m.side ? 494 : 6));
+    b.armor.place(other, 480, 480, PI);
+    still(other);
+    let spot = null;
+    for (let j = 0; j < 40 && !spot; j++) {
+      const x = o.x + 32 * Math.sin(j / 6),
+        z = o.z + 32 * Math.cos(j / 6);
+      if (b.terrain.free(x, z, 3.5)) spot = [x, z];
+    }
+    b.armor.place(k, spot[0], spot[1], 0);
+    k.goal = { id: o.id, x: o.x, z: o.z };
+    k.arrived = true;
+    k.huntAt = Infinity;
+    k.gun = false;
+    k.mgNext = Infinity;
+    const from = () => Math.hypot(k.x - o.x, k.z - o.z),
+      way = [from()],
+      he = men.find(m => m.side !== k.side),
+      seen = () => enemy && k.known.set('he', { key: 'he', x: o.x, z: o.z, t: b.armor.now || 0, man: he });
+    seen();
+    ticks(b, 600, () => {
+      seen();
+      way.push(from());
+    });
+    return { b, k, o, way, last: way.at(-1), in: o.r - k.spec.half[0] };
+  };
+  const { b, k, o, way, last, in: hull } = run({ tankInside: true });
+  assert.equal(b.armor.stats.tactics.entered, 1);
+  assert.ok(way[0] > o.r, `it begins outside: ${way[0]} m of ${o.r}`);
+  assert.ok(last <= hull, `all of it inside: ${last} m, not ${hull}`);
+  const first = way.findIndex(d => d <= hull);
+  assert.ok(Math.max(...way.slice(first)) <= hull + 0.5, 'and it stays inside');
+  assert.equal(k.goal.id, o.id);
+  const kept = run({ tankInside: true }, true),
+    off = run({ tankInside: false }, true);
+  assert.equal(
+    kept.b.armor.stats.tactics.entered,
+    undefined,
+    'an enemy in there: it covers from where it is'
+  );
+  assert.equal(run({ tankInside: false }).b.armor.stats.tactics.entered, undefined, '?tankInside=0');
+  assert.deepEqual(kept.way, off.way, 'with an enemy in there it does what it did before');
+  console.log(
+    'Into the objective: once it knows of nobody there, inside from then on; an enemy in there; off flag'
+  );
 }
 
 {

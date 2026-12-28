@@ -41,6 +41,9 @@ false`; the soldier's own action `with-tank`), and it keeps to their pace. They 
     least else open to it, not the angle another tank of its side holds, and stays there with its front that way for
     at least 15 s (`?tankAngles=0`). A way there of more than 72 m, twice as far as it looks for a place, is not worth
     it (`?tankNear=0`: any way, searched for over the whole map, 0.6 s in which the battle stands still).
+  - It comes to 32 m from the middle of an objective. That is outside the circle in towns (19 m) and on eight more maps
+    (24 m), and at its edge where it reaches 30 to 34 m. Once its crew knows of no enemy in the circle it drives in, all
+    of its hull, and looks for that place only inside (`?tankInside=0`: it stays where it is).
 - What a tank touches does not hold it: another tank, a truck's wreck, the end of a wall. A pose is refused only when it
   brings the tank nearer than 0.2 m to a hull or 0.05 m to a wall, and nearer than it is. With no way back it goes out
   forward, and it tries its only way again, as in a lane, before it gives an objective up (`?tankApart=0`,
