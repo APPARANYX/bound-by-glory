@@ -18,3 +18,7 @@ The first jumper leaves the port door at 4.8 seconds. As he clears the tail, the
 The canopy starts to deflate during the 0.6-second landing pose. At 600 feet the squad joins at 38.7 seconds. The empty fabric continues downwind for another 3.2 seconds. Baked three-dimensional folds show the crown leading, skirt lagging, and loose lines trailing. The rendering uses fixed-size, fixed-angle cells for that sequence. In a soldier view, both the touchdown point and the drifting cloth must be visible. These effects do not reserve space or change the simulation.
 
 Only a successful arrival creates a ground squad through the existing arrival path. Visual passengers never receive orders. The map shows the whole descent. In a soldier view, ground shadows and the final quarter of descent require line of sight. The canopy alone fades with height. The general has no live air request path in this slice.
+
+## A4 fighter
+
+`kind: 'strafe'` requires `airSupport` and `airStrafe`. It spends the same single scenario slot as bombing or a drop. The world schedules three game bursts of five rounds from each fighter, with no target search. Each resolved event uses the common direct-fire resolver for line of sight, body intersection and consequences. The height-aware terrain test accounts for tank hulls without invoking the horizontal player-only tank check. A passing aircraft supplies no ground contact. Only the viewer's normal shot/impact pipeline emits tracers and impacts. No passenger, ground shooter, bomb or strike-specific damage writer is created.

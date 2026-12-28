@@ -204,10 +204,14 @@ async function check() {
   await coldStart({ ...drop, respawn: false }, {});
   await coldStart({ ...drop, airSupport: false }, {});
   await coldStart({ ...drop, airDrop: false }, {});
+  const fighter = { scenario: 'open-cover', airStrafe: true };
+  await coldStart(fighter, { fighterPass: [2], dive: [3.6], strafing: [4.6, 5.4, 6.2] });
+  await coldStart({ ...fighter, airSupport: false }, {});
+  await coldStart({ ...fighter, airStrafe: false }, {});
   await run(false);
   await run(true);
   console.log(
-    'Aircraft audio: bombs, drops, isolated loads, timed playback, worker mirror, fallback, mute/skip/reset passed.'
+    'Aircraft audio: bombs, drops, strafing, isolated loads, timed playback, worker mirror, fallback, mute/skip/reset passed.'
   );
 }
 check();

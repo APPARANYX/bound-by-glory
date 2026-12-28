@@ -24,7 +24,7 @@ A player sees troops leave their transport, a canopy progressively emerge, the s
 **Requirements**: FR-008, FR-009
 **Owner (layer and capability)**: World owns mission execution and ordinary combat consequences; presentation owns the pass, tracers and impacts.
 A separate faction fighter pass appears with visible bursts and terrain strikes; it does not pretend to be a grenade or spawn infantry.
-**Acceptance**: Both factions have a finite, configurable support action; missed/blocked world impacts and friendly consequences follow existing game rules. Turning the option off prevents requests or side-effects.
+**Acceptance**: Both factions have a finite, configurable support action; missed/blocked world impacts and friendly consequences follow existing game rules. Turning the option off prevents requests or side-effects. With audio enabled, each fighter has one pass, one dive and one firing sound per burst.
 
 ### User Story 4 — General can request air support (P1)
 **Requirements**: FR-010, FR-011, FR-012, FR-013
@@ -65,4 +65,4 @@ Paired benchmark: Kit-run sanctioned enabled/disabled scenario comparison; repor
 Rollback: flags above plus revert; no merge or default-on without Ivan's explicit PR approval.
 
 ## Assumptions and boundaries
-Aircraft selection is proposed period-inspired artwork; validate individual silhouette details before final art acceptance. Availability is scenario-configurable, including the German airborne option, rather than assuming equal historical deployment. Ground damage and timing are game-balance values, not real-world tactical guidance. Ivan approved the finned bombing presentation and air sound set in chat on 2026-12-27. A2 connects bomber, release and impact audio only. A3 adds transport and parachute sounds. The HQ radio cues remain reserved for live integration. No flyable aircraft, air-to-air combat, AA, economy redesign, or change to experimental generals default status in this feature. The active G4b investigation (#1238) is not ours to edit; coordinate the final seam once that work settles.
+Aircraft selection is proposed period-inspired artwork; validate individual silhouette details before final art acceptance. Availability is scenario-configurable, including the German airborne option, rather than assuming equal historical deployment. Ground damage and timing are game-balance values, not real-world tactical guidance. Ivan approved the finned bombing presentation and air sound set in chat on 2026-12-27. A2 connects bomber, release and impact audio only. A3 adds transport and parachute sounds. A4 adds fighter and burst sounds. The HQ radio cues remain reserved for live integration. No flyable aircraft, air-to-air combat, AA, economy redesign, or change to experimental generals default status in this feature. The active G4b investigation (#1238) is not ours to edit; coordinate the final seam once that work settles.

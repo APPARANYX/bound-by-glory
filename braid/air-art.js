@@ -111,6 +111,11 @@
     // Hold each approved authored frame; let world effect time choose progression.
     return { atlas: b.atlas, rect: b.frameRects[i], phase: b.phaseNames[i], frame: i, alpha: 1 };
   }
+  const aircraftKeys = {
+    bomb: ['us-b26', 'ge-ju88'],
+    drop: ['us-c47', 'ge-ju52'],
+    strafe: ['us-p47', 'ge-fw190']
+  };
   // Shared Lab/Defold draw packets: x, z, heading, width, height, alpha,
   // source rectangle. All spatial sizes are game art spans, not collision sizes.
   function sampleBattle(manifest, state, seesGround) {
@@ -130,11 +135,11 @@
       out.flight.push([x, z, 0, bomb.span, bomb.span, 1, ...rect]);
     }
     for (const p of state.planes) {
-      const key =
-        p.kind === 'drop' ? (p.side === 0 ? 'us-c47' : 'ge-ju52') : p.side === 0 ? 'us-b26' : 'ge-ju88';
-      const a = manifest.aircraft[key];
-      const [width, length] = a.quad || [34, 34];
-      const x = p.kind === 'drop' ? p.x : p.x - (p.heading > 0 ? 1 : -1) * bomb.lead;
+      const kind = p.kind || 'bomb';
+      const a = manifest.aircraft[aircraftKeys[kind][p.side]];
+      const span = kind === 'strafe' ? 18 : 34;
+      const [width, length] = a.quad || [span, span];
+      const x = kind === 'bomb' ? p.x - (p.heading > 0 ? 1 : -1) * bomb.lead : p.x;
       out.shadow.push([x, p.z, p.heading, width, length, p.alpha * 0.29, ...a.rect]);
       out.flight.push([x, p.z + 12 * p.altitude, p.heading, width, length, p.alpha, ...a.rect]);
     }

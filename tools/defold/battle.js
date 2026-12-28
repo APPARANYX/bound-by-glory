@@ -286,6 +286,7 @@ function startBattle(options) {
   }
   function seesEffect(m, fx) {
     if (fx.kind === 'shot') {
+      if (fx.air) return sees(m, fx.tx, fx.tz, 'prone');
       const sh = b.bodies[fx.from];
       if (!sh) {
         const k = b.armor && b.armor.tanks.find(t => t.id === fx.from);

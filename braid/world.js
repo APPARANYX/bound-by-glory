@@ -3981,7 +3981,6 @@
           ux = Math.sin(ang),
           uz = Math.cos(ang),
           eye = terrain.eye(b.x, b.z, b.stance),
-          stop = PLAYER_RANGE,
           elev = BALLISTICS ? clamp(rt.playerElev || 0, -Math.PI / 4, Math.PI / 4) : 0,
           model = BALLISTICS
             ? (b.sidearm && b.sidearm.w && b.sidearm.w.model) ||
@@ -4019,12 +4018,32 @@
             grounded = false;
           }
         }
-        if (BALLISTICS) stop = reachM;
-        // Where the line at his rifle's height meets a wall, a hedge or a building.
+        directRound(b, { ux, uz, eye, reachM, grounded, model, st0, elev, bore, rise, audioDelay });
+      }
+
+      // A4 uses the same terrain, hull, first body (either side), wounds and
+      // suppression as a player's round. Only the source and game trajectory differ.
+      function strafeRound(x, z, side, dir) {
+        const arm = {
+          id: 'air-' + side,
+          idx: -1,
+          x: x - dir * 20,
+          z,
+          side,
+          weapon: { model: 'air-mg', damage: Weapons ? Weapons.RIFLE_DAMAGE : 1 }
+        };
+        directRound(arm, { ux: dir, uz: 0, eye: 6, reachM: 20, grounded: true, air: true });
+      }
+      function directRound(
+        b,
+        { ux, uz, eye, reachM, grounded, model, st0, elev, bore, rise, audioDelay, air }
+      ) {
+        var stop = reachM;
+        // Where the line of fire meets a wall, a hedge or a building.
         /* ... or where it would cross a room and leave it (throughHouse: the
          world's rule for every sight line and shot; smoke does not stop it). */
-        for (var r = 1; r <= (BALLISTICS ? reachM : PLAYER_RANGE); r += 1) {
-          if (TRUE_FLIGHT && Weapons.roundHeight(model, st0, elev, bore, r) > TRUE_SKY) continue;
+        for (var r = 1; r <= reachM; r += 1) {
+          if (!air && TRUE_FLIGHT && Weapons.roundHeight(model, st0, elev, bore, r) > TRUE_SKY) continue;
           if (
             !terrain.los(
               b.x,
@@ -4032,7 +4051,11 @@
               b.x + ux * r,
               b.z + uz * r,
               eye,
-              BALLISTICS ? Math.max(0.05, eye + Weapons.roundHeight(model, st0, elev, bore, r) - bore) : eye
+              air
+                ? eye * (1 - r / reachM)
+                : BALLISTICS
+                  ? Math.max(0.05, eye + Weapons.roundHeight(model, st0, elev, bore, r) - bore)
+                  : eye
             ) ||
             throughHouse(b.x, b.z, b.x + ux * r, b.z + uz * r)
           ) {
@@ -4041,8 +4064,9 @@
             break;
           }
         }
-        // A tank's hull stops it (whole m above; here where it struck).
-        var plate = armor ? armor.round(b.x, b.z, ux, uz, stop) : null;
+        // terrain.los already tests hull heights. The horizontal player check also
+        // acts on the commander and would tag a tank the fighter cleared overhead.
+        var plate = armor && !air ? armor.round(b.x, b.z, ux, uz, stop) : null;
         if (plate != null) {
           stop = plate;
           grounded = false;
@@ -4070,9 +4094,11 @@
           var st = m.downed ? 'prone' : m.stance,
             top = FIGURE_TOP[st] || 1.75,
             // the round's height as it reaches him (aimed at his middle), raised or lowered by his elevation
-            h = TRUE_FLIGHT
-              ? Weapons.roundHeight(model, st0, elev, bore, c.t) + rise * c.t
-              : top / 2 + rise * c.t + (elev ? c.t * Math.tan(elev) : 0);
+            h = air
+              ? eye * (1 - c.t / reachM)
+              : TRUE_FLIGHT
+                ? Weapons.roundHeight(model, st0, elev, bore, c.t) + rise * c.t
+                : top / 2 + rise * c.t + (elev ? c.t * Math.tan(elev) : 0);
           if (h < 0 || h > top) continue; // over or under him
           var mask = terrain.maskAt
             ? terrain.maskAt(b.x, b.z, m.x, m.z, eye, terrain.eye(m.x, m.z, st), 2.5)
@@ -4102,21 +4128,48 @@
         var tx = b.x + ux * end,
           tz = b.z + uz * end;
         if (b.protectedMedic) medicShot(b, on, hitMan, end);
-        spendRound(b, null, tx, tz, false, audioDelay);
+        if (air) {
+          stats.shots++;
+          weaponStat(b).shots++;
+          // A transient effect, never a ground entity or a shooter with orders.
+          lastShot = {
+            kind: 'shot',
+            air: true,
+            from: b.id,
+            side: b.side,
+            x: b.x,
+            z: b.z + eye,
+            tx,
+            tz,
+            life: 0.09
+          };
+          effects.push(lastShot);
+        } else spendRound(b, null, tx, tz, false, audioDelay);
         // Presentation only (lab tracers): how the round ended.
         var sfx = effects[effects.length - 1];
         if (sfx && sfx.kind === 'shot') {
-          sfx.player = true;
+          if (!air) sfx.player = true;
           sfx.hit = !!hitMan;
           sfx.ground = !hitMan && grounded && end >= stop - 1e-6;
           // trueFlight: what the Lab needs to draw the round's height along its way (tracer size).
-          if (TRUE_FLIGHT) sfx.arc = { model: model, st: st0, elev: elev, bore: bore };
+          if (!air && TRUE_FLIGHT) sfx.arc = { model: model, st: st0, elev: elev, bore: bore };
         }
         // Rounds cracking past: an enemy within 3 m of its path is pinned.
         for (var q = 0; q < on.length; q++) {
           var w = on[q].o;
           if (w === hitMan || w.side === b.side || w.downed || on[q].t > end + 3) continue;
-          rt.signal(w.idx, 'suppressed', { x: b.x, z: b.z });
+          if (air) {
+            // Closest point on the descending segment to the standing/crouched/prone body.
+            // A pass overhead must not pin everyone along its ground projection.
+            const { t, lat } = on[q];
+            const slope = eye / reachM;
+            const top = FIGURE_TOP[w.stance] || 1.75;
+            const above = Math.max(0, eye - slope * t - top);
+            const near = Math.min(end, t + (above * slope) / (1 + slope * slope));
+            if (Math.hypot(lat, near - t, Math.max(0, eye - slope * near - top)) >= 3) continue;
+          }
+          // Suppression carries no ground contact for a passing aircraft.
+          rt.signal(w.idx, 'suppressed', air ? {} : { x: b.x, z: b.z });
         }
         if (hitMan) strike(b, hitMan, wound);
         else {
@@ -5338,11 +5391,12 @@
       // Each mission opts in independently. Drops can only spend an existing reinforcement pool.
       const dropEnabled = opts.airDrop === true && RESPAWN;
       const airSupport =
-        opts.airSupport === true && (opts.airBombing === true || dropEnabled)
+        opts.airSupport === true && (opts.airBombing === true || dropEnabled || opts.airStrafe === true)
           ? Air.create({
               size,
               bombing: opts.airBombing === true,
               reserveDrop: dropEnabled ? reserveDrop : null,
+              strafe: opts.airStrafe === true ? strafeRound : null,
               epoch: () => rt.epoch,
               // rt.reset clears the AI clock, but the next world tick resumes at time + dt.
               // Keep new reservations on that same world timeline across epoch changes.
@@ -5390,7 +5444,7 @@
             airSupport.request(rt.idOf(sideName(side) + '-hq'), {
               id: 'preview-' + side,
               epoch: rt.epoch,
-              kind: opts.airBombing === true ? 'bomb' : 'drop',
+              kind: opts.airBombing === true ? 'bomb' : dropEnabled ? 'drop' : 'strafe',
               altitudeFt: opts.airDropAltitudeFt,
               x: size * (side ? 0.68 : 0.32),
               z: size * 0.5
@@ -6077,6 +6131,7 @@
         sounds: sounds,
         ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),
         ...(airSupport && dropEnabled ? { airDrop: true } : {}),
+        ...(airSupport && opts.airStrafe === true ? { airStrafe: true } : {}),
         stats: stats,
         charges: CHARGES,
         nests: nests, // the guns in their nests (nests.js), or null

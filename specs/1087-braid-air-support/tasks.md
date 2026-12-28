@@ -11,7 +11,7 @@ Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the w
 - [X] T005 [US2] Single reinforcement reservation/landing path; sprite animation/layers, ground activation and normal squad autonomy. FR-005 FR-006 FR-007. Implemented on work/astra-braid-air-drop in d5d8b444ae9875942a90cc92dde7adb3681078d3. Depends: T004 for acceptance.
 - [ ] T006 [EV] [US2] Check blocked/aborted drops, budget/receipt/epoch and no air-ground capture/fire; Kit physical check. Depends: T005.
 ## A4
-- [ ] T007 [US3] Independent strafing option and existing combat event resolver; no duplicate writer. FR-008 FR-009. Depends: T004.
+- [X] T007 [US3] Independent strafing option and existing combat event resolver; no duplicate writer. FR-008 FR-009. Implemented on work/astra-braid-air-strafe in 5d6211f1f5701f35f61b686981669f83a25fb80f. Depends: T004 for acceptance.
 - [ ] T008 [EV] [US3] Validate finite requests, both factions, disabling, impacts and presentation; Kit physical check. Depends: T007.
 ## A5
 - [ ] T009 [US4] Coordinate force seam with #1238; implement optional report-only support request, one ledger, accepted/rejected acknowledgement. FR-010 FR-011 FR-012 FR-013. Depends: T006 T008.

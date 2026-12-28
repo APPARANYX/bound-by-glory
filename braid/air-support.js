@@ -23,7 +23,18 @@
   const copy = v => JSON.parse(JSON.stringify(v));
   const cap = (v, a, b) => Math.max(a, Math.min(b, v));
   const round = t => +t.toFixed(6);
-  function create({ size, epoch, clock, ended, forceSide, impact, cue, bombing = true, reserveDrop }) {
+  function create({
+    size,
+    epoch,
+    clock,
+    ended,
+    forceSide,
+    impact,
+    cue,
+    bombing = true,
+    reserveDrop,
+    strafe
+  }) {
     let current = epoch(),
       missions = [],
       mirror = null;
@@ -42,7 +53,11 @@
         (side !== 0 && side !== 1) ||
         !req ||
         req.epoch !== current ||
-        (req.kind === 'bomb' ? !bombing : req.kind === 'drop' ? !reserveDrop : true) ||
+        !(
+          (req.kind === 'bomb' && bombing) ||
+          (req.kind === 'drop' && reserveDrop) ||
+          (req.kind === 'strafe' && typeof strafe === 'function')
+        ) ||
         typeof req.id !== 'string' ||
         !/^[A-Za-z0-9_-]{1,64}$/.test(req.id) ||
         !Number.isFinite(req.x) ||
@@ -72,7 +87,8 @@
         exit = round(now + 12);
       const dir = side === 0 ? 1 : -1;
       // Authored game effect pattern; not a target search. Clamp near the map edges.
-      const center = cap(req.x, 12, size - 12);
+      const fighter = req.kind === 'strafe';
+      const center = fighter ? cap(req.x, 20, size - 20) : cap(req.x, 12, size - 12);
       const drop = req.kind === 'drop' ? reserveDrop(side) : null;
       if (req.kind === 'drop' && !drop) return null;
       const bombs =
@@ -85,6 +101,21 @@
               resolved: false
             }))
           : [];
+      // Three authored game bursts. The ground marks advance with the fighter
+      // and never track units. Any intervening cover is resolved by the world.
+      const rounds = [];
+      if (fighter)
+        for (const offset of [-16, 0, 16])
+          for (const [i, lane] of [-0.8, 0.4, 0, -0.4, 0.8].entries()) {
+            const dx = offset + (i - 2) * 2;
+            rounds.push({
+              due: round(now + 5.6 + dx / 20),
+              first: i === 0,
+              x: center + dir * dx,
+              z: cap(req.z + lane, 0, size),
+              resolved: false
+            });
+          }
       const receipt = { id: req.id, kind: req.kind, epoch: current, accepted: true, launch, end: exit };
       // A transport clears the map with the other aircraft, while the
       // passengers and their reservation remain active until they land.
@@ -104,6 +135,7 @@
         dir,
         bombs,
         drop,
+        rounds,
         receipt,
         terminal: null,
         aborted: false
@@ -191,6 +223,12 @@
           m.passSent = true;
           cue('bomberPass', flightX(m, now), m.z, m.side);
         }
+        if (m.rounds.length && cue && now >= m.launch && now < m.exit) {
+          const x = flightX(m, now) - m.dir * 20;
+          once(m, 'fighterPass', m.launch, x, now);
+          once(m, 'dive', round(m.launch + 1.6), x, now);
+        }
+        for (const r of m.rounds) if (!r.resolved && r.due <= now) due.push({ m, b: r });
         for (const b of m.bombs) {
           if (b.resolved) continue;
           if (b.due <= now) due.push({ m, b });
@@ -204,7 +242,10 @@
       for (const { m, b } of due) {
         // Mark first; a renderer, retry, or snapshot cannot replay the damage.
         b.resolved = true;
-        impact(b.x, b.z, m.side);
+        if (m.rounds.length) {
+          if (cue && b.first && now - b.due <= 0.4) cue('strafing', b.x - m.dir * 20, m.z, m.side);
+          strafe(b.x, b.z, m.side, m.dir);
+        } else impact(b.x, b.z, m.side);
       }
       for (const m of missions) {
         if (m.terminal || now < m.launch) continue;
@@ -354,13 +395,14 @@
         const heading = (m.dir * Math.PI) / 2;
         // Fictional visual movement only. No aircraft collision/ground unit.
         if (!m.aborted && t >= m.launch && t < m.exit) {
+          const fighter = m.receipt.kind === 'strafe';
           planes.push({
             side: m.side,
             ...(m.receipt.kind !== 'bomb' ? { kind: m.receipt.kind } : {}),
-            x: flightX(m, t),
+            x: flightX(m, t) - (fighter ? m.dir * 20 : 0),
             z: m.z,
             heading,
-            altitude: 1,
+            altitude: fighter ? 0.5 : 1,
             alpha: Math.min(1, (t - m.launch) * 2, (m.exit - t) * 2)
           });
         }
@@ -398,6 +440,9 @@
         ...(landedPlayer ? { landedPlayer } : {}),
         ...(jumpers ? { jumpers } : {}),
         budget: [0, 1].map(side => LIMIT - visible.filter(m => m.side === side).length),
+        ...(strafe
+          ? { strafeRounds: visible.reduce((n, m) => n + m.rounds.filter(r => r.resolved).length, 0) }
+          : {}),
         impacts: visible.reduce((n, m) => n + m.bombs.filter(b => b.resolved).length, 0),
         aborted: visible.filter(m => m.aborted).length
       };

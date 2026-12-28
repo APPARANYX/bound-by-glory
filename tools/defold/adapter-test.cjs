@@ -184,6 +184,55 @@ const clean = vm.runInNewContext(script)('{}');
   console.log('A3: 8 passengers, peak air packet ' + peak + ' bytes, single roster transition');
 }
 
+// Fighter shots must arrive in the same v2 FX stream used for ordinary traces.
+// With both planes in view and the field quiet, test every endpoint, not just a shot count.
+{
+  const game = vm.runInNewContext(script)(
+    JSON.stringify({
+      scenario: 'open-cover',
+      seed: 4,
+      squads: 1,
+      enemySquads: 1,
+      perSquad: 4,
+      armor: 0,
+      trucks: 0,
+      airSupport: true,
+      airStrafe: true,
+      airDemo: true
+    })
+  );
+  const camera = {
+    cx: 250,
+    cz: 250,
+    s: 2,
+    rot: 0,
+    ax: 512,
+    ay: 512,
+    x0: 0,
+    y0: 0,
+    x1: 1024,
+    y1: 1024,
+    reach: 400,
+    pack: true
+  };
+  const counts = [0, 0];
+  let f = JSON.parse(game(JSON.stringify({ peek: true, packet: 2 })));
+  while (f.time < 7 && !f.ended) {
+    f = JSON.parse(game(JSON.stringify({ packet: 2, view: f.time >= 4.5 ? camera : undefined })));
+    if (!f.fx) continue;
+    assert.equal(f.air.blast.length, 0);
+    assert.equal(f.air.flight.length, 2);
+    for (const [x, z, tx, tz, , , , side, landing] of f.fx.tr) {
+      assert.equal(f.air.flight[side][7], 1056);
+      assert.ok(Math.abs(x - f.air.flight[side][0]) < 1e-6 && Math.abs(z - f.air.flight[side][1]) <= 0.81);
+      assert.ok(Math.abs(tx - x) <= 20 && Math.abs(tz - z + 6) < 1e-6);
+      assert.ok(landing === 1 || landing === 2);
+      counts[side]++;
+    }
+  }
+  assert.deepEqual(counts, [15, 15]);
+}
+
 // The profiled one-pass serializer must remain byte-for-byte JSON.stringify before its appended metrics.
 {
   const standard = vm.runInNewContext(script)('{}'),

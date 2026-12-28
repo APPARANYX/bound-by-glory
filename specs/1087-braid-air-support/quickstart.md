@@ -17,6 +17,13 @@
 - Use the matching build slug as above. With audio enabled and ready, expect a transport pass, opening canopy, rustling fabric and a successful landing per side. Listen for one set per squad. A blocked landing must stay silent at touchdown. Repeat with mute, reset, and respawn disabled.
 - The live export includes the two separate jumper and parachute textures. Only enabled drops upload them. Kit records in-game payload, visuals and performance.
 
+## A4 fighter preview
+
+- Run `node braid/air-strafe-check.cjs` for the fighter, combined-kind budget, friendly effects, ground, walls, overhead clearance, tank, termination and reset cases. Keep all earlier checks.
+- For a fighter-only demo select Open Cover, seed 4 and `airSupport=1&airStrafe=1&airDemo=1`. Leave the other kinds absent. The demo picks bombing, then a funded drop option when enabled, then a fighter. Normal play never auto-requests a demo flight.
+- Use the matching build slug as above. Listen for a fighter pass, a dive and three bursts per side. Check mute and reset during a burst. No bomber or transport sounds should load in the fighter-only demo.
+- Check both fighters, three bursts each, moving shadows, terrain strikes and line-of-sight clipping. Record both map and player views through second 16. Test mid-pass restart and either required flag absent. Kit verifies actual engine visuals and performance.
+
 ## Remaining validation
 1. Run new offline manifest and lifecycle checks when introduced by each slice. Assert flags off, rejected request, both sides, single execution, epoch reset, map boundary, budget, and disabled comparison. Drop tests include blocked placement, abort and one squad.
 2. Export Defold assets using existing pack path; run the export/adapter/payload guards. Compare manifest sizes and screenshot artifacts at pinned head.
