@@ -69,7 +69,8 @@ function marksDelta(marks) {
 var sentBody = Object.create(null), // id -> { field: JSON last sent }
   sentTraces = [];
 var sentF = Object.create(null),
-  sentI = Object.create(null);
+  sentI = Object.create(null),
+  sentBriefs = Object.create(null); // hq -> JSON last sent
 // A copy of arr[0..n) if it differs from what was last sent for this key, else null.
 function changed(sent, key, arr, n) {
   var was = sent[key];
@@ -115,6 +116,19 @@ function bodiesToSend(bodies) {
   }
   return out;
 }
+/* Each general's brief, finished here: it reads his plans and ledgers, which stay in the worker (on lab.js's own
+   copy they stay as they were at the start). Only a brief with something new in it goes; its clock alone is not. */
+function briefsToSend(b) {
+  var out = {};
+  (b.rt.plans || []).forEach(function (plan, hq) {
+    var brief = b.tactics.brief(b.rt, hq),
+      j = JSON.stringify(Object.assign({}, brief, { t: 0 }));
+    if (sentBriefs[hq] === j) return;
+    sentBriefs[hq] = j;
+    out[hq] = brief;
+  });
+  return out;
+}
 function snapshot() {
   var b = battle,
     rt = b.rt,
@@ -133,14 +147,6 @@ function snapshot() {
     if (key === 'traces' || (!detail && (key === 'tr' || key === 'decisions'))) return;
     if (Object.prototype.hasOwnProperty.call(rt, key) && typeof rt[key] !== 'function') rtx[key] = rt[key];
   });
-  // Only the artillery line of each brief is needed by the Lab.
-  // Keep report histories and the rest of the ledgers in the worker.
-  if (rt.flags.recoveryBarrage && rt.ledgers) {
-    rtx.barrageBriefs = {};
-    rt.ledgers.forEach((ledger, hq) => {
-      if (ledger?.barrage) rtx.barrageBriefs[hq] = ledger.barrage;
-    });
-  }
   var td = listDelta(rt.traces || [], sentTraces);
   sentTraces = td.sent;
   var orderLen = sentOrder;
@@ -153,6 +159,7 @@ function snapshot() {
     f: f,
     i: i,
     rt: rtx,
+    briefs: briefsToSend(b),
     bodies: bodiesToSend(b.bodies),
     traces: td.delta,
     marks: marksDelta(b.marks),
@@ -204,6 +211,7 @@ self.onmessage = function (e) {
       sentBody = Object.create(null);
       sentF = Object.create(null);
       sentI = Object.create(null);
+      sentBriefs = Object.create(null);
       sentOrder = -1;
       acc = 0;
       inflight = 0;

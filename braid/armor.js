@@ -791,11 +791,13 @@
         }
     }
 
-    // ---- orders: the nearest ground its side does not hold, then what it holds
+    // ---- orders: where its general sends it; without that the nearest ground its side does not hold, then what it holds
     function order(k) {
       if (k.hunt || k.drill || (k.post && k.arrived && time < k.post.until)) return;
-      let best = null,
-        cost = Infinity;
+      // Where its general sends it comes first, unless it found no way there in the last minute.
+      const led = w.led(k.side);
+      let best = led && !(k.shut[led.id] > time) ? led : null,
+        cost = best ? -Infinity : Infinity;
       for (const o of w.objectives) {
         const mine = o.owner === w.sideName(k.side),
           c =
@@ -810,7 +812,7 @@
         }
       }
       if (!best || (k.goal && k.goal.id === best.id)) return;
-      k.goal = { id: best.id, x: best.x, z: best.z };
+      k.goal = { id: best.id, x: best.x, z: best.z, near: best.near };
       k.way = k.post = k.search = null;
       k.arrived = false;
     }
