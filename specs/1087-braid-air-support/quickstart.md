@@ -46,9 +46,18 @@ Launch Defold with `?menus=0&scenario=open-cover&seed=4&airStrafe=1&airDemo=1&ai
 
 ### A5 bearing prototype
 
-Run `node braid/air-general-check.cjs` with the supplied Meeting seed 4 fixtures. This continues the offline #1251 policy. Only the check supplies HQ inputs and enables `airBearing`. There is no automatic mission in either client.
+Run `node braid/air-general-check.cjs` with the supplied Meeting seed 4 fixtures. This continues the offline #1251 policy. This check supplies controlled inputs independently of the force loop.
 
 - Each squad report contributes at most one fresh contact. The first distinct pair near the objective that fits the selected fighter sweep sets the midpoint and line. Use the existing 15 m duplicate convention. Resolve orientation consistently for each faction. Widely separated reports outside that sweep retain the previous mission choice.
 - A lone contact stays the aim point. Its bearing follows the nearest eligible mapped wall, hedgerow or trench. The controlled `mappedCover` input contains only scoped scenario geometry for this side and epoch. Skip point cover and moving objects. Without a known line, retain the faction approach.
 - Require valid source, send, observation and delivery times, and independently validate both reports and requested bearing. Reject proximity to reported friendlies including at the shifted map-edge centre. A retry cannot change the bearing. The heading is in radians clockwise from map north.
-- Check both HQs, reversal, duplicate reports, forged inputs, vertical and diagonal passes, wall stops, audio positions, map edges and landing at the receipt deadline. Disabled or absent bearings preserve the old path. Clearing the option rolls back the change. The live map publisher, force arbiter and natural battle are separate work under T009 and T010.
+- Check both HQs, reversal, duplicate reports, forged inputs, vertical and diagonal passes, wall stops, audio positions, map edges and landing at the receipt deadline. Disabled or absent bearings preserve the old path. Clearing the option rolls back the change. The integrated checks below cover the force decision separately.
+
+### A5 opt-in integration
+
+Run `node braid/air-hq-check.cjs` for the Meeting 4 integration fixtures. They use the real radio receiver and controlled observations. They do not measure natural frequency.
+
+1. In the exact Defold build, compare `?menus=0&scenario=meeting&seed=4&general=g4b&airBattery=1` with the same query plus `&airGeneral=1`. Leave the demo off. For Lab use `axisLedger=1&evidenceAge=1&ownForceReports=1` in place of the general preset.
+2. Check the HQ brief and the corresponding world receipt. Each side can spend one slot per epoch. A replan preserves it. A paid drop must respect a pending ordinary replacement. A pending support mission blocks a second support request until acknowledged and observed or aborted.
+3. For Kit’s natural check, record the exact build and options, both sides’ request or abstention, frame cost and any visible or audible faults. A quiet battle alone cannot establish a successful dispatch. Use only Meeting seed 4. No held-out or frozen tests.
+4. Remove `airGeneral=1` and restart to roll back the hook. Verify the ordinary support budget stays untouched without demos. The extra battery option remains independent.
