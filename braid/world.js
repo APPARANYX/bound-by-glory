@@ -44,6 +44,8 @@
     // Troop trucks (opts.trucks); a page that does not load trucks.js has none.
     var Trucks =
       typeof module === 'object' && module.exports ? require('./trucks.js') : globalThis.BraidTrucks;
+    const AirGeneral =
+      typeof module === 'object' && module.exports ? require('./air-general.js') : globalThis.BraidAirGeneral;
     var Air =
       typeof module === 'object' && module.exports ? require('./air-support.js') : globalThis.BraidAirSupport;
     var R = Braid.ROLE || {};
@@ -5459,6 +5461,7 @@
       // One delayed salvo per side, with approachBarrage one for each objective
       // on the map and never two at a time. The world owns the fixed points and
       // the result. Only the scheduled end is acknowledged to the force.
+      let pendingBarrage;
       const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
       // The playable clients select the available missions. Drops spend an existing reinforcement pool.
       const dropEnabled = opts.airDrop === true && RESPAWN;
@@ -5507,6 +5510,14 @@
         }
         rt.adapter.requestAirSupport = airSupport.request;
         rt.adapter.airSupportResult = airSupport.result;
+        if (
+          opts.airGeneral === true &&
+          opts.airDemo !== true &&
+          opts.axisLedger === true &&
+          opts.evidenceAge === true &&
+          opts.ownForceReports === true
+        )
+          installGeneralAir();
         Object.defineProperty(stats, 'airSupport', {
           enumerable: true,
           get: airSupport.snapshot,
@@ -5524,6 +5535,110 @@
               z: size * 0.5
             });
           }
+      }
+      function installGeneralAir() {
+        const policy = Object.freeze({
+          airGeneral: true,
+          airSupport: true,
+          axisLedger: true,
+          evidenceAge: true,
+          ownForceReports: true,
+          airBombing: opts.airBombing === true,
+          airDrop: dropEnabled,
+          airStrafe: opts.airStrafe === true,
+          respawn: RESPAWN,
+          airBattery: opts.airBattery === true,
+          airBearing: opts.airBearing === true
+        });
+        // Snapshot the map at setup, never the damage, occupants or cover at decision time.
+        const segments =
+          opts.airBearing === true
+            ? terrain.features
+                .filter(f => ['cwall', 'bwall', 'hedgerow', 'trench'].includes(f.type))
+                .map(({ type, x, z, x2, z2, w, hw, hd, a }) => ({ type, x, z, x2, z2, w, hw, hd, a }))
+            : [];
+        function picture(hq) {
+          if (
+            !Number.isInteger(hq) ||
+            rt.i.kind[hq] !== K.FORCE ||
+            !rt.i.alive[hq] ||
+            !rt.flags.axisLedger ||
+            !rt.flags.evidenceAge ||
+            !rt.cfg.ownForceReports
+          )
+            return null;
+          const index = rt.i.side[hq],
+            side = sideName(index),
+            { epoch, t } = rt;
+          if (rt.idOf(side + '-hq') !== hq) return null;
+          const squads = [],
+            reports = Object.create(null);
+          for (const j of rt.children[hq]) {
+            if (!rt.i.alive[j] || rt.i.kind[j] !== K.SQUAD || rt.i.side[j] !== index) continue;
+            const key = rt.ext[j],
+              report = rt.reports[hq]?.[key];
+            squads.push(key);
+            if (report) reports[key] = report;
+          }
+          const focus = rt.plans?.[hq]?.focus,
+            goal = rt.objectives.get(focus);
+          const axis = goal && { id: goal.id, x: goal.x, z: goal.z, r: goal.r };
+          const pool = reinforce?.sides[index];
+          return {
+            side,
+            epoch,
+            t,
+            size,
+            squads,
+            reports,
+            axis,
+            belief: rt.objBelief[hq]?.[focus],
+            mappedCover: { side, epoch, segments },
+            available: {
+              side,
+              epoch,
+              at: t,
+              budget: pendingBarrage?.(index) ? 0 : airSupport.remaining(index),
+              bomb: policy.airBombing,
+              strafe: policy.airStrafe,
+              drop: dropEnabled,
+              replacementAvailable: !!pool && pool.pool >= perSquad && !pool.airHeld,
+              respawnPending: pool?.due != null
+            }
+          };
+        }
+        // Only a synchronous claim in the existing HQ ledger can spend this slot.
+        // Rebuild the evidence independently at the world boundary.
+        let claimant = null;
+        rt.adapter.requestAirSupport = (hq, req) => {
+          if (
+            claimant === null ||
+            claimant !== hq ||
+            rt.ledgers?.[hq]?.air?.status !== 'unconfirmed' ||
+            !AirGeneral.matchesReport(policy, picture(hq), req)
+          )
+            return null;
+          claimant = null;
+          return airSupport.request(hq, req);
+        };
+        rt.adapter.considerAir = hq => {
+          const ledger = rt.ledgers?.[hq];
+          if (!ledger || claimant !== null) return false;
+          const view = picture(hq);
+          if (!view) return false;
+          AirGeneral.consider(policy, view, ledger, {
+            requestAirSupport(req) {
+              claimant = hq;
+              try {
+                return rt.adapter.requestAirSupport(hq, req);
+              } finally {
+                claimant = null;
+              }
+            },
+            airSupportResult: (id, epoch) => airSupport.result(hq, id, epoch)
+          });
+          return AirGeneral.holdsSupport(policy, ledger);
+        };
       }
       function installBarrage() {
         const shell = { damage: 145, core: 1.8, reach: 16 };
@@ -5555,8 +5670,10 @@
             mirror = value;
           }
         });
+        pendingBarrage = side => epoch === rt.epoch && missions.some(m => m.side === side && rt.t <= m.end);
         rt.adapter.requestBarrage = function (force, x, z) {
           checkEpoch();
+          if (rt.adapter.considerAir && AirGeneral.holdsSupport(opts, rt.ledgers?.[force])) return null;
           if (
             ended ||
             !Number.isInteger(force) ||

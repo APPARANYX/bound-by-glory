@@ -131,6 +131,7 @@
       // the schedule, never an impact, casualty, cancellation or occupancy.
       if (c.rt.flags.recoveryBarrage && c.rt.adapter?.requestBarrage)
         plan.requestBarrage = (x, z) => c.rt.adapter.requestBarrage(c.i, x, z);
+      if (c.rt.adapter?.considerAir) plan.considerAir = () => c.rt.adapter.considerAir(c.i);
       return action.run(plan);
     };
     return entry;

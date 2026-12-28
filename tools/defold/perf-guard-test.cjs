@@ -115,6 +115,8 @@ const OPTIONS = [
   'aa',
   'airBattery', // A4.1 fighter battery preview
   'airBombing', // A2: bombing availability
+  'airAudit', // Spectator receipt display only
+  'airGeneral', // A5 defaults on with the report-enabled general. 0 disables requests.
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
   'airDropAltitudeFt', // optional transport height for the A3 preview
   'airDropPlayer', // A3: explicit seat on the first US jump
@@ -375,3 +377,28 @@ console.log(
     `perf guards: the tools' view (${viewKeys.length} keys) and request (${requestKeys.length + 3} keys) match live.script's`
   );
 }
+
+// Run the real Lua option reader over baked-on defaults, including explicit rollback.
+const airOptions = live.match(/local function air_options\(opts\)[\s\S]*?\nend/)[0];
+assert.equal(
+  run(`
+local values={}
+local s={option=function(k) return values[k] or "" end}
+${airOptions}
+local function check(query, active)
+    values=query
+    local opts=air_options({airGeneral=true,airBearing=true})
+    assert(opts.airGeneral==active and opts.airBearing==active)
+    return opts
+end
+local normal=check({},true)
+assert(normal.airBombing and normal.airStrafe and normal.airDrop)
+assert(check({airGeneral="0"},false).airSupport)
+check({general="off"},false)
+check({airSupport="false"},false)
+check({airBombing="1",airDemo="1"},false)
+assert(not check({respawn="0"},true).airDrop)
+check({airDrop="1",respawn="0"},false)
+return "ok"`),
+  'ok'
+);

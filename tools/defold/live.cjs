@@ -30,6 +30,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     'nests',
     'trucks',
     'air-support',
+    'air-general',
     'air-art',
     'world',
     'presentation',
