@@ -100,6 +100,7 @@ const DEFAULT_ON = [
   'tankApart', // #1261: a tank drives out of what it touches
   'tankFallback',
   'tankGhosts',
+  'tankInside', // into an objective it knows of nobody in
   'tankNear', // no long way round, and no search over the whole map, for an angle close by
   'tankScreen',
   'tankShake',

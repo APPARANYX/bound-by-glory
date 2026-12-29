@@ -424,6 +424,8 @@ local function reset(self, options)
     if not s.flag("tankAngles", true) then opts.tankAngles = false end
     -- ?tankNear=0: for an angle close by it takes any way there is, and looks for it over the whole map.
     if not s.flag("tankNear", true) then opts.tankNear = false end
+    -- ?tankInside=0: it stops 32 m from the middle of an objective, however small the circle.
+    if not s.flag("tankInside", true) then opts.tankInside = false end
     -- ?tankApart=0: a tank that touches another, a truck's wreck or the end of a wall stands there for good.
     if not s.flag("tankApart", true) then opts.tankApart = false end
     -- ?roofGun=0: the roof gun as it was; ?hedgerows=0: no drill at a hedgerow, and no prongs.
