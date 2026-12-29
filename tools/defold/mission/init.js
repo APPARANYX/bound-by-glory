@@ -60,6 +60,10 @@ function action(k, el) {
   const n = Number(el?.dataset.i),
     side = el?.dataset.side;
   switch (k) {
+    case 'orders':
+      return ordersUI.open();
+    case 'scenario':
+      return ordersUI.act(el.dataset.s, el.dataset.v);
     case 'close':
       closeSides();
       break;
@@ -144,7 +148,9 @@ function action(k, el) {
       const o = mission.objects[sel];
       if (!o) break;
       const d = placements.includes(o.type) ? 30 : o.w || 12;
-      addObjects([moved(o, o.x > mission.size / 2 ? -d - 5 : d + 5, 0)]);
+      const copied = moved(o, o.x > mission.size / 2 ? -d - 5 : d + 5, 0);
+      delete copied.uid;
+      addObjects([copied]);
       break;
     }
     case 'force': {

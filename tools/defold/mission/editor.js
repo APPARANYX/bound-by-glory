@@ -270,6 +270,7 @@ function setTool(k, idx = -1, open = false) {
   if (mobile() && k !== 'select' && !open) toast(hintFor(k), 2100);
 }
 function hintFor(k) {
+  if (k === 'orders') return 'Orders · Tap the map to place points';
   if (lineTypes.includes(k)) return 'Drag to draw ' + labels[k].toLowerCase() + '  ·  Esc to select';
   return (
     {
@@ -281,6 +282,7 @@ function hintFor(k) {
   );
 }
 function refresh(repaint = false) {
+  if (tool === 'orders' && mission.version !== 2) tool = 'select';
   $('title').textContent = mission.name;
   $('hint').textContent = hintFor(tool);
   $('editChip').hidden = sel < 0 && !defaults[tool];
@@ -343,6 +345,7 @@ const rules = () =>
     : (mission.victory === 'us' ? 'US' : 'German') +
       ' forces must hold every flag at once before time runs out. Otherwise the defenders win. Eliminating the enemy also wins.';
 function details() {
+  if (tool === 'orders' && mission.version === 2) return ordersUI.details();
   const current = mission.objects[sel],
     k = current ? current.type : tool,
     o = current || defaults[k];
@@ -522,6 +525,7 @@ function details() {
   panel.innerHTML = form;
 }
 function property(target) {
+  if (target.dataset.sc) return ordersUI.property(target);
   const k = target.dataset.prop;
   if (!k) return;
   if (target.type === 'number' && (target.value === '' || !target.validity.valid)) {

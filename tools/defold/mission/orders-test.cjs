@@ -29,10 +29,11 @@ assert(!b.survivors && !b.landing && !b.engineers);
 const gates = [106, 198, 306, 395],
   visits = new Map(),
   crossed = new Set();
+const fullBattle = process.env.BRAID_FULL_ORDERS === '1';
 // Real World start, then isolate navigation from changing combat outcomes.
 // No position, waypoint or event is injected into the vehicle controller.
 for (let i = 1; i <= 2410; i++) {
-  if (i <= 3) b.step();
+  if (fullBattle || i <= 3) b.step();
   else {
     script.tick(
       i / 10,

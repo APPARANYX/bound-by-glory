@@ -465,8 +465,30 @@
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'low';
     meadow(g, m, t);
+    // Render the imported shoreline from its authored segments in editor coordinates.
+    const tides = m.objects.filter(o => o.skin === 'tide').sort((a, b) => a.x - b.x);
+    if (tides.length) {
+      g.save();
+      g.fillStyle = '#c9b58bcd';
+      g.fillRect(0, 0, m.size, m.size - Math.min(...tides.map(o => o.z)) + 100);
+      g.beginPath();
+      g.moveTo(0, 0);
+      for (const a of tides) {
+        g.lineTo(a.x, m.size - a.z);
+        g.lineTo(a.x2, m.size - a.z2);
+      }
+      g.lineTo(m.size, 0);
+      g.closePath();
+      g.fillStyle = '#416675';
+      g.fill();
+      g.strokeStyle = '#c8dfd9';
+      g.lineWidth = 2;
+      g.stroke();
+      g.restore();
+    }
     const groups = Object.create(null);
     for (const o of objects) {
+      if (o.skin === 'tide') continue;
       const x = o.x,
         y = m.size - o.z,
         dx = (o.x2 ?? x) - x,

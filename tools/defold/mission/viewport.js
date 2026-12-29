@@ -182,6 +182,7 @@ function draw() {
       } else outline(t, true);
     }
   }
+  if (tool === 'orders' && mission.version === 2) ordersUI.draw();
   const metres = [100, 50, 25, 10, 5, 2, 1].find(n => n * s < Math.min(120, W * 0.28)) || 1;
   if ($('scale').dataset.m != metres) {
     $('scale').dataset.m = metres;
@@ -421,6 +422,7 @@ function down(e) {
   hover = null;
   if (e.button > 0 || held.has(' ') || tool === 'pan') gesture = { ...base, mode: 'pan' };
   else if (!inMap(raw)) return;
+  else if (tool === 'orders') gesture = { ...base, mode: 'scenario', ...ordersUI.begin(x, y) };
   else if (tool === 'select') {
     const i = hit(raw);
     gesture =
@@ -479,6 +481,7 @@ function motion(e) {
     }
     a.obj = moved(a.original, dx, dz);
   }
+  if (a.mode === 'scenario') a.preview = p;
   if (a.mode === 'stamp') Object.assign(a.obj, p);
   if (a.mode === 'line') a.obj = { type: tool, ...a.start, x2: p.x, z2: p.z, ...defaults[tool] };
   if (a.mode === 'erase' && inMap(raw)) {
@@ -501,6 +504,7 @@ function up(e) {
   gesture = null;
   hover = null;
   if (!a) return;
+  if (a.mode === 'scenario') return ordersUI.finish(a, a.preview || a.start);
   if (a.mode === 'pan' && a.clear && !a.moved) setTool('select');
   if (a.mode === 'move') {
     if (a.obj) {
