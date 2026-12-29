@@ -261,3 +261,54 @@ assert(join.states.get('car').done.has('join'));
 loop.plan.general = ['a'];
 assert.equal(S.build(E.sanitize(loop)).states.get('a').orders.length, 0);
 console.log('Group finish, overrides, continuous patrol, interruption and general control passed.');
+
+// Vehicle interruptions must pause the scenario cursor too. The adapter
+// reports falling/gun-laying interruptions into the same state the tick uses.
+const interruptedMission = {
+  format: 'braid-mission',
+  version: 2,
+  name: 'Interrupted vehicle',
+  size: 250,
+  seed: 7,
+  perSquad: 4,
+  objects: [
+    { type: 'us', x: 20, z: 20, uid: 'us' },
+    { type: 'ge', x: 230, z: 230, uid: 'ge' },
+    { type: 'objective', x: 125, z: 125, uid: 'flag' }
+  ],
+  plan: {
+    vehicles: [{ id: 'car', name: 'Car', x: 50, z: 50, side: 'us', kind: 'M5A1 Stuart', angle: 0 }],
+    orders: [
+      {
+        id: 'go',
+        name: 'Go',
+        target: 'car',
+        mode: 'move',
+        points: [{ id: 'p', x: 100, z: 50, near: 3 }],
+        when: [{ event: 'start' }],
+        resume: false
+      }
+    ]
+  }
+};
+const interruptedRun = boot(interruptedMission),
+  interruptedTank = interruptedRun.b.armor.tanks[0],
+  interruptedState = interruptedTank.scenario,
+  interruptedScript = interruptedRun.opts.missionMap.script,
+  interruptedPosition = u =>
+    u.squad ? null : interruptedRun.b.armor.tanks.find(k => k.scenario.u === u);
+interruptedScript.tick(0, interruptedPosition, () => null);
+assert.equal(interruptedState.goal.id, 'p');
+interruptedTank.falling = { until: 999, run: 0, stuck: 0 };
+interruptedRun.b.armor.step(0.1);
+assert.equal(interruptedState.interrupted, true);
+assert.equal(interruptedState.goal, null);
+interruptedScript.tick(0.1, interruptedPosition, () => null);
+assert.equal(interruptedState.goal, null);
+assert.equal(interruptedState.index, 0);
+interruptedTank.falling = null;
+interruptedRun.b.armor.step(0.2);
+assert.equal(interruptedState.interrupted, false);
+interruptedScript.tick(0.2, interruptedPosition, () => null);
+assert.equal(interruptedState.goal.id, 'p');
+console.log('Vehicle interruption pauses and restarts the scenario cursor.');

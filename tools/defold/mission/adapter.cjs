@@ -56,8 +56,10 @@ exports.vehicles = function ({ after, replace }) {
  if(k.scenario&&!k.wreck){
    k.scenario.bounds.enter(k.x,k.z);
    if(k.scenario.orders.length){
-     if(!k.wasInterrupted && (k.falling||k.aimAt))w.option.script.interrupt(k.scenario);
-     k.wasInterrupted=!!(k.falling||k.aimAt);
+     const interrupted=!!(k.falling||k.aimAt);
+     if(!k.wasInterrupted && interrupted)w.option.script.interrupt(k.scenario);
+     k.wasInterrupted=interrupted;
+     k.scenario.interrupted=interrupted;
      order(k);
    }
  }
