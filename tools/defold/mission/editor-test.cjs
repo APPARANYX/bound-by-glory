@@ -22,10 +22,12 @@ async function editor(pending = null, blocked = false, menu, web) {
     result = {};
   const node = id =>
     (nodes[id] ??= {
-      addEventListener() {},
+      addEventListener(k, f) {
+        events[id + ':' + k] = f;
+      },
       select() {},
       setAttribute() {},
-      classList: { toggle() {} },
+      classList: { toggle() {}, add() {}, remove() {} },
       dataset: {},
       style: {},
       querySelector: node,
@@ -144,7 +146,7 @@ async function editor(pending = null, blocked = false, menu, web) {
     events.click({ target: { closest: () => ({ dataset: { do: action, ...values } }) } });
   }
   function place(tool, x, y, x2 = x, y2 = y) {
-    click(null, { tool });
+    if (tool) click(null, { tool });
     const pointer = (clientX, clientY) => ({
       clientX,
       clientY,
@@ -155,7 +157,17 @@ async function editor(pending = null, blocked = false, menu, web) {
     events.pointerdown(pointer(x, y));
     events.pointerup(pointer(x2, y2));
   }
-  return { nodes, click, place, result, engine: context.MissionEngine };
+  const prop = (sc, value) =>
+    events['details:change']({
+      target: {
+        dataset: { sc },
+        value,
+        type: typeof value === 'boolean' ? 'checkbox' : typeof value === 'number' ? 'number' : 'text',
+        checked: value,
+        validity: { valid: true }
+      }
+    });
+  return { nodes, click, place, prop, result, engine: context.MissionEngine };
 }
 
 async function check() {

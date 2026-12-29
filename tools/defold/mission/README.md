@@ -14,4 +14,13 @@ Version 1 remains the original mission contract. Opening Orders adds a version 2
 
 ## Regression
 
-Run node mission/orders-test.cjs from tools/defold. The optional first argument is an exported data/battle.js. The fixture crossings.json contains the Mission 1 coast and works with four open gaps, four group locks, eight separate approaches on staggered timers and eight independent three-stop patrols. Its points victory and time releases allow a repeatable driving exercise independent of the campaign survival, supply and landing code. The test starts World, then isolates the real driver from changes to infantry and combat. It checks the eight crossings at the assigned lanes, all 48 stops and inland holds through 241 seconds. The live game runs the normal battle.
+Run node mission/orders-test.cjs from tools/defold. Set BRAID_FULL_ORDERS=1 to use live World ticks throughout the 241-second exercise. The optional first argument is an exported data/battle.js. The fixture crossings.json contains the Mission 1 coast and works with four open gaps, four group locks, eight separate approaches on staggered timers and eight independent three-stop patrols. Its points victory and time releases allow a repeatable driving exercise independent of the campaign survival, supply and landing code. By default the test starts World, then isolates the real driver from changes to infantry and combat. It checks the eight crossings at the assigned lanes, all 48 stops and inland holds through 241 seconds. The live game runs the normal battle.
+
+## Try the editor
+
+1. From Mission Builder choose **Orders & triggers**. Pick **Load four crossings** at the bottom of the inspector and zoom in on the coastline. Each color identifies one group. A solid arrow shows travel. Dotted arrows show referenced points, sites, orders and flags for the selected order.
+2. Pick a vehicle or squad on the map or choose a target in Routes. Choose a route in its queue or add an order. Click to append, drag a numbered stop, or select a stop in the list and use Insert after. The arrows in the list reorder stops. Use Space and drag to pan, or pinch and drag with two fingers.
+3. Use Sectors to click out a closed polygon. Assign members, choose the boundary rule and change the name. Use Work to add a removable site or a marker. Select an order and add conditions using the source menus. The flow below the controls shows how those conditions start the order.
+4. Open Rules to change either side's respawn settings, the roster, air, deadline and win condition. Check the scenario. Use Save to make a named copy and Export for a portable file. Play takes the current draft directly to deployment. On a small screen, tap the map to close the properties panel, then use the Orders chip to return.
+
+The western second approach has one stop six metres west of the campaign coordinate. The adjusted point clears the edge of the gap in the authored launch without a driver exception.

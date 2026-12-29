@@ -36,7 +36,7 @@ exports.vehicles = function ({ after, replace }) {
     `
  if(k.scenario?.orders.length){
    const next=k.scenario.goal;
-   if(k.goal!==next||next&&k.arrived||!next&&!k.arrived){
+   if(k.goal?.id!==next?.id||next&&k.arrived||!next&&!k.arrived){
      k.goal=next;k.arrived=!next;k.way=null;k.avoid=null;
    }
    return;
