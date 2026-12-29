@@ -76,7 +76,39 @@ module.exports = function check(start) {
     ['A', 'B', 'C']
   );
   checkPolicy(start);
+  checkSpecial(start);
 };
+
+// Special missions and probes stay under ordinary control. They must not
+// reserve a lane, and a lane already assigned must be released when one starts.
+function checkSpecial(start) {
+  const ordinary = { objectiveId: 'C' },
+    special = { mission: 'defendInPlace' };
+  for (const beforeOpening of [true, false]) {
+    const { b } = start(true, 1, true, true);
+    const rt = b.rt,
+      hq = rt.idOf('us-hq'),
+      lane = b.engineers.sites[2],
+      squads = rt.children[hq].slice(),
+      first = squads[0],
+      other = squads[1];
+    for (const j of squads) rt.f.x[j] = 1000;
+    rt.f.x[first] = lane.x;
+    if (beforeOpening) {
+      assert.equal(rt.shingleOrder(hq, first, special), special);
+      lane.done = true;
+    } else {
+      lane.done = true;
+      assert.equal(rt.shingleOrder(hq, first, ordinary).shingleSector, '1');
+      assert.equal(rt.shingleOrder(hq, first, special), special);
+    }
+    rt.f.x[other] = lane.x;
+    rt.t++;
+    const assigned = rt.shingleOrder(hq, other, ordinary);
+    assert.equal(assigned.shingleSector, '1');
+  }
+  console.log('PASS Shingle special missions and probes leave lane assignments available');
+}
 
 // A separate, unstepped world for policy inputs. No staged state above
 // decides when a visit or the search action counts.
