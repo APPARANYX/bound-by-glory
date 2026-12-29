@@ -1,5 +1,5 @@
 # Vehicle demand
 
-- [x] T001 · Astra · FR-001 · Implement the opt-in path and its rollback.
-- [x] T002 · Astra · FR-002 · After T001, verify eligibility and rejection cases with deterministic fixtures.
-- [ ] T003 · Astra · FR-001 and FR-002 · After T002, reconcile revision-specific CI, independent review and hosted Defold evidence before acceptance.
+- [x] T001 [US1] · Astra · FR-001 · Implement the opt-in path and its rollback. Evidence in #1289 at `a903ac9`.
+- [x] T002 [US1] [EV] · Astra · FR-002 · After T001, verify eligibility and rejection cases with deterministic fixtures. Evidence in #1289 at `a903ac9`.
+- [ ] T003 [US1] [EV] · Astra · FR-001 and FR-002 · After T002, reconcile revision-specific CI, independent review and hosted Defold evidence before acceptance.
