@@ -128,13 +128,17 @@
       var perSquad = opts.perSquad == null ? 8 : opts.perSquad | 0;
       var enemySquads = opts.enemySquads == null ? squadCount : opts.enemySquads | 0;
       var scenario = opts.scenario || 'meeting';
-      // The countryside is a generated 1.2 km map; the Lab scenarios use 500 m fields.
+      // Countryside and Twin Valleys use the large seeded terrain generator.
       /* fewWindows:false: every house wall has windows (front and back two
        each, every gable end one, sheds too): the old 360-degree houses. */
       var FEW_WINDOWS = opts.fewWindows !== false;
+      const twinValleys = scenario === 'twin-valleys';
       var country =
-        scenario === 'countryside' && Countryside
-          ? Countryside.generate(seed, opts.size || 1200, { fewWindows: FEW_WINDOWS })
+        (scenario === 'countryside' || twinValleys) && Countryside
+          ? Countryside.generate(seed, twinValleys ? 1200 : opts.size || 1200, {
+              fewWindows: FEW_WINDOWS,
+              twinValleys
+            })
           : Landscapes
             ? Landscapes(scenario, seed, { sunkenLanes: opts.sunkenLanes !== false })
             : null;
@@ -887,14 +891,19 @@
           ];
       for (var oi = 0; oi < objectives.length; oi++) {
         var o = objectives[oi];
+        o.owner = 'neutral';
+        if (twinValleys && (o.id === 'S' || o.id === 'N')) {
+          o.owner = (o.id === 'N') === !!opts.swap ? 'us' : 'ge';
+          o.id = o.owner.toUpperCase();
+        }
         rt.defineObjective({
           id: o.id,
+          owner: o.owner,
           x: o.x,
           z: o.z,
           r: o.r,
           priority: o.priority || (o.id === 'B' ? 1.35 : 1)
         });
-        o.owner = 'neutral';
         o.progress = { us: 0, ge: 0 };
       }
 
@@ -1995,7 +2004,8 @@
       }
       // freeMarch: both generals start out knowing who holds what. The scenario tells only the defender, and whoever
       // attacks him would take a defended position for an empty one and march straight in.
-      if (rt.flags.freeMarch)
+      // Twin Valleys publishes both starting bases even with the legacy general.
+      if (rt.flags.freeMarch || twinValleys)
         for (const hq of [rt.idOf('us-hq'), rt.idOf('ge-hq')]) {
           if (hq < 0) continue;
           const known = (rt.objBelief[hq] = rt.objBelief[hq] || Object.create(null));

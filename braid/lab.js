@@ -84,6 +84,13 @@
       perSquad: 8,
       note: 'A stationary train, stone streets, a fountain square and damaged houses. Go around the ends of the train.'
     },
+    'twin-valleys': {
+      label: 'Twin Valleys',
+      squads: 8,
+      enemySquads: 8,
+      perSquad: 8,
+      note: '1.2 km square, 64 per side. Six villages (A–F) and two capturable bases (US and GE). Roads run directly to junction B or through the farms and junction E. Base labels show the starting side.'
+    },
     countryside: {
       label: 'Countryside',
       squads: 5,
