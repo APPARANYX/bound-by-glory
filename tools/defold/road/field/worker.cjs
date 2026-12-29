@@ -38,20 +38,26 @@ module.exports = function roadFactory(source) {
   modules.push(
     engine.replace(marker, 'if(room.pillbox)for(const part of shape)part.concrete=true;\n' + marker)
   );
-  modules.push('const roadChapter=' + JSON.stringify(chapters) + '[options.road-1];');
+  modules.push('const authored=options.road==null && typeof options.mission==="string";');
+  modules.push(
+    'const roadChapter=authored ? globalThis.MissionEngine.sanitize(JSON.parse(options.mission)) : ' +
+      JSON.stringify(chapters) +
+      '[options.road-1];'
+  );
   replace(
     'function startBattle(options) {',
     [
       ';\n' + modules.join('\n;\n'),
       'function startBattle(options) {',
-      "if(!Number.isInteger(options.road)||!roadChapter||options.road!==roadChapter.chapter)throw Error('Invalid campaign chapter');",
+      "if(!authored&&(!Number.isInteger(options.road)||!roadChapter||options.road!==roadChapter.chapter))throw Error('Invalid campaign chapter');",
       'Object.assign(options,globalThis.MissionEngine.battleOptions({...roadChapter,campaign:true}));',
       'beachArt.init(roadChapter,options);'
     ].join('\n')
   );
 
   // Field snapshot uses the original ownership and intelligence checks.
-  replace('let team = null,', 'let team = 0,');
+  replace('let team = null,', 'let team = authored ? null : 0,');
+  after('function fieldMenu(b, ctl, life) {', 'if(authored)b.customMission=true;');
   after('if (b.armor) data.armor = armorFrame(m);', 'else if (b.nests) data.armor={t:[], n:nestsSeen(m)};');
 
   // Supply authored crops and shore at the native paint scale, before the
@@ -107,5 +113,13 @@ module.exports = function roadFactory(source) {
   require('./higgins.cjs')({ read, replace, after, source });
   require('./beach-range.cjs')({ replace, after });
   require('./shingle.cjs')({ replace, after, read });
+  replace(
+    '...roadChapter,campaign:true,...',
+    '...roadChapter,campaign:true,...(authored?{campaign:false}:{}),...'
+  );
+  after(
+    'beachArt.init(roadChapter,options);',
+    'if(authored) Object.assign(options,{supportPoints:false,airSupport:false,aaSites:false,supportScene:null});'
+  );
   return require('./work-action.cjs')(source);
 };
