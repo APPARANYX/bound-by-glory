@@ -368,5 +368,6 @@ function checkAudio() {
 }
 checkAudio();
 require('./shingle-test.cjs')(start);
+require('./shingle-clearing-test.cjs')(start);
 require('./beach-range-test.cjs')(start);
 require('./defender-test.cjs')(start);

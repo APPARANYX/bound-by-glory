@@ -24,6 +24,7 @@ const DEFAULT_ON = [
   'aiSpread',
   'artSlotFix',
   'beachArmor',
+  'beachClearing',
   'beachPatrol',
   'beachRange',
   'beachRespawn',
