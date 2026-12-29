@@ -383,8 +383,10 @@ function adaptArmor(source) {
     'const px = m[0] + f * L * s + r * W * c,\n              pz = m[1] + f * L * c - r * W * s;',
     'if(k.lane && !k.crossed && pz<k.lane.z+1 && Math.abs(px-k.lane.x)>k.lane.length/2)return false;'
   );
+  require('../../mission/adapter.cjs').vehicles({ after, replace });
   return source;
 }
+module.exports.adaptArmor = adaptArmor;
 
 // Installed inside the derived armor factory. No independent clock or poses.
 function beachProgress(mission, men, size) {

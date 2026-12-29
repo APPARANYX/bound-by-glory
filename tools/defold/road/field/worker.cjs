@@ -38,6 +38,7 @@ module.exports = function roadFactory(source) {
   modules.push(
     engine.replace(marker, 'if(room.pillbox)for(const part of shape)part.concrete=true;\n' + marker)
   );
+  modules.push(read('../../mission/orders.js'));
   modules.push('const authored=options.road==null && typeof options.mission==="string";');
   modules.push(
     'const roadChapter=authored ? globalThis.MissionEngine.sanitize(JSON.parse(options.mission)) : ' +
@@ -119,7 +120,8 @@ module.exports = function roadFactory(source) {
   );
   after(
     'beachArt.init(roadChapter,options);',
-    'if(authored) Object.assign(options,{supportPoints:false,airSupport:false,aaSites:false,supportScene:null});'
+    'if(authored&&roadChapter.version===1) Object.assign(options,{supportPoints:false,airSupport:false,aaSites:false,supportScene:null});'
   );
+  require('../../mission/adapter.cjs').world({ after, replace });
   return require('./work-action.cjs')(source);
 };

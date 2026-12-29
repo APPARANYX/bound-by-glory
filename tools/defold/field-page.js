@@ -1022,7 +1022,7 @@ window.braidMenu = {
     root.hidden = true;
     root.innerHTML = '';
     screen = 'play';
-    if (roadChapter && roadJob) roadFrame(roadJob);
+    if ((roadChapter || customMission) && roadJob) roadFrame(roadJob);
     document.getElementById('canvas').focus();
   },
   pad(k) {
