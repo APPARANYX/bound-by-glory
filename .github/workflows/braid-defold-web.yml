@@ -95,6 +95,9 @@ jobs:
           node fieldworks/memory.cjs "$RUNNER_TEMP/braid"
           node fieldworks/defaults-test.cjs "$RUNNER_TEMP/braid"
           node fieldworks/memory-test.cjs
+          # Build from the final retained terrain, breakables and memory passes.
+          node road/field/build.cjs "$RUNNER_TEMP/braid"
+          node road/field/worker-test.cjs "$RUNNER_TEMP/braid/data/battle.js"
 
       - name: Encode ASTC KTX2
         if: (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
@@ -155,6 +158,7 @@ jobs:
             footsteps
             foley
             vehicles
+            open-the-road
           persist-credentials: false
 
       # Explicit list keeps the rest of the private library outside this preview.
@@ -176,6 +180,19 @@ jobs:
                 clip="aircraft/$name.$ext"
                 install -Dm644 ".runtime/private-audio/$clip" "$to/air-audio/$clip"
               done
+            done
+          done
+
+      - name: Stage the six campaign briefings and opening scenes
+        if: hashFiles('tools/defold/road/export.cjs') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
+            for clip in open-the-road/{voices,ambience}/m0{1..6}.mp3 \
+                        open-the-road/voices/m0{1..6}-veteran.mp3 \
+                        open-the-road/ambience/m0{1..6}-ending.mp3; do
+              install -Dm644 ".runtime/private-audio/$clip" "$to/Assets/audio/$clip"
             done
           done
 

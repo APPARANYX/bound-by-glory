@@ -1,10 +1,30 @@
--- Web menu. This state belongs to one live.script instance. The normal game and
--- native build do not poll JS. Only a covered, paused screen takes commands.
+-- Web menu. This state belongs to one live.script instance. Only a covered,
+-- paused screen takes menu commands. The engineer prompt belongs to campaign play.
 local s = require "state"
 local M = {}
 
 local function page(method, arg)
     return html5.run("window.braidMenu." .. method .. "(" .. (arg or "") .. ")")
+end
+
+-- One input route for all controls. A held action is renewed on each tick.
+-- Outside the worker's reach check, E and D-pad right still roll as usual.
+function M.roadInput(self, input)
+    local job = self.road
+    if not (job.ready or job.working) then return end
+    input.rollRight = nil
+    input.engineer = self.keys.E or self.keys.pad_dright or html5.run("window.braidMenu.roadHeld() ? 1 : 0") == "1"
+end
+
+-- Project the nearest worksite with the same view as the tile painter. The
+-- page uses normalized screen coordinates so its CSS pixel ratio is irrelevant.
+function M.roadMarker(job, anchor, ww, wh, fit, ox, oy, co, si)
+    if not job.x or job.ready or job.working or (job.fuse or 0) > 0 then return end
+    local dx, dy = job.x * s.ppm - s.cx, job.z * s.ppm - s.cy
+    local u, v = co * dx - si * dy, si * dx + co * dy
+    local x = ((anchor.x + s.zoom * u) * fit + ox) / ww
+    local y = 1 - ((anchor.y + s.zoom * v) * fit + oy) / wh
+    page("roadMark", ("%.5f,%.5f,%.5f"):format(x, y, math.atan2(u, v)))
 end
 
 local function preferences()
@@ -58,7 +78,19 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
         end
         m.phase = "read"
     end
+    -- Start the hull fetch during roster selection. Pump the normal painter
+    -- behind the menu without advancing the simulation or consuming input.
+    if m.hull then
+        require("ground").update(nil, 1)
+        if require("fx").prepare_art("higgins") then m.hull = nil end
+    end
     if m.phase == "read" then
+        if m.landing then
+            m.landing = nil
+            m.hull = not require("fx").prepare_art("higgins", true)
+            -- Warm the wash too, but only the hull can hold deployment.
+            require("fx").prepare_art("normandy-tide", true)
+        end
         submit(self, {field = {side = self.fieldSide}})
         m.phase = "reply"
         return
@@ -75,9 +107,17 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
             s.fog_before, s.fog_shown, s.dist_before = nil, nil, nil
             self.feel = {shake = 0, grey = 0, at = 0, marks = {}}
             s.fps = true -- ask for the controlled soldier's fog on the first tick
-            tick(self)
-            m.phase = "first"
-        else m.phase = "idle" end
+            m.phase = "launch"
+            if m.hull then m.waitUntil = socket.gettime() + 8 end
+        else m.phase = "idle"; return end
+    end
+    if m.phase == "launch" then
+        if m.hull and socket.gettime() < m.waitUntil then return end
+        -- A failed download must not trap the player in deployment.
+        if m.hull then print("BRAID hull preload timed out, retrying in play") end
+        m.hull = nil
+        tick(self)
+        m.phase = "first"
         return
     end
     if m.phase == "first" then
@@ -109,6 +149,17 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
         clear(self, resetInput, unlock)
         m.phase = "draw"
         return true
+    elseif q.action == "road" then
+        -- The two workers resolve this same chapter in the exported campaign.
+        -- The page cannot replace the authored forces, geometry or victory rule.
+        local n = q.road
+        if type(n) == "number" and n >= 1 and n <= 6 and n == math.floor(n) then
+            self.fieldSide = 0
+            m.hull, m.landing = nil, n == 1 and s.flag("higgins", true)
+            reset(self, {scenario = "mission", road = n})
+            s.paused = true
+            m.phase = "read"
+        end
     elseif q.action == "new" then
         for _, sc in ipairs(s.scenarios) do
             if sc.id == q.scenario then
@@ -117,6 +168,7 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
                 if q.trucks then s.trucks = math.max(0, math.min(4, math.floor(q.trucks))) end
                 for k, v in pairs(sc.force) do options[k] = v end
                 self.fieldSide = q.side
+                m.hull, m.landing = nil, nil
                 reset(self, options)
                 s.paused = true
                 m.phase = "read"
@@ -124,8 +176,8 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
             end
         end
     elseif q.action == "field" then
-        self.fieldSide = q.side
-        submit(self, {field = {side = q.side, id = q.id, group = q.group}})
+        self.fieldSide = s.options.road and 0 or q.side
+        submit(self, {field = {side = self.fieldSide, id = q.id, group = q.group}})
         m.phase = "reply"
     end
 end

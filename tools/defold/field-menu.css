@@ -246,7 +246,7 @@
 #field-menu footer .gold {min-width:clamp(164px,20vw,285px); font-size:16px; text-transform:uppercase; letter-spacing:.08em; padding:8px 20px; justify-content:space-between}
 #field-menu footer .gold small {display:block; font:700 11px var(--mono); letter-spacing:.06em; color:#433721}
 @media (hover:hover) {
-  #field-menu button:not(:disabled):not([aria-pressed=true]):hover {box-shadow:inset 4px 0 var(--gold); background:#394137}
+  #field-menu:not(.road) button:not(:disabled):not([aria-pressed=true]):hover {box-shadow:inset 4px 0 var(--gold); background:#394137}
   #field-menu button.gold:not(:disabled):hover {background:#ffda90}
 }
 @media (pointer:coarse), (max-width:880px), (max-height:530px) {

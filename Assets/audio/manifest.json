@@ -207,6 +207,40 @@
         "aircraft/radio-ack-01.mp3"
       ]
     },
+    "openTheRoad": {
+      "orders": [
+        "open-the-road/voices/m01.mp3",
+        "open-the-road/voices/m02.mp3",
+        "open-the-road/voices/m03.mp3",
+        "open-the-road/voices/m04.mp3",
+        "open-the-road/voices/m05.mp3",
+        "open-the-road/voices/m06.mp3"
+      ],
+      "scenes": [
+        "open-the-road/ambience/m01.mp3",
+        "open-the-road/ambience/m02.mp3",
+        "open-the-road/ambience/m03.mp3",
+        "open-the-road/ambience/m04.mp3",
+        "open-the-road/ambience/m05.mp3",
+        "open-the-road/ambience/m06.mp3"
+      ],
+      "veteran": [
+        "open-the-road/voices/m01-veteran.mp3",
+        "open-the-road/voices/m02-veteran.mp3",
+        "open-the-road/voices/m03-veteran.mp3",
+        "open-the-road/voices/m04-veteran.mp3",
+        "open-the-road/voices/m05-veteran.mp3",
+        "open-the-road/voices/m06-veteran.mp3"
+      ],
+      "endings": [
+        "open-the-road/ambience/m01-ending.mp3",
+        "open-the-road/ambience/m02-ending.mp3",
+        "open-the-road/ambience/m03-ending.mp3",
+        "open-the-road/ambience/m04-ending.mp3",
+        "open-the-road/ambience/m05-ending.mp3",
+        "open-the-road/ambience/m06-ending.mp3"
+      ]
+    },
     "ambience": {
       "distantBattle": [
         "ambience/distant-battle-01.mp3",
