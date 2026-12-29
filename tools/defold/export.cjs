@@ -374,7 +374,11 @@ async function convert({
       write('data/sun.png', daylightTile());
       await require('./tank-pack.cjs').pack(write, spriteScale);
       await require('./truck-pack.cjs').pack(write, spriteScale);
-      write('data/page-sound.js', fs.readFileSync(path.join(__dirname, 'page-sound.js')));
+      // The web player is an isolated function evaluated by listen.lua. Bind the
+      // same local sound generator as the Lab, without shipping any recordings.
+      const mixer = fs.readFileSync(path.join(__dirname, 'page-sound.js'), 'utf8').trim().replace(/;$/, '');
+      const synth = require('../../braid/mortar-fx.js').synth;
+      write('data/page-sound.js', `(function(filter,limit){return (${mixer})(filter,limit,${synth});})`);
       write('data/page-paint.js', fs.readFileSync(path.join(__dirname, 'page-paint.js')));
       selected = packed.sheets;
     } else {

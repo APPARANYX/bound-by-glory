@@ -19,7 +19,9 @@ local function texture(name)
         type=graphics.TEXTURE_TYPE_2D, width=art.width, height=art.height,
         format=graphics.TEXTURE_FORMAT_RGBA}, art.buffer), art.width, art.height
 end
-function M.init(bombing, drops, strafing)
+function M.init(bombing, drops, strafing, points)
+    -- Three different aircraft per side, plus six falling sprites in the flight mesh.
+    caps.shadow, caps.flight = points and 6 or 2, points and 12 or 8
     pending = {}
     for layer, name in pairs(atlases) do
         local url = msg.url("fxair" .. layer .. "#mesh")
