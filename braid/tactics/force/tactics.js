@@ -3032,7 +3032,7 @@
 
   // Compare existing plans for one effect. Removing a stop from this view
   // does not prove that the underlying footpath avoids the defended area.
-  function objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore, sights) {
+  function comparableLinks(rt, force, old, scored, rows, via, effect, holdScore) {
     const group = new Set(via.members);
     const plans = [];
     for (const option of scored) {
@@ -3094,6 +3094,11 @@
         .map(p => p.plan)
     };
     if (rt.flags.strongpointComparison) links.comparison = routeComparison(rt, links, via, effect);
+    return links;
+  }
+
+  function objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore, sights) {
+    const links = comparableLinks(rt, force, old, scored, rows, via, effect, holdScore);
     if (rt.flags.strongpointShelter)
       links.shelter = reportedShelter(
         links,
@@ -3101,6 +3106,102 @@
       );
     if (rt.flags.strongpointCosts) links.costs = reportedCosts(rt, force, via, links);
     return links;
+  }
+
+  // G5g. Price thresholds only. A price is not a request, a reservation or
+  // proof of availability. Assume the same holdings and no intervening spend.
+  function fundingWindow(account, held, travel) {
+    const { at, period, perObjective, cap, next, remaining, prices } = account;
+    const end = at + Math.min(120, remaining);
+    const receipt = travel == null ? Infinity : at + travel + 5;
+    let balance = account.points;
+    const ready = prices.map(({ price }) => (balance >= price ? at : null));
+    for (let tick = next; tick <= end; tick += period) {
+      balance = Math.min(cap, balance + perObjective * (held + (tick >= receipt ? 1 : 0)));
+      prices.forEach(({ price }, i) => {
+        if (ready[i] == null && balance >= price) ready[i] = tick;
+      });
+    }
+    return {
+      balance,
+      first: ready.map((t, i) => {
+        if (t == null) return null;
+        const when = Math.max(t, prices[i].ready);
+        return when <= end ? +(when - at).toFixed(6) : null;
+      })
+    };
+  }
+
+  // Compare a weaker first objective with going straight to the same goal.
+  // No score, orders or allocation are written here. G5f is still required
+  // for any intermediate stop that HQ knows to be a defended strongpoint.
+  function opportunity(rt, force, old, course, scored, holdScore) {
+    const account = rt.reports.account?.();
+    if (!account || account.at !== rt.t || account.side !== sideOf(rt, force)) return null;
+    const held = heldBy(rt, force).length;
+    const result = {
+      at: rt.t,
+      points: account.points,
+      held,
+      captureProbability: null,
+      retentionProbability: null,
+      rows: []
+    };
+    function stop(reason) {
+      return { ...result, reason };
+    }
+    if (!old) return stop('Opening plan, awaiting reports');
+    if (course.defended?.rejectedFollowOn) return stop('Follow-on veto preserved');
+    const direct = course.candidates.find(r => r.plan === 'direct');
+    if (!direct) return stop('No common main objective');
+    if (!direct.legal) return stop('Direct proposal vetoed');
+    if (!Number.isFinite(direct.opposition)) return stop('Main opposition unknown');
+    if (direct.opposition <= 0) return stop('No weaker alternative possible');
+    const base = fundingWindow(account, held, null);
+    result.main = direct.axis;
+    result.directOpposition = direct.opposition;
+    for (const via of course.candidates) {
+      if (!via.plan || via === direct) continue;
+      const row = { axis: via.axis, opposition: via.opposition, power: via.power.power };
+      result.rows.push(row);
+      if (!via.legal) row.reason = via.veto || 'Prior veto';
+      else if (!Number.isFinite(via.opposition)) row.reason = 'Opposition unknown';
+      else if (via.opposition >= direct.opposition) row.reason = 'No weaker report';
+      else if (!(row.power > 0 && row.power === direct.power.power)) row.reason = 'Unmatched force';
+      else if (ownerOf(rt, force, via.axis) === account.side) row.reason = 'Already held';
+      if (row.reason) continue;
+      const prior = course.defended?.observations.find(o => o.plan === via.plan);
+      const links =
+        prior?.links || comparableLinks(rt, force, old, scored, course.candidates, via, direct.axis, holdScore);
+      const comparison = links.comparison;
+      const straight = comparison.alternatives?.find(a => a.plan === direct.plan);
+      if (!straight || straight.reason) {
+        row.reason = comparison.reason || straight?.reason || 'No comparable direct route';
+        continue;
+      }
+      if (prior && !links.costs?.alternatives?.some(a => a.plan === direct.plan && a.expectedLosses === null)) {
+        row.reason = 'Defended stop lacks cost evidence';
+        continue;
+      }
+      const first = via.passage.travelSeconds;
+      if (comparison.via.travelSeconds + 10 > account.remaining) {
+        row.reason = 'Insufficient time to return to main objective';
+        continue;
+      }
+      const interim = fundingWindow(account, held, first);
+      const main = fundingWindow(account, held, direct.passage.travelSeconds);
+      row.extraTravel = +(comparison.via.travelSeconds - straight.travelSeconds).toFixed(6);
+      row.extraExposure = +(comparison.via.exposedSeconds - straight.exposedSeconds).toFixed(6);
+      row.balance = { hold: base.balance, direct: main.balance, via: interim.balance };
+      row.sooner = [];
+      account.prices.forEach(({ price }, i) => {
+        const viaTime = interim.first[i];
+        const directTime = main.first[i];
+        if (viaTime != null && (directTime == null || viaTime < directTime))
+          row.sooner.push({ price, via: viaTime, direct: directTime, hold: base.first[i] });
+      });
+    }
+    return result.rows.length ? result : stop('No intermediate proposal');
   }
 
   // Use the actual G4 candidates from this commitment, never an earlier brief.
@@ -3256,6 +3357,11 @@
     ) {
       next = null;
       underWay = null;
+    }
+    if (rt.flags.g5Opportunity && course) {
+      const hold = scorePlan(rt, force, { steps: [] }, avail).score;
+      const report = opportunity(rt, force, old, course, scored, hold);
+      if (report) course.opportunity = report;
     }
     if (next || underWay) {
       best = underWay || scored.find(e => sameSteps(e.steps, next.steps));

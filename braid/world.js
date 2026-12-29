@@ -2028,6 +2028,8 @@
       /* tossLive:false: a man downed in the middle of a satchel throw or set finishes it the moment he gets up, with
          no wind-up. Otherwise the charge was already primed: it falls at his feet and goes off when it would have. */
       var TOSS_LIVE = opts.tossLive !== false;
+      // The first brief precedes reinforcement initialization.
+      const incomePeriod = 20;
       const support = opts.supportPoints === true ? createSupport() : null;
       if (support) rt.flags.supportPoints = true;
       if (
@@ -2040,6 +2042,22 @@
       )
         rt.flags.vehicleDemand = true;
       if (rt.flags.vehicleDemand && opts.supportBudget === true) rt.flags.supportBudget = true;
+      // Read-only own account. No demand queries, future purchases or ownership truth.
+      if (
+        support &&
+        rt.flags.strongpointCosts &&
+        opts.g5Opportunity === true &&
+        !opts.airDemo &&
+        !opts.supportScene
+      ) {
+        rt.flags.g5Opportunity = true;
+        rt.adapter.opportunityAccount = hq => {
+          for (const side of [0, 1]) {
+            if (hq >= 0 && hq === rt.idOf(sideName(side) + '-hq')) return support.snapshot(side);
+          }
+          return null;
+        };
+      }
       // Air Command applies the scenario restrictions. Only a clearance report can
       // remove a restriction. The renderer reads physical state independently.
       const aa = opts.aaSites === true ? createSites() : null;
@@ -5122,7 +5140,7 @@
       var RF = {
         POOL0: 2, // squads' worth of men at the start
         CAP: 4, // squads' worth the pool holds at most
-        INCOME_S: 20, // s: +1 man per objective held, this often
+        INCOME_S: incomePeriod, // s: +1 man per objective held, this often
         DELAY_S: 30, // s: from the deficit seen to the arrival
         BUILD_S: 20, // s at the objective to build a post
         BUILD_CLEAR: 30, // m: no enemy on his feet this near while building
@@ -5139,13 +5157,15 @@
       // One account per side. Only World advances income, including in no-respawn scenarios.
       function createSupport() {
         const costs = { bomb: 35, strafe: 20, drop: 25, mortar: 15, truck: 10, tank: 30 };
-        const cap = 100;
+        const cap = 100,
+          initialPoints = 80,
+          perObjective = 2;
         let epoch, accounts, next, mirror;
         function sync() {
           if (epoch === rt.epoch) return;
-          next = (epoch === undefined ? 0 : time) + RF.INCOME_S;
+          next = (epoch === undefined ? 0 : time) + incomePeriod;
           epoch = rt.epoch;
-          accounts = [0, 1].map(() => ({ points: 80, ready: {}, purchases: {}, decision: {} }));
+          accounts = [0, 1].map(() => ({ points: initialPoints, ready: {}, purchases: {}, decision: {} }));
           mirror = null;
         }
         // Cache only map facts at setup. Current damage and occupants are not HQ inputs.
@@ -5226,10 +5246,10 @@
         function income() {
           sync();
           if (time < next) return;
-          next += RF.INCOME_S;
+          next += incomePeriod;
           for (const o of objectives) {
             const a = accounts[o.owner === 'us' ? 0 : o.owner === 'ge' ? 1 : -1];
-            if (a) a.points = Math.min(cap, a.points + 2);
+            if (a) a.points = Math.min(cap, a.points + perObjective);
           }
         }
         Object.defineProperty(stats, 'supportPoints', {
@@ -5263,6 +5283,22 @@
           replacement,
           pay,
           income,
+          snapshot(side) {
+            // Match lazy initialization without changing the payment clock.
+            const active = epoch === rt.epoch;
+            const a = active ? accounts[side] : { points: initialPoints, ready: {} };
+            return {
+              side: sideName(side),
+              at: rt.t,
+              points: a.points,
+              cap,
+              next: active ? next : (epoch === undefined ? 0 : time) + incomePeriod,
+              period: incomePeriod,
+              perObjective,
+              remaining: Math.max(0, duration - time),
+              prices: Object.entries(costs).map(([kind, price]) => ({ price, ready: a.ready[kind] || 0 }))
+            };
+          },
           balance(side) {
             sync();
             return accounts[side].points;

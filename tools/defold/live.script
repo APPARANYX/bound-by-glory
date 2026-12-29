@@ -326,6 +326,7 @@ local function air_options(opts)
     if s.option("g5Assessment") == "1" and enabled(s.option("general")) and not opts.airDemo then
         opts.strongpointEvidence, opts.strongpointCourses, opts.strongpointLinks = true, true, true
         opts.strongpointComparison, opts.strongpointShelter, opts.strongpointCosts = true, true, true
+        if s.option("g5Opportunity") == "1" then opts.g5Opportunity = true end
     end
     return opts
 end
