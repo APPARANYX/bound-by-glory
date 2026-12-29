@@ -107,5 +107,6 @@ module.exports = function roadFactory(source) {
   require('./higgins.cjs')({ read, replace, after, source });
   require('./beach-range.cjs')({ replace, after });
   require('./shingle.cjs')({ replace, after, read });
+  require('./shingle-clearing.cjs')({ replace, after });
   return require('./work-action.cjs')(source);
 };
