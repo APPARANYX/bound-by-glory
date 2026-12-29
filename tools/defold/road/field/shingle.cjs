@@ -53,64 +53,55 @@ function shingleMission(map, staged) {
       map.objects.push({ type: 'wall', skin, w, x, z, x2, z2 });
     }
   }
+  // Follow each bend of the wire with a second, mixed row a few metres
+  // inland. Stop both rows at the lips, leaving the crossings clear.
+  function wire(points) {
+    run('wire', 1.32, points);
+    for (let i = 1; i < points.length; i++) {
+      const [x, z] = points[i - 1],
+        [x2, z2] = points[i];
+      const count = Math.max(1, Math.round((x2 - x) / 15));
+      const at = t => [x + (x2 - x) * t, z + (z2 - z) * t - 3.25];
+      for (let j = 0; j < count; j++) {
+        const split = j + (j % 2 ? 0.55 : 0.68);
+        run('stakes', 1.8, [at((j + 0.04) / count), at((split - 0.04) / count)]);
+        run('hedgehog', 1.75, [at((split + 0.04) / count), at((j + 0.96) / count)]);
+      }
+    }
+  }
+  const depth = 9;
+  const line = lanes[0].z + depth;
   const bends = [
     [
-      [45.625, 229.375],
-      [73.125, 228.75]
+      [50, line + 7],
+      [72, line]
     ],
+    [[155, line + 1.5]],
     [
-      [133.75, 226.25],
-      [155, 230]
+      [256.875, line + 1.5],
+      [276.875, line - 0.75]
     ],
-    [
-      [256.875, 230],
-      [276.875, 226.25]
-    ],
-    [[348.125, 227.5]],
-    [[453.125, 226.25]]
+    [[348.125, line + 0.5]],
+    [[433, line - 1.5]]
   ];
-  let edge = [0, 226.875];
+  let edge = [0, line];
   for (const [i, lane] of lanes.entries()) {
     const { x, z, length, w } = lane;
     const shoulder = sign => {
       const end = x + sign * length / 2;
-      const lip = [end + sign * 8, z + 21];
+      const lip = [end + sign * 8, z + depth];
       run('teeth', w, [
         [end, z],
-        [end + sign * 4, z + 2],
-        [end + sign * 6, z + 6],
+        [end + sign * 4, z + 1],
+        [end + sign * 7, z + 4],
         lip
       ]);
       return lip;
     };
-    run('wire', 1.32, [edge, ...bends[i], shoulder(-1)]);
+    wire([edge, ...bends[i], shoulder(-1)]);
     edge = shoulder(1);
   }
-  run('wire', 1.32, [edge, ...bends[lanes.length], [map.size, 228.75]]);
-
-  // Stagger short stake rows and hedgehogs at the old wire breaks,
-  // outside the four approaches and clear of the rally point.
-  for (const [x, z, tilt] of [
-    [78, 232, -1],
-    [161, 225, 1],
-    [225, 233, -1],
-    [279, 232, 1],
-    [354, 232, -1],
-    [459, 231, 1]
-  ]) {
-    run('stakes', 1.8, [
-      [x - 6, z - tilt],
-      [x + 6, z + tilt]
-    ]);
-    run('hedgehog', 1.75, [
-      [x - 5, z - 12],
-      [x - 2.7, z - 12 + tilt]
-    ]);
-    run('hedgehog', 1.75, [
-      [x + 2, z - 10],
-      [x + 4.3, z - 10 - tilt]
-    ]);
-  }
+  wire([edge, ...bends[lanes.length], [map.size, line + 1]]);
   beach.push([105, 300, 1.06, true], [285, 296, -0.73, true], [392, 301, 0.63, true]);
   const sectors = map.objects
     .filter(o => o.skin === 'pillbox')

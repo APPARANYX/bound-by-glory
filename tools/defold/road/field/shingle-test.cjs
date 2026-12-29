@@ -28,7 +28,21 @@ module.exports = function checkShingle(start) {
     assert(terrain.segmentBlocked(lane.x, lane.z + 3, lane.x, lane.z - 3, 0.3));
     for (const sign of [-1, 1]) {
       const x = lane.x + sign * 22;
-      assert(terrain.segmentBlocked(lane.x, lane.z + 10, x, lane.z + 10, 0.3), 'missing U side');
+      assert(terrain.segmentBlocked(lane.x, lane.z + 4, x, lane.z + 4, 0.3), 'missing U side');
+      assert(!terrain.segmentBlocked(lane.x, lane.z + 11, x, lane.z + 11, 0.3), 'deep U side');
+    }
+  }
+  // Each wire span should have a mixed second row on its inland side.
+  const row = terrain.features.filter(f => f.works === 'stakes' || f.works === 'hedgehog');
+  for (const wire of terrain.features.filter(f => f.works === 'wire')) {
+    const half = wire.hw * Math.cos(wire.a);
+    const behind = row.filter(f => {
+      const dx = f.x - wire.x;
+      const offset = wire.z + dx * Math.tan(wire.a) - f.z;
+      return Math.abs(dx) < half && offset > 2 && offset < 6;
+    });
+    for (const skin of ['stakes', 'hedgehog']) {
+      assert(behind.some(f => f.works === skin), 'missing ' + skin + ' behind wire at ' + wire.x);
     }
   }
   for (const job of jobs) {
@@ -213,7 +227,9 @@ function checkFlight(start) {
   // Keep the AI, positions, visibility and inventory intact. Compare the
   // simulation paths with what the selected passenger actually receives.
   const { b, step, select } = start(true, 1, true, true, true, true);
-  select(0, 0);
+  // The shallow layout puts the flight on the right. Use that landing
+  // party to exercise both visible and hidden frames under normal fog.
+  select(3, 0);
   const defending = b.bodyList(1).filter(m => m.rifleGrenades);
   assert.equal(defending.length, 4);
   let flight = 0,
