@@ -5,8 +5,8 @@ name: Preview on demand
 # pull-request head and nothing ever deleted those folders; with the one-off
 # Defold branch folders the server reached ~50 GB.
 #
-# To get a hosted preview of a pull request (Lab + battle preview at
-# https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/preview/pr-<number>/):
+# To get a hosted Battle Sim preview of a pull request (no BRAID Lab) at
+# https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/preview/pr-<number>/:
 #   - add the `preview-needed` label to the PR. The current head uploads, and
 #     while the label stays on, each new head re-uploads so the preview always
 #     matches the PR head a gate is checking. Remove the label to stop.
