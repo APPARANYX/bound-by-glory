@@ -138,8 +138,8 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
-  'aaSites', // Passive sites only when requested.
-  'aaMemory', // Optional HQ reporting with passive sites.
+  'aaSites', // Default on in normal Defold play.
+  'aaMemory', // Default on with sites, separately reversible.
   'aaDemo', // Staged damage requires aaSites too.
   'mortarFX', // Opt in to mortar presentation only.
   'supportScene', // Explicit staged comparison T1, T2 or T3.
@@ -396,21 +396,30 @@ local s={option=function(k) return values[k] or "" end}
 ${airOptions}
 local function check(query, active)
     values=query
-    local opts=air_options({airGeneral=true,airBearing=true})
+    local opts=air_options({airGeneral=true,airBearing=true,aaSites=false,aaMemory=false,aaDemo=true})
     assert(opts.airGeneral==active and opts.airBearing==active)
     return opts
 end
 local normal=check({},true)
 assert(normal.supportPoints==true)
-assert(not normal.aaSites and not normal.aaDemo and not normal.aaMemory)
-assert(not check({aaMemory="1"},true).aaMemory)
-assert(not check({aaSites="1",aaMemory="0"},true).aaMemory)
+assert(normal.aaSites and normal.aaMemory and not normal.aaDemo)
+assert(check({aaSites="1"},true).aaMemory)
 assert(check({aaSites="1",aaMemory="1"},true).aaMemory)
-assert(not check({aaSites="0",aaDemo="1"},true).aaDemo)
-assert(not check({aaSites="1"},true).aaDemo)
+assert(not check({aaDemo="1"},true).aaDemo)
 local staged=check({aaSites="1",aaDemo="1"},true)
-assert(staged.aaSites and staged.aaDemo)
+assert(staged.aaSites and staged.aaMemory and staged.aaDemo)
+-- Keep the isolated flight and support fixtures usable without AA flags.
+assert(not check({airDemo="1",airBombing="1"},false).aaSites)
+for _,scene in ipairs({"T1","T2","T3"}) do
+    local demo=check({supportScene=scene},false)
+    assert(not demo.aaSites and not demo.aaMemory)
+    assert(check({supportScene=scene,aaSites="1"},false).aaMemory)
+end
 for _,off in ipairs({"0","false","OFF"}) do
+    local baseline=check({aaSites=off,aaMemory="1",aaDemo="1"},true)
+    assert(not baseline.aaSites and not baseline.aaDemo and not baseline.aaMemory)
+    local sites=check({aaMemory=off},true)
+    assert(sites.aaSites and not sites.aaMemory)
     assert(check({supportPoints=off},true).supportPoints==false)
 end
 assert(check({supportPoints="1"},true).supportPoints)

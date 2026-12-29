@@ -18,7 +18,7 @@ Ivan approved Defold wiring and the 1/2/3 hit counts. [Astra ownership](https://
 **Owner (layer and capability)**: World supplies the scenario briefing and clearance reports. Air owns admission and receipts.
 
 - **FR-003** Block new enemy air requests inside any uncleared reported zone, including its edge. Retain prior receipts, existing flights, balances, cooldowns and squads on rejection. Clear each site separately when an opposing witness sees its wreck. Keep friendly missions unaffected.
-- **FR-004** Leave defaults unchanged. Allow aaDemo=1 only with aaSites=1 for a scripted visual comparison. No active firing, new soldier orders, targeting policy, fleet change, activation or merge.
+- **FR-004** Enable passive sites and HQ memory by default in ordinary Defold battles. Set aaSites=0 to disable both. Isolated flight demos and T1–T3 require explicit aaSites=1. Staged damage requires both aaSites=1 and aaDemo=1. Keep Lab and headless defaults unchanged.
 
 ### User Story 3 — HQ remembers local air reports
 
@@ -29,7 +29,7 @@ Ivan approved Defold wiring and the 1/2/3 hit counts. [Astra ownership](https://
 
 - **FR-005** With aaSites=1 and aaMemory=1, only a refusal from the AA check produces a broad possible-site report around the requested map point and a wider temporary restriction. Suppress repeat requests there across mission types. Do not spend, reserve or alter an existing receipt.
 - **FR-006** Allow an active passing game aircraft or a nearby friendly witness with sight to report a smaller area. Keep each side's information private. Clear a site on a witnessed wreck, preserve other reports and reset memory for a new battle. No search orders, active AA, new targeting authority or changes to vehicle policy.
-- **FR-007** Keep suspected positions and restriction areas private to HQ. On the observer map show faction symbols for confirmed AA and live tanks. Remove AA markers on confirmed clearance and tank markers on wrecking. Keep these icons out of soldier and drop views. Omit aaMemory or use zero for the previous AA behaviour.
+- **FR-007** Keep suspected positions and restriction areas private to HQ. On the observer map show faction symbols for confirmed AA and live tanks. Remove AA markers on confirmed clearance and tank markers on wrecking. Keep these icons out of soldier and drop views. Set aaMemory=0 to keep sites without HQ memory.
 
 ## Acceptance Evidence
 
