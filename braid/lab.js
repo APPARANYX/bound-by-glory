@@ -4969,14 +4969,24 @@
           .map(r => r.price + ' points at ' + delay(r.via) + ' vs direct ' + delay(r.direct))
           .join(', ');
         return (
-          esc(row.axis) + ' first · ' + (gain || 'no earlier funding') +
-          ' · travel difference ' + row.extraTravel + 's · exposure difference ' + row.extraExposure + 's'
+          esc(row.axis) +
+          ' first · ' +
+          (gain || 'no earlier funding') +
+          ' · travel difference ' +
+          row.extraTravel +
+          's · exposure difference ' +
+          row.extraExposure +
+          's'
         );
       });
       html +=
-        '<p><b>Opportunity review</b> · ' + review.points + ' points at decision · ' +
-        review.held + ' believed held. Capture and retention odds pending calibration.</p><p>' +
-        (review.reason ? esc(review.reason) : rows.join('<br>')) + '</p>' +
+        '<p><b>Opportunity review</b> · ' +
+        review.points +
+        ' points at decision · ' +
+        review.held +
+        ' believed held. Capture and retention odds pending calibration.</p><p>' +
+        (review.reason ? esc(review.reason) : rows.join('<br>')) +
+        '</p>' +
         '<p>Assumes capture after five clear seconds and no losses or spending for up to two minutes. ' +
         'Earlier funding does not authorize a purchase or change orders.</p>';
     }

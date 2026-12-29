@@ -144,6 +144,7 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
+  'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
   'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
@@ -415,6 +416,10 @@ assert(not normal.vehicleDemand and not normal.supportBudget)
 assert(not normal.strongpointEvidence and not normal.strongpointCosts)
 assert(not check({general="off",g5Assessment="1"},false).strongpointCosts)
 assert(not check({supportScene="T1",g5Assessment="1"},false).strongpointCosts)
+assert(not normal.g5Opportunity)
+assert(not check({g5Opportunity="1"},true).g5Opportunity)
+assert(not check({g5Assessment="1",g5Opportunity="0"},true).g5Opportunity)
+assert(check({g5Assessment="1",g5Opportunity="1"},true).g5Opportunity)
 local assessment=check({g5Assessment="1"},true)
 assert(assessment.strongpointEvidence and assessment.strongpointCourses and assessment.strongpointLinks)
 assert(assessment.strongpointComparison and assessment.strongpointShelter and assessment.strongpointCosts)
