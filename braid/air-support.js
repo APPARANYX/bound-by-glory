@@ -97,6 +97,7 @@
     cue,
     support,
     denied,
+    overflight,
     bombing = true,
     bearings = false,
     battery = false,
@@ -331,6 +332,12 @@
         due = [];
       for (const m of missions) {
         if (m.aborted || m.terminal) continue;
+        // Actual presentation track only. A booking, replay or skipped pass
+        // supplies no observation. Never rely on a renderer sampling a frame.
+        if (overflight && now >= m.launch && now < m.exit) {
+          const p = positionOfPlane(m, now);
+          overflight(m.side, p.x, p.z);
+        }
         // Emit only on the first active tick. A skipped flight never plays on catch-up.
         if (cue && m.receipt.kind === 'bomb' && !m.passSent && now >= m.launch && now < m.exit) {
           m.passSent = true;
@@ -421,6 +428,9 @@
         m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.receipt.end };
         if (m.drop) once(m, 'touchdown', m.receipt.end, m.center, now);
       }
+    }
+    function positionOfPlane(m, t) {
+      return m.receipt.kind === 'strafe' ? fighterAt(m, t) : { x: flightX(m, t), z: m.z };
     }
     function fighterAt(m, t) {
       if (!m.line) return { x: flightX(m, t) - m.dir * 20, z: m.z };
@@ -521,7 +531,7 @@
           planes.push({
             side: m.side,
             ...(m.receipt.kind !== 'bomb' ? { kind: m.receipt.kind } : {}),
-            ...(fighter ? fighterAt(m, t) : { x: flightX(m, t), z: m.z }),
+            ...positionOfPlane(m, t),
             heading,
             altitude: fighter ? 0.5 : 1,
             alpha: Math.min(1, (t - m.launch) * 2, (m.exit - t) * 2)

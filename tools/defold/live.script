@@ -307,6 +307,7 @@ local function air_options(opts)
     opts.supportPoints = enabled(s.option("supportPoints"))
     if s.option("aaSites") == "1" then
         opts.aaSites = true
+        opts.aaMemory = s.option("aaMemory") == "1"
         opts.aaDemo = s.option("aaDemo") == "1"
     end
     if s.option("mortarFX") == "1" then opts.mortarFX = true end

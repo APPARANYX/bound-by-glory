@@ -20,7 +20,19 @@ Ivan approved Defold wiring and the 1/2/3 hit counts. [Astra ownership](https://
 - **FR-003** Block new enemy air requests inside any uncleared reported zone, including its edge. Retain prior receipts, existing flights, balances, cooldowns and squads on rejection. Clear each site separately when an opposing witness sees its wreck. Keep friendly missions unaffected.
 - **FR-004** Leave defaults unchanged. Allow aaDemo=1 only with aaSites=1 for a scripted visual comparison. No active firing, new soldier orders, targeting policy, fleet change, activation or merge.
 
+### User Story 3 — HQ remembers local air reports
+
+[AA reporting scope on #905](https://github.com/APPARANYX/bound-by-glory/pull/905#issuecomment-8173062158)
+
+**Requirements**: FR-005, FR-006, FR-007
+**Owner (layer and capability)**: World delivers and remembers reports per HQ. The existing Macro air policy reads them. Defold displays them to observers.
+
+- **FR-005** With aaSites=1 and aaMemory=1, only a refusal from the AA check produces a broad possible-site report around the requested map point and a wider temporary restriction. Suppress repeat requests there across mission types. Do not spend, reserve or alter an existing receipt.
+- **FR-006** Allow an active passing game aircraft or a nearby friendly witness with sight to report a smaller area. Keep each side's information private. Clear a site on a witnessed wreck, preserve other reports and reset memory for a new battle. No search orders, active AA, new targeting authority or changes to vehicle policy.
+- **FR-007** Show the source, status and two areas on the observer map. Keep them out of soldier and drop views. Omit aaMemory or use zero for the previous AA behaviour.
+
 ## Acceptance Evidence
 
 - SC-001 Meeting 4 development fixtures exercise the hit paths, delayed reports, overlap and disabled equivalence. Check the sprite cells, Defold bundle draw packet and smoke.
 - SC-002 Kit checks the exact deployed revision in both views, verifies timing, stage changes, overlap, rollback and frame cost and runs applicable paired development checks before adoption. A staged sequence proves presentation only. No frozen validation.
+- SC-003 Meeting seed 4 should see fewer than 24 rejected requests in ordinary play. Exercise denial, confirmation, overlap, clearance, private reports, reset, independent rollback and Defold packets separately. Kit verifies both views and controller gates on the exact revision before adoption.

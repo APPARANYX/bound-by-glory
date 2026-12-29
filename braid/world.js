@@ -1900,7 +1900,7 @@
       var TOSS_LIVE = opts.tossLive !== false;
       const support = opts.supportPoints === true ? createSupport() : null;
       if (support) rt.flags.supportPoints = true;
-      // The briefing names the four static sites. Only a clearance report can
+      // Air Command applies the scenario restrictions. Only a clearance report can
       // remove a restriction. The renderer reads physical state independently.
       const aa = opts.aaSites === true ? createSites() : null;
       function createSites() {
@@ -1939,6 +1939,68 @@
         function burst(g, cost) {
           for (const s of sites) if (s.hp && dist(g.tx, g.tz, s.x, s.z) <= half) damage(s, cost);
         }
+        // Private report books. The command refusal contains only the HQ's own
+        // requested point. Site keys never cross into the general's picture.
+        const memory = opts.aaMemory === true;
+        let books, bookEpoch;
+        function book(side) {
+          if (bookEpoch !== rt.epoch) {
+            books = [new Map(), new Map()];
+            bookEpoch = rt.epoch;
+          }
+          return books[side];
+        }
+        function reports(side) {
+          return Array.from(book(side).values(), r => ({ ...r }));
+        }
+        function denied(side, x, z) {
+          const blocked = sites.some(s => s.side !== side && !s.cleared && dist(x, z, s.x, s.z) <= radius);
+          if (blocked && memory) {
+            const log = book(side);
+            for (const r of log.values())
+              if (r.status !== 'cleared' && dist(x, z, r.x, r.z) <= r.radius) return true;
+            log.set('area-' + x + '/' + z, {
+              side: sideName(side),
+              epoch: rt.epoch,
+              at: time,
+              status: 'suspected',
+              source: 'command',
+              x,
+              z,
+              uncertainty: radius,
+              radius: radius + 24
+            });
+          }
+          return blocked;
+        }
+        function report(s, source) {
+          const side = 1 - s.side,
+            log = book(side);
+          const status = s.cleared ? 'cleared' : 'confirmed';
+          if (log.get(s.row)?.status === status) return;
+          // Round to a map cell. Its half diagonal fits inside 8 game units.
+          const x = Math.round(s.x / 10) * 10,
+            z = Math.round(s.z / 10) * 10;
+          const uncertainty = 8;
+          for (const [key, r] of log)
+            if (r.status === 'suspected' && dist(x, z, r.x, r.z) <= r.uncertainty + uncertainty)
+              log.delete(key);
+          log.set(s.row, {
+            side: sideName(side),
+            epoch: rt.epoch,
+            at: time,
+            status,
+            source,
+            x,
+            z,
+            uncertainty,
+            radius: s.cleared ? 0 : radius + uncertainty
+          });
+        }
+        function overflight(side, x, z) {
+          for (const s of sites)
+            if (s.side !== side && s.hp && dist(x, z, s.x, s.z) <= 24) report(s, 'aircraft');
+        }
         let nextReport = 0,
           phase = 0;
         function update() {
@@ -1952,24 +2014,30 @@
             ];
             for (const s of sites) {
               damage(s, costs[s.row][phase]);
-              if (!s.hp) s.cleared = true; // staged HQ acknowledgement
+              if (!s.hp && !s.cleared) {
+                s.cleared = true; // staged HQ acknowledgement
+                if (memory) report(s, 'demo');
+              }
             }
             phase++;
           }
           if (time < nextReport) return;
           nextReport = time + 1;
-          for (const s of sites)
-            if (!s.hp && !s.cleared) {
-              s.cleared = fightingList(1 - s.side).some(
-                m => dist(m.x, m.z, s.x, s.z) <= 32 && los(m.x, m.z, s.x, s.z, m.stance, 'prone')
-              );
-            }
+          for (const s of sites) {
+            if (s.cleared || (s.hp && (!memory || book(1 - s.side).has(s.row)))) continue;
+            const seen = fightingList(1 - s.side).some(
+              m => dist(m.x, m.z, s.x, s.z) <= 32 && los(m.x, m.z, s.x, s.z, m.stance, 'prone')
+            );
+            if (!seen) continue;
+            if (!s.hp) s.cleared = true;
+            if (memory) report(s, 'ground');
+          }
         }
         return {
           update,
           burst,
-          denied: (side, x, z) =>
-            sites.some(s => s.side !== side && !s.cleared && dist(x, z, s.x, s.z) <= radius),
+          denied,
+          ...(memory ? { reports, overflight } : {}),
           contact(ax, az, bx, bz, take) {
             for (const site of sites)
               if (site.hp) {
@@ -5690,6 +5758,7 @@
           ? Air.create({
               size,
               denied: aa && aa.denied,
+              overflight: aa?.overflight,
               support,
               bombing: opts.airBombing === true,
               reserveDrop: dropEnabled ? reserveDrop : null,
@@ -5773,6 +5842,7 @@
         const policy = Object.freeze({
           supportPoints: !!support,
           airGeneral: true,
+          aaMemory: !!aa?.reports,
           airSupport: true,
           axisLedger: true,
           evidenceAge: true,
@@ -5828,6 +5898,7 @@
             axis,
             belief: rt.objBelief[hq]?.[focus],
             mappedCover: { side, epoch, segments },
+            ...(aa?.reports ? { aaReports: aa.reports(index) } : {}),
             available: {
               side,
               epoch,
@@ -6581,6 +6652,7 @@
         sounds: sounds,
         ...(mortar ? { mortar } : {}),
         ...(aa ? { aaSites: aa.snapshot } : {}),
+        ...(aa?.reports ? { aaReports: aa.reports } : {}),
         ...(scene ? { supportScene: scene } : {}),
         ...(airSupport ? { airRequested: airSupport.requested } : {}),
         ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),

@@ -1049,6 +1049,11 @@ function startBattle(options) {
     // Read the same HQ ledger after each tick, without issuing a request or consulting live units.
     if (options.supportPoints === true && !m && !data.lost && !drop && !ctl.playing())
       data.supportPoints = b.stats.supportPoints;
+    // Only a spectator gets the two HQ report books. Do not read site truth here.
+    if (b.aaReports && !m && !data.lost && !drop && !ctl.playing()) {
+      const reports = [...b.aaReports(0), ...b.aaReports(1)];
+      if (reports.length) data.aaReports = reports;
+    }
     if (options.airAudit === true && !m && !data.lost && !drop) {
       const mode = options.airDemo ? 'DEMO' : rt.adapter.considerAir ? 'ON' : 'OFF';
       const receipts = ['us', 'ge'].map((side, index) => {
