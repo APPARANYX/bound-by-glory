@@ -184,6 +184,7 @@ function M.output(out)
         end
     end
     pump()
+    if page and out.beach then html5.run("window.__braidSound.beach(" .. out.beach .. ");void 0") end
     play(out.play)
     if out.stop then
         if page then

@@ -111,10 +111,8 @@ game_binding = /controls.input_bindingc
   );
   if (live) {
     const page = fs.readFileSync(path.join(__dirname, 'web-page.html'), 'utf8');
-    write(
-      'page.html',
-      page.replace('<!-- BRAID_MENU -->', () => require('./field-page.cjs')())
-    );
+    const roadBundle = require('./road/export.cjs')(write);
+    write('page.html', page.replace('<!-- BRAID_MENU -->', () => require('./field-page.cjs')(roadBundle)));
   }
   write('view.script', fs.readFileSync(path.join(__dirname, live ? 'live.script' : 'view.script')));
   if (!live) write('view.go', 'components { id: "view" component: "/view.script" }\n');
@@ -288,10 +286,11 @@ function fx(write, quote) {
   const fxMaterial = (name, tag, fp, wrap = 'CLAMP_TO_EDGE') =>
     `name: "${name}"\ntags: "${tag}"\nvertex_program: "/fx/fx.vp"\nfragment_program: "/fx/${fp}"\nvertex_space: VERTEX_SPACE_WORLD\nvertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\n` +
     `samplers { name: "atlas" wrap_u: WRAP_MODE_${wrap} wrap_v: WRAP_MODE_${wrap} filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n` +
-    (fp === 'fx.fp'
+    (fp === 'fx.fp' || fp === 'wake.fp'
       ? 'samplers { name: "art" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n'
       : '');
   write('fx/fxtile.material', fxMaterial('fxtile', 'tile', 'fx.fp'));
+  write('fx/fxboat.material', fxMaterial('fxboat', 'tile', 'wake.fp') + user('u_wake'));
   /* The swaying crowns (fx.lua keptCrowns): in the mesh's own space, moved by fx/breeze.vp at the battle
      time drawn (u_breeze: time, map px a metre). */
   write(
@@ -436,6 +435,7 @@ const FX_MESHES = [
   ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
   ['fxn', 'fxbreeze', 0.041], // the footprints, among them (fx.lua traces, faded by fx/breeze.vp)
   ['fxg', 'fxtile', 0.042], // what the 'u' layer draws after the footprints
+  ['fxboat', 'fxboat', 0.043], // campaign hulls and wakes, below the over tiles and actors
   ['fxairshadow', 'fxtile', 0.059],
   ['fxairchuteShadow', 'fxtile', 0.0595],
   ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades

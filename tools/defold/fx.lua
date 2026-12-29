@@ -254,6 +254,14 @@ local function art_slot(key)
     return nil
 end
 
+-- Request critical scenery before its first mesh. A fresh painter cannot finish
+-- an outstanding request from the previous battle, but uploaded slots persist.
+function M.prepare_art(key, fresh)
+    local slot = art[key]
+    if fresh and slot and not slot.ready then slot.failed = true end
+    return art_slot(key) ~= nil
+end
+
 -- The painter's sheet (premultiplied, rows from the bottom, at most ART_SLOT a side) into its slot; none yet:
 -- asked again when next wanted.
 function M.art_arrived(a, pixels, size)
@@ -622,6 +630,20 @@ local function layer(list, U, px, now, into)
             for i = 2, #rec, 8 do
                 push(v, rec[i] * U - 512, rec[i + 1] * U - 512, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7])
             end
+        elseif kind == 9 then
+            -- Higgins wash. UV packs berth and metres relative to the hull;
+            -- rgba locates climate.js tile 11 (bottom left, inset by 4 px).
+            local slot = art_slot(rec[2])
+            if not slot then waiting = true
+            else
+                local size = slot.w / ART / 1254
+                local u, t = slot.x / ART + 5 * size, slot.y / ART + 5 * size
+                for _, k in ipairs(QUAD) do
+                    local dx, dz = CORNER[k][1] * 6.5, 7 + CORNER[k][2] * 13
+                    push(v, (rec[3] + dx) * U - 512, (rec[4] + dz) * U - 512,
+                        12 + dx + 16 * rec[5], dz, u, t, size * 617, size * 617)
+                end
+            end
         elseif kind == 8 then
             -- Atlas stamp: u0, v0, u1, v1, opacity, then four (x, z) corners in centimetres.
             for _, k in ipairs(QUAD) do
@@ -921,6 +943,7 @@ function M.tick(fx)
         for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "j", "y"}) do
             if GLIDE[k] then glide_upload(k, {}, {}) else upload(meshes[k], {}) end
         end
+        if last.boat then upload(meshes.boat, {}) end
         marks, labels, traces, last, glide_was = {}, {}, {}, {}, {}
         traces_mesh()
         crowns, crowns_dirty = {}, false
@@ -989,6 +1012,17 @@ function M.tick(fx)
             perf.count("skip")
         end
         perf.add("fx_" .. k, t0)
+    end
+    -- Only The Shingle supplies this layer. Retry a missing sheet even
+    -- when the worker has correctly elided an unchanged list.
+    if meshes.boat and (fx.boat or same.boat) then
+        local cached = same.boat and last.boat
+        if not cached or cached.waiting then
+            local list = cached and cached.list or fx.boat or {}
+            local v, _, waiting = layer(list, U, px, now)
+            upload(meshes.boat, v)
+            last.boat = {list = list, waiting = waiting}
+        end
     end
     for _, t in ipairs(fx.tr or {}) do
         flying[#flying + 1] = {x0 = t[1], z0 = t[2], x1 = t[3], z1 = t[4], u0 = t[5], u1 = t[6], T = t[7],
