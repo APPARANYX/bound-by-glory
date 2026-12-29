@@ -310,6 +310,7 @@ local function reset(self, options)
     if options.road == 1 then
         opts.higgins = s.flag("higgins", true)
         opts.beachArmor = s.flag("beachArmor", true)
+        opts.beachRange = s.flag("beachRange", true)
         opts.landingCorners = s.flag("landingCorners", true)
     end
     opts.aiSpread = s.flag("aiSpread", true)

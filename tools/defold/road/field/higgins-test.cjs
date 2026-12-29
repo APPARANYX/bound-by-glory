@@ -20,13 +20,14 @@ const source = require('./build.cjs')(stock);
 const factory = vm.compileFunction(
   'return ' + source.replace('tick.paint = paint;', 'tick.world=b;tick.paint = paint;')
 )();
-function start(higgins = true, road = 1, landingCorners = true, beachArmor = false) {
+function start(higgins = true, road = 1, landingCorners = true, beachArmor = false, beachRange = false) {
   const tick = factory(
     JSON.stringify({
       road,
       higgins,
       landingCorners,
       beachArmor,
+      beachRange,
       scenario: 'mission',
       worldMesh: false,
       destruction: true
@@ -319,3 +320,4 @@ function checkAudio() {
 }
 checkAudio();
 require('./shingle-test.cjs')(start);
+require('./beach-range-test.cjs')(start);
