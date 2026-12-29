@@ -1911,15 +1911,21 @@
         if (center)
           for (let row = 0; row < 4; row++) {
             const side = row < 2 ? 1 : 0;
-            for (let i = 0; i < 16; i++) {
-              const x = center.x + (row % 2 ? 1 : -1) * (16 + (i % 4) * 8);
-              const z = center.z + (startLine[side].north ? 1 : -1) * (24 + Math.floor(i / 4) * 7);
+            // Reserve the middle 15% of the map, even when B is off centre.
+            // Round toward home on the report grid. Eight covers both the
+            // rotated sprite's half diagonal and the confirmed marker.
+            const north = startLine[side].north;
+            const edge = north
+              ? Math.ceil((size * 0.575 + 8) / 10) * 10
+              : Math.floor((size * 0.425 - 8) / 10) * 10;
+            for (let i = 0; i < 144; i++) {
+              const x = center.x + (row % 2 ? 1 : -1) * (16 + (i % 12) * 8);
+              const z = edge + (north ? 1 : -1) * Math.floor(i / 12) * 8;
               if (
-                Math.hypot(x - center.x, z - center.z) > radius ||
-                x < 6 ||
-                z < 6 ||
-                x > size - 6 ||
-                z > size - 6 ||
+                x < 8 ||
+                z < 8 ||
+                x > size - 8 ||
+                z > size - 8 ||
                 !free(x, z, 6) ||
                 terrain.featureAt(x, z) ||
                 terrain.buildingAt(x, z) ||
@@ -1987,6 +1993,7 @@
               log.delete(key);
           log.set(s.row, {
             side: sideName(side),
+            owner: sideName(s.side),
             epoch: rt.epoch,
             at: time,
             status,

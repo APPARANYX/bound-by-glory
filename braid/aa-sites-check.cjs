@@ -1,5 +1,5 @@
 'use strict';
-// Meeting 4 only. Drive real World queues separately from the timed art fixture.
+// Seed 4. Check placement at setup, then drive Meeting queues separately from the timed art fixture.
 const assert = require('node:assert/strict');
 const { createBattle } = require('./world');
 const vm = require('node:vm');
@@ -63,6 +63,27 @@ assert.deepEqual(
     .map(s => s.row),
   [0, 1, 2, 3]
 );
+// The objective is off centre on Port and the countryside is larger than Meeting.
+// Check the rotated 10-by-10 sprite, including the opposite deployment.
+for (const scenario of ['meeting', 'port', 'countryside']) {
+  for (const swap of [false, true]) {
+    const map = make({ scenario, swap });
+    const sites = map.aaSites();
+    assert.deepEqual(
+      sites.map(s => s.row),
+      [0, 1, 2, 3],
+      scenario
+    );
+    for (const site of sites) {
+      assert.equal(site.side, site.row < 2 ? 1 : 0);
+      const home = map.rt.snapshot(site.side ? 'ge-hq' : 'us-hq').z;
+      const direction = Math.sign(home - map.size / 2);
+      const extent = 5 * (Math.abs(Math.sin(site.angle)) + Math.abs(Math.cos(site.angle)));
+      assert((site.z - map.size / 2) * direction - extent > map.size * 0.075, scenario + ' row ' + site.row);
+      assert((Math.round(site.z / 10) * 10 - map.size / 2) * direction - 8 >= map.size * 0.075);
+    }
+  }
+}
 for (let row = 0; row < 4; row++) {
   for (const seq of [
     ['satchel'],

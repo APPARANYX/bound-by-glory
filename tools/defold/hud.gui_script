@@ -166,23 +166,6 @@ local function world(self,f)
         gui.set_position(n,v(x+7*k,y,0))
         gui.set_color(n,c)
     end
-    -- Outer tint is the HQ restriction. Inner tint is the possible location.
-    if f.aaReports and not s.menu and f.player==0 and not f.drop then
-        for _,r in ipairs(f.aaReports) do
-            if r.status~="cleared" then
-                local x,y=pos(r.x,r.z)
-                local c=r.side=="us" and blue or red
-                disc(self,x,y,r.radius*scale,color(c.x,c.y,c.z,.09))
-                disc(self,x,y,r.uncertainty*scale,color(c.x,c.y,c.z,.19))
-                if inside(x,y) then
-                    local tag=r.side:upper()..(r.status=="suspected" and "  AA ?" or "  AA")
-                    local offset=r.side=="us" and 17*k or -17*k
-                    box(self,x+28*k,y+offset,58*k,16*k,ink)
-                    note(tag,x,y+offset,c)
-                end
-            end
-        end
-    end
     -- A label's colour under the roofs (ground.lua): gone below a closed one, showing through as it fades.
     -- ?labelsUnder=0: over them, as before.
     local function under(c,x,z)
@@ -692,23 +675,6 @@ function update(self,dt)
         local scale=math.min(1.08*k,(width-32*k)/math.max(1,wide(self,f.airAudit,1)))
         gui.set_text(self.status,f.airAudit)
         gui.set_scale(self.status,v(scale,scale,1))
-    end
-    if self.radio then gui.set_text(self.radio,"") end
-    if f.aaReports and not s.menu and not played then
-        local last
-        for _,r in ipairs(f.aaReports) do
-            if not last or last.at<=r.at then last=r end
-        end
-        if last and f.time-last.at<14 then
-            local source=({command="AIR COMMAND",ground="PATROL",aircraft="AIRCREW",demo="DEMO"})[last.source]
-            local message=({suspected="Possible AA. Air support restricted.",confirmed="AA sighted. Air support restricted.",cleared="AA site reported destroyed."})[last.status]
-            local line=last.side:upper().."  /  "..source.."    "..message
-            local y=a.T-10-(f.supportPoints and 190 or 111)*k
-            local scale=math.min(k,(bw-26*k)/math.max(1,wide(self,line,1)))
-            if not self.radio then self.radio=textnode(0,0,1,pale) end
-            box(self,left+bw/2,y,bw,30*k,ink)
-            label(self.radio,line,left+13*k,y,last.side=="us" and blue or red,scale)
-        end
     end
     if s.menu then hideline(self) else hudline(self,f) end
     local toast=s.toast and socket.gettime()<s.toast_until and s.toast or nil

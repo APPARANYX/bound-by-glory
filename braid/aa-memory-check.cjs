@@ -38,6 +38,7 @@ assert.equal(request(w, 'first'), null);
 const [warning] = read(w);
 assert.equal(warning.status, 'suspected');
 assert.equal(warning.source, 'command');
+assert.equal(warning.owner, undefined);
 assert.deepEqual([warning.x, warning.z], [250, 250]);
 assert(warning.radius > warning.uncertainty && warning.uncertainty >= 62);
 assert.equal(JSON.stringify(w.stats.supportPoints), before);
@@ -91,6 +92,7 @@ assert(
   )
 );
 assert.deepEqual(read(fly, 1), []);
+assert(read(fly).every(r => r.side === 'us' && r.owner === 'ge'));
 function destroy(s) {
   fly.grenades.push({
     kind: 'satchel',
@@ -171,14 +173,57 @@ console.log(
 );
 
 const { bundle } = require('../tools/defold/live.cjs');
+// Capture the fixture's world only inside this VM to arrange sightings without a game debug hook.
+let world;
+const source = bundle({
+  ...flags,
+  armor: 1,
+  airDemo: true,
+  supportScene: 'T1',
+  airDrop: false,
+  airStrafe: false
+});
 const tick = require('node:vm').runInNewContext(
-  bundle({ ...flags, airDemo: true, supportScene: 'T1', airDrop: false, airStrafe: false })
+  source.replace('const b = BraidWorld.createBattle(options);', '$& capture(b);'),
+  { capture: b => (world = b) }
 )('{}');
 const frame = pl => JSON.parse(tick(JSON.stringify({ packet: 2, pl })));
+const icons = (f, id) => (f.squads || []).filter(q => q[1] === id);
 const map = frame();
-assert.equal(map.aaReports[0].source, 'command');
-assert.equal(map.aaReports[0].status, 'suspected');
+assert.equal(read(world)[0].status, 'suspected');
+assert.equal(map.aaReports, undefined);
+assert.equal(icons(map, 'aa-site').length, 0);
+assert.deepEqual(
+  icons(map, 'armor')
+    .map(q => q[2])
+    .sort(),
+  [0, 1]
+);
+const expected = [];
+for (const s of world.aaSites()) {
+  const witness = world.fightingList(1 - s.side)[s.row % 2];
+  witness.x = s.x;
+  witness.z = s.z - 3;
+  expected.push([s.side, Math.round(s.x / 10) * 10, Math.round(s.z / 10) * 10]);
+}
+let sighted = frame();
+while (world.time < 2 && !icons(sighted, 'aa-site').length) sighted = frame();
+assert.equal(sighted.aaReports, undefined);
+assert.equal(expected.length, 4);
+assert.deepEqual(
+  icons(sighted, 'aa-site')
+    .map(q => q.slice(2))
+    .sort(),
+  expected.sort()
+);
+for (const side of [0, 1]) {
+  assert(map.symbols.some(([key, art]) => key === 'armor|' + side && art.length));
+  assert(sighted.symbols.some(([key, art]) => key === 'aa-site|' + side && art.length));
+}
+world.armor.tanks[0].wreck = true;
+assert.equal(icons(frame(), 'armor').length, 1);
 const soldier = frame({ now: 200, next: true, id: 'us-s0-m1' });
 assert(soldier.player > 0);
 assert.equal(soldier.aaReports, undefined);
-console.log('Defold observer warning and soldier privacy passed.');
+assert.equal(icons(soldier, 'aa-site').length + icons(soldier, 'armor').length, 0);
+console.log('Defold confirmed AA ownership, live tank icons and soldier privacy passed.');
