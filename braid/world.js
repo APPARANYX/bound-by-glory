@@ -1900,6 +1900,15 @@
       var TOSS_LIVE = opts.tossLive !== false;
       const support = opts.supportPoints === true ? createSupport() : null;
       if (support) rt.flags.supportPoints = true;
+      if (
+        support &&
+        opts.vehicleDemand === true &&
+        rt.flags.axisLedger &&
+        rt.flags.evidenceAge &&
+        rt.cfg.ownForceReports &&
+        !opts.airDemo
+      )
+        rt.flags.vehicleDemand = true;
       // Air Command applies the scenario restrictions. Only a clearance report can
       // remove a restriction. The renderer reads physical state independently.
       const aa = opts.aaSites === true ? createSites() : null;
@@ -2122,6 +2131,14 @@
               // A man who makes out a tank near him keeps down from it, as from fire (imprecisely placed).
               threat: function (m, x, z) {
                 rt.signal(m.idx, 'suppressed', { x: x, z: z });
+                if (rt.flags.vehicleDemand) {
+                  const sq = rt.i.parent[m.idx];
+                  if (sq >= 0 && (m.armorEpoch !== rt.epoch || rt.t - m.armorCall >= 5)) {
+                    m.armorEpoch = rt.epoch;
+                    m.armorCall = rt.t;
+                    rt.send(m.idx, sq, 'armor-notice', { epoch: rt.epoch, at: rt.t }, 'voice');
+                  }
+                }
               },
               burst: shellBurst,
               smoke: smokeAt,
@@ -4959,13 +4976,55 @@
           if (epoch === rt.epoch) return;
           next = (epoch === undefined ? 0 : time) + RF.INCOME_S;
           epoch = rt.epoch;
-          accounts = [0, 1].map(() => ({ points: 80, ready: {}, purchases: {} }));
+          accounts = [0, 1].map(() => ({ points: 80, ready: {}, purchases: {}, decision: {} }));
           mirror = null;
+        }
+        // Cache only map facts at setup. Current damage and occupants are not HQ inputs.
+        const covered = new Set();
+        if (opts.vehicleDemand === true)
+          for (const o of objectives)
+            if (
+              terrain.features.some(
+                f =>
+                  (f.type === 'trench' || f.type === 'foxhole') &&
+                  segmentHitsCircle(f.x, f.z, f.x2 ?? f.x, f.z2 ?? f.z, o.x, o.z, o.r)
+              )
+            )
+              covered.add(o.id);
+        function demand(side) {
+          const hq = rt.idOf(sideName(side) + '-hq');
+          const fleet = (trucks?.trucks || []).filter(k => k.side === side && !k.wreck);
+          return Tactics.vehicleDemand(rt, hq, {
+            covered,
+            lift: Trucks?.MISSION.LIFT,
+            hasTank: !!armor?.tanks.some(k => k.side === side && !k.wreck),
+            hasTruck: fleet.length > 0,
+            freeTruck: fleet.some(k => k.squad == null),
+            carried: new Set(fleet.map(k => k.squad)),
+            reinforcing: reinforce?.sides[side]?.due != null,
+            air: o =>
+              !!rt.adapter.considerAir &&
+              !pendingBarrage?.(side) &&
+              ((opts.airBombing && available(side, 'bomb')) ||
+                (opts.airStrafe && available(side, 'strafe'))) &&
+              !(aa?.reports?.(side) || []).some(
+                r => r.status !== 'cleared' && dist(o.x, o.z, r.x, r.z) <= r.radius
+              )
+          });
         }
         function available(side, kind) {
           sync();
           const a = accounts[side];
           return !!a && a.points >= costs[kind] && time >= (a.ready[kind] || 0);
+        }
+        // Vehicle owners ask before spawning. Payment follows a successful spawn
+        // synchronously, so the new vehicle cannot veto its own charge.
+        function replacement(side, kind) {
+          if (!available(side, kind)) return false;
+          if (!rt.flags.vehicleDemand) return true;
+          const reason = demand(side)[kind];
+          accounts[side].decision[kind] = reason || 'save';
+          return !!reason;
         }
         function pay(side, kind) {
           if (!available(side, kind)) return false;
@@ -4997,6 +5056,7 @@
                 men: reinforce ? (reinforce.sides[side]?.pool ?? RF.POOL0 * perSquad) : 0,
                 menCap: reinforce ? RF.CAP * perSquad : 0,
                 purchases: { ...a.purchases },
+                ...(rt.flags.vehicleDemand ? { decision: { ...a.decision } } : {}),
                 cooldown: Object.fromEntries(
                   Object.entries(a.ready)
                     .filter(([, end]) => end > time)
@@ -5012,6 +5072,7 @@
         });
         return {
           available,
+          replacement,
           pay,
           income,
           balance(side) {

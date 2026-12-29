@@ -4756,6 +4756,81 @@
     return out;
   }
 
+  // Choose whether to replace a missing slot. This never changes the plan,
+  // issues orders, or asks for an enemy roster. Equipment counts are friendly.
+  function vehicleDemand(rt, hq, own) {
+    const plan = rt.plans[hq];
+    if (!rt.i.alive[hq] || !plan) return {};
+    let armor = false,
+      holding = false,
+      pressure = false,
+      lift = false;
+    const side = rt.i.side[hq] ? 'ge' : 'us';
+    for (const j of rt.children[hq]) {
+      if (!rt.i.alive[j] || rt.i.kind[j] !== K.SQUAD || rt.i.side[j] !== rt.i.side[hq]) continue;
+      const r = rt.reports[hq]?.[rt.ext[j]];
+      if (!fresh(rt, r, true)) continue;
+      if (
+        Number.isFinite(r.armorAt) &&
+        r.armorAt >= 0 &&
+        r.armorAt <= r.src &&
+        rt.t - r.armorAt <= EVIDENCE_HOT
+      )
+        armor = true;
+      const o = rt.objectives.get(r.order);
+      if (
+        !o ||
+        !Number.isFinite(r.assignedAt) ||
+        r.assignedAt < 0 ||
+        r.assignedAt > r.src ||
+        !Number.isFinite(r.x) ||
+        !Number.isFinite(r.z) ||
+        r.transit !== 0 ||
+        !(r.strength > 0 && r.strength <= 1) ||
+        !Number.isSafeInteger(r.size) ||
+        r.size <= 0 ||
+        plan.sent?.[j] !== r.order
+      )
+        continue;
+      const d = dist(r.x, r.z, o.x, o.z);
+      if (!r.contact && r.size * r.strength >= 3 && d >= own.lift && !own.carried.has(j)) lift = true;
+      const belief = rt.objBelief[hq]?.[o.id];
+      if (
+        r.posture === 'defend' &&
+        plan.focus &&
+        plan.focus !== o.id &&
+        d <= o.r &&
+        belief?.owner === side &&
+        Number.isFinite(belief.t) &&
+        belief.t >= 0 &&
+        belief.t <= rt.t &&
+        rt.t - belief.t <= EVIDENCE_AGE
+      )
+        holding = true;
+      if (
+        o.id === plan.focus &&
+        contactFresh(rt, r, true) &&
+        r.contact.conf > 0 &&
+        dist(r.contact.x, r.contact.z, o.x, o.z) <= o.r &&
+        own.covered.has(o.id) &&
+        !own.air(o)
+      )
+        pressure = true;
+    }
+    const needs = {};
+    if (!own.hasTank) {
+      if (armor) needs.tank = 'reported armor';
+      else if (pressure) needs.tank = 'reported pressure without air';
+      else if (holding) needs.tank = 'hold while advancing';
+    }
+    if (!own.freeTruck) {
+      if (own.reinforcing) needs.truck = 'reinforcement lift';
+      else if (lift) needs.truck = 'long transfer';
+      else if (!own.hasTruck) needs.truck = 'transport reserve';
+    }
+    return needs;
+  }
+
   var force = [
     {
       id: 'allocate',
@@ -4772,6 +4847,7 @@
 
   return {
     table: force,
+    vehicleDemand,
     reserveArea,
     holdRadius: HOLD_R,
     prepare: prepare,

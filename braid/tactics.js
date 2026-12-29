@@ -139,6 +139,7 @@
 
   return {
     assemblyMap,
+    vehicleDemand: Force.vehicleDemand,
     assemblyAt: (areas, x, z) => Land.assemblyAt(areas, x, z),
     ROLE: Core.ROLE,
     TASK: Core.TASK,
