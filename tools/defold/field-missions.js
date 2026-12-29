@@ -2,7 +2,10 @@
 // Store the sanitized source as text so neither play nor a later edit mutates it.
 function builder() {
   if (!builderEnabled || pending) return;
-  if (customMission) made = false;
+  if (customMission) {
+    made = false;
+    score.menu();
+  }
   customMission = null;
   paint('builder', '<iframe id="fm-builder" title="Mission Builder" src="mission-builder.html"></iframe>');
   const frame = get('builder');
@@ -40,6 +43,9 @@ function playMission(raw, faction) {
 
 function beginMission() {
   score.stop();
+  // The first worker tick can arrive under the deployment screen.
+  score.pause();
+  roadJob = null;
   made = false;
   request({ action: 'mission', mission: draftJSON, side, seed: customMission.seed });
 }

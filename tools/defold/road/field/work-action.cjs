@@ -139,7 +139,7 @@ module.exports = function worker(src) {
   const frame = '  function frame(input) {';
   replace(
     frame,
-    '  let crossingPhase;\n' +
+    '  let crossingPhase, lastMusic;\n' +
       crossingMusic.toString() +
       '\n' +
       missionWork.toString() +
@@ -160,6 +160,15 @@ module.exports = function worker(src) {
       for (const site of b.engineers.sites) if (site.done && !roadPainted.has(site.id)) {
         impacts.push([site.x,site.z,b.time,{road:site.id,extent:site.length/2+3}]);
         roadPainted.add(site.id);
+      }
+    }
+    // Music-only missions have no engineer HUD. Send just the listener's new cue.
+    if (authored && played && !b.ended) {
+      const cue = options.missionMap.script?.music[played.side === 0 ? 'us' : 'ge'];
+      if (cue && cue !== lastMusic) {
+        lastMusic = cue;
+        if (!data.road) data.road = {};
+        data.road.music = cue;
       }
     }
 ` + impacts

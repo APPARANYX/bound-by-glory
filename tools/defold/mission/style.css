@@ -1059,6 +1059,9 @@ dialog .eyebrow {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
 }
+.scTabs button[data-v='music'] {
+  grid-column: 1 / -1;
+}
 .scrow {
   display: flex;
   gap: 4px;

@@ -123,11 +123,14 @@ function makeRoadHud() {
 }
 function roadFrame(info) {
   if (!roadChapter && !customMission) return;
+  // A music-only mission has no work sites. Apply its event even under a paused roster.
+  if (customMission && info?.music) score.trigger(info.music);
   if (!info?.total) {
     hideRoadHud();
     return;
   }
-  roadJob = info;
+  // Repainting the work HUD on resume must never replay the cue.
+  roadJob = info.music ? { ...info, music: undefined } : info;
   if (screen !== 'play') return;
   if (roadChapter === 1) score.progress(info.crossingMusic);
   if (!roadHud) makeRoadHud();

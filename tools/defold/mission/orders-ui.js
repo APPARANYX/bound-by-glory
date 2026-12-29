@@ -126,6 +126,8 @@ const ordersUI = (() => {
     }));
     return list[c.event];
   };
+  const playsTrack = o => o.action === 'once' || o.action === 'loop';
+  const musicLabel = o => S.actions[o.action] + (playsTrack(o) ? ' · ' + S.tracks[o.track] : '');
   function conditions(o) {
     let out =
       '<h3>Start when</h3>' + select('Conditions', 'logic', o.logic, { all: 'ALL · AND', any: 'ANY · OR' });
@@ -160,7 +162,7 @@ const ordersUI = (() => {
       '<br><strong>' +
       html(o.name) +
       '</strong><br>↓<br>' +
-      html(targets()?.name || 'Select target') +
+      html(tab === 'music' ? musicLabel(o) : targets()?.name || 'Select target') +
       '</div>'
     );
   }
@@ -228,7 +230,8 @@ const ordersUI = (() => {
         groups: 'Groups',
         zones: 'Sectors',
         jobs: 'Work',
-        policy: 'Rules'
+        policy: 'Rules',
+        music: 'Music'
       };
     let h =
       '<div class="cap"><h2>ORDERS &amp; TRIGGERS</h2>' +
@@ -257,6 +260,16 @@ const ordersUI = (() => {
       for (const a of p.orders)
         if (!sets().some(t => t.id === a.target))
           h += b('Missing target · ' + a.name, 'select', a.id, 'danger');
+    } else if (tab === 'music') {
+      h += '<small>Each cue fires once. When cues fire together, the last one in the list wins.</small>';
+      for (const cue of p.music)
+        h +=
+          '<div class="scrow">' +
+          b(cue.name + ' · ' + musicLabel(cue), 'select', cue.id, cue === o ? 'on' : '') +
+          b('↑', 'earlier', cue.id) +
+          b('↓', 'later', cue.id) +
+          '</div>';
+      h += b('+ Music cue', 'add');
     } else if (tab === 'policy') h += settings();
     else {
       h += select(tabs[tab], 'select', selection, { '': 'Select…', ...opts(p[tab]) });
@@ -279,6 +292,18 @@ const ordersUI = (() => {
           toggle('Resume after interruption', 'resume', o.resume);
         if (!['hold', 'home', 'wait'].includes(o.mode)) h += points(o);
         h += conditions(o);
+      }
+      if (tab === 'music') {
+        h +=
+          select('Who hears it', 'side', o.side, { both: 'Both sides', us: 'US', ge: 'Germany' }) +
+          select('Playback', 'action', o.action, S.actions);
+        if (playsTrack(o)) h += select('Soundtrack', 'track', o.track, S.tracks);
+        else
+          h +=
+            '<small>Applies to the current mission track. If nothing is playing, the cue stays silent.</small>';
+        h +=
+          '<small>For unit, group or order events, choose the matching side. Work events are US only.</small>' +
+          conditions(o);
       }
       if (tab === 'vehicles') {
         h +=
@@ -314,11 +339,14 @@ const ordersUI = (() => {
     panel.innerHTML = '<div class="sc">' + h + '</div>';
     $('editChip').hidden = false;
     $('editChip').querySelector('button').textContent = 'Orders';
-    $('hint').textContent = placing
-      ? 'Click to place · Esc to stop'
-      : insert >= 0
-        ? 'Click to insert waypoint'
-        : 'Click to add · Drag to move · Space + drag to pan';
+    $('hint').textContent =
+      tab === 'music'
+        ? 'Choose a track, playback and trigger in Music'
+        : placing
+          ? 'Click to place · Esc to stop'
+          : insert >= 0
+            ? 'Click to insert waypoint'
+            : 'Click to add · Drag to move · Space + drag to pan';
   }
   function act(k, v) {
     const o = current(),
@@ -358,10 +386,14 @@ const ordersUI = (() => {
         if (tab === 'orders' && !targets()) return toast('Choose a unit or group first.');
         const a = {
           id: id(),
-          name: { groups: 'Group', zones: 'Sector', orders: 'Route' }[tab] + ' ' + (p[tab].length + 1)
+          name:
+            { groups: 'Group', zones: 'Sector', orders: 'Route', music: 'Cue' }[tab] +
+            ' ' +
+            (p[tab].length + 1)
         };
         if (tab === 'groups')
           Object.assign(a, { members: [], color: colors[p.groups.length % colors.length] });
+        if (tab === 'music') Object.assign(a, { action: 'once', track: '01', when: [{ event: 'start' }] });
         if (tab === 'orders') Object.assign(a, { target: active, mode: 'follow', points: [] });
         if (tab === 'zones') Object.assign(a, { mode: 'watch', targets: [], points: [] });
         if (
@@ -392,11 +424,12 @@ const ordersUI = (() => {
     }
     if (k === 'earlier' || k === 'later')
       change(q => {
-        const a = q.orders.find(t => t.id === v),
-          list = q.orders.filter(t => t.target === active),
-          j = q.orders.indexOf(a),
-          l = q.orders.indexOf(list[list.indexOf(a) + (k === 'earlier' ? -1 : 1)]);
-        if (l >= 0) [q.orders[j], q.orders[l]] = [q.orders[l], a];
+        const items = q[tab],
+          a = items.find(t => t.id === v),
+          list = tab === 'music' ? items : items.filter(t => t.target === active),
+          j = items.indexOf(a),
+          l = items.indexOf(list[list.indexOf(a) + (k === 'earlier' ? -1 : 1)]);
+        if (l >= 0) [items[j], items[l]] = [items[l], a];
       });
     if (k === 'point') {
       index = i;
@@ -459,7 +492,7 @@ const ordersUI = (() => {
         obj.unit = '';
         obj.seconds = 0;
       }
-      if (k === 'side') o.kind = S.kinds[v][0];
+      if (k === 'side' && tab === 'vehicles') o.kind = S.kinds[v][0];
       if (k === 'mode' && tab === 'orders') {
         if (['hold', 'home', 'wait'].includes(v)) o.points = [];
         if (v === 'move') o.points = o.points.slice(0, 1);
@@ -609,6 +642,7 @@ const ordersUI = (() => {
     g.restore();
   }
   function begin(x, y) {
+    if (tab === 'music') return {};
     const o = current(),
       near = a => {
         const [u, v] = xy(a.x, a.z);
@@ -623,6 +657,7 @@ const ordersUI = (() => {
     return {};
   }
   function finish(a, p) {
+    if (tab === 'music') return;
     const o = current();
     if (placing) {
       const vehicle = placing === 'vehicles',

@@ -17,6 +17,10 @@ function createFieldScore(tracks, query, key) {
       audio.volume = 0.3;
     } catch {}
   }
+  // Scenario files carry only catalog IDs. Resolve them against the staged tracks here.
+  const catalog = new Map(
+    [tracks.landing, tracks.crossing, ...tracks.menu].map(name => [name.slice(0, 2), name])
+  );
   function sync() {
     if (!audio) return;
     const id = ++attempt;
@@ -51,8 +55,8 @@ function createFieldScore(tracks, query, key) {
         index = (index + 1) % tracks.menu.length;
         change('menu', tracks.menu[index]);
       } else if (cue === 'landing') change('waiting');
-      else if (cue === 'crossing') change('crossing', tracks.crossing);
-      else if (cue === 'finish') change('last', tracks.crossing);
+      else if (cue === 'crossing' || cue === 'loop') change(cue, name);
+      else if (cue === 'finish') change('last', name);
       else change('done');
     };
     sync();
@@ -92,6 +96,18 @@ function createFieldScore(tracks, query, key) {
     },
     pause() {
       hold(true);
+    },
+    resume() {
+      hold(false);
+    },
+    trigger({ action, track }) {
+      if (action === 'stop') return change('quiet');
+      if (action === 'once' || action === 'loop') {
+        if (catalog.has(track)) change(action, catalog.get(track));
+      } else if (['once', 'loop', 'finish', 'last'].includes(cue)) {
+        if (action === 'finish') cue = 'last';
+        if (action === 'extra') cue = 'finish';
+      }
     },
     deploy() {
       hold(false);

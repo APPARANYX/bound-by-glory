@@ -58,6 +58,26 @@ async function check() {
   act('add');
   map(150, 180);
   prop('marker', true);
+  act('tab', 'music');
+  act('add');
+  assert.match(nodes.details.innerHTML, /Over the Shingle/);
+  prop('name', 'The gate');
+  prop('side', 'us');
+  prop('action', 'loop');
+  prop('track', '02');
+  prop('when.0.event', 'engineer');
+  prop('when.0.ref', (await read()).plan.jobs[0].id);
+  prop('delay', 2);
+  act('clone');
+  prop('action', 'extra');
+  prop('when.0.event', 'time');
+  prop('when.0.seconds', 40);
+  const copy = (await read()).plan.music[1];
+  act('earlier', copy.id);
+  assert.equal((await read()).plan.music[0].action, 'extra');
+  act('later', copy.id);
+  act('clone');
+  act('delete');
   act('tab', 'policy');
   prop('air', true);
   prop('roster', 'dynamic');
@@ -67,6 +87,15 @@ async function check() {
   prop('map.duration', 420);
   const edited = await read(),
     p = edited.plan;
+  assert.equal(p.music.length, 2);
+  assert.equal(p.music[0].action, 'loop');
+  assert.equal(p.music[0].track, '02');
+  assert.equal(p.music[0].delay, 2);
+  assert.equal(p.music[0].side, 'us');
+  assert.equal(p.music[0].when[0].ref, p.jobs[0].id);
+  assert.equal(p.music[1].action, 'extra');
+  assert.equal(p.music[1].when[0].seconds, 40);
+  assert.deepEqual(structuredClone(engine.sanitize(edited)).plan.music, p.music);
   assert.equal(p.orders[0].points.length, 3);
   assert(!p.orders[0].resume);
   assert.equal(p.orders[0].when[0].seconds, 6);
@@ -75,6 +104,7 @@ async function check() {
   assert.equal(p.policy.ge.pool, 8);
   assert(p.policy.air && p.policy.replacements && p.policy.us.respawn && p.jobs[0].marker);
   assert.equal(edited.duration, 420);
+  const scoredFile = result.exported;
   act('example');
   click('play');
   assert.match(nodes.modal.innerHTML, /MISSION BRIEFING/);
@@ -90,8 +120,14 @@ async function check() {
   await nodes.upload.onchange({ target: { files: [file] } });
   assert.deepEqual(await read(), demo);
   assert.equal(engine.validate(demo).length, 0);
+  await nodes.upload.onchange({ target: { files: [scoredFile] } });
+  assert.deepEqual((await read()).plan.music, p.music);
+  click('orders');
+  act('tab', 'music');
+  assert.match(nodes.details.innerHTML, /Iron Tide/);
+  assert.match(nodes.details.innerHTML, /Finish, then play once more/);
   console.log(
-    'Orders UI passed. Placement, drag, reorder, insert, remove, delays, groups, polygons, jobs, settings, undo, import, export and play.'
+    'Orders UI passed. Placement, drag, reorder, insert, remove, delays, groups, polygons, jobs, music, settings, undo, import, export and play.'
   );
 }
 check().catch(e => {

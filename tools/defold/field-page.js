@@ -427,6 +427,7 @@ function receive(data) {
   if (data.ok) return 'deploy';
   pending = false;
   battle = data;
+  if (customMission && data.ended) score.stop();
   if (roadChapter && data.ended) {
     returnToRoad(false);
     return 'show';
@@ -980,6 +981,11 @@ window.addEventListener(
   true
 );
 window.braidMenu = {
+  builderBriefing(open) {
+    if (screen !== 'builder') return;
+    if (open) score.stop();
+    else score.menu();
+  },
   playMission,
   closeBuilder,
   missionDraft: () => (screen === 'builder' && draftJSON ? JSON.parse(draftJSON) : null),
@@ -1032,6 +1038,7 @@ window.braidMenu = {
     root.innerHTML = '';
     screen = 'play';
     if (roadChapter === 1) score.deploy();
+    else if (customMission) score.resume();
     if ((roadChapter || customMission) && roadJob) roadFrame(roadJob);
     document.getElementById('canvas').focus();
   },

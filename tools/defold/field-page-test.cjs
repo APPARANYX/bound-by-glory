@@ -137,11 +137,26 @@ const cfg = {
   root.querySelector = k => (k === '#fm-builder' ? frame : find(k));
   click('builder');
   assert(!music.paused);
+  ui.builderBriefing(true);
+  assert(music.paused);
+  ui.builderBriefing(false);
+  assert(!music.paused);
   assert(ui.playMission({ seed: 42 }, 0));
   assert.equal(JSON.parse(ui.take()).action, 'mission');
   assert(music.paused, 'starting a custom mission stops the menu playlist');
   ui.hide();
   assert(music.paused, 'custom missions do not inherit the Shingle score');
+  ui.roadFrame({ music: { id: 'opening', action: 'loop', track: '02' } });
+  assert.match(music.src, /02-iron-tide[.]mp3/);
+  assert(!music.paused);
+  music.currentTime = 28;
+  ui.open(cfg.settings);
+  assert(music.paused);
+  ui.hide();
+  assert(!music.paused);
+  assert.equal(music.currentTime, 28);
+  ui.roadFrame({ music: { id: 'cut', action: 'stop' } });
+  assert(music.paused);
 }
 // Drive the same script-loading and click paths as the real title menu. Media clocks are stubbed.
 function campaignClient(search = '?menus=1&sound=0', denied = false) {
