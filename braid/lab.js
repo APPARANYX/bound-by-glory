@@ -84,6 +84,13 @@
       perSquad: 8,
       note: 'A stationary train, stone streets, a fountain square and damaged houses. Go around the ends of the train.'
     },
+    'twin-valleys': {
+      label: 'Twin Valleys',
+      squads: 8,
+      enemySquads: 8,
+      perSquad: 8,
+      note: '1.2 km square, 64 per side. Six villages (A–F) and two capturable bases (US and GE). Roads run directly to junction B or through the farms and junction E. Base labels show the starting side.'
+    },
     countryside: {
       label: 'Countryside',
       squads: 5,
@@ -1033,6 +1040,7 @@
     const airOn = key => new RegExp('[?&]' + key + '=1(&|$)').test(location.search);
     const scene = /[?&]supportScene=(T[123])(&|$)/.exec(location.search);
     made.supportPoints = !airOff('supportPoints');
+    if (airOn('g5Opportunity')) made.g5Opportunity = true;
     if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);
@@ -1058,6 +1066,8 @@
       made.ownForceReports &&
       kinds.some(key => made[key]);
     made.airBearing = made.airGeneral;
+    if (made.airGeneral && made.supportPoints && airOn('airResponse')) made.airResponse = true;
+    if (made.airGeneral && made.supportPoints && airOn('airRecon')) made.airRecon = true;
     if (made.airSupport && made.airDrop && made.airDemo) {
       const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
       if (altitude && +altitude[1] >= 300 && +altitude[1] <= 1000) made.airDropAltitudeFt = +altitude[1];
@@ -4837,6 +4847,7 @@
           x.travel +
           ', enemy ' +
           x.threat +
+          (x.recon ? ', recon ' + x.recon.toFixed(2) : '') +
           (x.culminated ? ', culminated ' + x.culminated : '')
         );
       })
@@ -4951,6 +4962,53 @@
           ', the enemy there proves much stronger than believed, or an objective we hold is lost.'
         : 'an objective we hold is lost, or the enemy masses at another.') +
       '</p></div>';
+    if (br.recon) {
+      const r = br.recon;
+      const axis = String(r.axis).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      html +=
+        '<p><b>Air recon</b> · ' +
+        axis +
+        ' at ' +
+        clock(r.observedAt) +
+        ' · flag ' +
+        r.owner +
+        ' · activity ' +
+        r.activity +
+        ' · confidence ' +
+        Math.ceil(r.confidence * 100) +
+        '%</p>';
+    }
+    const review = br.courseChoice?.opportunity;
+    if (review) {
+      const esc = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const delay = t => (t == null ? 'outside window' : '+' + t + 's');
+      const rows = review.rows.map(row => {
+        if (row.reason) return esc(row.axis) + ' · ' + esc(row.reason);
+        const gain = row.sooner
+          .map(r => r.price + ' points at ' + delay(r.via) + ' vs direct ' + delay(r.direct))
+          .join(', ');
+        return (
+          esc(row.axis) +
+          ' first · ' +
+          (gain || 'no earlier funding') +
+          ' · travel difference ' +
+          row.extraTravel +
+          's · exposure difference ' +
+          row.extraExposure +
+          's'
+        );
+      });
+      html +=
+        '<p><b>Opportunity review</b> · ' +
+        review.points +
+        ' points at decision · ' +
+        review.held +
+        ' believed held. Capture and retention odds pending calibration.</p><p>' +
+        (review.reason ? esc(review.reason) : rows.join('<br>')) +
+        '</p>' +
+        '<p>Assumes capture after five clear seconds and no losses or spending for up to two minutes. ' +
+        'Earlier funding does not authorize a purchase or change orders.</p>';
+    }
     out.innerHTML = html;
     el('briefPlans').innerHTML =
       '<table><tr><th>plan</th><th>score</th><th>on his beliefs</th></tr>' +

@@ -320,12 +320,17 @@ local function air_options(opts)
     opts.aaSites = sites == "1" or (not opts.airDemo and enabled(sites))
     opts.aaMemory = opts.aaSites and enabled(s.option("aaMemory"))
     opts.aaDemo = sites == "1" and s.option("aaDemo") == "1"
+    if opts.airGeneral and opts.supportPoints and not opts.road and s.option("airResponse") == "1" then
+        opts.airResponse = true
+    end
+    if opts.airGeneral and opts.supportPoints and s.option("airRecon") == "1" then opts.airRecon = true end
     opts.vehicleDemand = opts.supportPoints and not opts.airDemo and s.option("vehicleDemand") == "1"
     opts.supportBudget = opts.vehicleDemand and s.option("supportBudget") == "1"
     -- G5a-e includes the G5b follow-on veto. G5f only observes. World still checks the full general prerequisites.
     if s.option("g5Assessment") == "1" and enabled(s.option("general")) and not opts.airDemo then
         opts.strongpointEvidence, opts.strongpointCourses, opts.strongpointLinks = true, true, true
         opts.strongpointComparison, opts.strongpointShelter, opts.strongpointCosts = true, true, true
+        if s.option("g5Opportunity") == "1" then opts.g5Opportunity = true end
     end
     return opts
 end
@@ -368,10 +373,12 @@ local function reset(self, options)
     opts.trucks = s.trucks > 0 and s.trucks or nil
     if options.road then opts.armor, opts.trucks = nil, nil end
     if options.road == 1 then
+        opts.beachPollen = s.flag("beachPollen", false)
         opts.higgins = s.flag("higgins", true)
         opts.beachArmor = s.flag("beachArmor", true)
         opts.beachRange = s.flag("beachRange", true)
         opts.beachWaypoints = opts.beachArmor and s.flag("beachWaypoints", true)
+        opts.beachPatrol = opts.beachWaypoints and s.flag("beachPatrol", true)
         opts.beachRespawn = opts.beachWaypoints and s.flag("beachRespawn", true)
         opts.landingCorners = s.flag("landingCorners", true)
     end
@@ -447,6 +454,9 @@ local function reset(self, options)
         else html5.run("window.__braid = window.__braid_factory(" .. json.encode(opts) .. ");void 0") end
     else error("Use the native BraidSim extension or build for HTML5") end
     self.acc = 0
+    self.watch_rate, self.watch_poll, self.entering = 1, 0, nil
+    if self.watching then html5.run("window.braidWatchSpeed(false)") end
+    self.watching = false
     self.ready = nil
     clear_input(self)
     if self.look then self.look.inflight, self.look.shown = 0, 0 end
@@ -976,6 +986,7 @@ end
 local function tick(self)
     self.steps = self.steps + 1
     local f = player_frame(self)
+    self.entering = f.next
     if self.smoke then
         local n = self.steps
         -- One man every run (the Lab's Play picks one at random): braid.man, or the meeting's us-s0-m1.
@@ -1408,6 +1419,21 @@ local function draw(self, alpha)
     end
 end
 
+-- Web spectators only. Poll while on the map, hide immediately on takeover.
+-- Keep the page's choice across pauses, restarts and returns to the map.
+local function watch_speed(self, dt)
+    if not html5 or self.smoke then return end
+    local f = s.frame
+    local watching = not (self.field or s.fieldMode or s.options.road or s.menu or s.help or
+        f.ended or f.player ~= 0 or f.drop or s.lost or self.edges.next or self.entering)
+    self.watch_poll = self.watch_poll - dt
+    if watching == self.watching and (not watching or self.watch_poll > 0) then return end
+    self.watching, self.watch_poll = watching, .1
+    local rate = clock.rate(html5.run("window.braidWatchSpeed(" .. tostring(watching) .. ")"))
+    if rate < self.watch_rate and self.acc > TICK then self.acc = TICK end
+    self.watch_rate = rate
+end
+
 function update(self, dt)
     local t_frame = perf.now()
     perf.frame(s.frame and s.frame.time)
@@ -1439,6 +1465,7 @@ function update(self, dt)
         started(self, collect(self))
     end
     if actors.warming() then return end
+    watch_speed(self, dt)
     if self.field then
         vehicle_sound.reset()
         if field.update(self, submit, arrived, advance, reset, clear_input, mouse_lock, tick) then draw(self, 1) end
@@ -1446,7 +1473,7 @@ function update(self, dt)
     end
     if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
     if not s.paused and not s.menu and not s.frame.ended then
-        self.acc = clock.credit(self.acc, dt, CLOCK_FIX)
+        self.acc = clock.credit(self.acc, dt, CLOCK_FIX, self.watch_rate)
         perf.add("capped", nil, lost * 1000)
         -- quickLook: the right stick's turn over this frame, until the next tick takes it.
         if s.frame.player > 0 then

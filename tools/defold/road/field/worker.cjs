@@ -66,6 +66,21 @@ module.exports = function roadFactory(source) {
     "f.missionRoof || (f.hw * f.hd < 50 ? 'tin' : ['clay','slate','clay','slate','broken'][hash % 5]);"
   );
 
+  // Only suppress ambient pollen, after rays and glints. Both air paths
+  // use this painter and copy the mission scenery options.
+  after("if (wet || winter || weather === 'snow') continue;", 'if (map.scenery.pollen === false) continue;');
+
+  // Animated crowns use the same atlas picture as the static base, without
+  // thousands of extra leaf vertices per tree. Keep the ordinary hedge path.
+  after('const b = BraidWorld.createBattle(options);', 'beachArt.indexTrees(b.terrain.features);');
+  replace("crown = tall ? ['oak'", "crown = beachArt.crowns.get(f) || (tall ? ['oak'");
+  replace("0.5 ? 'thorn' : 'bramble',", "0.5 ? 'thorn' : 'bramble'),");
+  replace('else if (species.has(f))', 'else if (f.canopy || species.has(f))');
+  replace('stamp(g, species.get(f),', 'stamp(g, beachArt.crowns.get(f) || species.get(f),');
+  replace('leaves: f.regional != null', 'leaves: f.canopy ? 0 : f.regional != null');
+  replace('f.r * 0.05) * wind', '(f.canopy || f.r) * 0.05) * wind');
+  replace('f.r,\n          sw.leaves,', 'f.canopy || f.r,\n          sw.leaves,');
+
   // A trunk has a small collision radius beneath a larger crown.
   replace('(f.r || 1) * 1.5 + 3', '(f.canopy || f.r || 1) * 1.5 + 3');
   replace('r = (f.r || f.w) * scale;', 'r = (f.canopy || f.r || f.w) * scale;');

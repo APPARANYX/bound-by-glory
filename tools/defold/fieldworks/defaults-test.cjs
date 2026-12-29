@@ -25,8 +25,7 @@ function optionsFor(value, road) {
 }
 for (const value of ['', '0', '1']) {
   const options = optionsFor(value);
-  const campaign = optionsFor(value, 5);
-  assert.deepEqual(campaign, { ...options, worldMesh: value === '1' });
+  for (let chapter = 1; chapter <= 6; chapter++) assert.deepEqual(optionsFor(value, chapter), options);
   const active = value !== '0';
   for (const key of keys) assert.equal(options[key], active, key);
   const frame = JSON.parse(factory(JSON.stringify(options))('{"peek":true}'));

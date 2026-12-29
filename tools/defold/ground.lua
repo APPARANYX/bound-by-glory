@@ -301,6 +301,7 @@ local function arrived(header, pixels)
             return
         end
         if q.gen ~= overview.gen then return end -- painted before a newer impact: another is on its way
+        if q.layer == "over" then overview.work_pending = false end
         local old = overview[q.layer]
         overview[q.layer] = make_sprite(pixels, w, hh, 0, size - hh / q.overview, w / q.overview, hh / q.overview,
             Z["o" .. q.layer], TOP["o" .. q.layer])
@@ -314,6 +315,7 @@ local function arrived(header, pixels)
     end
     local k = key(q.layer, q.L, q.tx, q.tz)
     if asked[k] ~= q.n then return end -- dropped meanwhile (an impact, a new battle), or asked again since
+    if redo[k] == "discard" then return forget() end
     asked[k] = nil
     local span = TILE / q.L
     local t = make_sprite(pixels, w, hh, q.tx * span, q.tz * span, span, span, Z[q.layer], TOP[q.layer])
@@ -352,16 +354,36 @@ function M.keep_water()
     overview.gen = (overview.gen or 0) + 1
 end
 
+-- Work sites and their markers are painted exclusively on the transparent
+-- obstacle layer. Ordinary damage still uses the full bleed on every layer.
+local function work_tag(hit)
+    local tag = hit[4]
+    if type(tag) == "table" and (tag.road or tag.placed) then return tag end
+end
+
+local function affected(tile, hit)
+    local tag = work_tag(hit)
+    if tag and tile.layer ~= "over" then return false end
+    local bleed = tag and tag.extent or BLEED
+    local span = TILE / tile.L
+    local cx, cz = (tile.tx + .5) * span, (tile.tz + .5) * span
+    return math.abs(cx - hit[1]) < span / 2 + bleed and math.abs(cz - hit[2]) < span / 2 + bleed
+end
+
 -- The battle's impacts (frame.impacts): to the painter, and the tiles round them painted again.
 function M.impacts(list)
     if not list or #list == 0 then return end
     ask({impacts = list})
     for _, i in ipairs(list) do
+        local tag = work_tag(i)
+        if tag then overview.work_pending, overview.has_work = true, true end
         for k, t in pairs(tiles) do
-            local span = TILE / t.L
-            local cx, cz = (t.tx + .5) * span, (t.tz + .5) * span
-            if math.abs(cx - i[1]) < span / 2 + BLEED and math.abs(cz - i[2]) < span / 2 + BLEED then
-                if STALE then t.stale = true -- shown until its new picture comes
+            if affected(t, i) then
+                -- Keep current detail until its replacement arrives, but never
+                -- resurrect a cleared obstacle from a different zoom level.
+                if STALE and not (tag and not t.shown) then
+                    t.stale = true
+                    if tag then t.old_work = true end
                 else
                     drop(t, "impact")
                     tiles[k] = nil
@@ -373,11 +395,13 @@ function M.impacts(list)
     -- the painter never holds more than INFLIGHT of them).
     if QUEUE then
         for _, r in pairs(sent) do
-            local span = TILE / r.L
-            local cx, cz = (r.tx + .5) * span, (r.tz + .5) * span
             for _, i in ipairs(list) do
-                if math.abs(cx - i[1]) < span / 2 + BLEED and math.abs(cz - i[2]) < span / 2 + BLEED then
-                    redo[r.k] = true
+                if affected(r, i) then
+                    if work_tag(i) then
+                        -- The painter already has the new event. Let the old
+                        -- request finish, but do not install its obsolete image.
+                        redo[r.k] = "discard"
+                    elseif not redo[r.k] then redo[r.k] = true end
                 end
             end
         end
@@ -587,7 +611,7 @@ end
 -- coarser tile over clear layers ('over', 'tops') only where none of the view's own tiles of that layer
 -- shows yet, or what they hold (shadows, walls) would show twice.
 local function stands_in(t, holes, wanted)
-    if not t.layer or not t.L then return false end
+    if t.old_work or not t.layer or not t.L then return false end
     local s = TILE / t.L
     local x0, z0 = t.tx * s, t.tz * s
     local hit = false
@@ -689,7 +713,7 @@ function M.update(quad, dev)
                         if (not t or t.stale) and not asked[k] then
                             local dx, dz = (tx + .5) * span - cx, (tz + .5) * span - cz
                             table.insert(need, {k = k, layer = layer, tx = tx, tz = tz, d = dx * dx + dz * dz,
-                                old = t and true or false})
+                                old = t and not t.old_work or false})
                         end
                         if not t then holes[#holes + 1] = {layer, tx * span, tz * span, span} end
                     end
@@ -743,7 +767,7 @@ function M.update(quad, dev)
             if flying >= INFLIGHT then break end
             asks = asks + 1
             asked[q.k] = asks
-            if QUEUE then sent[asks] = {k = q.k, L = L, tx = q.tx, tz = q.tz, at = now} end
+            if QUEUE then sent[asks] = {k = q.k, layer = q.layer, L = L, tx = q.tx, tz = q.tz, at = now} end
             flying = flying + 1
             ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
         end
@@ -751,9 +775,13 @@ function M.update(quad, dev)
     -- The overview's tops only while the view's own are not all there (tops tiles are mostly clear: both
     -- would show).
     -- A second, coarser silhouette shows through transparent detail (especially breaches).
-    if surface and mesh_over and overview.over and overview.over.shown ~= over_missing then
-        msg.post(msg.url(nil, overview.over.id, "sprite"), over_missing and "enable" or "disable")
-        overview.over.shown = over_missing
+    -- Panning may expose a missing tile nowhere near the cleared lane. Do
+    -- not re-enable the pre-clear overview beneath the new transparent gap.
+    local detail = quad and dev > overview.scale * 1.2
+    local show_over = over_missing and not (overview.work_pending and detail)
+    if (surface and mesh_over or overview.has_work) and overview.over and overview.over.shown ~= show_over then
+        msg.post(msg.url(nil, overview.over.id, "sprite"), show_over and "enable" or "disable")
+        overview.over.shown = show_over
     end
     if overview.tops and overview.tops.shown ~= tops_missing then
         msg.post(msg.url(nil, overview.tops.id, "sprite"), tops_missing and "enable" or "disable")

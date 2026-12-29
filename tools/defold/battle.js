@@ -1077,7 +1077,10 @@ function startBattle(options) {
             : air?.budget?.[index] === 0;
         const status =
           mission.status === 'scheduled' && !spent ? 'UNCONFIRMED' : mission.status.toUpperCase();
-        return name + ' ' + mission.kind.toUpperCase() + ' ' + mission.at.toFixed(1) + 's ' + status;
+        const context = mission.response ? mission.response.toUpperCase() + ' ' + mission.axis.id + ' ' : '';
+        return (
+          name + ' ' + context + mission.kind.toUpperCase() + ' ' + mission.at.toFixed(1) + 's ' + status
+        );
       });
       data.airAudit = 'AIR ' + mode + '   ' + receipts.join('   ');
     }

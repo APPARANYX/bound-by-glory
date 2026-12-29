@@ -91,7 +91,7 @@ function client(search = '', denied = false) {
     }
   };
 }
-for (const query of ['?menus=0', '?man=us-s0-m1', '?play=1', '?perf=1', '?menu=1', '?tanks=range'])
+for (const query of ['?menus=0', '?speed=4', '?man=us-s0-m1', '?play=1', '?perf=1', '?menu=1', '?tanks=range'])
   assert.equal(client(query).ui, undefined, query);
 const cfg = {
   scenario: 'meeting',

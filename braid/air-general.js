@@ -135,7 +135,63 @@
       )
     );
   }
+  // A8 considers issued objectives from this HQ's own report picture. An
+  // assignment follows the squad's dated report, never a live order or roster.
+  function assigned(r, id) {
+    return (
+      r.order === id &&
+      (r.posture === 'assault' || r.posture === 'defend') &&
+      Number.isFinite(r.assignedAt) &&
+      r.assignedAt >= 0 &&
+      r.assignedAt <= r.contact.observedAt
+    );
+  }
+
   function choose(flags, v, rows) {
+    if (!flags.airResponse || !flags.supportPoints) return chooseAt(flags, v, rows);
+    if (!v.prior || !Array.isArray(v.markers) || !v.available) return;
+    const available = { ...v.available };
+    for (const [kind, receipt] of Object.entries(v.prior.byKind)) {
+      if (outstanding(receipt)) available[kind] = false;
+    }
+    const options = [];
+    for (const { axis, belief } of v.markers) {
+      const focus = axis.id === v.axis?.id;
+      const held = belief?.owner === v.side;
+      const active = rows.filter(
+        ({ r }) =>
+          onFoot(r) &&
+          r.contact &&
+          r.contact.observedAt > v.prior.at &&
+          (((held || focus) && near(r.contact, axis)) || assigned(r, axis.id))
+      );
+      if (!active.length && !focus) continue;
+      // Priority within the same decision. An unavailable choice must not
+      // hide a different eligible objective. Map order breaks equal ties.
+      const priority = held && active.length ? 0 : focus ? 1 : 2;
+      const latest = Math.max(-1, ...active.map(({ r }) => r.contact.observedAt));
+      options.push({ axis, belief, held, active, priority, latest });
+    }
+    options.sort((a, b) => a.priority - b.priority || b.latest - a.latest);
+    for (const { axis, belief, held, active } of options) {
+      const pick = chooseAt(flags, { ...v, axis, belief, available }, rows, active);
+      if (!pick || pick.seen <= v.prior.at) continue;
+      const again = Object.values(v.prior.byKind).some(
+        m => m.axis.id === axis.id && m.kind !== 'drop' && m.status === 'completed'
+      );
+      const response =
+        pick.kind === 'drop'
+          ? 'reinforce'
+          : held
+            ? 'defend'
+            : again || axis.id !== v.axis?.id || !near(pick.r.contact, axis)
+              ? 'ongoing'
+              : 'focus';
+      return { ...pick, axis, response };
+    }
+  }
+
+  function chooseAt(flags, v, rows, active) {
     const { axis, available: a, belief } = v;
     if (
       !axis ||
@@ -151,7 +207,7 @@
       a.budget < 1
     )
       return;
-    if (belief?.owner === v.side) {
+    if (belief?.owner === v.side && !active?.length) {
       // A paid replacement can reinforce a reported depleted holder. The
       // reserve is never committed and an ordinary pending respawn wins.
       if (
@@ -183,11 +239,9 @@
       if (holder) return { kind: 'drop', ...holder, point: axis, seen: holder.r.src };
       return;
     }
-    // The shortlist contains only dated observations near the chosen objective.
-    // Prefer the most recent. Ties keep the stable source order in fixes().
-    const contacts = rows
-      .filter(({ r }) => onFoot(r) && r.contact && near(r.contact, axis))
-      .sort((a, b) => b.r.contact.observedAt - a.r.contact.observedAt);
+    // A8 has already grouped the same validated reports by objective.
+    const contacts = active ?? rows.filter(({ r }) => onFoot(r) && r.contact && near(r.contact, axis));
+    contacts.sort((a, b) => b.r.contact.observedAt - a.r.contact.observedAt);
     for (const row of contacts) {
       const point = row.r.contact;
       if (restricted(flags, v, point)) continue;
@@ -273,13 +327,16 @@
     }
     // A terminal acknowledgement alone says nothing about the objective.
     if (m.status !== 'completed' || m.observedAt != null || v.t <= m.finishedAt) return;
+    // A8 also accepts a new ground observation at the reported event
+    // itself when an assignment was still in progress away from its flag.
+    const observed = p => near(p, m.axis) || (m.response && near(p, { x: m.x, z: m.z, r: 0 }));
     const update = fixes(v)?.find(
       ({ r }) =>
         onFoot(r) &&
         r.src > m.finishedAt &&
         (r.contact
-          ? r.contact.observedAt > m.finishedAt && near(r.contact, m.axis)
-          : r.contact === null && near(r, m.axis))
+          ? r.contact.observedAt > m.finishedAt && observed(r.contact)
+          : r.contact === null && observed(r))
     );
     if (update) {
       m.observedAt = update.r.contact?.observedAt ?? update.r.src;
@@ -328,7 +385,7 @@
       ) &&
       req.x === pick.point.x &&
       req.z === pick.point.z &&
-      p.axis === trusted.axis.id &&
+      p.axis === (pick.axis ?? trusted.axis).id &&
       p.source === pick.source &&
       p.seen === pick.seen &&
       p.sent === pick.r.src &&
@@ -369,7 +426,7 @@
     if (!pick || (previous && pick.seen <= previous.at)) return;
     const { kind, source, point, seen, r } = pick;
     if (byKind && outstanding(byKind[kind])) return;
-    const { id: axis, x, z, r: radius } = v.axis;
+    const { id: axis, x, z, r: radius } = pick.axis ?? v.axis;
     const id = requestId(flags, v, kind);
     const req = {
       id,
@@ -389,6 +446,7 @@
       kind,
       at: v.t,
       status: 'unconfirmed',
+      ...(pick.response ? { response: pick.response } : {}),
       axis: { id: axis, x, z, r: radius },
       x: req.x,
       z: req.z,

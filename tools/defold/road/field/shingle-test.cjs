@@ -10,6 +10,18 @@ module.exports = function checkShingle(start) {
   const tanks = b.armor.tanks.filter(k => !k.wreck),
     jobs = b.engineers.sites;
   const stages = tanks.map(() => []);
+  const visits = tanks.map(() => []);
+  let reversed = false;
+  function checkPatrol(k, i) {
+    if (!k.crossed) return;
+    assert(k.z <= k.lane.z - 3, k.id + ' returned to the beach');
+    if (i === 0 && k.z > k.lane.z - 3.5) reversed = true;
+    assert(!k.way?.some(p => p[1] > k.lane.z - 3), k.id + ' routed via beach');
+    if (k.arrived && k.goal && visits[i].at(-1) !== k.goal.id) {
+      assert(Math.hypot(k.x - k.goal.x, k.z - k.goal.z) <= 8, 'actual patrol stop');
+      visits[i].push(k.goal.id);
+    }
+  }
   const initial = menu();
   assert.deepEqual(initial.survivors, { alive: 48, total: 48, minimum: 25 });
   assert.equal(b.duration, Infinity);
@@ -42,7 +54,10 @@ module.exports = function checkShingle(start) {
       return Math.abs(dx) < half && offset > 2 && offset < 6;
     });
     for (const skin of ['stakes', 'hedgehog']) {
-      assert(behind.some(f => f.works === skin), 'missing ' + skin + ' behind wire at ' + wire.x);
+      assert(
+        behind.some(f => f.works === skin),
+        'missing ' + skin + ' behind wire at ' + wire.x
+      );
     }
   }
   for (const job of jobs) {
@@ -67,7 +82,9 @@ module.exports = function checkShingle(start) {
         if (k.stage === 4) {
           const exit = k.route[2];
           assert(Math.hypot(k.x - exit.x, k.z - exit.z) < 4.5, 'actual arrival at exit');
-          assert.equal(k.goal?.id, 'clear-' + k.lane.flag);
+          assert.equal(k.goal?.id, 'patrol-' + k.lane.flag + '-1');
+          // Exercise the off-path recovery branch without moving the vehicle by hand.
+          if (i === 0) k.backUntil = b.time + 6;
         }
       }
       if (!b.landing.open) assert.equal(k.stage, 0);
@@ -75,6 +92,7 @@ module.exports = function checkShingle(start) {
       if (!k.lane.done) assert(k.z > k.lane.z + 20 && !k.released, 'left second stop too soon');
       if (k.stage === 0) assert.deepEqual([k.x, k.z], [x, z], 'moved before landing');
       if (k.crossed) assert(k.lane.done && k.stage === 4 && k.goal?.id !== 'shingle-exit');
+      checkPatrol(k, i);
       if (z >= k.lane.z && k.z < k.lane.z) assert(Math.abs(k.x - k.lane.x) < k.lane.length / 2);
     });
     return frame;
@@ -175,7 +193,23 @@ module.exports = function checkShingle(start) {
   );
   for (const e of enemy) e.alive = false;
   // Leave the last task open across the old deadline using normal world ticks.
-  while (b.time < 241 && !b.ended) b.step();
+  const hq = b.rt.idOf('us-hq');
+  while (b.time < 241 && !b.ended) {
+    // A beach order previously won over every sector once the exit was reached.
+    b.rt.plans[hq].tanks = b.objectives[0];
+    b.step();
+    tanks.forEach(checkPatrol);
+  }
+  tanks.forEach((k, i) => {
+    assert.deepEqual(
+      visits[i],
+      [1, 2, 3].map(n => 'patrol-' + k.lane.flag + '-' + n),
+      k.id
+    );
+    assert(k.arrived && !k.way && !k.v, k.id + ' holding');
+    if (i % 2) assert(Math.abs(k.x - tanks[i - 1].x) > 25, 'separate holds in sector ' + k.lane.flag);
+  });
+  assert(reversed, 'recovery reached the inland boundary');
   assert(!b.ended && b.time >= 241);
   for (const o of b.objectives) {
     o.owner = b.rt.objective(o.id).owner = 'ge';
@@ -221,10 +255,17 @@ module.exports = function checkShingle(start) {
     assert(site.done, 'rollback work site ' + site.flag);
   }
   for (let i = 0; i < 450 && pairs.some(k => !k.crossed); i++) control.step();
-  assert(pairs.every(k => k.crossed), 'rollback crossings');
+  assert(
+    pairs.every(k => k.crossed),
+    'rollback crossings'
+  );
   for (let i = 0; i < 90 && pairs.some(k => k.goal?.id === 'shingle-exit'); i++) control.step();
-  assert(pairs.every(k => k.goal && k.goal.id !== 'shingle-exit'), 'support orders resume after crossing');
-  const fresh = start(false, 1, true, true).b;
+  assert(
+    pairs.every(k => k.goal && k.goal.id !== 'shingle-exit'),
+    'support orders resume after crossing'
+  );
+  const fresh = start(false, 1, true, true, false, true, true, { beachPatrol: false }).b;
+  assert(fresh.armor.tanks.filter(k => !k.wreck).every(k => k.route && k.clearance && !k.patrol));
   assert(fresh.engineers.sites.every(s => !s.done));
   assert.equal(fresh.survivors().alive, 48);
   for (const m of fresh.bodyList(0).slice(24)) m.alive = false;
@@ -233,7 +274,7 @@ module.exports = function checkShingle(start) {
   assert.equal(start(true, 1, true, false).b.duration, 240);
   assert(!start(false, 2, true, true).b.survivors);
   console.log(
-    'PASS Shingle M1: 8 routes, 3 wrecks, 4 independent releases, clearing, 241 s, 25/24 and rollback'
+    'PASS Shingle M1: 8 routes, 3 wrecks, 4 releases, 24 patrol stops, inland holds, 241 s, 25/24 and rollback'
   );
   checkFlight(start);
 };
