@@ -1,0 +1,55 @@
+name: BRAID preview cleanup
+
+on:
+  schedule:
+    - cron: '43 2,8,14,20 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report eligible previews without removing files
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - .github/workflows/preview-retention.yml
+      - scripts/housekeeping_previews.py
+      - scripts/test_housekeeping_previews.py
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p test_housekeeping_previews.py -v
+
+  cleanup:
+    needs: test
+    if: >-
+      github.repository == 'APPARANYX/bound-by-glory' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    concurrency: braid-preview-retention
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check closed PRs against the hosted preview manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASS }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.dry_run == false }}
+        run: python3 scripts/housekeeping_previews.py
