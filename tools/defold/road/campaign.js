@@ -222,8 +222,18 @@ window.braidRoad = function ({
   } catch {
     fieldStorage = false;
   }
+  function fieldOrder() {
+    if (idx === 0 && new URLSearchParams(location.search).get('beachArmor') !== '0')
+      return {
+        goal: 'Hold Tools, Stores and the Shingle. Keep 25 of 48 alive. Wounded count. No deadline.',
+        jobs: [
+          'Collect satchels at both loads. Clear four rows of dragon’s teeth to release two light tanks each. Secure all four trench and pillbox sectors.'
+        ]
+      };
+    return fieldOrders[idx];
+  }
   function fieldGoal() {
-    const order = fieldOrders[idx];
+    const order = fieldOrder();
     return order.goal + (order.jobs.length ? ' ' + order.jobs.join(' · ') : '');
   }
   function openField() {
@@ -237,7 +247,7 @@ window.braidRoad = function ({
     if (!fieldEnabled || !fieldMode || watching || view === 'deployed') return;
     silenceAll();
     view = 'deployed';
-    startField(idx + 1, m.title, fieldOrders[idx].goal);
+    startField(idx + 1, m.title, fieldOrder().goal);
   }
   function returnField(result) {
     if (view !== 'deployed' || !fieldMode || result.chapter !== idx + 1) return;
@@ -258,7 +268,13 @@ window.braidRoad = function ({
     const complete = win && fieldWins.size === missions.length;
     const label = complete ? 'Campaign complete' : win ? 'Mission complete' : 'Mission failed';
     const next = win && !complete ? call('fieldNext', 'Next mission ' + icon('next'), 'hot') : '';
-    const outcome = win ? m.after : 'Company B fell short of its objectives. Regroup and try again.';
+    const roster = fieldResult.survivors;
+    const remaining = roster ? ' · ' + roster.alive + '/' + roster.total + ' alive' : '';
+    const outcome = win
+      ? m.after
+      : roster && roster.alive < roster.minimum
+        ? 'Too few soldiers survived. Bring at least ' + roster.minimum + ' through the mission.'
+        : 'Company B fell short of its objectives. Regroup and try again.';
     const pic = win ? lastShots[idx][1] : shots[idx][1];
     const jobs = fieldResult.jobs || [];
     const tally = jobs.length
@@ -270,7 +286,7 @@ window.braidRoad = function ({
     <div class="fine ochre">${label} &nbsp; / &nbsp; ${number(idx)} · ${m.date} 1944</div>
     <h2 class="pagehead">${m.title}</h2>
     <div class="two"><div><img class="resultshot" src="${pic}" alt="">
-    <div class="fine ochre">${clock(fieldResult.time)}${tally}</div><p class="report">${outcome}</p>
+    <div class="fine ochre">${clock(fieldResult.time)}${remaining}${tally}</div><p class="report">${outcome}</p>
     <div class="row">${next}${call('fieldRetry', win ? 'Replay' : 'Retry mission', win ? '' : 'hot')}${win ? call('ending', 'Watch ending') : call('reviewField', 'Review plan')}</div>
     </div><div class="leaf"><div class="fine">Company B · 121st Engineers</div>
     <p class="read">${fieldGoal()}</p><p class="fine">${fieldWins.size} / 6 battlefields complete${fieldStorage ? '' : ' · This session only'}</p>

@@ -59,6 +59,8 @@
         rect('#513f294d', -h, -d, l, w);
         chips(42, s.skin === 'bank' ? earth : stone, 0.28, true);
       }
+    } else if (s.skin === 'teeth') {
+      root.FieldArt.base(g, s);
     } else if (s.skin === 'wall') {
       rect('#211a14a0', -h + 0.18, -d + 0.19, l, w + 0.1);
       const n = Math.ceil(l / 1.35);

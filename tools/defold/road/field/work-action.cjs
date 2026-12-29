@@ -33,6 +33,35 @@ function missionWork(b, man) {
     site = status.site;
   if (!status.total || !man) return;
   const info = { done: status.done, total: status.total };
+  if (b.survivors) {
+    info.survivors = b.survivors();
+    const lanes = status.sites.filter(s => s.skin === 'teeth');
+    const stock =
+      status.sites.filter(s => s.skin === 'marker' && s.done).length * 2 -
+      lanes.filter(s => s.done || s.armedUntil != null).length;
+    info.phase = lanes.filter(s => s.done).length + '/4 lanes';
+    info.satchels = stock;
+    if (b.engineers.complete) {
+      const distance = s => Math.hypot(man.x - s.x, man.z - s.z);
+      const remaining = b.sectors.filter(s => !s.done).sort((a, b) => distance(a) - distance(b));
+      delete info.satchels;
+      info.total = b.sectors.length;
+      info.done = info.total - remaining.length;
+      info.phase = info.done + '/4 sectors';
+      const next = remaining[0];
+      if (next)
+        Object.assign(info, {
+          sector: true,
+          x: next.x,
+          z: next.z,
+          flag: next.flag,
+          label: next.label,
+          distance: distance(next),
+          fraction: info.done / info.total
+        });
+      else info.fraction = 1;
+    }
+  }
   if (b.landing && b.landing.has(man)) info.landing = b.landing.phase;
   if (site) {
     Object.assign(info, {
@@ -88,7 +117,8 @@ module.exports = function worker(src) {
   replace(
     '      locked: team !== null,',
     `      locked: team !== null,
-      jobs: b.engineers ? b.engineers.sites.map(s=>({flag:s.flag,label:s.label,done:s.done})) : undefined,`
+      survivors:b.survivors?.(),
+      jobs: b.engineers ? b.engineers.sites.concat(b.sectors||[]).map(s=>({flag:s.flag,label:s.label,done:s.done})) : undefined,`
   );
   const frame = '  function frame(input) {';
   replace(

@@ -90,5 +90,6 @@ module.exports = function roadFactory(source) {
     replace('w = d = 2.2 * f.r;', 'w = d = 2.2 * (f.canopy || f.r);');
   }
   require('./higgins.cjs')({ read, replace, after, source });
+  require('./shingle.cjs')({ replace, after, read });
   return require('./work-action.cjs')(source);
 };

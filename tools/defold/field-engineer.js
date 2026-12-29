@@ -22,7 +22,8 @@ function returnToRoad(cancelled) {
     cancelled,
     winner: cancelled ? null : battle.winner,
     time: battle.time,
-    jobs: battle.jobs
+    jobs: battle.jobs,
+    survivors: battle.survivors
   };
   resetRoadHud();
   made = false;
@@ -51,7 +52,11 @@ function roadOrders() {
   return (
     '<p>Complete the engineer tasks and secure the objectives. Move close to the marked point with a non-medic on foot. Stop and hold E, D-pad right or the engineer prompt.</p><ul>' +
     jobs +
-    '</ul><p>Move or release to cancel. After setting a charge step back during its three-second fuse.</p>'
+    '</ul>' +
+    (battle.survivors
+      ? '<p>Each lane releases two light tanks. After all four, enter each trench and pillbox sector and clear its defenders.</p>'
+      : '') +
+    '<p>Move or release to cancel. After setting a charge step back during its three-second fuse.</p>'
   );
 }
 function hideRoadHud() {
@@ -92,7 +97,7 @@ function makeRoadHud() {
   roadHud.id = 'road-work';
   roadHud.type = 'button';
   roadHud.tabIndex = -1;
-  roadHud.innerHTML = '<i aria-hidden="true">↑</i><b></b><small></small><em></em>';
+  roadHud.innerHTML = '<i aria-hidden="true">↑</i><b></b><small></small><em></em><small hidden></small>';
   document.head.appendChild(style);
   document.body.append(roadPoint, roadHud);
   roadHud.addEventListener('pointerdown', e => {
@@ -123,7 +128,15 @@ function roadFrame(info) {
   roadJob = info;
   if (screen !== 'play') return;
   if (!roadHud) makeRoadHud();
-  const [pointer, title, detail, bar] = roadHud.children;
+  const [pointer, title, detail, bar, count] = roadHud.children;
+  const roster = info.survivors;
+  count.hidden = !roster;
+  if (roster) {
+    const supply = info.satchels == null ? '' : ' · Satchels ' + info.satchels;
+    const line = roster.alive + '/' + roster.total + ' alive · Keep ' + roster.minimum + '+' + supply;
+    if (count.textContent !== line) count.textContent = line;
+    count.style.color = roster.alive <= roster.minimum ? '#ffae94' : '#cfeba9';
+  }
   if (info.landing) {
     roadPointer = null;
     roadHud.hidden = false;
@@ -148,9 +161,14 @@ function roadFrame(info) {
   roadHud.hidden = false;
   roadHud.classList.toggle('ready', available);
   roadHud.classList.toggle('working', !!info.working);
-  const heading = done ? 'Engineer tasks complete' : info.flag + ' · ' + info.label;
+  const heading = done
+    ? roster
+      ? 'All sectors clear'
+      : 'Engineer tasks complete'
+    : info.flag + ' · ' + info.label;
   let caption;
   if (done) caption = 'Secure the remaining objectives';
+  else if (info.sector) caption = Math.ceil(info.distance) + ' m · Clear trenches and pillbox';
   else if (fuse) caption = 'Charge set · ' + Math.ceil(info.fuse) + ' s';
   else if (info.medic) caption = 'Choose a non-medic to work';
   else if (info.mounted) caption = 'Dismount to work';
@@ -158,7 +176,7 @@ function roadFrame(info) {
   else if (available) caption = cfg?.mobile ? 'Hold here to work' : 'Hold E or D-pad →';
   else if (info.distance <= info.reach) caption = 'Find a clear approach';
   else caption = Math.ceil(info.distance) + ' m · Move within ' + info.reach.toFixed(1) + ' m';
-  const line = info.done + '/' + info.total + ' · ' + caption;
+  const line = (info.phase || info.done + '/' + info.total) + ' · ' + caption;
   if (title.textContent !== heading) title.textContent = heading;
   if (detail.textContent !== line) detail.textContent = line;
   bar.style.width = (done ? 100 : 100 * info.fraction) + '%';

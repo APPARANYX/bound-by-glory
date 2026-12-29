@@ -24,8 +24,27 @@
       ['F', 'work', 'marker', 'Mark the final crossing', 2.4, 165.2, 155.39, 0.55, 0.55, 0.17]
     ]
   };
-  function sites(chapter) {
-    return (plans[chapter] || []).map(([flag, kind, skin, label, seconds, x, z, length, w, a]) => ({
+  function sites(chapter, crossing = false) {
+    const orders =
+      chapter === 1 && crossing
+        ? [
+            ['A', 'work', 'marker', 'Collect 2 satchels · lanes 1–2', 1.2, 128, 279, 0.55, 0.55, 0],
+            ['B', 'work', 'marker', 'Collect 2 satchels · lanes 3–4', 1.2, 369, 273, 0.55, 0.55, 0],
+            ...[106, 198, 306, 395].map((x, i) => [
+              String(i + 1),
+              'demo',
+              'teeth',
+              'Clear dragon’s teeth',
+              2,
+              x,
+              206,
+              20,
+              1.3,
+              0
+            ])
+          ]
+        : plans[chapter] || [];
+    return orders.map(([flag, kind, skin, label, seconds, x, z, length, w, a]) => ({
       id: String(chapter) + flag,
       flag,
       kind,
@@ -37,7 +56,7 @@
       length,
       w,
       a,
-      reach: skin === 'marker' ? 0.95 : w / 2 + (kind === 'demo' ? 1.1 : 0.95),
+      reach: skin === 'marker' ? (crossing ? 2 : 0.95) : w / 2 + (kind === 'demo' ? 1.1 : 0.95),
       progress: 0,
       done: false,
       completedAt: null,
@@ -49,8 +68,8 @@
   const angle = (p, s) => Math.atan2(s.x - p.x, s.z - p.z);
   const distance = (p, s) => Math.hypot(s.x - p.x, s.z - p.z);
   const faced = (p, s) => Math.cos(p.heading - angle(p, s)) > 0.99999;
-  function create(chapter, terrain, rt, medic, effects) {
-    const list = sites(chapter),
+  function create(chapter, terrain, rt, medic, effects, crossing) {
+    const list = crossing || sites(chapter),
       blockers = new Map();
     let requested = null,
       candidate = null,
@@ -68,7 +87,7 @@
         a: s.a,
         hw: s.length / 2,
         hd: s.w / 2,
-        h: { wire: 0.14, rubble: 0.48, bank: 1.85, wall: 2.45 }[s.skin],
+        h: { wire: 0.14, teeth: 1.28, rubble: 0.48, bank: 1.85, wall: 2.45 }[s.skin],
         reach: Math.hypot(s.length / 2, s.w / 2),
         off: false
       };
@@ -98,7 +117,7 @@
       );
     }
     function contact(p, s) {
-      if (!eligible(p) || s.done || s.armedUntil != null) return false;
+      if (!eligible(p) || s.done || s.armedUntil != null || !unlocked(s)) return false;
       const d = distance(p, s);
       if (!(d >= 0.12 && d <= s.reach)) return false;
       // Aim at the center of this piece. Test the short reach without
@@ -111,11 +130,16 @@
         if (f) f.off = false;
       }
     }
+    // Each supply cache provides one mission token for each of its two
+    // lanes. These survive a change of controlled soldier or a casualty.
+    function unlocked(s) {
+      return !crossing || s.skin !== 'teeth' || list[Math.floor((Number(s.flag) - 1) / 2)].done;
+    }
     function status(p) {
       let site = null,
         d = Infinity;
       for (const s of list)
-        if (!s.done) {
+        if (!s.done && unlocked(s)) {
           const n = p ? distance(p, s) : Infinity;
           if (!site || n < d) {
             site = s;

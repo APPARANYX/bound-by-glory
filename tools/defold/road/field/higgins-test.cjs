@@ -20,12 +20,13 @@ const source = require('./build.cjs')(stock);
 const factory = vm.compileFunction(
   'return ' + source.replace('tick.paint = paint;', 'tick.world=b;tick.paint = paint;')
 )();
-function start(higgins = true, road = 1, landingCorners = true) {
+function start(higgins = true, road = 1, landingCorners = true, beachArmor = false) {
   const tick = factory(
     JSON.stringify({
       road,
       higgins,
       landingCorners,
+      beachArmor,
       scenario: 'mission',
       worldMesh: false,
       destruction: true
@@ -317,3 +318,4 @@ function checkAudio() {
   console.log('M1 · 177 stereo buffers · ramp transient, duplicate frames and audio reset passed');
 }
 checkAudio();
+require('./shingle-test.cjs')(start);

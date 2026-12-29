@@ -23,6 +23,7 @@ const DEFAULT_ON = [
   'airGpu',
   'aiSpread',
   'artSlotFix',
+  'beachArmor',
   'beamTurn',
   'charges',
   'clockFix',

@@ -158,7 +158,7 @@ function OffscreenCanvas(w, h) {
   canvas.convertToBlob = undefined;
   return canvas;
 }
-async function paint(i, sites) {
+async function paint(i, sites, beachArmor = false) {
   const loaded = new Set(),
     failures = [];
   const host = {
@@ -186,7 +186,13 @@ async function paint(i, sites) {
     'console'
   ])(host, OffscreenCanvas, DOMMatrix, Path2D, { ...console, warn: s => failures.push(s) });
   const tick = make(
-    JSON.stringify({ ...options(i), higgins: i === 1, __paint: true, __base: 'https://local.invalid/' })
+    JSON.stringify({
+      ...options(i),
+      beachArmor,
+      higgins: i === 1,
+      __paint: true,
+      __base: 'https://local.invalid/'
+    })
   );
   async function request(q) {
     for (let n = 0; n < 200; n++) {
@@ -241,7 +247,7 @@ async function paint(i, sites) {
     }
   }
   for (const site of sites) {
-    const updates = work(i, site);
+    const updates = beachArmor ? [[site.x, site.z, 1, { road: site.id }]] : work(i, site);
     const q = tile(site, 'over');
     let before = await request(q);
     const road = tile(site, 'ground');
@@ -288,6 +294,7 @@ function checkResults() {
 }
 async function main() {
   checkResults();
+  await paint(1, plans.BraidEngineers.sites(1, true), true);
   assert.throws(() => start(factory, 7), /Invalid campaign chapter/);
   for (let i = 1; i <= 6; i++) {
     checkChapter(i);

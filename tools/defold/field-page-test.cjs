@@ -1091,6 +1091,10 @@ checkFaces().catch(err => {
     if (chapter === 5) click('rd-veteran');
     click('rd-field');
     assert.match(root.innerHTML, /rd-fieldDeploy/);
+    if (chapter === 1) {
+      assert.match(root.innerHTML, /25 of 48/);
+      assert.match(root.innerHTML, /dragon’s teeth/);
+    }
     if (chapter === 5) assert.match(track.src, /m05-veteran\.mp3/);
     click('rd-movie');
     assert.match(root.innerHTML, /rd-skip/);
@@ -1101,12 +1105,12 @@ checkFaces().catch(err => {
     assert.deepEqual(q, { action: 'road', road: chapter });
     assert.equal(ui.take(), '');
     const makeField = () => {
-      const tick = make(JSON.stringify({ road: chapter, scenario: 'mission' }));
+      const tick = make(JSON.stringify({ road: chapter, scenario: 'mission', beachArmor: chapter === 1 }));
       const field = data => JSON.parse(tick(JSON.stringify({ field: data, packet: 2, views: 6 })));
       const snapshot = field({ side: 0 });
       assert.equal(snapshot.side, 0);
       assert.equal(snapshot.objectives.length, chapter === 6 ? 6 : 3);
-      assert.equal(snapshot.jobs.length, [1, 2, 0, 2, 1, 3][chapter - 1]);
+      assert.equal(snapshot.jobs.length, [10, 2, 0, 2, 1, 3][chapter - 1]);
       assert.equal(ui.receive(snapshot), 'show');
       assert.equal(root.className, 'deployment');
       assert.match(root.innerHTML, /Company B/);
@@ -1137,6 +1141,21 @@ checkFaces().catch(err => {
       ui.open(cfg.settings);
     };
     play();
+    if (chapter === 1) {
+      ui.receive({
+        ...snapshot,
+        ended: true,
+        time: 251,
+        winner: 'ge',
+        survivors: { alive: 24, total: 48, minimum: 25 }
+      });
+      assert.match(root.innerHTML, /24\/48 alive/);
+      assert.match(root.innerHTML, /Too few soldiers survived/);
+      click('rd-fieldRetry');
+      assert.deepEqual(take(), q);
+      ({ field, snapshot } = makeField());
+      play();
+    }
     if (chapter === 2) {
       ui.receive({ ...snapshot, time: 1, locked: true });
       click('leave');
@@ -1190,6 +1209,6 @@ checkFaces().catch(err => {
   assert.doesNotMatch(off.root.innerHTML, /rd-field"/);
   assert.match(off.root.innerHTML, /rd-brief"/);
   console.log(
-    'Six native field deployments, 9 work orders, M05 veteran track, retry, abandon, victories, stock reset and rollback passed'
+    'Six native field deployments, Shingle survival report, M05 veteran track, retry, abandon, victories, stock reset and rollback passed'
   );
 }

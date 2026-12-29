@@ -33,6 +33,22 @@ for _, name in ipairs({"actors","tanks","tank_range","vehicle_sound","tank_battl
     package.loaded[name] = {KEYS={}, TICK=.1, reset=noop, prime=noop, now=noop, add=noop, stop=noop, take=noop,
         build=noop, tick=noop, frame=noop, output=noop, draw=noop, sky=noop, over=noop, shown_ids=empty, input=empty}
 end
+-- A pre-existing wreck smolders even after the old mission deadline.
+do
+    local smoke = (function()
+${source('destruction.lua')}
+    end)()
+    local e, st = {}, {wreck=true, loss="smolder", destroyedAt=-16, x=0, z=0, heading=0, turret=0}
+    local model = {metre=1, hull={size={0,6}}, turret={size={0,2}}, barrel={size={0,4}}}
+    local piece = {key="steel", x=0, y=0, span=1}
+    for _,now in ipairs({0,245}) do
+        local out, seen = {}, {}
+        smoke.step(e, st, now)
+        smoke.draw(out, e, st, model, {body=piece,turret=piece}, now)
+        for _,q in ipairs(out) do seen[q.anim]=true end
+        assert(seen.steel and seen.soot and seen.embers and not seen.he and not seen.cookoff)
+    end
+end
 package.loaded.field = (function()
 ${source('field.lua')}
 end)()
@@ -144,6 +160,7 @@ end
 for n=1,6 do
     menu({action="road",road=n,side=1,armor=1})
     assert(script=="/data/road-battle.js" and opts.road==n and painter.road==n)
+    assert((n==1) == (opts.beachArmor==true) and opts.beachArmor==painter.beachArmor)
     assert((n==1) == (opts.higgins==true) and opts.higgins==painter.higgins)
     assert(painter.__paint and not opts.__paint and not opts.armor and not opts.trucks)
     assert(s.paused and request.peek and not g.road)
