@@ -48,6 +48,8 @@ async function editor(pending = null, blocked = false, menu, web) {
     },
     getBoundingClientRect: () => ({ left: 0, top: 0 })
   });
+  // Exercise the palette created by boot(), including the real swatch painter.
+  const swatches = new Map();
   const document = {
     body: { append() {} },
     createElement: tag => (tag === 'canvas' ? createCanvas(1, 1) : { click() {}, remove() {} }),
@@ -56,7 +58,14 @@ async function editor(pending = null, blocked = false, menu, web) {
       events[k] = f;
     },
     querySelector: node,
-    querySelectorAll: () => []
+    querySelectorAll(selector) {
+      if (selector !== '#palette button') return [];
+      return Array.from(node('palette').innerHTML.matchAll(/<button data-tool="([^"]+)"/g), ([, tool]) => {
+        const canvas = createCanvas(160, 104);
+        swatches.set(tool, canvas);
+        return { dataset: { tool }, querySelector: sel => (sel === 'canvas' ? canvas : null) };
+      });
+    }
   };
   const localStorage = {
     get length() {
@@ -142,6 +151,12 @@ async function editor(pending = null, blocked = false, menu, web) {
       resolve();
     });
   });
+  assert.equal(swatches.size, 9);
+  for (const [tool, canvas] of swatches) {
+    const pixel = canvas.getContext('2d').getImageData(80, 52, 1, 1).data;
+    assert.ok(pixel[3], 'Blank terrain swatch: ' + tool);
+  }
+  assert.equal(node('loading').hidden, true);
   function click(action, values) {
     events.click({ target: { closest: () => ({ dataset: { do: action, ...values } }) } });
   }

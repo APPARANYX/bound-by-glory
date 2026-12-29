@@ -569,7 +569,7 @@
     g.scale(scale, scale);
     const mat = materials(art);
     const { base, key } = mat;
-    paintRegion(g, { seed: 107, size: 30 }, art, objects);
+    paintRegion(g, { seed: 107, size: 30, objects }, art, objects);
     mat.base = base;
     mat.key = key;
     g.restore();
