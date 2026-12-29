@@ -1909,6 +1909,7 @@
         !opts.airDemo
       )
         rt.flags.vehicleDemand = true;
+      if (rt.flags.vehicleDemand && opts.supportBudget === true) rt.flags.supportBudget = true;
       // Air Command applies the scenario restrictions. Only a clearance report can
       // remove a restriction. The renderer reads physical state independently.
       const aa = opts.aaSites === true ? createSites() : null;
@@ -5005,17 +5006,34 @@
             air: o =>
               !!rt.adapter.considerAir &&
               !pendingBarrage?.(side) &&
-              ((opts.airBombing && available(side, 'bomb')) ||
-                (opts.airStrafe && available(side, 'strafe'))) &&
+              ((opts.airBombing && funded(side, 'bomb')) || (opts.airStrafe && funded(side, 'strafe'))) &&
               !(aa?.reports?.(side) || []).some(
                 r => r.status !== 'cleared' && dist(o.x, o.z, r.x, r.z) <= r.radius
               )
           });
         }
-        function available(side, kind) {
+        function funded(side, kind) {
           sync();
           const a = accounts[side];
           return !!a && a.points >= costs[kind] && time >= (a.ready[kind] || 0);
+        }
+        // A reservation is a spending floor, never a debit or a second queue.
+        // It disappears immediately when demand, readiness or the report expires.
+        // Ordinary air vs mortar priority stays with the existing single HQ decision.
+        function available(side, kind) {
+          if (!funded(side, kind)) return false;
+          if (!rt.flags.supportBudget) return true;
+          const tankDue = armor?.replacementDue(side, time);
+          const truckDue = trucks?.replacementDue(side, time);
+          if (!tankDue && !truckDue) return true;
+          const needs = demand(side);
+          const keepTank = tankDue && needs.tank === 'reported armor';
+          const keepTruck = truckDue && needs.truck === 'reinforcement lift';
+          if (kind === 'tank' && keepTank) return true;
+          let floor = keepTank ? costs.tank : 0;
+          if (keepTruck && kind !== 'truck') floor += costs.truck;
+          if (kind === 'truck' && !keepTruck && tankDue && needs.tank && !keepTank) floor += costs.tank;
+          return accounts[side].points - costs[kind] >= floor;
         }
         // Vehicle owners ask before spawning. Payment follows a successful spawn
         // synchronously, so the new vehicle cannot veto its own charge.
@@ -5027,7 +5045,9 @@
           return !!reason;
         }
         function pay(side, kind) {
-          if (!available(side, kind)) return false;
+          // Vehicle authorization was checked before spawn. A spawn changes fleet demand.
+          if (!(kind === 'tank' || kind === 'truck' ? funded(side, kind) : available(side, kind)))
+            return false;
           const a = accounts[side];
           a.points -= costs[kind];
           a.purchases[kind] = (a.purchases[kind] || 0) + 1;

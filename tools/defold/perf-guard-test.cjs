@@ -138,6 +138,7 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
+  'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
   'aaSites', // Default on in normal Defold play.
   'aaMemory', // Default on with sites, separately reversible.
@@ -403,7 +404,10 @@ local function check(query, active)
 end
 local normal=check({},true)
 assert(normal.supportPoints==true)
-assert(not normal.vehicleDemand)
+assert(not normal.vehicleDemand and not normal.supportBudget)
+assert(not check({supportBudget="1"},true).supportBudget)
+assert(check({vehicleDemand="1",supportBudget="1"},true).supportBudget)
+assert(not check({vehicleDemand="1",supportBudget="1",supportPoints="0"},true).supportBudget)
 assert(check({vehicleDemand="1"},true).vehicleDemand)
 assert(not check({vehicleDemand="1",supportPoints="0"},true).vehicleDemand)
 assert(not check({vehicleDemand="1",supportScene="T1"},false).vehicleDemand)

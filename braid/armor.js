@@ -2612,17 +2612,18 @@
     // ---- to begin with: on open ground behind its own start line
     const lineup = roster(w.option);
     lineup.forEach((names, side) => names.forEach((name, j) => spawn(side, j)));
+    function ready(k, now) {
+      return (
+        k.wreck &&
+        !k.replaced &&
+        k.destroyedAt != null &&
+        now - k.destroyedAt >= 60 &&
+        now >= (k.retryAt || 0)
+      );
+    }
     function replaceLost() {
       for (const k of tanks) {
-        if (
-          !k.wreck ||
-          k.replaced ||
-          k.destroyedAt == null ||
-          time - k.destroyedAt < 60 ||
-          time < (k.retryAt || 0) ||
-          !w.support.replacement(k.side, 'tank')
-        )
-          continue;
+        if (!ready(k, time) || !w.support.replacement(k.side, 'tank')) continue;
         const next = spawn(k.side, k.slot, true);
         if (!next) {
           k.retryAt = time + 1;
@@ -2766,6 +2767,7 @@
     const satchel = { foeFor, standFor, deck, on, past, charge, sapFor, sapped };
     return {
       tanks,
+      replacementDue: (side, now) => tanks.some(k => k.side === side && ready(k, now)),
       shells,
       paths,
       events,
