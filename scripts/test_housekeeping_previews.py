@@ -1,0 +1,177 @@
+"""Offline tests. The fake FTP server records every mutation."""
+import json
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+import housekeeping_previews as job
+
+SHA = "a" * 40
+OLD = "2026-01-01T01:00:00Z"
+NEW = "2026-01-02T09:00:00Z"
+CUTOFF = datetime(2026, 1, 2, tzinfo=timezone.utc)
+PR = dict(number=1201, head="work/Braid-Check", state="closed", sha=SHA,
+          closed_at=OLD, repo=job.REPO, base="experiment/braid-solid-world", base_sha="b" * 40)
+SITE = "preview/pr-1201"
+WEB = "defold/work-braid-check"
+BUILD = dict(sha=SHA, ref=SHA, builtAt=OLD, variant="release")
+PREVIEW = dict(sha=SHA, ref=SHA, deployedAt=OLD)
+
+
+class Host:
+    def __init__(self):
+        self.root = "bound-by-glory"
+        self.entries = {
+            ".": {"preview": "dir", "defold": "dir", "Assets": "dir", "battle_sim.php": "file"},
+            "preview": {"pr-1201": "dir", "pr-905": "dir", "ref-123": "dir"},
+            SITE: {"braid": "dir", "preview.json": "file", "labs": "dir", "Assets": "dir"},
+            SITE + "/braid": {"lab.js": "file", "sprites": "dir"},
+            SITE + "/braid/sprites": {"atlas.webp": "file"},
+            "defold": {"work-braid-check": "dir", "experiment-braid-solid-world": "dir"},
+            WEB: {"build.json": "file", "debug": "dir", "game.wasm": "file", ".htaccess": "file"},
+            WEB + "/debug": {"build.json": "file", "game.wasm": "file"},
+        }
+        self.data = {SITE + "/preview.json": PREVIEW.copy(), WEB + "/build.json": BUILD.copy(),
+                     WEB + "/debug/build.json": dict(BUILD, variant="debug")}
+        self.writes = []
+        self.started = False
+
+    def cwd(self, root):
+        assert root == self.root
+        self.started = True
+
+    def mlsd(self, path):
+        entries = self.entries[path] if self.started else {self.root: "dir"}
+        return [(name, {"type": kind, "size": "300"}) for name, kind in entries.items()]
+
+    def retrbinary(self, cmd, callback):
+        callback(json.dumps(self.data[cmd.removeprefix("RETR ")]).encode())
+
+    def delete(self, path):
+        parent, name = path.rsplit("/", 1)
+        assert self.entries[parent].pop(name) == "file"
+        self.writes.append(path)
+
+    def rmd(self, path):
+        assert self.entries.pop(path) == {}
+        parent, name = path.rsplit("/", 1)
+        assert self.entries[parent].pop(name) == "dir"
+        self.writes.append(path)
+
+
+class Retention(unittest.TestCase):
+    def setUp(self):
+        self.ftp = Host()
+        self.unmodified = patch.object(job, "unchanged", return_value=True)
+        self.unmodified.start()
+        self.addCleanup(self.unmodified.stop)
+
+    def run_job(self, apply=True, opened=(), busy=False):
+        with patch.object(job, "pulls", side_effect=lambda state="all": [PR] if state == "all" else opened), \
+             patch.object(job, "deploying", return_value=busy), patch.object(job, "report") as log:
+            job.sweep(self.ftp, self.ftp.root, CUTOFF, apply)
+            return str(log.call_args_list)
+
+    def test_default_dry_run(self):
+        with patch.object(job, "pulls", return_value=[PR]), patch.object(job, "report") as log:
+            job.sweep(self.ftp, self.ftp.root, CUTOFF)
+        self.assertIn("Would remove", str(log.call_args_list))
+        self.assertFalse(self.ftp.writes)
+
+    def test_exact_scope_and_repeat(self):
+        self.run_job()
+        self.assertIn(WEB + "/debug/game.wasm", self.ftp.writes)
+        self.assertIn(WEB, self.ftp.writes)
+        self.assertIn(SITE + "/braid/sprites/atlas.webp", self.ftp.writes)
+        self.assertEqual(set(self.ftp.entries[SITE]), {"preview.json", "Assets", "labs"})
+        self.assertTrue(all(x.startswith(SITE + "/braid") or x.startswith(WEB) for x in self.ftp.writes))
+        self.ftp.started = False
+        self.ftp.writes.clear()
+        self.run_job()
+        self.assertFalse(self.ftp.writes)
+
+    def test_invalid_root(self):
+        with patch.object(job, "pulls", return_value=[PR]), self.assertRaises(ValueError):
+            job.sweep(self.ftp, "../", CUTOFF, True)
+        self.assertFalse(self.ftp.started)
+
+    def test_no_unverified_pr(self):
+        for changes in (dict(state="open"), dict(closed_at=NEW), dict(closed_at=None),
+                        dict(sha="e" * 40), dict(repo="fork/repo"), dict(number=905)):
+            self.assertIsNone(job.owner("preview", "pr-1201", PREVIEW, [dict(PR, **changes)], CUTOFF))
+        for changes in (dict(ref="other"), dict(sha="a"*12), dict(deployedAt=NEW), dict(deployedAt="?")):
+            self.assertIsNone(job.owner("preview", "pr-1201", dict(PREVIEW, **changes), [PR], CUTOFF))
+        for name in ("main", "pr-905", "ref-abc", "../pr-1201", "stable", "experiment-braid-solid-world"):
+            self.assertIsNone(job.owner("defold", name, dict(BUILD, debugBuiltAt=OLD), [dict(PR, head=name)], CUTOFF))
+
+    def test_open_stack_collision_and_reopen(self):
+        for change in ({}, dict(number=1212, sha="d"*40, head="other", base=PR["head"]),
+                       dict(number=1212, sha="d"*40, head="WORK/Braid_Check"),
+                       dict(number=1212, head="new")):
+            active = dict(PR, **change, state="open")
+            if change.get("head") == "WORK/Braid_Check":
+                self.assertIsNone(job.owner("defold", "work-braid-check", dict(BUILD, debugBuiltAt=OLD), [PR, active], CUTOFF))
+            else:
+                self.ftp = Host()
+                self.run_job(opened=[active])
+                self.assertFalse(self.ftp.writes)
+
+    def test_symlink_and_mismatched_debug(self):
+        self.ftp.entries[SITE + "/braid/sprites"]["link"] = "OS.unix=slink"
+        self.ftp.data[WEB + "/debug/build.json"]["sha"] = "b"*40
+        self.run_job()
+        self.assertFalse(self.ftp.writes)
+
+    def test_bad_marker_and_unsafe_child(self):
+        self.ftp.data[SITE + "/preview.json"] = []
+        self.ftp.entries[WEB]["../Assets"] = "dir"
+        self.run_job()
+        self.assertFalse(self.ftp.writes)
+
+    def test_reclosed_pr(self):
+        self.unmodified.stop()
+        with patch.object(job, "api", return_value=[dict(PR, closed_at=NEW)]):
+            self.run_job()
+        self.assertFalse(self.ftp.writes)
+
+    def test_recent_debug_build(self):
+        self.ftp.data[WEB + "/debug/build.json"]["builtAt"] = NEW
+        self.run_job()
+        self.assertNotIn(WEB, self.ftp.writes)
+
+    def test_deploy_check_ignores_cleanup_itself(self):
+        rows = [dict(name="BRAID preview cleanup", path=".github/workflows/preview-retention.yml")]
+        with patch.object(job, "api", return_value=rows):
+            self.assertFalse(job.deploying())
+            rows.append(dict(name="Braid Defold web build", path=".github/workflows/braid-defold-web.yml"))
+            self.assertTrue(job.deploying())
+
+    def test_busy(self):
+        self.run_job(busy=True)
+        self.assertFalse(self.ftp.writes)
+
+    def test_changed_during_listing(self):
+        def moved(*args):
+            for data in self.ftp.data.values():
+                data["sha"] = "f"*40
+            return False
+        with patch.object(job, "pulls", return_value=[PR]), patch.object(job, "report"), \
+             patch.object(job, "deploying", side_effect=moved):
+            job.sweep(self.ftp, self.ftp.root, CUTOFF, True)
+        self.assertFalse(self.ftp.writes)
+
+    def test_leave_unrelated_and_stable_builds_uninspected(self):
+        self.ftp.entries["defold"]["work-shingle-fixed-mission-roster"] = "dir"
+        self.ftp.entries["defold"]["unrelated"] = "dir"
+        self.run_job()
+        self.assertEqual(set(self.ftp.entries["defold"]),
+                         {"experiment-braid-solid-world", "work-shingle-fixed-mission-roster", "unrelated"})
+
+    def test_branch_and_pinned_slugs(self):
+        self.assertEqual(job.owner("preview", "braid-check", dict(PREVIEW, ref=PR["head"]), [PR], CUTOFF), PR)
+        self.assertEqual(job.owner("defold", "pr-1201", dict(BUILD, debugBuiltAt=OLD), [PR], CUTOFF), PR)
+        self.assertIsNone(job.owner("defold", "unrelated", dict(BUILD, debugBuiltAt=OLD), [PR], CUTOFF))
+
+
+if __name__ == "__main__":
+    unittest.main()

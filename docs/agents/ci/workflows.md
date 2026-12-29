@@ -13,6 +13,7 @@
 | [`ci.yml`](#ciyml) | PR, manual dispatch | Change detection skips the private-audio job unless actual audio inputs change and skips the full deploy-plan job unless audio/deployment inputs change… |
 | [`deploy-50webs-php.yml`](#deploy-50webs-phpyml) | push to main (verify merged PR head passed CI; manual override for non-merge pushes) | Stamps `build-v<N>`, validates the merged commit independently (without duplicating the full PR CI workflow), reruns deployment checks and deploy safety, upload… |
 | [`deploy-50webs-preview.yml`](#deploy-50webs-previewyml) | push `work/**`, `preview/**` | `https://test.ivandpopov.com/grasstex/preview/<slug>/battle_sim.php`… |
+| [`preview-retention.yml`](#preview-retentionyml) | Every six hours and manual dispatch | Removes verified closed PR builds from the preview server. Manual runs default to a dry run. |
 | [`preview.php` (on the host, not a workflow)](#previewphp-on-the-host-not-a-workflow) | `?ref=<branch>`, `#47`, or a GitHub branch/PR URL | Stages that commit's `battle/` runtime from GitHub into `preview/ref-<sha12>/` with the host's own loader and opens it (same preview contract, no writes). |
 | [`battle-benchmark-standard.yml`](#battle-benchmark-standardyml) | dispatch | One scripted scenario, two arms. |
 | [`battle-benchmark.yml`](#battle-benchmarkyml) | tag `benchmark-*` or dispatch (source must be on main) | 30 workers × 10 = 300 battles, 100 per type. |
@@ -117,6 +118,12 @@ Stamps `build-v<N>`, validates the merged commit independently (without duplicat
 **Trigger:** push `work/**`, `preview/**`
 
 `https://test.ivandpopov.com/grasstex/preview/<slug>/battle_sim.php`; never touches prod, makes no telemetry/learning writes; its `mirror --delete` skips JSON and lab files
+
+### `preview-retention.yml`
+
+The Battle Sim upload no longer copies the BRAID Lab or its sprites. Defold publishes its own builds. The scheduled job runs from main at 02:43, 08:43, 14:43 and 20:43 UTC. It uses the existing 50webs credentials and web root. Run **BRAID preview cleanup** manually on main with **dry_run** checked to inspect eligible paths and sizes without deleting files.
+
+The job waits at least six hours after both PR closure and publication. It checks the folder name, source ref and full commit against the closed PR. For Lab previews it removes only `preview/<slug>/braid/`, leaving the launcher, other previews and calibrations alone. For `defold/<slug>/` the release and debug manifests must agree. Open PRs, the shared BRAID build, unknown custom slugs and outdated or ambiguous commits are kept. Active deployments defer deletion. The host must support typed FTP directory listings (MLSD). PR runs use an offline fixture with no server credentials.
 
 ### `preview.php` (on the host, not a workflow)
 
