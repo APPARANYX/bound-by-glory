@@ -25,10 +25,13 @@ async function check() {
   assert.equal(ordinary.mortar, undefined);
   assert.equal(ordinary.supportScene, undefined);
   assert.equal(ordinary.stats.barrages.length, 0);
-  assert.deepEqual(ordinary.stats.airSupport.budget, [1, 1]);
+  assert.deepEqual(ordinary.stats.airSupport.budget, [80, 80]);
+  assert.deepEqual(createBattle(make('supportPoints=0')).stats.airSupport.budget, [1, 1]);
   for (const scene of ['T1', 'T2']) {
     const b = createBattle(make('supportScene=' + scene));
-    assert.deepEqual(b.stats.airSupport.budget, [0, 1]);
+    assert.deepEqual(b.stats.airSupport.budget, [scene === 'T1' ? 45 : 60, 80]);
+    const legacy = createBattle(make('supportPoints=0&supportScene=' + scene));
+    assert.deepEqual(legacy.stats.airSupport.budget, [0, 1]);
     assert.equal(b.stats.barrages.length, 0);
     const h = b.rt.idOf('us-hq');
     let plane;
@@ -43,6 +46,10 @@ async function check() {
   const opts = make('supportScene=T3&mortarFX=1');
   const b = createBattle(opts);
   assert.equal(b.stats.airSupport, undefined);
+  assert.deepEqual(
+    b.stats.supportPoints.map(r => r.points),
+    [65, 80]
+  );
   assert.equal(normal.mortar, undefined);
   const host = vm.runInNewContext(read('../tools/defold/sound.js') + ';createSoundHost()');
   const env = { window: host.window, fetch: host.fetch };

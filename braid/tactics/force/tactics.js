@@ -3697,7 +3697,8 @@
     const at = seen.sort((a, b) => others(b) - others(a) || b.observedAt - a.observedAt)[0],
       end = c.requestBarrage(at.x, at.z);
     if (!Number.isFinite(end) || end <= rt.t) {
-      ledger.gunsOut = true;
+      // A temporarily unavailable paid request can become affordable again.
+      if (!rt.flags.supportPoints) ledger.gunsOut = true;
       return;
     }
     ledger.barrage = P.salvo = {

@@ -593,6 +593,50 @@ local tips={"CONTROLS (as the Lab)","P / Tab   Play a soldier, then the next   |
 "WASD   Walk   |   Hold Shift run   |   Tap then hold Shift sprint","Mouse   Turn (click to take it, Esc gives it back)",
 "Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade, again: satchel (right: throw or set down), rifle grenade (mouse up / down: range)   |   C crouch   |   Z prone",
 "F  Dress / drag / man a gun   |   Q / E  Roll (prone)   |   [ ]  View reach   |   T  Aim guides","Esc  Pause   |   N  New battle   |   O  Sound   |   Arrows pan, Q / E zoom   |   Xbox pad as the Lab"}
+-- The observer reads both HQ accounts. The battle clock owns all timers.
+local function accounts(self,rows,left,top,width,k)
+    if self.account_text then
+        for _,node in ipairs(self.account_text) do gui.set_text(node,"") end
+    end
+    if not rows then return end
+    if not self.account_text then
+        self.account_text={}
+        for i=1,6 do self.account_text[i]=textnode(0,0,1,pale) end
+    end
+    local w=(width-6*k)/2
+    for i,row in ipairs(rows) do
+        local x=left+(i-1)*(w+6*k)
+        local side=i==1 and "US" or "GE"
+        local tint=i==1 and blue or red
+        local clocks={}
+        for _,kind in ipairs({"bomb","strafe","drop","mortar"}) do
+            local sec=row.cooldown[kind]
+            if sec then clocks[#clocks+1]=string.format("%s %d:%02d",kind:upper(),math.floor(sec/60),sec%60) end
+        end
+        local h=(#clocks>0 and 78 or 55)*k
+        box(self,x+w/2,top-h/2,w,h,ink)
+        box(self,x+2*k,top-h/2,4*k,h,tint)
+        local function meter(j,name,n,cap,c)
+            local y=top-(15+24*j)*k
+            local word=side.."  "..name.."  "..(cap>0 and (n.."/"..cap) or "OFF")
+            local scale=math.min(k,(w*.64-17*k)/wide(self,word,1))
+            label(self.account_text[(i-1)*3+j+1],word,x+12*k,y,c,scale)
+            local start,len=x+w*.65,w*.35-12*k
+            box(self,start+len/2,y,len,7*k,color(.22,.26,.24,1))
+            if cap>0 and n>0 then
+                local fill=len*math.min(1,n/cap)
+                box(self,start+fill/2,y,fill,7*k,c)
+            end
+        end
+        meter(0,"REINFORCEMENTS",row.men,row.menCap,green)
+        meter(1,"SUPPORT POINTS",row.points,row.cap,amber)
+        if #clocks>0 then
+            local t=table.concat(clocks,"   ")
+            label(self.account_text[i*3],t,x+12*k,top-63*k,pale,math.min(.92*k,(w-24*k)/wide(self,t,1)))
+        end
+    end
+end
+
 function update(self,dt)
     if not s.frame then return end
     self.used,self.discs_used=0,0
@@ -606,10 +650,12 @@ function update(self,dt)
     local played=f.player>0 or s.lost or f.drop~=nil
     local a=s.screen()
     local k=a.ui
+    local bw=math.min(996,a.full and a.R-a.L-20 or 996)
+    local left=(a.full and (a.L+a.R)/2 or 512)-bw/2
+    accounts(self,not s.menu and not played and f.supportPoints,left,a.T-10-92*k,bw,k)
     if not s.menu and not played then
         -- Across the top (on a phone taller, its keys left out).
-        local bw=math.min(996,a.full and a.R-a.L-20 or 996)
-        local bh,left=88*k,(a.full and (a.L+a.R)/2 or 512)-bw/2
+        local bh=88*k
         local top=a.T-10
         box(self,left+bw/2,top-bh/2,bw,bh,ink)
         box(self,left+4,top-bh/2,4,bh,amber)

@@ -1047,13 +1047,18 @@ function startBattle(options) {
     }
     // Optional observer readout. The ordinary pool only accounts for troop replacements.
     // Read the same HQ ledger after each tick, without issuing a request or consulting live units.
+    if (options.supportPoints === true && !m && !data.lost && !drop && !ctl.playing())
+      data.supportPoints = b.stats.supportPoints;
     if (options.airAudit === true && !m && !data.lost && !drop) {
       const mode = options.airDemo ? 'DEMO' : rt.adapter.considerAir ? 'ON' : 'OFF';
       const receipts = ['us', 'ge'].map((side, index) => {
         const name = side.toUpperCase();
         const mission = rt.ledgers?.[rt.idOf(side + '-hq')]?.air;
         if (!mission || mission.epoch !== rt.epoch || mission.side !== side) return name + ' --';
-        const spent = air?.budget?.[index] === 0;
+        const spent =
+          options.supportPoints === true
+            ? data.supportPoints?.[index].purchases[mission.kind] > 0
+            : air?.budget?.[index] === 0;
         const status =
           mission.status === 'scheduled' && !spent ? 'UNCONFIRMED' : mission.status.toUpperCase();
         return name + ' ' + mission.kind.toUpperCase() + ' ' + mission.at.toFixed(1) + 's ' + status;

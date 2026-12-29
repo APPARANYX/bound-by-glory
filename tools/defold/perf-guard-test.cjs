@@ -137,6 +137,7 @@ const OPTIONS = [
   'keptMs',
   'man',
   'mobile',
+  'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
   'mortarFX', // Opt in to mortar presentation only.
   'supportScene', // Explicit staged comparison T1, T2 or T3.
   'pixels',
@@ -397,6 +398,12 @@ local function check(query, active)
     return opts
 end
 local normal=check({},true)
+assert(normal.supportPoints==true)
+for _,off in ipairs({"0","false","OFF"}) do
+    assert(check({supportPoints=off},true).supportPoints==false)
+end
+assert(check({supportPoints="1"},true).supportPoints)
+assert(check({supportPoints="1", airSupport="0"},false).supportPoints)
 assert(normal.airBombing and normal.airStrafe and normal.airDrop and normal.airBattery)
 assert(not check({airBattery="0"},true).airBattery)
 assert(not check({airStrafe="off"},true).airBattery)
