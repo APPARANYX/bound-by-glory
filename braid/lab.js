@@ -1066,6 +1066,7 @@
       made.ownForceReports &&
       kinds.some(key => made[key]);
     made.airBearing = made.airGeneral;
+    if (made.airGeneral && made.supportPoints && airOn('airResponse')) made.airResponse = true;
     if (made.airGeneral && made.supportPoints && airOn('airRecon')) made.airRecon = true;
     if (made.airSupport && made.airDrop && made.airDemo) {
       const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);

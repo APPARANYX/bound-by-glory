@@ -6140,6 +6140,7 @@
       function installGeneralAir() {
         const policy = Object.freeze({
           supportPoints: !!support,
+          airResponse: !!support && opts.airResponse === true && !scene && !opts.aaDemo && !opts.road,
           airGeneral: true,
           aaMemory: !!aa?.reports,
           airSupport: true,
@@ -6160,7 +6161,10 @@
                 .filter(f => ['cwall', 'bwall', 'hedgerow', 'trench'].includes(f.type))
                 .map(({ type, x, z, x2, z2, w, hw, hd, a }) => ({ type, x, z, x2, z2, w, hw, hd, a }))
             : [];
-        function picture(hq) {
+        // Freeze issued geometry only. Beliefs come from the requesting HQ.
+        const issued =
+          policy.airResponse && Array.from(rt.objectives.values(), ({ id, x, z, r }) => ({ id, x, z, r }));
+        function picture(hq, prior) {
           if (
             !Number.isInteger(hq) ||
             rt.i.kind[hq] !== K.FORCE ||
@@ -6196,6 +6200,12 @@
             reports,
             axis,
             belief: rt.objBelief[hq]?.[focus],
+            ...(issued
+              ? {
+                  markers: issued.map(axis => ({ axis, belief: rt.objBelief[hq]?.[axis.id] })),
+                  prior
+                }
+              : {}),
             mappedCover: { side, epoch, segments },
             ...(aa?.reports ? { aaReports: aa.reports(index) } : {}),
             available: {
@@ -6213,13 +6223,14 @@
         }
         // Only a synchronous claim in the existing HQ ledger can spend this slot.
         // Rebuild the evidence independently at the world boundary.
-        let claimant = null;
+        let claimant = null,
+          priorClaim;
         rt.adapter.requestAirSupport = (hq, req) => {
           if (
             claimant === null ||
             claimant !== hq ||
             rt.ledgers?.[hq]?.air?.status !== 'unconfirmed' ||
-            !AirGeneral.matchesReport(policy, picture(hq), req)
+            !AirGeneral.matchesReport(policy, picture(hq, priorClaim), req)
           )
             return null;
           claimant = null;
@@ -6269,15 +6280,23 @@
         rt.adapter.considerAir = hq => {
           const ledger = rt.ledgers?.[hq];
           if (!ledger || claimant !== null) return false;
-          const view = picture(hq);
+          // Follow updates these same receipt objects before choosing. Keep
+          // the old slots for the synchronous recheck after the new claim.
+          const prior = policy.airResponse && {
+            at: ledger.air?.at ?? -1,
+            byKind: { ...ledger.airByKind }
+          };
+          const view = picture(hq, prior);
           if (!view) return false;
           AirGeneral.consider(policy, view, ledger, {
             requestAirSupport(req) {
               claimant = hq;
+              priorClaim = prior;
               try {
                 return rt.adapter.requestAirSupport(hq, req);
               } finally {
                 claimant = null;
+                priorClaim = undefined;
               }
             },
             airSupportResult: (id, epoch) => airSupport.result(hq, id, epoch)
