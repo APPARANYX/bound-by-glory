@@ -3172,14 +3172,18 @@
       if (row.reason) continue;
       const prior = course.defended?.observations.find(o => o.plan === via.plan);
       const links =
-        prior?.links || comparableLinks(rt, force, old, scored, course.candidates, via, direct.axis, holdScore);
+        prior?.links ||
+        comparableLinks(rt, force, old, scored, course.candidates, via, direct.axis, holdScore);
       const comparison = links.comparison;
       const straight = comparison.alternatives?.find(a => a.plan === direct.plan);
       if (!straight || straight.reason) {
         row.reason = comparison.reason || straight?.reason || 'No comparable direct route';
         continue;
       }
-      if (prior && !links.costs?.alternatives?.some(a => a.plan === direct.plan && a.expectedLosses === null)) {
+      if (
+        prior &&
+        !links.costs?.alternatives?.some(a => a.plan === direct.plan && a.expectedLosses === null)
+      ) {
         row.reason = 'Defended stop lacks cost evidence';
         continue;
       }

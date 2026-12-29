@@ -145,6 +145,7 @@ const OPTIONS = [
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
+  'g5Opportunity', // G5g funding comparison; requires the G5f stack.
   'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
   'aaSites', // Default on in normal Defold play.
