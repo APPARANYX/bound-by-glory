@@ -9,6 +9,7 @@ module.exports = function checkShingle(start) {
     enemy = b.bodyList(1);
   const tanks = b.armor.tanks.filter(k => !k.wreck),
     jobs = b.engineers.sites;
+  const stages = tanks.map(() => []);
   const initial = menu();
   assert.deepEqual(initial.survivors, { alive: 48, total: 48, minimum: 25 });
   assert.equal(b.duration, Infinity);
@@ -37,12 +38,28 @@ module.exports = function checkShingle(start) {
     tanks.forEach((k, i) => {
       const [x, z] = before[i];
       assert(Math.hypot(k.x - x, k.z - z) < 1, 'jump');
-      if (!k.lane.done) assert.deepEqual([k.x, k.z], [x, z], 'premature departure');
+      if (stages[i].at(-1) !== k.stage) {
+        stages[i].push(k.stage);
+        if (k.stage === 4) {
+          const exit = k.route[2];
+          assert(Math.hypot(k.x - exit.x, k.z - exit.z) < 4.5, 'actual arrival at exit');
+          assert.equal(k.goal?.id, 'clear-' + k.lane.flag);
+        }
+      }
+      if (!b.landing.open) assert.equal(k.stage, 0);
+      if (!k.crossed) assert.equal(k.cannon, 0);
+      if (!k.lane.done) assert(k.z > k.lane.z + 20 && !k.released, 'left second stop too soon');
+      if (k.stage === 0) assert.deepEqual([k.x, k.z], [x, z], 'moved before landing');
+      if (k.crossed) assert(k.lane.done && k.stage === 4 && k.goal?.id !== 'shingle-exit');
       if (z >= k.lane.z && k.z < k.lane.z) assert(Math.abs(k.x - k.lane.x) < k.lane.length / 2);
     });
     return frame;
   }
   const first = tick();
+  assert(
+    tanks.every(k => k.stage === 0),
+    'tanks staged at the landing'
+  );
   assert.equal(first.road.landing, 'riding');
   assert.deepEqual(first.road.survivors, initial.survivors);
   assert.equal(first.armor.t.filter(t => t[11] === 'smolder').length, 3);
@@ -53,11 +70,35 @@ module.exports = function checkShingle(start) {
     b.rt.f.x[actor.idx] = x;
     b.rt.f.z[actor.idx] = z;
   }
+  assert(
+    tanks.every(k => k.stage === 1),
+    'both parties landed'
+  );
   function approach(s) {
     const z = s.z + (s.skin === 'marker' ? 0.8 : 1.4);
     assert(b.terrain.free(s.x, z, 0.3));
     move(player, s.x, z);
   }
+  for (const [i, m] of men.entries()) move(m, tanks[i % 8].x, 299 + Math.floor(i / 8) * 1.3);
+  for (let i = 0; i < 95 && tanks.some(k => !k.arrived); i++) tick();
+  assert(
+    tanks.every(k => k.stage === 1 && k.arrived),
+    'hold first stop'
+  );
+  move(player, 128, 277);
+  tick();
+  assert(
+    tanks.every((k, i) => k.stage === (i < 4 ? 2 : 1)),
+    'only the advancing side'
+  );
+  move(player, 369, 271);
+  tick();
+  move(player, 128, 299);
+  for (let i = 0; i < 750 && tanks.some(k => !k.arrived || k.stage !== 2); i++) tick();
+  assert(
+    tanks.every(k => k.stage === 2 && k.arrived && Math.abs(k.z - 243) < 5),
+    'hold two thirds'
+  );
   for (const o of b.objectives) o.owner = b.rt.objective(o.id).owner = 'us';
   approach(jobs[2]);
   for (let i = 0; i < 23; i++) tick({ engineer: true });
@@ -87,11 +128,24 @@ module.exports = function checkShingle(start) {
     }
   }
   assert.equal(tick().road.phase, '0/4 sectors');
-  for (let i = 0; i < 450 && tanks.some(k => !k.crossed); i++) tick();
+  for (let i = 0; i < 950 && tanks.some(k => !k.crossed); i++) tick();
+  for (const history of stages) assert.deepEqual(history, [0, 1, 2, 3, 4]);
   assert(
     tanks.every(k => k.crossed),
     'all four pairs should drive through'
   );
+  // Bring back a group after arrival. The real controller must now
+  // be able to choose and fire its main gun.
+  for (const [i, m] of enemy.slice(0, 6).entries()) {
+    m.alive = true;
+    move(m, 188 + i, 167);
+  }
+  for (let i = 0; i < 150 && !tanks.some(k => k.cannon); i++) tick();
+  assert(
+    tanks.some(k => k.cannon),
+    'main gun available after clearing begins'
+  );
+  for (const e of enemy) e.alive = false;
   // Leave the last task open across the old deadline using normal world ticks.
   while (b.time < 241 && !b.ended) b.step();
   assert(!b.ended && b.time >= 241);
@@ -121,6 +175,9 @@ module.exports = function checkShingle(start) {
   assert.equal(b.survivors().alive, 25);
   assert.equal(b.winner, 'us');
   assert.equal(menu().survivors.alive, 25);
+  const control = start(true, 1, true, true, false, false).b;
+  control.step();
+  assert(control.armor.tanks.filter(k => !k.wreck).every(k => k.z === 221 && !k.route));
   const fresh = start(false, 1, true, true).b;
   assert(fresh.engineers.sites.every(s => !s.done));
   assert.equal(fresh.survivors().alive, 48);
@@ -129,5 +186,38 @@ module.exports = function checkShingle(start) {
   assert.equal(fresh.winner, 'ge');
   assert.equal(start(true, 1, true, false).b.duration, 240);
   assert(!start(false, 2, true, true).b.survivors);
-  console.log('PASS Shingle M1: 4 pairs, 3 wrecks, supply locks, 4 sectors, 241 s, 25/24 and rollback');
+  console.log(
+    'PASS Shingle M1: 8 routes, 3 wrecks, 4 independent releases, clearing, 241 s, 25/24 and rollback'
+  );
+  checkFlight(start);
 };
+
+function checkFlight(start) {
+  // Keep the AI, positions, visibility and inventory intact. Compare the
+  // simulation paths with what the selected passenger actually receives.
+  const { b, step, select } = start(true, 1, true, true, true);
+  select(0, 0);
+  const defending = b.bodyList(1).filter(m => m.rifleGrenades);
+  assert.equal(defending.length, 4);
+  let flight = 0,
+    visible = 0,
+    first = null;
+  for (let i = 0; i < 600 && !b.ended; i++) {
+    const frame = step({ mz: 1 });
+    const p = b.armor.paths.find(p => p.ammo === 'heat');
+    if (p) {
+      assert(defending.some(m => m.id === p.from));
+      first ??= b.time;
+      flight++;
+    }
+    if (frame.armor.s?.some(s => s[7] === 'heat')) visible++;
+    for (const k of b.armor.tanks) {
+      if (!k.stage) assert.equal(k.mg, 0);
+      assert.equal(k.cannon, 0);
+    }
+  }
+  const { fired, hit } = b.armor.stats.rifleGrenades;
+  console.log('M1 AI rifle grenades', { first, fired, hit, flight, visible });
+  assert(b.armor.tanks.some(k => k.mg > 0));
+  assert(fired && visible > 0 && visible < flight);
+}

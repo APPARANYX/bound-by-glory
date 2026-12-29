@@ -1,6 +1,6 @@
 // Only the derived Defold campaign worker uses this adapter.
 'use strict';
-function shingleMission(map) {
+function shingleMission(map, staged) {
   const jobs = globalThis.BraidEngineers.sites(1, true);
   const lanes = jobs.filter(s => s.skin === 'teeth');
   // Replace the decorative teeth and trim only the short scenery segments
@@ -17,6 +17,48 @@ function shingleMission(map) {
     [s.x - 4.5, 221, 0],
     [s.x + 4.5, 221, 0]
   ]);
+  // Start and first stop share a column. The second stop is two thirds
+  // from the tide line to the teeth. The fifth hull starts inland of
+  // the long gate across the left half of the third approach.
+  const routes = staged
+    ? [
+        [94.5, 94.5],
+        [109.5, 115.5],
+        [199.5, 193.5],
+        [208.5, 202.5],
+        [301.5, 304.5],
+        [325.5, 313.5],
+        [379.5, 385.5],
+        [394.5, 397.5]
+      ].map(([first, second], i) => {
+        const lane = lanes[Math.floor(i / 2)];
+        const tide = map.objects.find(o => o.skin === 'tide' && o.x <= lane.x && lane.x <= o.x2);
+        const shore = tide.z + ((tide.z2 - tide.z) * (lane.x - tide.x)) / (tide.x2 - tide.x);
+        const startZ = i === 4 ? 274.5 : 282;
+        beach[i] = [first, startZ, 0];
+        return [
+          { id: 'shingle-land', x: first, z: startZ - 7.5, near: 2 },
+          { id: 'shingle-beach', x: second, z: lane.z + (shore - lane.z) / 3, near: 2 },
+          { id: 'shingle-exit', x: lane.x + (i % 2 ? 4.5 : -4.5), z: lane.z - 7, near: 2 }
+        ];
+      })
+    : null;
+  if (staged) {
+    // Wire spans the outer two approaches. Cut a matching gap in the
+    // compiled map so collision and the terrain painter agree.
+    map.objects = map.objects.flatMap(o => {
+      if (o.skin !== 'wire') return [o];
+      const lane = lanes.find(l => o.x < l.x - l.length / 2 && o.x2 > l.x + l.length / 2);
+      if (!lane) return [o];
+      const x = lane.x - lane.length / 2,
+        x2 = lane.x + lane.length / 2;
+      const z = at => o.z + ((o.z2 - o.z) * (at - o.x)) / (o.x2 - o.x);
+      return [
+        { ...o, x2: x, z2: z(x) },
+        { ...o, x: x2, z: z(x2) }
+      ];
+    });
+  }
   beach.push([105, 300, 1.06, true], [285, 296, -0.73, true], [392, 301, 0.63, true]);
   const sectors = map.objects
     .filter(o => o.skin === 'pillbox')
@@ -36,7 +78,7 @@ function shingleMission(map) {
     const sector = sectors.reduce((a, b) => (Math.abs(a.x - x) < Math.abs(b.x - x) ? a : b));
     sector.works.push(o);
   }
-  return { us: beach.map(() => 'M5A1 Stuart'), ge: [], beach, jobs, lanes, sectors };
+  return { us: beach.map(() => 'M5A1 Stuart'), ge: [], beach, routes, parties: [0, 0], jobs, lanes, sectors };
 }
 
 // Score control of the authored works. No knowledge of defender positions
@@ -72,11 +114,14 @@ module.exports = function shingle({ replace, after, read }) {
   replace(
     init,
     shingleMission.toString() +
-      '\nconst support=options.road===1 && options.beachArmor===true ? shingleMission(roadChapter) : null;\n' +
+      '\nconst support=options.road===1 && options.beachArmor===true ? shingleMission(roadChapter,options.beachWaypoints!==false) : null;\n' +
       init
   );
   const paint = 'beachArt.init(roadChapter,options);';
-  replace(paint, 'if(support){options.armor=support;options.duration=Infinity;}\n' + paint);
+  replace(
+    paint,
+    'if(support){support.landing=landing; options.armor=support;options.duration=Infinity;}\n' + paint
+  );
   const create = 'globalThis.BraidEngineers.create(chapter, terrain, rt, ROLE.medic, effects)';
   replace(
     create,
@@ -129,18 +174,31 @@ function adaptArmor(source) {
    if(old) {
      k.wreck=true; k.loss='smolder'; k.destroyedAt=-5-j*1.31;
      k.crew.exposed=false;
-   } else k.lane=w.option.lanes[Math.floor(j/2)];
+   } else {
+     k.lane=w.option.lanes[Math.floor(j/2)];
+     if(w.option.routes){
+       k.route=w.option.routes[j];
+       k.stage=0;
+       const area=w.option.sectors[Math.floor(j/2)];
+       k.clearance={id:'clear-'+area.flag,x:area.x,z:area.z,priority:3};
+     }
+   }
  } else {
  ` + begin
   );
   replace('if (!k.x) return; // no room on this map', 'if (!k.x) return; // no room on this map\n}');
-  // Hold until the assigned lane opens. Use ordinary drive, path planning
-  // and collision. Support begins only when this vehicle reaches the shingle.
+  // Advance the two landing parties independently, including when an
+  // early arrival moves on again before its vehicles reach the first stop.
+  after('let men = w.men();', `if(w.option.routes) beachProgress(w.option,men,w.size);`);
+  const tick = 'if (!k.wreck && (tick + k.n) % 3 === 0) {';
   replace(
-    'if (!k.wreck && (tick + k.n) % 3 === 0) {',
-    `if(k.lane && !k.wreck && !k.crossed) {
+    tick,
+    `if(k.route && !k.wreck && !k.crossed){
+          beachOrder(k);
+          if(!k.stage)continue;
+        }
+        if(k.lane && !k.route && !k.wreck && !k.crossed) {
           if(!k.lane.done) continue;
-          // Work sites can change without a terrain damage revision.
           if(!k.released){ k.released=true; gridAt=-1; }
           if(k.z>k.lane.z-3){
             if(!k.goal) order(k);
@@ -149,22 +207,80 @@ function adaptArmor(source) {
           }
           k.crossed=true;
         }
-        if (!k.wreck && (tick + k.n) % 3 === 0) {`
+        ` + tick
   );
-  after(
-    'function order(k) {',
-    `if(k.lane) {
-   if(!k.goal || k.goal.id!=='shingle-exit'){
-     k.goal={id:'shingle-exit',x:k.lane.x+(k.n%2? 4.5:-4.5),z:k.lane.z-7,near:2};
-     k.arrived=false; k.way=null;
-   }
-   return;
- }`
+  const order = 'function order(k) {';
+  replace(
+    order,
+    `
+    ${beachProgress.toString()}
+    ${beachOrder.toString()}
+    ` +
+      order +
+      `
+      if(k.lane && (!k.route || !k.crossed)){
+        if(!k.route && (!k.goal || k.goal.id!=='shingle-exit')){
+          k.goal={id:'shingle-exit',x:k.lane.x+(k.n%2?4.5:-4.5),z:k.lane.z-7,near:2};
+          k.arrived=false; k.way=null;
+        }
+        return;
+      }`
   );
-  after('function serve(k, men, dt) {', 'if(k.lane && !k.crossed)return;');
+  after('function serve(k, men, dt) {', 'if(k.lane && !k.crossed && !k.stage)return;');
+  // Offer a mapped sector to normal support selection in clearing stance.
+  // Do not supply defender locations or the sector occupancy result.
+  replace(
+    'for (const o of w.objectives) {',
+    'for (const o of k.crossed && k.clearance ? [k.clearance,...w.objectives] : w.objectives) {'
+  );
+  // Choosing a cannon round would also stop the driver to take the shot.
+  after('if (lay) k.aimAt = lay;', 'if(k.route && !k.crossed) k.aimAt=man;');
+  after('function fire(k, men) {', 'if(k.route && !k.crossed)return;');
+  replace('if (w.angles) angle(k);', 'if (w.angles && (!k.route || k.crossed)) angle(k);');
   after(
     'const px = m[0] + f * L * s + r * W * c,\n              pz = m[1] + f * L * c - r * W * s;',
     'if(k.lane && !k.crossed && pz<k.lane.z+1 && Math.abs(px-k.lane.x)>k.lane.length/2)return false;'
   );
   return source;
+}
+
+// Installed inside the derived armor factory. No independent clock or poses.
+function beachProgress(mission, men, size) {
+  const { parties, landing, jobs } = mission;
+  if (parties[0] === 2 && parties[1] === 2) return;
+  for (const m of men) {
+    if (m.side !== 0 || m.downed || landing?.has(m)) continue;
+    const side = m.x < size / 2 ? 0 : 1;
+    parties[side] = Math.max(parties[side], m.z <= jobs[side].z ? 2 : 1);
+  }
+}
+
+function beachOrder(k) {
+  const signal = w.option.parties[k.lane.x < w.size / 2 ? 0 : 1];
+  if (!k.stage) {
+    if (!signal) return;
+    k.stage = 1;
+  } else if (k.arrived && k.goal) {
+    if (k.stage === 1 && signal === 2) k.stage = 2;
+    else if (k.stage === 2 && k.lane.done) {
+      k.stage = 3;
+      k.released = true;
+      gridAt = -1; // Engineer work may leave terrain.damage.revision unchanged.
+    } else if (k.stage === 3 && k.z < k.lane.z - 3 && hypot(k.x - k.goal.x, k.z - k.goal.z) < 4.3) {
+      // Allow the route's 2 m search and the driver's 2.2 m arrival radius.
+      k.stage = 4;
+      k.crossed = true;
+      k.way = k.goal = null;
+      k.arrived = false;
+      order(k);
+      return;
+    }
+  }
+  const next = k.route[k.stage - 1];
+  if (k.goal !== next) {
+    k.goal = next;
+    k.way = null;
+    k.arrived = false;
+    k.avoid = null;
+  }
 }

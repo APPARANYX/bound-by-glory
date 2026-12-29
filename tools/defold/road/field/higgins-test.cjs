@@ -20,7 +20,14 @@ const source = require('./build.cjs')(stock);
 const factory = vm.compileFunction(
   'return ' + source.replace('tick.paint = paint;', 'tick.world=b;tick.paint = paint;')
 )();
-function start(higgins = true, road = 1, landingCorners = true, beachArmor = false, beachRange = false) {
+function start(
+  higgins = true,
+  road = 1,
+  landingCorners = true,
+  beachArmor = false,
+  beachRange = false,
+  beachWaypoints = true
+) {
   const tick = factory(
     JSON.stringify({
       road,
@@ -28,6 +35,7 @@ function start(higgins = true, road = 1, landingCorners = true, beachArmor = fal
       landingCorners,
       beachArmor,
       beachRange,
+      beachWaypoints,
       scenario: 'mission',
       worldMesh: false,
       destruction: true

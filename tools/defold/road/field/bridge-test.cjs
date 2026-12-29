@@ -162,6 +162,7 @@ for n=1,6 do
     assert(script=="/data/road-battle.js" and opts.road==n and painter.road==n)
     assert((n==1) == (opts.beachArmor==true) and opts.beachArmor==painter.beachArmor)
     assert((n==1) == (opts.beachRange==true) and opts.beachRange==painter.beachRange)
+    assert((n==1) == (opts.beachWaypoints==true) and opts.beachWaypoints==painter.beachWaypoints)
     assert((n==1) == (opts.higgins==true) and opts.higgins==painter.higgins)
     assert(painter.__paint and not opts.__paint and not opts.armor and not opts.trucks)
     assert(s.paused and request.peek and not g.road)
