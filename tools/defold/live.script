@@ -368,6 +368,7 @@ local function reset(self, options)
     opts.trucks = s.trucks > 0 and s.trucks or nil
     if options.road then opts.armor, opts.trucks = nil, nil end
     if options.road == 1 then
+        opts.beachPollen = s.flag("beachPollen", false)
         opts.higgins = s.flag("higgins", true)
         opts.beachArmor = s.flag("beachArmor", true)
         opts.beachRange = s.flag("beachRange", true)

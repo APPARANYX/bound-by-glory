@@ -133,11 +133,11 @@ module.exports = function worker(src) {
       // Notify the local painter through the native tile invalidation path.
       // The tagged event never causes combat damage or explosion stats.
       for (const site of b.engineers.sites) if (site.armedUntil && site.charge && !roadCharges.has(site.id)) {
-        impacts.push([site.x,site.z,b.time,{placed:site.id,bag:site.charge}]);
+        impacts.push([site.x,site.z,b.time,{placed:site.id,bag:site.charge,extent:site.length/2+3}]);
         roadCharges.add(site.id);
       }
       for (const site of b.engineers.sites) if (site.done && !roadPainted.has(site.id)) {
-        impacts.push([site.x,site.z,b.time,{road:site.id}]);
+        impacts.push([site.x,site.z,b.time,{road:site.id,extent:site.length/2+3}]);
         roadPainted.add(site.id);
       }
     }

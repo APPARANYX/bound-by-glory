@@ -62,7 +62,10 @@ function DELIVER()
         local header = "h" .. raw
         REQ[header] = {q = q, size = {w = 512, h = 512, rev = REV}}
         done[#done + 1] = header
-        if q.L then n = n + 1 end
+        if q.L then
+            n = n + 1
+            if COUNTS then COUNTS[q.layer] = (COUNTS[q.layer] or 0) + 1 end
+        end
     end
 end
 -- Requests: remember the table behind each string.
@@ -248,5 +251,42 @@ for (const enabled of ['0', '1']) {
   assert.ok(g.shown().includes(0.05));
   g.update(0, 0, 500, 1);
   assert.ok(g.shown().includes(0.045));
+}
+
+// A cleared lane must not reveal the obsolete obstacle on the overview,
+// including while panning into unrelated missing tiles. Use both web defaults
+// and the explicit tiled-ground fallback.
+for (const mesh of [true, false]) {
+  const g = game(mesh ? {} : { worldMesh: '0' });
+  g.run('G.reset(500, 2.048, ' + (mesh ? '{upload=function() end}' : 'nil') + ')', 'campaign');
+  const settle = () => {
+    for (let i = 0; i < 52; i++) g.update(60, 155, 100, 16);
+  };
+  settle();
+  for (const tag of ['placed', 'road']) {
+    g.run(`COUNTS={} OVERVIEWS=0 G.impacts({{106,206,40,{${tag}="11",extent=13}}})`, tag);
+    settle();
+    assert.equal(+g.value('COUNTS.ground or 0'), 0);
+    assert.equal(+g.value('COUNTS.tops or 0'), 0);
+    assert.equal(+g.value('COUNTS.over or 0'), 2);
+    assert.equal(+g.value('OVERVIEWS'), 0);
+    assert(!g.shown().includes(0.045), 'old obstacle overview still visible');
+    g.update(87, 155, 100, 16);
+    assert(!g.shown().includes(0.045), 'old obstacle returned on camera movement');
+    settle();
+  }
+  // An obstacle reply already in flight at the time of clearance must
+  // never overwrite the new state. Each intersecting tile is retried once.
+  g.run('COUNTS={} G.impacts({{106,206,42,{placed="11",extent=13}}})', 'place');
+  g.update(60, 155, 100, 16);
+  assert.equal(+g.value(TILES_WAITING), 2);
+  g.run('G.impacts({{106,206,43,{road="11",extent=13}}})', 'clear while painting');
+  settle();
+  assert.equal(+g.value('COUNTS.over or 0'), 4);
+  assert.equal(+g.value('COUNTS.tops or 0'), 0);
+  assert.equal(+g.value('COUNTS.ground or 0'), 0);
+  for (let i = 0; i < 8; i++) g.update(0, 0, 500, 2);
+  assert(g.shown().includes(0.045) && +g.value('OVERVIEWS') > 0, 'map overview did not refresh');
+  console.log('Campaign lane: two obstacle tiles, no stale overview. Mesh:', mesh);
 }
 console.log('ground-tiles-test passed');
