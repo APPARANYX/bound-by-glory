@@ -9,6 +9,7 @@ function clearingOrders(rt, lanes, sectors) {
     return { lane, flag: area.flag, x: area.x, z: area.z - 8 };
   });
   let checkedAt = -1;
+  const special = new Set();
   function assign() {
     const player = rt.player < 0 ? -1 : rt.i.parent[rt.player];
     const reserve = rt.plans?.[hq]?.reserve;
@@ -17,6 +18,7 @@ function clearingOrders(rt, lanes, sectors) {
         j =>
           j !== player &&
           j !== reserve &&
+          !special.has(j) &&
           rt.i.role[j] !== 1 &&
           rt.i.alive[j] &&
           rt.children[j].some(m => rt.i.alive[m])
@@ -40,13 +42,24 @@ function clearingOrders(rt, lanes, sectors) {
     }
   }
   return (from, to, order) => {
-    if (from !== hq || !lanes.some(l => l.done)) return order;
+    if (from !== hq) return order;
+    // A squad on a special mission or probe is not available for a sector.
+    // Record it even before the first lane opens, and release any claim it
+    // had so another eligible squad can take the lane.
+    if (order.mission || order.probe) {
+      if (roster.includes(to)) special.add(to);
+      const held = jobs.find(a => a.squad === to);
+      if (held) held.squad = null;
+      return order;
+    }
+    special.delete(to);
+    if (!lanes.some(l => l.done)) return order;
     if (checkedAt !== rt.t) {
       assign();
       checkedAt = rt.t;
     }
     const job = jobs.find(a => a.squad === to);
-    if (!job || order.mission || order.probe) return order;
+    if (!job) return order;
     // Friendly crossing trigger, independent of the tank pair and the
     // squad centroid (a few stragglers can keep that on the beach).
     const across = i => rt.i.alive[i] && rt.f.z[i] < job.lane.z - 3;
