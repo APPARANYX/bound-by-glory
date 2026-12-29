@@ -26,8 +26,11 @@ ${read('face.js')
   .replace('SOVIET_WEBP', () => read('soviet.webp', 'base64'))
   .replace('WOMEN_WEBP', () => read('women.webp', 'base64'))}
 ${read('studio.js')}
+${read('score.js')}
 ${read('engineer.js')}
-${read('page.js').replace('ROAD_BUNDLE', () => roadBundle)}
+${read('page.js')
+  .replace('SCORE_CONFIG', () => JSON.stringify(require('./field-score.json')))
+  .replace('ROAD_BUNDLE', () => roadBundle)}
 })();
 </script>`;
 };

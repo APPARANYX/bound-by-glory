@@ -80,6 +80,7 @@ const field = (id, label, value, max) =>
   '" autocomplete="off" spellcheck="false"></label>';
 const get = id => root.querySelector('#fm-' + id);
 const key = 'braid.field.v1';
+const score = createFieldScore(SCORE_CONFIG, query, key);
 function loadProfile() {
   let p;
   try {
@@ -189,6 +190,7 @@ function openCampaign() {
         paint,
         home,
         startField,
+        score,
         profileSide: () => profile.side,
         visible: () => screen === 'road',
         soundEnabled: () => query.get('sound') !== '0' && settings?.sound !== false
@@ -204,6 +206,7 @@ function openCampaign() {
 const currentScenarioLabel = () =>
   cfg ? cfg.scenarios.find(c => c.id === scenario)?.label || 'Quick Play' : 'Preparing battlefield…';
 function home(note = '') {
+  score.menu();
   const soon = (id, title) =>
     btn('', icon(id) + title + '<small>' + icon('lock') + ' Coming soon</small>', '', 'disabled');
   paint(
@@ -396,6 +399,7 @@ function request(q) {
   );
 }
 function start() {
+  score.stop();
   const fresh = !made || battle?.locked;
   made = true;
   request(
@@ -765,6 +769,7 @@ function act(action, i) {
       aa: ['fxaa', 'msaa', 'smaa', 'off'][+get('aa').value]
     };
     window.braidSharp?.(['auto', 'full', 'low'][+get('pixels').value]);
+    score.sound(settings.sound);
     queue.push(settings);
     try {
       localStorage.setItem(key + '.settings', JSON.stringify(settings));
@@ -941,6 +946,7 @@ window.braidMenu = {
   roadFrame,
   roadMark,
   roadHeld,
+  sound: score.sound,
   boot(info) {
     cfg = info;
     scenario = cfg.scenario;
@@ -955,6 +961,7 @@ window.braidMenu = {
         queue.push({ ...settings, action: 'settings' });
       }
     } catch {}
+    score.sound(settings.sound);
     if (screen === 'home') {
       // The engine can finish booting between pointerdown and click. Keep the original title buttons alive.
       const label = root.querySelector('.foot .scenario');
@@ -968,6 +975,8 @@ window.braidMenu = {
   },
   take: () => (queue.length ? JSON.stringify(queue.shift()) : ''),
   open(s) {
+    score.pause();
+    score.sound(s.sound);
     if (screen === 'road') road.close();
     hideRoadHud();
     roadJob = null;
@@ -982,6 +991,7 @@ window.braidMenu = {
     root.hidden = true;
     root.innerHTML = '';
     screen = 'play';
+    if (roadChapter === 1) score.deploy();
     if (roadChapter && roadJob) roadFrame(roadJob);
     document.getElementById('canvas').focus();
   },

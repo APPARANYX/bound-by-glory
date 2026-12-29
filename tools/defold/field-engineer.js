@@ -11,12 +11,14 @@ function startField(chapter, title, goal) {
   if (pending || screen !== 'road' || !Number.isInteger(chapter) || chapter < 1 || chapter > 6) return;
   side = 0;
   made = false;
+  score.stop();
   roadChapter = chapter;
   roadTitle = title;
   roadGoal = goal;
   request({ action: 'road', road: chapter });
 }
 function returnToRoad(cancelled) {
+  score.stop();
   const result = {
     chapter: roadChapter,
     cancelled,
@@ -127,6 +129,7 @@ function roadFrame(info) {
   }
   roadJob = info;
   if (screen !== 'play') return;
+  if (roadChapter === 1) score.progress(info.crossingMusic);
   if (!roadHud) makeRoadHud();
   const [pointer, title, detail, bar, count] = roadHud.children;
   const roster = info.survivors;

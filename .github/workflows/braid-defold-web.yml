@@ -161,6 +161,49 @@ jobs:
             open-the-road
           persist-credentials: false
 
+      # The OST and the campaign recordings have different private release commits.
+      - name: Resolve the menu and Mission 1 score
+        id: score
+        shell: bash
+        working-directory: tools/defold
+        run: |
+          set -euo pipefail
+          node field-score-test.cjs
+          node <<'NODE' >> "$GITHUB_OUTPUT"
+          const { commit, menu, landing, crossing } = require('./field-score.json');
+          const tracks = [...new Set([...menu, landing, crossing])];
+          if (!/^[0-9a-f]{40}$/.test(commit) || !tracks.every(t => /^[0-9]{2}-[a-z0-9-]+$/.test(t)))
+            throw Error('Invalid score release');
+          console.log('commit=' + commit);
+          console.log('clips<<EOF');
+          for (const track of tracks) console.log('music/ost/' + track + '.mp3');
+          console.log('EOF');
+          NODE
+
+      - name: Check out only the selected music
+        uses: actions/checkout@v4
+        with:
+          repository: APPARANYX/grasstex-audio
+          ref: ${{ steps.score.outputs.commit }}
+          ssh-key: ${{ secrets.PRIVATE_AUDIO_READ_KEY }}
+          path: .runtime/private-ost
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ${{ steps.score.outputs.clips }}
+          persist-credentials: false
+
+      - name: Stage the score for release and debug
+        shell: bash
+        env:
+          CLIPS: ${{ steps.score.outputs.clips }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r clip; do
+            test -s ".runtime/private-ost/$clip"
+            for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
+              install -Dm644 ".runtime/private-ost/$clip" "$to/Assets/audio/$clip"
+            done
+          done <<< "$CLIPS"
+
       # Explicit list keeps the rest of the private library outside this preview.
       - name: Stage the enabled air preview clips for release and debug
         if: hashFiles('braid/air-flight-check.cjs') != ''

@@ -65,10 +65,34 @@ function client(search = '', denied = false) {
       saved.set(k, v);
     }
   };
-  const host = vm.createContext({ window, document, location: { search }, URLSearchParams, localStorage });
+  const music = {
+    getAttribute(k) {
+      return this[k];
+    },
+    play() {
+      this.paused = false;
+    },
+    pause() {
+      this.paused = true;
+    }
+  };
+  document.addEventListener = () => {};
+  const host = vm.createContext({
+    window,
+    document,
+    location: { search },
+    URLSearchParams,
+    localStorage,
+    Audio: class {
+      constructor() {
+        return music;
+      }
+    }
+  });
   script.runInContext(host);
   return {
     host,
+    music,
     ui: window.braidMenu,
     root,
     map,
@@ -104,7 +128,7 @@ const cfg = {
 };
 // Drive the same script-loading and click paths as the real title menu. Media clocks are stubbed.
 function campaignClient(search = '?menus=1&sound=0', denied = false) {
-  const { host, click, ui, root } = client(search, denied);
+  const { host, click, ui, root, music } = client(search, denied);
   const { document } = host;
   const assets = [],
     fields = new Map();
@@ -176,6 +200,7 @@ function campaignClient(search = '?menus=1&sound=0', denied = false) {
   }
   return {
     host,
+    music,
     load,
     click,
     ui,
@@ -1071,12 +1096,22 @@ checkFaces().catch(err => {
   saved.delete(fieldKey);
   const scores = () => JSON.parse(saved.get('bbg.121.b.v1') || '{}').best || Array(6).fill(0);
   const orders = scores();
-  const { click, load, ui, root } = campaignClient('?menus=1');
+  // Earlier clients restored a saved mute into cfg.settings. Start this session with audio on.
+  const audible = { ...cfg.settings, sound: true };
+  const { click, load, ui, root, music } = campaignClient('?menus=1&sound=1');
+  assert.match(music.src, /09-when-the-bells-return[.]mp3/);
+  assert.equal(music.paused, false);
+  music.currentTime = 10;
   const start = () => {
     click('campaign');
     return load();
   };
   const track = start();
+  assert.equal(music.currentTime, 10, 'browsing chapters keeps the playlist position');
+  click('rd-sample');
+  assert(music.paused, 'leave room for narrator previews');
+  click('rd-sample');
+  assert(!music.paused);
   const exported = require('./export.cjs');
   const source = require('./live.cjs').bundle({
     ...exported.labOptions(),
@@ -1090,6 +1125,7 @@ checkFaces().catch(err => {
     click('rd-choose', {}, chapter - 1);
     if (chapter === 5) click('rd-veteran');
     click('rd-field');
+    assert(music.paused, 'silence before briefing');
     assert.match(root.innerHTML, /rd-fieldDeploy/);
     if (chapter === 1) {
       assert.match(root.innerHTML, /25 of 48/);
@@ -1098,9 +1134,10 @@ checkFaces().catch(err => {
     if (chapter === 5) assert.match(track.src, /m05-veteran\.mp3/);
     click('rd-movie');
     assert.match(root.innerHTML, /rd-skip/);
+    assert(music.paused, 'no score during the introduction');
     assert.equal(ui.take(), '', 'film sends no live input');
     click('rd-skip');
-    if (chapter === 1) ui.boot({ ...cfg });
+    if (chapter === 1) ui.boot({ ...cfg, settings: audible });
     const q = take();
     assert.deepEqual(q, { action: 'road', road: chapter });
     assert.equal(ui.take(), '');
@@ -1136,9 +1173,13 @@ checkFaces().catch(err => {
       assert.equal(cmd.action, 'field');
       assert.equal(cmd.side, 0);
       assert.equal(ui.receive(field(cmd)), 'deploy');
+      assert(music.paused, 'no score at the roster');
       ui.hide();
       assert(root.hidden);
-      ui.open(cfg.settings);
+      assert.equal(music.paused, chapter !== 1);
+      if (chapter === 1) assert.match(music.src, /01-over-the-shingle[.]mp3/);
+      ui.open(audible);
+      assert(music.paused);
     };
     play();
     if (chapter === 1) {
@@ -1199,6 +1240,7 @@ checkFaces().catch(err => {
   assert.deepEqual(scores(), orders, 'turn scores isolated');
   click('rd-back');
   click('quick');
+  assert(music.paused, 'no campaign music in Quick Play');
   const fresh = take();
   assert.equal(fresh.action, 'new');
   assert.equal(fresh.scenario, cfg.scenario);
