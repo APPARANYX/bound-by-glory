@@ -162,6 +162,12 @@ def report(line):
             print(line, file=out)
 
 
+def same_build(ftp, area, name, marker):
+    return (listing(ftp, ".").get(area, {}).get("type") == "dir"
+            and listing(ftp, area).get(name, {}).get("type") == "dir"
+            and identity(ftp, area, name) == marker)
+
+
 def sweep(ftp, root, cutoff, apply=False):
     if root not in ("bound-by-glory", "grasstex"):
         raise ValueError("Unsupported BATTLE_WEB_ROOT")
@@ -207,9 +213,7 @@ def sweep(ftp, root, cutoff, apply=False):
                 # identity after the potentially slow walk of a large build.
                 current = pulls("open")
                 if (not unchanged(pr) or owner(area, name, marker, [pr, *current], cutoff) != pr
-                        or listing(ftp, ".").get(area, {}).get("type") != "dir"
-                        or listing(ftp, area).get(name, {}).get("type") != "dir"
-                        or identity(ftp, area, name) != marker):
+                        or not same_build(ftp, area, name, marker)):
                     report(f"- Kept `{path}` (in use or changed)")
                     continue
                 # Check deployments only after the slower rechecks, immediately
@@ -217,6 +221,11 @@ def sweep(ftp, root, cutoff, apply=False):
                 if deploying():
                     report("- Deployment active. Deferring cleanup until the next run.")
                     return
+                # A publisher can finish while the Actions queries are in flight.
+                # Discard the old inventory if the folder or build changed.
+                if not same_build(ftp, area, name, marker):
+                    report(f"- Kept `{path}` (changed during deployment check)")
+                    continue
                 # Keep both identity markers until the payload is gone. A failed
                 # transfer can then be checked and retried on a later run.
                 for file, _ in sorted(files, key=lambda item: item[0].endswith("/build.json")):

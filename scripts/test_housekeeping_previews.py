@@ -160,15 +160,32 @@ class Retention(unittest.TestCase):
         self.run_job(busy=True)
         self.assertFalse(self.ftp.writes)
 
-    def test_changed_during_listing(self):
-        def moved(*args):
-            for data in self.ftp.data.values():
-                data["sha"] = "f"*40
-            return False
-        with patch.object(job, "pulls", return_value=[PR]), patch.object(job, "report"), \
-             patch.object(job, "deploying", side_effect=moved):
-            job.sweep(self.ftp, self.ftp.root, CUTOFF, True)
-        self.assertFalse(self.ftp.writes)
+    def test_changed_during_listing_or_deployment_check(self):
+        for stage in ("inventory", "deploying"):
+            for area, path in (("preview", SITE), ("defold", WEB)):
+                with self.subTest(stage=stage, area=area):
+                    host = Host()
+                    other = "preview" if area == "defold" else "defold"
+                    del host.entries["."][other]
+                    original = job.inventory
+                    changed = []
+
+                    def moved(*args):
+                        result = original(*args) if stage == "inventory" else False
+                        for key, data in host.data.items():
+                            if key.startswith(path + "/"):
+                                data["sha"] = "f" * 40
+                        changed.append(path)
+                        return result
+
+                    # The closed owner must not also appear in the open PR list.
+                    # Duplicating it would skip cleanup before the guard is reached.
+                    with patch.object(job, "pulls", side_effect=lambda state="all": [PR] if state == "all" else []), \
+                         patch.object(job, "report"), patch.object(job, "deploying", return_value=False), \
+                         patch.object(job, stage, side_effect=moved):
+                        job.sweep(host, host.root, CUTOFF, True)
+                    self.assertTrue(changed)
+                    self.assertFalse(host.writes)
 
     def test_leave_unrelated_and_stable_builds_uninspected(self):
         self.ftp.entries["defold"]["work-shingle-fixed-mission-roster"] = "dir"
