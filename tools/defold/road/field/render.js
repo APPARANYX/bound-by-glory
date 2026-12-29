@@ -48,9 +48,20 @@ const beachArt = {
     }
   },
 
+  // Same three tall tree stamps as fieldworks/breakable.cjs (atlas columns
+  // 2, 3, 4). Choose by terrain index once, even when the tile painter skips
+  // the retained tree. Neither the physics radius nor the trunk moves.
+  crowns: new WeakMap(),
+  indexTrees(features) {
+    const names = ['spruce', 'ash', 'oak'];
+    features.forEach((f, i) => {
+      if (f.canopy) this.crowns.set(f, names[i % names.length]);
+    });
+  },
   init(raw, opts) {
     const map = opts.missionMap;
     map.scenery = { missionFields: map.fields, smoke: [], litter: [] };
+    if (raw.chapter === 1) map.scenery.pollen = opts.beachPollen === true;
     if (opts.__paint && (raw.chapter === 1 || raw.chapter === 2)) {
       this.sheet = new Image();
       this.sheet.src = 'sprites/terrain/shore-' + raw.chapter + '.webp';

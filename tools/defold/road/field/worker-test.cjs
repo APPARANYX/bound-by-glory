@@ -20,7 +20,7 @@ function raw() {
     for (const side of ['us', 'ge'])
       for (const clip of Object.values(atlas.factions[side].clips)) sheets.push({ book, file: clip.file });
   }
-  return bundle({ seed: 7 }, { sheets, atlases });
+  return bundle({ seed: 7 }, { sheets, atlases }, { 'terrain-normandy': [1254, 1254] });
 }
 const stock = process.argv[2] ? read(process.argv[2]) : raw();
 const source = require('./build.cjs')(stock);
@@ -43,6 +43,65 @@ function start(make, road, overrides) {
     step: pl => packet({ pl: { ...pl, now: time++ * 100 }, packet: 2, views: 2 })
   };
 }
+// Use the release worker with its atlas metadata. The coarse pollen bounds
+// used to send hundreds of off-screen particles on the walk up the beach.
+function checkBeachView() {
+  const view = {
+    cx: 106,
+    cz: 206,
+    s: 10.92,
+    reach: 110,
+    rot: 0,
+    ax: 512,
+    ay: 205,
+    x0: -307,
+    y0: 0,
+    x1: 1331,
+    y1: 1024,
+    pack: true,
+    airGpu: true,
+    dustGpu: true,
+    keepCrowns: true,
+    keepTraces: 2,
+    keepSame: true,
+    keepWoods: 2
+  };
+  function run(beachPollen) {
+    const tick = factory(
+      JSON.stringify({ ...options(1), beachArmor: true, beachWaypoints: true, worldMesh: true, beachPollen })
+    );
+    return (peek, v = view) => JSON.parse(tick(JSON.stringify({ peek, views: 2, view: v })));
+  }
+  const play = run(),
+    first = play(true),
+    control = run(true)(true);
+  assert(!first.fx.j?.length && control.fx.j.length > 0);
+  assert.deepEqual(first.views, control.views);
+  assert.deepEqual(first.armor, control.armor);
+  const trees = mission(1).objects.filter(o => o.type === 'tree');
+  const crowns = first.fx.fc.n;
+  assert(crowns.length > 0);
+  for (const [, x, z, radius, leaves, wind, , , records] of crowns) {
+    const tree = trees.find(t => t.x === x && t.z === z);
+    assert(tree && tree.r === radius && wind > 0 && leaves === 0);
+    assert(records.some(r => r[0] === 3 && r[1].startsWith('terrain-normandy')));
+    if (stock.includes('const useBreakables=')) {
+      const base = first.breakables.find(r => r[1] === 2 && r[2] === x && r[3] === z);
+      assert(base && Math.abs(base[4] - 2.2 * radius) < 1e-6);
+    }
+  }
+  const next = play(false);
+  assert(!next.fx.fc?.n?.length, 'stationary camera resent crowns');
+  assert(!next.fx.j?.length);
+  console.log(
+    'Shingle first lane:',
+    crowns.length,
+    'retained tree pictures, ambient layer',
+    JSON.stringify(control.fx.j).length,
+    'bytes to zero'
+  );
+}
+
 function checkChapter(i) {
   const raw = mission(i);
   const byType = t => raw.objects.filter(o => o.type === t);
@@ -149,6 +208,7 @@ function work(i, site) {
   assert.equal(state.road.done, 1);
   assert.equal(menu().jobs.find(j => j.flag === site.flag).done, true);
   assert.equal(updates.length, demo ? 2 : 1);
+  assert(updates.every(row => row[3].extent === site.length / 2 + 3));
   if (demo) assert.equal(updates[0][3].placed, site.id);
   assert.equal(updates.at(-1)[3].road, site.id);
   return updates;
@@ -188,6 +248,7 @@ async function paint(i, sites, beachArmor = false) {
   const tick = make(
     JSON.stringify({
       ...options(i),
+      worldMesh: true,
       beachArmor,
       higgins: i === 1,
       __paint: true,
@@ -293,6 +354,7 @@ function checkResults() {
   }
 }
 async function main() {
+  checkBeachView();
   checkResults();
   await paint(1, plans.BraidEngineers.sites(1, true), true);
   assert.throws(() => start(factory, 7), /Invalid campaign chapter/);
