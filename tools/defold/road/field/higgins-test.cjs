@@ -27,9 +27,11 @@ function start(
   beachArmor = false,
   beachRange = false,
   beachWaypoints = undefined,
-  beachRespawn = undefined
+  beachRespawn = undefined,
+  inherited = {}
 ) {
   const options = {
+    ...inherited,
     road,
     higgins,
     landingCorners,
@@ -54,6 +56,43 @@ function start(
     packet({ pl: { ...pl, now: b.time * 1000 }, views: 2, packet: 2, ...plus });
   return { b, packet, menu, select, step };
 }
+// Web exports also carry the ordinary battle defaults into the campaign worker.
+// Exercise the real replacement pass with all three scenery wrecks due at once.
+function checkMissionSupport() {
+  const inherited = {
+    supportPoints: true,
+    vehicleDemand: true,
+    supportBudget: true,
+    respawn: true,
+    airSupport: true,
+    airGeneral: true,
+    airBombing: true,
+    airStrafe: true,
+    airDrop: true,
+    aaSites: true,
+    supportScene: 'T3'
+  };
+  const mission = (road, armor, routes) => start(true, road, true, armor, true, routes, true, inherited).b;
+  const beach = mission(1, true, true);
+  const original = beach.armor.tanks.slice();
+  assert.equal(original.length, 11);
+  assert(original[8].wreck);
+  beach.armor.step(65);
+  assert.equal(beach.armor.tanks.length, original.length);
+  original.forEach((k, i) => {
+    assert.equal(beach.armor.tanks[i], k);
+    assert(!k.replaced && !k.retryAt);
+  });
+  for (const world of [beach, mission(1, true, false), mission(1, false, false)]) {
+    assert(!world.reinforce && !world.supportScene);
+    assert(!world.stats.supportPoints && !world.rt.flags.supportPoints);
+    assert(!world.airRequested && !world.rt.adapter.requestAirSupport && !world.aaSites);
+  }
+  const next = mission(2, false, false);
+  assert(next.stats.supportPoints && next.airRequested && next.aaSites);
+  console.log('PASS Shingle replacement pass at 65 s, support isolation and Chapter 2 control');
+}
+checkMissionSupport();
 const close = (a, b) => assert(Math.abs(a - b) < 1e-6, a + ' != ' + b);
 const view = {
   cx: 250,
