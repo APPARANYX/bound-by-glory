@@ -1429,6 +1429,7 @@
     function enter(k) {
       if (
         !w.inside ||
+        k.wreck ||
         !k.arrived ||
         k.hunt ||
         k.drill ||
