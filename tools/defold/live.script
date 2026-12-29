@@ -320,6 +320,7 @@ local function air_options(opts)
     opts.aaSites = sites == "1" or (not opts.airDemo and enabled(sites))
     opts.aaMemory = opts.aaSites and enabled(s.option("aaMemory"))
     opts.aaDemo = sites == "1" and s.option("aaDemo") == "1"
+    opts.vehicleDemand = opts.supportPoints and not opts.airDemo and s.option("vehicleDemand") == "1"
     return opts
 end
 

@@ -1105,7 +1105,7 @@
     function respawn() {
       for (const k of trucks) {
         if (!k.wreck || k.replaced || time - k.destroyedAt < MISSION.RESPAWN_S) continue;
-        if (w.support && !w.support.available(k.side, 'truck')) continue;
+        if (w.support && !w.support.replacement(k.side, 'truck')) continue;
         const n = spawn(k.side, k.slot);
         if (!n) continue;
         if (w.support) w.support.pay(k.side, 'truck');

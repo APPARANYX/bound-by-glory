@@ -1385,6 +1385,22 @@
       if (inbox[from] && inbox[from].sentAt >= d.sentAt) return;
       inbox[from] = d;
       this.trace(to, 'mutual', 'heard ' + this.ext[from] + ' ' + d.kind + ' ' + d.status);
+    } else if (m.kind === 'armor-notice') {
+      // A single timestamp. No vehicle identity, position or access to the opposing roster.
+      if (
+        !this.flags.vehicleDemand ||
+        I.kind[to] !== KIND.SQUAD ||
+        I.kind[m.from] !== KIND.SOLDIER ||
+        I.parent[m.from] !== to ||
+        I.side[m.from] !== I.side[to] ||
+        d.epoch !== this.epoch ||
+        !Number.isFinite(d.at) ||
+        d.at < 0 ||
+        d.at > this.t
+      )
+        return;
+      const notes = (this.armorNotices ??= []);
+      notes[to] = Math.max(notes[to] ?? -1, d.at);
     } else if (m.kind === 'smoke-result') {
       // Results obey the same authority and latency as other reports. A
       // late result from a former squad member or earlier request is inert.
@@ -1453,6 +1469,19 @@
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;
       if (d.size !== undefined) kept.size = d.size;
+      if (
+        this.flags.vehicleDemand &&
+        d.armorEpoch === this.epoch &&
+        I.kind[to] === KIND.FORCE &&
+        I.kind[m.from] === KIND.SQUAD &&
+        I.parent[m.from] === to &&
+        I.side[m.from] === I.side[to] &&
+        Number.isFinite(d.armorAt) &&
+        d.armorAt >= 0 &&
+        d.armorAt <= d.sentAt &&
+        d.sentAt <= this.t
+      )
+        kept.armorAt = d.armorAt;
       if (
         this.flags.coordinatedAssault &&
         d.wave &&
@@ -2322,6 +2351,7 @@
     delete this.footFix;
     delete this.pendingGround;
     delete this.reports.ground;
+    delete this.armorNotices;
     this.ledgers = undefined; // the generals' ledgers, when there are any: of the old clock too
     // The order channel's memory (Core.sendOrder, sendTask): what each squad and man was last sent and when. Of the old
     // clock, it would hold back the first order or task of the new one. The four are made together, so all four go.

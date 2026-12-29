@@ -2620,7 +2620,7 @@
           k.destroyedAt == null ||
           time - k.destroyedAt < 60 ||
           time < (k.retryAt || 0) ||
-          !w.support.available(k.side, 'tank')
+          !w.support.replacement(k.side, 'tank')
         )
           continue;
         const next = spawn(k.side, k.slot, true);

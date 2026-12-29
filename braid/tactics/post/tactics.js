@@ -820,6 +820,10 @@
           report.reaction = reaction;
       }
       if (report.contact && rt.flags.evidenceAge) report.contact.observedAt = c.threat.seen;
+      if (rt.flags.vehicleDemand && rt.armorNotices?.[c.i] != null) {
+        report.armorAt = rt.armorNotices[c.i];
+        report.armorEpoch = rt.epoch;
+      }
       if (rt.flags.terrainIntel && rt.pendingGround && rt.pendingGround[c.i]) {
         report.ground = rt.pendingGround[c.i];
         rt.pendingGround[c.i] = null;
