@@ -114,7 +114,7 @@ module.exports = function shingle({ replace, after, read }) {
   replace(
     init,
     shingleMission.toString() +
-      '\nconst support=options.road===1 && options.beachArmor===true ? shingleMission(roadChapter,options.beachWaypoints!==false) : null;\n' +
+      '\nconst support=options.road===1 && options.beachArmor===true ? shingleMission(roadChapter,options.beachWaypoints===true) : null;\n' +
       init
   );
   const paint = 'beachArt.init(roadChapter,options);';

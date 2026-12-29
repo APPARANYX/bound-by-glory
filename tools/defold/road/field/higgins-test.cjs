@@ -26,21 +26,20 @@ function start(
   landingCorners = true,
   beachArmor = false,
   beachRange = false,
-  beachWaypoints = true
+  beachWaypoints = undefined
 ) {
-  const tick = factory(
-    JSON.stringify({
-      road,
-      higgins,
-      landingCorners,
-      beachArmor,
-      beachRange,
-      beachWaypoints,
-      scenario: 'mission',
-      worldMesh: false,
-      destruction: true
-    })
-  );
+  const options = {
+    road,
+    higgins,
+    landingCorners,
+    beachArmor,
+    beachRange,
+    scenario: 'mission',
+    worldMesh: false,
+    destruction: true
+  };
+  if (beachWaypoints !== undefined) options.beachWaypoints = beachWaypoints;
+  const tick = factory(JSON.stringify(options));
   const b = tick.world;
   const packet = o => JSON.parse(tick(JSON.stringify(o)));
   const menu = (request = {}) => packet({ field: { side: 0, ...request } });

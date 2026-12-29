@@ -3,7 +3,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 module.exports = function checkShingle(start) {
-  const { b, select, step, menu } = start(true, 1, true, true);
+  const { b, select, step, menu } = start(true, 1, true, true, false, true);
   const player = select(0, 0),
     men = b.bodyList(0),
     enemy = b.bodyList(1);
@@ -178,6 +178,9 @@ module.exports = function checkShingle(start) {
   const control = start(true, 1, true, true, false, false).b;
   control.step();
   assert(control.armor.tanks.filter(k => !k.wreck).every(k => k.z === 221 && !k.route));
+  const omitted = start(true, 1, true, true, false, undefined).b;
+  omitted.step();
+  assert(omitted.armor.tanks.filter(k => !k.wreck).every(k => k.z === 221 && !k.route));
   const fresh = start(false, 1, true, true).b;
   assert(fresh.engineers.sites.every(s => !s.done));
   assert.equal(fresh.survivors().alive, 48);
@@ -195,7 +198,7 @@ module.exports = function checkShingle(start) {
 function checkFlight(start) {
   // Keep the AI, positions, visibility and inventory intact. Compare the
   // simulation paths with what the selected passenger actually receives.
-  const { b, step, select } = start(true, 1, true, true, true);
+  const { b, step, select } = start(true, 1, true, true, true, true);
   select(0, 0);
   const defending = b.bodyList(1).filter(m => m.rifleGrenades);
   assert.equal(defending.length, 4);
