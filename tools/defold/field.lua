@@ -149,6 +149,16 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
         clear(self, resetInput, unlock)
         m.phase = "draw"
         return true
+    elseif q.action == "mission" then
+        -- Pass the versioned file intact. Never re-encode empty arrays in Lua.
+        if (q.side == 0 or q.side == 1) and type(q.mission) == "string"
+            and #q.mission > 0 and #q.mission <= 1000000 then
+            self.fieldSide = q.side
+            m.hull, m.landing = nil, nil
+            reset(self, {scenario = "mission", seed = q.seed, mission = q.mission})
+            s.paused = true
+            m.phase = "read"
+        end
     elseif q.action == "road" then
         -- The two workers resolve this same chapter in the exported campaign.
         -- The page cannot replace the authored forces, geometry or victory rule.

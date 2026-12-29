@@ -120,7 +120,7 @@ function makeRoadHud() {
   });
 }
 function roadFrame(info) {
-  if (!roadChapter) return;
+  if (!roadChapter && !customMission) return;
   if (!info?.total) {
     hideRoadHud();
     return;

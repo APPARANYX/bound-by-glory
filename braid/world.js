@@ -128,13 +128,17 @@
       var perSquad = opts.perSquad == null ? 8 : opts.perSquad | 0;
       var enemySquads = opts.enemySquads == null ? squadCount : opts.enemySquads | 0;
       var scenario = opts.scenario || 'meeting';
-      // The countryside is a generated 1.2 km map; the Lab scenarios use 500 m fields.
+      // Countryside and Twin Valleys use the large seeded terrain generator.
       /* fewWindows:false: every house wall has windows (front and back two
        each, every gable end one, sheds too): the old 360-degree houses. */
       var FEW_WINDOWS = opts.fewWindows !== false;
+      const twinValleys = scenario === 'twin-valleys';
       var country =
-        scenario === 'countryside' && Countryside
-          ? Countryside.generate(seed, opts.size || 1200, { fewWindows: FEW_WINDOWS })
+        (scenario === 'countryside' || twinValleys) && Countryside
+          ? Countryside.generate(seed, twinValleys ? 1200 : opts.size || 1200, {
+              fewWindows: FEW_WINDOWS,
+              twinValleys
+            })
           : Landscapes
             ? Landscapes(scenario, seed, { sunkenLanes: opts.sunkenLanes !== false })
             : null;
@@ -887,14 +891,19 @@
           ];
       for (var oi = 0; oi < objectives.length; oi++) {
         var o = objectives[oi];
+        o.owner = 'neutral';
+        if (twinValleys && (o.id === 'S' || o.id === 'N')) {
+          o.owner = (o.id === 'N') === !!opts.swap ? 'us' : 'ge';
+          o.id = o.owner.toUpperCase();
+        }
         rt.defineObjective({
           id: o.id,
+          owner: o.owner,
           x: o.x,
           z: o.z,
           r: o.r,
           priority: o.priority || (o.id === 'B' ? 1.35 : 1)
         });
-        o.owner = 'neutral';
         o.progress = { us: 0, ge: 0 };
       }
 
@@ -1995,7 +2004,8 @@
       }
       // freeMarch: both generals start out knowing who holds what. The scenario tells only the defender, and whoever
       // attacks him would take a defended position for an empty one and march straight in.
-      if (rt.flags.freeMarch)
+      // Twin Valleys publishes both starting bases even with the legacy general.
+      if (rt.flags.freeMarch || twinValleys)
         for (const hq of [rt.idOf('us-hq'), rt.idOf('ge-hq')]) {
           if (hq < 0) continue;
           const known = (rt.objBelief[hq] = rt.objBelief[hq] || Object.create(null));
@@ -2018,6 +2028,8 @@
       /* tossLive:false: a man downed in the middle of a satchel throw or set finishes it the moment he gets up, with
          no wind-up. Otherwise the charge was already primed: it falls at his feet and goes off when it would have. */
       var TOSS_LIVE = opts.tossLive !== false;
+      // The first brief precedes reinforcement initialization.
+      const incomePeriod = 20;
       const support = opts.supportPoints === true ? createSupport() : null;
       if (support) rt.flags.supportPoints = true;
       if (
@@ -2030,6 +2042,22 @@
       )
         rt.flags.vehicleDemand = true;
       if (rt.flags.vehicleDemand && opts.supportBudget === true) rt.flags.supportBudget = true;
+      // Read-only own account. No demand queries, future purchases or ownership truth.
+      if (
+        support &&
+        rt.flags.strongpointCosts &&
+        opts.g5Opportunity === true &&
+        !opts.airDemo &&
+        !opts.supportScene
+      ) {
+        rt.flags.g5Opportunity = true;
+        rt.adapter.opportunityAccount = hq => {
+          for (const side of [0, 1]) {
+            if (hq >= 0 && hq === rt.idOf(sideName(side) + '-hq')) return support.snapshot(side);
+          }
+          return null;
+        };
+      }
       // Air Command applies the scenario restrictions. Only a clearance report can
       // remove a restriction. The renderer reads physical state independently.
       const aa = opts.aaSites === true ? createSites() : null;
@@ -2219,6 +2247,8 @@
               angles: opts.tankAngles !== false,
               // An angle close by is worth no long way round (armor.js angle; ?tankNear=0: any way there is).
               near: opts.tankNear !== false,
+              // Into an objective it knows of nobody in (armor.js enter; ?tankInside=0: 32 m from its middle, however small it is).
+              inside: opts.tankInside !== false,
               // What it touches does not hold it (armor.js nearer; ?tankApart=0: it stands there for good).
               apart: opts.tankApart !== false,
               // The roof gun on its own ring, and the drill at a hedgerow (armor.js ROOF, HEDGE).
@@ -5112,7 +5142,7 @@
       var RF = {
         POOL0: 2, // squads' worth of men at the start
         CAP: 4, // squads' worth the pool holds at most
-        INCOME_S: 20, // s: +1 man per objective held, this often
+        INCOME_S: incomePeriod, // s: +1 man per objective held, this often
         DELAY_S: 30, // s: from the deficit seen to the arrival
         BUILD_S: 20, // s at the objective to build a post
         BUILD_CLEAR: 30, // m: no enemy on his feet this near while building
@@ -5128,14 +5158,16 @@
       var reinforce = RESPAWN ? { sides: [], posts: [], log: [], nextIncome: RF.INCOME_S } : null;
       // One account per side. Only World advances income, including in no-respawn scenarios.
       function createSupport() {
-        const costs = { bomb: 35, strafe: 20, drop: 25, mortar: 15, truck: 10, tank: 30 };
-        const cap = 100;
+        const costs = { bomb: 35, strafe: 20, drop: 25, mortar: 15, truck: 10, tank: 30, recon: 10 };
+        const cap = 100,
+          initialPoints = 80,
+          perObjective = 2;
         let epoch, accounts, next, mirror;
         function sync() {
           if (epoch === rt.epoch) return;
-          next = (epoch === undefined ? 0 : time) + RF.INCOME_S;
+          next = (epoch === undefined ? 0 : time) + incomePeriod;
           epoch = rt.epoch;
-          accounts = [0, 1].map(() => ({ points: 80, ready: {}, purchases: {}, decision: {} }));
+          accounts = [0, 1].map(() => ({ points: initialPoints, ready: {}, purchases: {}, decision: {} }));
           mirror = null;
         }
         // Cache only map facts at setup. Current damage and occupants are not HQ inputs.
@@ -5173,6 +5205,7 @@
         function funded(side, kind) {
           sync();
           const a = accounts[side];
+          if (kind === 'recon' && !rt.flags.airRecon) return false;
           return !!a && a.points >= costs[kind] && time >= (a.ready[kind] || 0);
         }
         // A reservation is a spending floor, never a debit or a second queue.
@@ -5210,16 +5243,17 @@
           a.points -= costs[kind];
           a.purchases[kind] = (a.purchases[kind] || 0) + 1;
           // Each lost vehicle already waits on its own replacement clock.
-          if (kind !== 'tank' && kind !== 'truck') a.ready[kind] = +(time + 180).toFixed(6);
+          if (kind !== 'tank' && kind !== 'truck')
+            a.ready[kind] = +(time + (kind === 'recon' ? 120 : 180)).toFixed(6);
           return true;
         }
         function income() {
           sync();
           if (time < next) return;
-          next += RF.INCOME_S;
+          next += incomePeriod;
           for (const o of objectives) {
             const a = accounts[o.owner === 'us' ? 0 : o.owner === 'ge' ? 1 : -1];
-            if (a) a.points = Math.min(cap, a.points + 2);
+            if (a) a.points = Math.min(cap, a.points + perObjective);
           }
         }
         Object.defineProperty(stats, 'supportPoints', {
@@ -5238,7 +5272,10 @@
                 cooldown: Object.fromEntries(
                   Object.entries(a.ready)
                     .filter(([, end]) => end > time)
-                    .map(([kind, end]) => [kind, Math.ceil(end - time)])
+                    .map(([kind, end]) => [
+                      kind,
+                      Math.ceil(kind === 'recon' ? +(end - time).toFixed(6) : end - time)
+                    ])
                 )
               }))
             );
@@ -5253,6 +5290,24 @@
           replacement,
           pay,
           income,
+          snapshot(side) {
+            // Match lazy initialization without changing the payment clock.
+            const active = epoch === rt.epoch;
+            const a = active ? accounts[side] : { points: initialPoints, ready: {} };
+            return {
+              side: sideName(side),
+              at: rt.t,
+              points: a.points,
+              cap,
+              next: active ? next : (epoch === undefined ? 0 : time) + incomePeriod,
+              period: incomePeriod,
+              perObjective,
+              remaining: Math.max(0, duration - time),
+              prices: Object.entries(costs)
+                .filter(([kind]) => kind !== 'recon')
+                .map(([kind, price]) => ({ price, ready: a.ready[kind] || 0 }))
+            };
+          },
           balance(side) {
             sync();
             return accounts[side].points;
@@ -6087,6 +6142,7 @@
       function installGeneralAir() {
         const policy = Object.freeze({
           supportPoints: !!support,
+          airResponse: !!support && opts.airResponse === true && !scene && !opts.aaDemo && !opts.road,
           airGeneral: true,
           aaMemory: !!aa?.reports,
           airSupport: true,
@@ -6107,7 +6163,10 @@
                 .filter(f => ['cwall', 'bwall', 'hedgerow', 'trench'].includes(f.type))
                 .map(({ type, x, z, x2, z2, w, hw, hd, a }) => ({ type, x, z, x2, z2, w, hw, hd, a }))
             : [];
-        function picture(hq) {
+        // Freeze issued geometry only. Beliefs come from the requesting HQ.
+        const issued =
+          policy.airResponse && Array.from(rt.objectives.values(), ({ id, x, z, r }) => ({ id, x, z, r }));
+        function picture(hq, prior) {
           if (
             !Number.isInteger(hq) ||
             rt.i.kind[hq] !== K.FORCE ||
@@ -6143,6 +6202,12 @@
             reports,
             axis,
             belief: rt.objBelief[hq]?.[focus],
+            ...(issued
+              ? {
+                  markers: issued.map(axis => ({ axis, belief: rt.objBelief[hq]?.[axis.id] })),
+                  prior
+                }
+              : {}),
             mappedCover: { side, epoch, segments },
             ...(aa?.reports ? { aaReports: aa.reports(index) } : {}),
             available: {
@@ -6160,35 +6225,85 @@
         }
         // Only a synchronous claim in the existing HQ ledger can spend this slot.
         // Rebuild the evidence independently at the world boundary.
-        let claimant = null;
+        let claimant = null,
+          priorClaim;
         rt.adapter.requestAirSupport = (hq, req) => {
           if (
             claimant === null ||
             claimant !== hq ||
             rt.ledgers?.[hq]?.air?.status !== 'unconfirmed' ||
-            !AirGeneral.matchesReport(policy, picture(hq), req)
+            !AirGeneral.matchesReport(policy, picture(hq, priorClaim), req)
           )
             return null;
           claimant = null;
           return airSupport.request(hq, req);
         };
+        // One private snapshot per HQ. The cooldown outlasts the entire report.
+        // The reader releases a copy only after the simulated delivery delay.
+        const readings = new Map();
+        if (opts.airRecon === true && support && rt.flags.courseChoice && !scene && !opts.aaDemo) {
+          rt.flags.airRecon = true;
+          rt.adapter.reconReport = hq => {
+            const r = readings.get(hq);
+            if (!r || r.epoch !== rt.epoch || !rt.i.alive[hq] || r.side !== rt.i.side[hq]) return null;
+            const age = +(rt.t - r.observedAt).toFixed(6);
+            if (!(age >= 5 && age < 60)) return null;
+            const { axis, owner, activity, observedAt } = r;
+            return { axis, owner, activity, observedAt, confidence: 1 - age / 60 };
+          };
+        }
+        function considerRecon(hq, ledger) {
+          const side = rt.i.side[hq];
+          if (!rt.flags.airRecon || pendingBarrage?.(side) || duration - time <= 5) return false;
+          const m = ledger.barrage;
+          if (m && !(m.end < m.observedAt && m.observedAt <= rt.t)) return false;
+          if (!support.available(side, 'recon')) return false;
+          const axis = Tactics.reconNeed(rt, hq);
+          if (axis == null) return false;
+          const o = objectives.find(point => point.id === axis);
+          if (!o || aa?.denied(side, o.x, o.z) || !support.pay(side, 'recon')) return false;
+
+          // Only already visible game activity can give a positive indication.
+          // Never send a count, a negative sighting or a character reference.
+          const witnesses = fightingList(side);
+          const seen = fightingList(1 - side).some(
+            b => witnesses.some(w => w.visible.has(b.idx)) && dist(b.x, b.z, o.x, o.z) <= o.r
+          );
+          readings.set(hq, {
+            epoch: rt.epoch,
+            side,
+            axis,
+            observedAt: rt.t,
+            owner: o.owner,
+            activity: seen ? 'observed' : 'unknown'
+          });
+          return true;
+        }
         rt.adapter.considerAir = hq => {
           const ledger = rt.ledgers?.[hq];
           if (!ledger || claimant !== null) return false;
-          const view = picture(hq);
+          // Follow updates these same receipt objects before choosing. Keep
+          // the old slots for the synchronous recheck after the new claim.
+          const prior = policy.airResponse && {
+            at: ledger.air?.at ?? -1,
+            byKind: { ...ledger.airByKind }
+          };
+          const view = picture(hq, prior);
           if (!view) return false;
           AirGeneral.consider(policy, view, ledger, {
             requestAirSupport(req) {
               claimant = hq;
+              priorClaim = prior;
               try {
                 return rt.adapter.requestAirSupport(hq, req);
               } finally {
                 claimant = null;
+                priorClaim = undefined;
               }
             },
             airSupportResult: (id, epoch) => airSupport.result(hq, id, epoch)
           });
-          return AirGeneral.holdsSupport(policy, ledger);
+          return AirGeneral.holdsSupport(policy, ledger) || considerRecon(hq, ledger);
         };
       }
       function installBarrage() {

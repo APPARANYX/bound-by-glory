@@ -101,6 +101,7 @@ const DEFAULT_ON = [
   'tankApart', // #1261: a tank drives out of what it touches
   'tankFallback',
   'tankGhosts',
+  'tankInside', // into an objective it knows of nobody in
   'tankNear', // no long way round, and no search over the whole map, for an angle close by
   'tankScreen',
   'tankShake',
@@ -127,6 +128,8 @@ const OPTIONS = [
   'airBattery', // A4.1 default fighter profile. 0 restores A4.
   'airBombing', // A2: bombing availability
   'airAudit', // Spectator receipt display only
+  'airResponse', // A8 reported defensive and continuing requests.
+  'airRecon', // A7 HQ report, opt in only.
   'airGeneral', // A5 defaults on with the report-enabled general. 0 disables requests.
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
   'airDropAltitudeFt', // optional transport height for the A3 preview
@@ -146,6 +149,7 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
+  'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
   'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
@@ -413,10 +417,24 @@ local function check(query, active)
 end
 local normal=check({},true)
 assert(normal.supportPoints==true)
+assert(not normal.airResponse and not check({airResponse="0"},true).airResponse)
+assert(check({airResponse="1"},true).airResponse)
+assert(not check({airResponse="1",general="off"},false).airResponse)
+assert(not check({airResponse="1",supportPoints="0"},true).airResponse)
+assert(not check({airResponse="1",supportScene="T1"},false).airResponse)
+assert(not normal.airRecon and not check({airRecon="0"},true).airRecon)
+assert(check({airRecon="1"},true).airRecon)
+assert(not check({airRecon="1",general="off"},false).airRecon)
+assert(not check({airRecon="1",supportPoints="0"},true).airRecon)
+assert(not check({airRecon="1",supportScene="T1"},false).airRecon)
 assert(not normal.vehicleDemand and not normal.supportBudget)
 assert(not normal.strongpointEvidence and not normal.strongpointCosts)
 assert(not check({general="off",g5Assessment="1"},false).strongpointCosts)
 assert(not check({supportScene="T1",g5Assessment="1"},false).strongpointCosts)
+assert(not normal.g5Opportunity)
+assert(not check({g5Opportunity="1"},true).g5Opportunity)
+assert(not check({g5Assessment="1",g5Opportunity="0"},true).g5Opportunity)
+assert(check({g5Assessment="1",g5Opportunity="1"},true).g5Opportunity)
 local assessment=check({g5Assessment="1"},true)
 assert(assessment.strongpointEvidence and assessment.strongpointCourses and assessment.strongpointLinks)
 assert(assessment.strongpointComparison and assessment.strongpointShelter and assessment.strongpointCosts)

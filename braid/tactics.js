@@ -50,6 +50,8 @@
       picture = [],
       assignments = [];
     picture[hq] = reports;
+    if (rt.flags.airRecon) picture.recon = rt.adapter.reconReport(hq);
+    if (rt.flags.g5Opportunity) picture.account = () => rt.adapter.opportunityAccount(hq);
     // Issued radio propagation allowance plus a squad decision interval.
     if (rt.flags.coordinatedAssault) picture.stepLead = rt.cfg.radioDelay + 0.4 + rt.cfg.think[Core.K.SQUAD];
     if (rt.flags.boundedProbe) picture.probeEpoch = rt.epoch;
@@ -147,6 +149,7 @@
   return {
     assemblyMap,
     vehicleDemand: Force.vehicleDemand,
+    reconNeed: (rt, hq) => Force.reconNeed(forceView(rt, hq), hq),
     assemblyAt: (areas, x, z) => Land.assemblyAt(areas, x, z),
     ROLE: Core.ROLE,
     TASK: Core.TASK,

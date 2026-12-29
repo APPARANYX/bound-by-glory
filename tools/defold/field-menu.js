@@ -11,7 +11,8 @@ function fieldMap(b) {
     if (f.type === 'trench' && Number.isFinite(f.x2)) {
       marks.push(['line', f.x, f.z, f.x2, f.z2]);
     } else {
-      marks.push([f.type, f.x, f.z, f.hw || f.r || 2, f.hd || f.r || 2, f.a || 0]);
+      const radius = (b.customMission && f.canopy) || f.r || 2;
+      marks.push([f.type, f.x, f.z, f.hw || radius, f.hd || radius, f.a || 0]);
     }
   }
   if (w) {
@@ -22,7 +23,10 @@ function fieldMap(b) {
     for (const f of w.bridges) marks.push(['bridge', f.x, f.z, f.hw, f.hd, 0]);
   }
   const roads = (t.roads || []).filter(r => r.pts).map(r => r.pts.map(([x, z]) => [x, z]));
-  return { marks, roads, banks };
+  const chart = { marks, roads, banks };
+  if (b.customMission && t.scenery?.missionFields)
+    chart.fields = t.scenery.missionFields.map(f => [f.x, f.z, f.w, f.h, (f.angle * Math.PI) / 180, f.crop]);
+  return chart;
 }
 
 function fieldMenu(b, ctl, life) {

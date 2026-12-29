@@ -33,6 +33,21 @@ function source(name) {
   if (name === 'world') return require('./studio/hooks.cjs')(text);
   if (name === 'terrain-art') return '(function(Image, location){' + text + '\n})()';
   if (name === 'terrain') {
+    text = apply(
+      text,
+      'function path(ax, az, bx, bz, maxExpand, cost) {',
+      'function path(ax, az, bx, bz, maxExpand, cost, allowed) {'
+    );
+    text = apply(
+      text,
+      'if (cellBlocked(nx, nz)) continue;',
+      'if (cellBlocked(nx, nz)||allowed&&!allowed(nx+.5,nz+.5,cx+.5,cz+.5)) continue;'
+    );
+    text = apply(
+      text,
+      'segmentBlocked(cells[anchor].x,',
+      '(allowed&&!allowed(cells[i].x,cells[i].z,cells[anchor].x,cells[anchor].z))||segmentBlocked(cells[anchor].x,'
+    );
     const point = 'function free(x, z, margin, skip) {';
     const segment = 'function segmentBlocked(ax, az, bx, bz, pad) {';
     text = apply(text, point, point + '\n      if(opts.coast && z>opts.coast-(margin||0))return false;');
