@@ -1,6 +1,6 @@
 // Only the derived Defold campaign worker uses this adapter.
 'use strict';
-function shingleMission(map, staged) {
+function shingleMission(map, staged, patrol) {
   const jobs = globalThis.BraidEngineers.sites(1, true);
   const lanes = jobs.filter(s => s.skin === 'teeth');
   // Replace the infantry map’s wire and decorative teeth. Trim scenery
@@ -88,14 +88,9 @@ function shingleMission(map, staged) {
   for (const [i, lane] of lanes.entries()) {
     const { x, z, length, w } = lane;
     const shoulder = sign => {
-      const end = x + sign * length / 2;
+      const end = x + (sign * length) / 2;
       const lip = [end + sign * 8, z + depth];
-      run('teeth', w, [
-        [end, z],
-        [end + sign * 4, z + 1],
-        [end + sign * 7, z + 4],
-        lip
-      ]);
+      run('teeth', w, [[end, z], [end + sign * 4, z + 1], [end + sign * 7, z + 4], lip]);
       return lip;
     };
     wire([edge, ...bends[i], shoulder(-1)]);
@@ -121,7 +116,72 @@ function shingleMission(map, staged) {
     const sector = sectors.reduce((a, b) => (Math.abs(a.x - x) < Math.abs(b.x - x) ? a : b));
     sector.works.push(o);
   }
-  return { us: beach.map(() => 'M5A1 Stuart'), ge: [], beach, routes, parties: [0, 0], jobs, lanes, sectors };
+  // One pass along the two rows of works in each sector of m01, then hold.
+  // Paired routes use different ground. These coordinates are map data, never
+  // taken from occupants, vision or the sector completion checks.
+  const patrols =
+    staged && patrol
+      ? [
+          [
+            [76, 191],
+            [48, 178],
+            [15, 181]
+          ],
+          [
+            [94, 175],
+            [29, 164],
+            [69, 171]
+          ],
+          [
+            [169, 181],
+            [124, 174],
+            [100, 164]
+          ],
+          [
+            [225, 178],
+            [195, 164],
+            [157, 165]
+          ],
+          [
+            [266, 180],
+            [285, 165],
+            [319, 166]
+          ],
+          [
+            [333, 182],
+            [358, 174],
+            [386, 165]
+          ],
+          [
+            [417, 170],
+            [450, 164],
+            [481, 168]
+          ],
+          [
+            [409, 187],
+            [470, 181],
+            [431, 186]
+          ]
+        ].map((points, i) =>
+          points.map(([x, z], j) => ({
+            id: 'patrol-' + lanes[Math.floor(i / 2)].flag + '-' + (j + 1),
+            x,
+            z,
+            near: 5
+          }))
+        )
+      : null;
+  return {
+    us: beach.map(() => 'M5A1 Stuart'),
+    ge: [],
+    beach,
+    routes,
+    patrols,
+    parties: [0, 0],
+    jobs,
+    lanes,
+    sectors
+  };
 }
 
 // Score control of the authored works. No knowledge of defender positions
@@ -157,7 +217,7 @@ module.exports = function shingle({ replace, after, read }) {
   replace(
     init,
     shingleMission.toString() +
-      '\nconst support=options.road===1 && options.beachArmor===true ? shingleMission(roadChapter,options.beachWaypoints!==false) : null;\n' +
+      '\nconst support=options.road===1 && options.beachArmor===true ? shingleMission(roadChapter,options.beachWaypoints!==false,options.beachPatrol!==false) : null;\n' +
       init
   );
   const paint = 'beachArt.init(roadChapter,options);';
@@ -243,8 +303,10 @@ function adaptArmor(source) {
      if(w.option.routes){
        k.route=w.option.routes[j];
        k.stage=0;
-       const area=w.option.sectors[Math.floor(j/2)];
-       k.clearance={id:'clear-'+area.flag,x:area.x,z:area.z,priority:3};
+       if(!w.option.patrols){
+         const area=w.option.sectors[Math.floor(j/2)];
+         k.clearance={id:'clear-'+area.flag,x:area.x,z:area.z,priority:3};
+       }
      }
    }
  } else {
@@ -279,6 +341,7 @@ function adaptArmor(source) {
     `
     ${beachProgress.toString()}
     ${beachOrder.toString()}
+    ${patrolOrder.toString()}
     ` +
       order +
       `
@@ -288,10 +351,11 @@ function adaptArmor(source) {
           k.arrived=false; k.way=null;
         }
         return;
-      }`
+      }
+      if(k.patrol) return patrolOrder(k);`
   );
   after('function serve(k, men, dt) {', 'if(k.lane && !k.crossed && !k.stage)return;');
-  // Offer a mapped sector to normal support selection in clearing stance.
+  // Rollback: offer a mapped sector to normal support selection in clearing stance.
   // Do not supply defender locations or the sector occupancy result.
   replace(
     'for (const o of w.objectives) {',
@@ -300,7 +364,21 @@ function adaptArmor(source) {
   // Choosing a cannon round would also stop the driver to take the shot.
   after('if (lay) k.aimAt = lay;', 'if(k.route && !k.crossed) k.aimAt=man;');
   after('function fire(k, men) {', 'if(k.route && !k.crossed)return;');
-  replace('if (w.angles) angle(k);', 'if (w.angles && (!k.route || k.crossed)) angle(k);');
+  replace('if (w.angles) angle(k);', 'if (w.angles && !k.patrol && (!k.route || k.crossed)) angle(k);');
+  // Route start, expansion and smoothing must agree with the driver. Keep
+  // this per vehicle: an unopened crossing still needs beach access.
+  after('const shut = (cx, cz, through) => {', 'if(k.patrol && (cz+0.5)*CELL > k.patrol.limit) return true;');
+  replace(
+    '&& open(sx + i, sz + j)',
+    '&& (!k.patrol || (sz+j+0.5)*CELL <= k.patrol.limit) && open(sx + i, sz + j)'
+  );
+  // The driver also moves off-path (reversing, coasting or avoiding a jam).
+  replace(
+    'if (!foul(nx, nz, h))',
+    `const inland = !k.patrol || nz <= k.patrol.limit;
+      if (inland && !foul(nx, nz, h))`
+  );
+  replace('else if (k.v && !foul(nx, nz, k.heading))', 'else if (inland && k.v && !foul(nx, nz, k.heading))');
   after(
     'const px = m[0] + f * L * s + r * W * c,\n              pz = m[1] + f * L * c - r * W * s;',
     'if(k.lane && !k.crossed && pz<k.lane.z+1 && Math.abs(px-k.lane.x)>k.lane.length/2)return false;'
@@ -334,6 +412,10 @@ function beachOrder(k) {
       // Allow the route's 2 m search and the driver's 2.2 m arrival radius.
       k.stage = 4;
       k.crossed = true;
+      if (w.option.patrols) {
+        k.patrol = { stops: w.option.patrols[k.n], index: 0, limit: k.lane.z - 3 };
+        k.trail.length = 0;
+      }
       k.way = k.goal = null;
       k.arrived = false;
       order(k);
@@ -347,6 +429,22 @@ function beachOrder(k) {
     k.arrived = false;
     k.avoid = null;
   }
+}
+
+function patrolOrder(k) {
+  const p = k.patrol;
+  if (k.falling || k.drill || !k.tracks) return;
+  // Keep the driver's active route. A blocked intermediate stop can be
+  // skipped. At the final stop respect the driver's normal retry timer.
+  if (k.goal && !k.arrived) return;
+  const last = p.stops.length - 1;
+  if (k.arrived && p.index < last) p.index++;
+  while (p.index < last && k.shut[p.stops[p.index].id] > time) p.index++;
+  const next = p.stops[p.index];
+  if (k.goal === next || k.shut[next.id] > time) return;
+  k.goal = next;
+  k.way = k.avoid = null;
+  k.arrived = false;
 }
 
 // The web game indexes actors by object identity. Restore a fallen defender's
