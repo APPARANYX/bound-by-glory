@@ -27,6 +27,7 @@ ${read('face.js')
   .replace('WOMEN_WEBP', () => read('women.webp', 'base64'))}
 ${read('studio.js')}
 ${read('engineer.js')}
+${read('missions.js')}
 ${read('page.js').replace('ROAD_BUNDLE', () => roadBundle)}
 })();
 </script>`;

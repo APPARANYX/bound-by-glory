@@ -354,7 +354,7 @@ local function reset(self, options)
     -- One factory per reset, shared by the battle, the tile painter and their
     -- page fallbacks. Quick Play always reloads its original factory.
     self.road = nil
-    local factory = html5 and options.road and "/data/road-battle.js" or "/data/battle.js"
+    local factory = html5 and (options.road or options.mission) and "/data/road-battle.js" or "/data/battle.js"
     local js = assert(sys.load_resource(factory))
     -- climate.js's detail: the Lab's phone detail on a phone, as its 'auto' gives it there.
     local opts = {}
@@ -371,7 +371,7 @@ local function reset(self, options)
     -- Troop trucks (?trucks=0 to 4 a side, or the battle menu's TRUCKS; 2 a side unless asked otherwise): they fetch
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
-    if options.road then opts.armor, opts.trucks = nil, nil end
+    if options.road or options.mission then opts.armor, opts.trucks = nil, nil end
     if options.road == 1 then
         opts.beachPollen = s.flag("beachPollen", false)
         opts.higgins = s.flag("higgins", true)
@@ -1021,7 +1021,7 @@ local function advance(self)
     end
     -- An early tick must use the worker's latest reach decision, even though
     -- s.frame still holds the previous view for interpolation below.
-    if s.options.road then
+    if s.options.road or s.options.mission then
         self.road = f.road
         if self.road then html5.run("window.braidMenu.roadFrame(" .. json.encode(self.road) .. ");void 0") end
     end

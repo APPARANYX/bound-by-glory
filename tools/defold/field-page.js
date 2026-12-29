@@ -135,6 +135,8 @@ function photo(n) {
 const smallScreen = () => window.matchMedia?.('(max-width:660px)').matches;
 
 const queue = [];
+const builderEnabled = query.get('missions') !== '0';
+let draftJSON, customMission;
 const ready = m => m.state === 'ai' || m.state === 'you';
 const current = () => battle?.groups.flatMap(g => g.men).find(m => m.state === 'you');
 const nameOf = i => (side === profile.side && i === profile.slot ? profile.squad : 'Squad ' + (i + 1));
@@ -204,6 +206,7 @@ function openCampaign() {
 const currentScenarioLabel = () =>
   cfg ? cfg.scenarios.find(c => c.id === scenario)?.label || 'Quick Play' : 'Preparing battlefield…';
 function home(note = '') {
+  customMission = null;
   const soon = (id, title) =>
     btn('', icon(id) + title + '<small>' + icon('lock') + ' Coming soon</small>', '', 'disabled');
   paint(
@@ -215,6 +218,7 @@ function home(note = '') {
       (campaignEnabled
         ? btn('campaign', icon('campaign') + '<span>Campaign</span><small>Open the Road</small>')
         : soon('campaign', 'Campaign')) +
+      (builderEnabled ? btn('builder', icon('map') + 'Mission Builder') : '') +
       soon('multi', 'Multiplayer') +
       btn('profile', icon('person') + 'Character Customization') +
       btn('settings', icon('gear') + 'Settings') +
@@ -396,6 +400,7 @@ function request(q) {
   );
 }
 function start() {
+  if (customMission) return request({ action: 'field', side });
   const fresh = !made || battle?.locked;
   made = true;
   request(
@@ -578,9 +583,12 @@ function deploy(focus) {
       : me
         ? 'Match paused'
         : 'Choose a new soldier';
-  const scenarioName = roadChapter ? roadTitle : cfg.scenarios.find(c => c.id === scenario)?.label;
-  const setup =
-    roadChapter || b.locked
+  const scenarioName =
+    customMission?.name || (roadChapter ? roadTitle : cfg.scenarios.find(c => c.id === scenario)?.label);
+  const setup = customMission
+    ? (b.locked ? '<strong>' + forces[side] + '</strong>' : select('Faction', 'force', forces, side)) +
+      btn('orders', 'Orders · ' + clock(Math.max(0, customMission.duration - b.time)))
+    : roadChapter || b.locked
       ? '<strong>' + forces[side] + ' &nbsp; / &nbsp; ' + esc(scenarioName) + '</strong>'
       : select('Faction', 'force', forces, side) +
         select(
@@ -606,18 +614,24 @@ function deploy(focus) {
       : 'Battle complete'
     : status || (!m ? 'No available soldiers here. Choose another squad.' : '');
   const command = over
-    ? btn('leave', 'Main menu', 'gold')
+    ? customMission
+      ? btn('replayMission', 'Play again', 'gold')
+      : btn('leave', 'Main menu', 'gold')
     : btn('take', takeLabel(m, me), 'gold', !m ? 'disabled' : '');
   paint(
     'deployment',
     '<section class="desk" data-pane="' +
       pane +
       '"><header><div class="heading"><div class="kicker">' +
-      (roadChapter ? 'Company B · ' + esc(roadTitle) : 'Quick Play') +
+      (customMission ? 'Custom mission' : roadChapter ? 'Company B · ' + esc(roadTitle) : 'Quick Play') +
       '</div><h1>' +
       title +
       '</h1>' +
-      (roadChapter || b.locked ? '' : '<span class="battle-name">' + esc(scenarioName) + '</span>') +
+      (customMission
+        ? '<span class="mission-name">' + esc(scenarioName) + '</span>'
+        : roadChapter || b.locked
+          ? ''
+          : '<span class="battle-name">' + esc(scenarioName) + '</span>') +
       '</div><div class="setup">' +
       setup +
       '</div></header>' +
@@ -651,13 +665,15 @@ function deploy(focus) {
       esc(notice || (roadChapter ? roadGoal : '')) +
       '</div>' +
       '<footer>' +
-      (over ? '' : btn('leave', icon('back') + (roadChapter ? 'Campaign' : 'Main menu'))) +
+      (over && !customMission ? '' : btn('leave', icon('back') + (roadChapter ? 'Campaign' : 'Main menu'))) +
       btn('settings', icon('gear') + 'Settings') +
-      (roadChapter
-        ? btn('orders', icon('map') + 'Orders')
-        : !b.locked
-          ? btn('conditions', 'Battle setup')
-          : '') +
+      (customMission
+        ? btn('editMission', 'Edit mission')
+        : roadChapter
+          ? btn('orders', icon('map') + 'Orders')
+          : !b.locked
+            ? btn('conditions', 'Battle setup')
+            : '') +
       (me && m?.state !== 'you' && !over ? btn('resume', 'Resume') : '') +
       command +
       '</footer></section>',
@@ -672,6 +688,7 @@ function deploy(focus) {
   setZoom();
 }
 function back() {
+  if (screen === 'builder') return closeBuilder();
   if (screen === 'road') return road.back();
   if (screen === 'studio') return finishPortrait(false);
   if ((screen === 'settings' && from === 'deployment') || screen === 'confirm' || screen === 'conditions')
@@ -688,6 +705,22 @@ function back() {
 }
 function act(action, i) {
   if (pending) return;
+  if (action === 'builder' && screen === 'home') return builder();
+  if (customMission && screen === 'deployment') {
+    if (action === 'orders') return missionOrders();
+    if (action === 'replayMission' && battle.ended) return beginMission();
+    if (action === 'editMission') {
+      if (!battle.locked || battle.ended) return builder();
+      return panel(
+        'confirm',
+        'Leave battle?',
+        '<p>Editing ends this match and restores your original map.</p>',
+        'confirmEdit',
+        'Edit mission'
+      );
+    }
+  }
+  if (action === 'confirmEdit' && screen === 'confirm' && customMission) return builder();
   if (screen === 'home' && action === 'campaign' && campaignEnabled) return openCampaign();
   if (screen === 'road' && action?.startsWith('rd-')) return road.act(action.slice(3), i);
   if (screen === 'studio') return studioAction(action, i);
@@ -724,7 +757,11 @@ function act(action, i) {
       home('Saved for this session only');
     }
   }
-  if (roadChapter && (action === 'conditions' || action === 'prepare' || action === 'quick')) return;
+  if (
+    (roadChapter || customMission) &&
+    (action === 'conditions' || action === 'prepare' || action === 'quick')
+  )
+    return;
   if (action === 'quick') {
     if (!cfg) {
       home('Still loading. Quick Play will open when ready.');
@@ -938,6 +975,9 @@ window.addEventListener(
   true
 );
 window.braidMenu = {
+  playMission,
+  closeBuilder,
+  missionDraft: () => (screen === 'builder' && draftJSON ? JSON.parse(draftJSON) : null),
   roadFrame,
   roadMark,
   roadHeld,
@@ -946,7 +986,7 @@ window.braidMenu = {
     scenario = cfg.scenario;
     seed = cfg.seed;
     settings = cfg.settings;
-    made = !roadChapter; // The export already has this scenario paused at its initial position.
+    made = !roadChapter && !customMission; // The export already has this scenario paused at its initial position.
     try {
       const p = JSON.parse(localStorage.getItem(key + '.settings'));
       if (p) {
