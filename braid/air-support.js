@@ -96,6 +96,7 @@
     impact,
     cue,
     support,
+    denied,
     bombing = true,
     bearings = false,
     battery = false,
@@ -157,6 +158,7 @@
           previous.altitudeFt === altitudeFt
           ? copy(previous.receipt)
           : null;
+      if (denied && denied(side, req.x, req.z)) return null;
       if (
         support ? !support.available(side, req.kind) : missions.filter(m => m.side === side).length >= LIMIT
       )
