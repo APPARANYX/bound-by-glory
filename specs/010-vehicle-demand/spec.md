@@ -1,13 +1,18 @@
 # Vehicle demand
 
-Draft for Ivan’s requested sequence on [#905](https://github.com/APPARANYX/bound-by-glory/pull/905). Astra owns this proposed change.
+**Status**: Active
+
+Development draft for Ivan’s requested sequence on [#905](https://github.com/APPARANYX/bound-by-glory/pull/905). Astra owns this proposed change.
 
 The general can save Support Points after a vehicle loss. Vehicle owners still control placement, cooldowns and the original slot limits.
 
-## Requirements
+### User Story 1 — Replace a vehicle only when needed
 
-- FR-001. Decide whether an eligible slot is needed from delivered reports, issued terrain, the friendly fleet and the reinforcement queue. Preserve squad and order autonomy. Reserve one available truck when all are gone. A truck already carrying the squad satisfies its transfer need.
-- FR-002. Pass a timestamp up the existing voice and squad report path. Reject stale, cross-team, wrong-parent and prior-battle information. A report cannot expose opposing coordinates or identity. Pay the existing price just once after successful placement.
+**Requirements**: FR-001, FR-002
+**Owner (layer and capability)**: Astra, Macro and world vehicle replacement
+
+- **FR-001** Decide whether an eligible slot is needed from delivered reports, issued terrain, the friendly fleet and the reinforcement queue. Preserve squad and order autonomy. Reserve one available truck when all are gone. A truck already carrying the squad satisfies its transfer need.
+- **FR-002** Pass a timestamp up the existing voice and squad report path. Reject stale, cross-team, wrong-parent and prior-battle information. A report cannot expose opposing coordinates or identity. Pay the existing price just once after successful placement.
 
 ## Acceptance
 
