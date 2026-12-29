@@ -1962,6 +1962,7 @@
         };
         const f = T.firstHit(s.x, s.z, s.h, bx, bz, hb, s.past);
         if (f) take({ t: f.t, rank: 0, on: 'solid', f: f.f });
+        if (w.aa && !s.arc && (s.ammo === 'ap' || s.ammo === 'he')) w.aa.contact(s.x, s.z, bx, bz, take);
         for (const k of tanks) {
           if (k === s.from || s.past.indexOf(k) >= 0) continue;
           const q = strikeBox(s.x, s.z, bx, bz, box(k));
@@ -2020,6 +2021,7 @@
         emit(e);
         return false;
       }
+      if (hit.on === 'site') w.aa.tank(hit.site);
       if (s.ammo === 'he') {
         if (hit.on === 'man') direct(s, hit.m);
         // The blast is met by the cover as it stood; only then does that cover break.
@@ -2030,7 +2032,7 @@
         return false;
       }
       if (s.ammo === 'heat') return shaped(s, hit, e, men);
-      if (hit.on === 'ground') {
+      if (hit.on === 'ground' || hit.on === 'site') {
         e.result = 'stop';
         emit(e);
         return false;

@@ -25,6 +25,10 @@
     engineer: { frame: true, marks: [p('M-11 8 L-11 -3 L11 -3 L11 8 M-7 -3 L-7 3 M7 -3 L7 3')], dotY: -22 },
     sniper: { frame: true, marks: [c(0, 0, 8), p('M-13 0 L13 0 M0 -13 L0 13')], dotY: -22 },
     armor: { frame: true, marks: [{ k: 'ellipse', rx: 17, ry: 9 }], dotY: -22 },
+    'aa-site': {
+      frame: true,
+      marks: [p('M-19 9 L-11 -9 L-3 9 M-16 3 L-6 3 M3 9 L11 -9 L19 9 M6 3 L16 3')]
+    },
     artillery: { frame: true, marks: [c(0, 6, 4, true), p('M0 2 L0 -11 M-7 -5 L0 -11 L7 -5')], dotY: -22 },
     aircraft: {
       frame: false,
@@ -103,10 +107,12 @@
         ctx.stroke();
       }
     }
-    ctx.fillStyle = col; // one echelon dot: squad
-    ctx.beginPath();
-    ctx.arc(0, s.dotY, 3.2, 0, Math.PI * 2);
-    ctx.fill();
+    if (s.dotY != null) {
+      ctx.fillStyle = col; // one echelon dot: squad
+      ctx.beginPath();
+      ctx.arc(0, s.dotY, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
   return { draw: draw, ids: Object.keys(SYMBOLS), color: COLOR };

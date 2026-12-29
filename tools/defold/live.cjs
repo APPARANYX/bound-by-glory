@@ -364,6 +364,11 @@ async function fxAtlas() {
   g.clearRect(1024, 0, 320, 320);
   g.drawImage(haze('mist'), 1024, 0);
   g.drawImage(haze('storm'), 1024, 160);
+  // Four rows by four stages in the unused corner right of the haze, above the hand art.
+  const aa = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/aa-sites.webp')));
+  if (aa.width !== 336 || aa.height !== 336) throw Error('Unexpected AA sheet size');
+  g.clearRect(1360, 4, 336, 336);
+  g.drawImage(aa, 1360, 4);
   // Pack the four hand grenades between the haze and frag bursts. Preserve the white sample
   // at (1384, 512) inside the 24 px transparent gutters between the two middle columns.
   const grenades = await loadImage(fs.readFileSync(path.join(root, 'sprites/grenades/hand.webp')));

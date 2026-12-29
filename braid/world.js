@@ -1900,10 +1900,174 @@
       var TOSS_LIVE = opts.tossLive !== false;
       const support = opts.supportPoints === true ? createSupport() : null;
       if (support) rt.flags.supportPoints = true;
+      // Air Command applies the scenario restrictions. Only a clearance report can
+      // remove a restriction. The renderer reads physical state independently.
+      const aa = opts.aaSites === true ? createSites() : null;
+      function createSites() {
+        const center = objectives[Math.floor(objectives.length / 2)];
+        const sites = [],
+          radius = 62,
+          half = 4;
+        if (center)
+          for (let row = 0; row < 4; row++) {
+            const side = row < 2 ? 1 : 0;
+            // Reserve the middle 15% of the map, even when B is off centre.
+            // Round toward home on the report grid. Eight covers both the
+            // rotated sprite's half diagonal and the confirmed marker.
+            const north = startLine[side].north;
+            const edge = north
+              ? Math.ceil((size * 0.575 + 8) / 10) * 10
+              : Math.floor((size * 0.425 - 8) / 10) * 10;
+            for (let i = 0; i < 144; i++) {
+              const x = center.x + (row % 2 ? 1 : -1) * (16 + (i % 12) * 8);
+              const z = edge + (north ? 1 : -1) * Math.floor(i / 12) * 8;
+              if (
+                x < 8 ||
+                z < 8 ||
+                x > size - 8 ||
+                z > size - 8 ||
+                !free(x, z, 6) ||
+                terrain.featureAt(x, z) ||
+                terrain.buildingAt(x, z) ||
+                bodyList(null, true).some(m => dist(x, z, m.x, m.z) < 6)
+              )
+                continue;
+              const angle = hash01(seed * 17 + row) * 2 * Math.PI;
+              sites.push({ row, side, x, z, angle, hp: 6, cleared: false });
+              break;
+            }
+          }
+        // The game consumes a round at its first site contact. A lob is
+        // removed from the grenade queue on detonation. No FX replay writes.
+        function damage(site, cost) {
+          site.hp = Math.max(0, site.hp - cost);
+        }
+        function burst(g, cost) {
+          for (const s of sites) if (s.hp && dist(g.tx, g.tz, s.x, s.z) <= half) damage(s, cost);
+        }
+        // Private report books. The command refusal contains only the HQ's own
+        // requested point. Site keys never cross into the general's picture.
+        const memory = opts.aaMemory === true;
+        let books, bookEpoch;
+        function book(side) {
+          if (bookEpoch !== rt.epoch) {
+            books = [new Map(), new Map()];
+            bookEpoch = rt.epoch;
+          }
+          return books[side];
+        }
+        function reports(side) {
+          return Array.from(book(side).values(), r => ({ ...r }));
+        }
+        function denied(side, x, z) {
+          const blocked = sites.some(s => s.side !== side && !s.cleared && dist(x, z, s.x, s.z) <= radius);
+          if (blocked && memory) {
+            const log = book(side);
+            for (const r of log.values())
+              if (r.status !== 'cleared' && dist(x, z, r.x, r.z) <= r.radius) return true;
+            log.set('area-' + x + '/' + z, {
+              side: sideName(side),
+              epoch: rt.epoch,
+              at: time,
+              status: 'suspected',
+              source: 'command',
+              x,
+              z,
+              uncertainty: radius,
+              radius: radius + 24
+            });
+          }
+          return blocked;
+        }
+        function report(s, source) {
+          const side = 1 - s.side,
+            log = book(side);
+          const status = s.cleared ? 'cleared' : 'confirmed';
+          if (log.get(s.row)?.status === status) return;
+          // Round to a map cell. Its half diagonal fits inside 8 game units.
+          const x = Math.round(s.x / 10) * 10,
+            z = Math.round(s.z / 10) * 10;
+          const uncertainty = 8;
+          for (const [key, r] of log)
+            if (r.status === 'suspected' && dist(x, z, r.x, r.z) <= r.uncertainty + uncertainty)
+              log.delete(key);
+          log.set(s.row, {
+            side: sideName(side),
+            owner: sideName(s.side),
+            epoch: rt.epoch,
+            at: time,
+            status,
+            source,
+            x,
+            z,
+            uncertainty,
+            radius: s.cleared ? 0 : radius + uncertainty
+          });
+        }
+        function overflight(side, x, z) {
+          for (const s of sites)
+            if (s.side !== side && s.hp && dist(x, z, s.x, s.z) <= 24) report(s, 'aircraft');
+        }
+        let nextReport = 0,
+          phase = 0;
+        function update() {
+          // Explicit visual fixture only. Each row has a separate timeline.
+          if (opts.aaDemo === true && phase < 3 && time >= 4 + 3 * phase) {
+            const costs = [
+              [6, 0, 0],
+              [3, 3, 0],
+              [2, 2, 2],
+              [3, 2, 2]
+            ];
+            for (const s of sites) {
+              damage(s, costs[s.row][phase]);
+              if (!s.hp && !s.cleared) {
+                s.cleared = true; // staged HQ acknowledgement
+                if (memory) report(s, 'demo');
+              }
+            }
+            phase++;
+          }
+          if (time < nextReport) return;
+          nextReport = time + 1;
+          for (const s of sites) {
+            if (s.cleared || (s.hp && (!memory || book(1 - s.side).has(s.row)))) continue;
+            const seen = fightingList(1 - s.side).some(
+              m => dist(m.x, m.z, s.x, s.z) <= 32 && los(m.x, m.z, s.x, s.z, m.stance, 'prone')
+            );
+            if (!seen) continue;
+            if (!s.hp) s.cleared = true;
+            if (memory) report(s, 'ground');
+          }
+        }
+        return {
+          update,
+          burst,
+          denied,
+          ...(memory ? { reports, overflight } : {}),
+          contact(ax, az, bx, bz, take) {
+            for (const site of sites)
+              if (site.hp) {
+                const q = Armor.strikeBox(ax, az, bx, bz, {
+                  x: site.x,
+                  z: site.z,
+                  h: site.angle,
+                  hl: half,
+                  hw: half
+                });
+                if (q) take({ t: q.t, rank: 2, on: 'site', site });
+              }
+          },
+          tank: site => damage(site, 3),
+          snapshot: () =>
+            sites.map(s => ({ ...s, radius, stage: s.hp === 6 ? 0 : s.hp >= 3 ? 1 : s.hp ? 2 : 3 }))
+        };
+      }
       var armor =
         opts.armor && Armor
           ? Armor.create({
               option: opts.armor,
+              aa,
               support,
               seed: seed,
               size: size,
@@ -2412,6 +2576,7 @@
         g.h = 1.8;
       }
       function explodeSatchel(g) {
+        if (aa) aa.burst(g, 6);
         stats.explosions++;
         mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 2.6 });
         rt.noise(g.tx, g.tz, g.side, 240, true);
@@ -5599,6 +5764,8 @@
         opts.airSupport === true && (opts.airBombing === true || dropEnabled || opts.airStrafe === true)
           ? Air.create({
               size,
+              denied: aa && aa.denied,
+              overflight: aa?.overflight,
               support,
               bombing: opts.airBombing === true,
               reserveDrop: dropEnabled ? reserveDrop : null,
@@ -5682,6 +5849,7 @@
         const policy = Object.freeze({
           supportPoints: !!support,
           airGeneral: true,
+          aaMemory: !!aa?.reports,
           airSupport: true,
           axisLedger: true,
           evidenceAge: true,
@@ -5737,6 +5905,7 @@
             axis,
             belief: rt.objBelief[hq]?.[focus],
             mappedCover: { side, epoch, segments },
+            ...(aa?.reports ? { aaReports: aa.reports(index) } : {}),
             available: {
               side,
               epoch,
@@ -5907,6 +6076,7 @@
         };
       }
       function explodeGrenade(g) {
+        if (aa) aa.burst(g, 2);
         stats.explosions++;
         effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
         mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
@@ -6361,6 +6531,7 @@
           claimOpen = false;
         }
         execute(dt);
+        if (aa) aa.update();
         sampleTactical();
         updateObjectives(dt);
         if (rt.flags.objectiveSight) seeObjectives();
@@ -6487,6 +6658,8 @@
         marks: marks,
         sounds: sounds,
         ...(mortar ? { mortar } : {}),
+        ...(aa ? { aaSites: aa.snapshot } : {}),
+        ...(aa?.reports ? { aaReports: aa.reports } : {}),
         ...(scene ? { supportScene: scene } : {}),
         ...(airSupport ? { airRequested: airSupport.requested } : {}),
         ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),

@@ -909,6 +909,22 @@ function startBattle(options) {
     // lab.js squadIcons, and each new symbol's drawing once.
     if (!m) {
       data.squads = squadIcons();
+      if (!drop && !ctl.playing()) {
+        for (const k of b.armor?.tanks || [])
+          if (!k.wreck) data.squads.push([k.id, 'armor', k.side, r2(k.x), r2(k.z)]);
+        // Keep warnings and radii at HQ. A confirmed symbol belongs to the site, not the observer.
+        if (b.aaReports)
+          for (const hq of [0, 1])
+            for (const r of b.aaReports(hq))
+              if (r.status === 'confirmed')
+                data.squads.push([
+                  'aa-' + r.owner + '-' + r.x + '-' + r.z,
+                  'aa-site',
+                  r.owner === 'us' ? 0 : 1,
+                  r.x,
+                  r.z
+                ]);
+      }
       for (const [, id, side] of data.squads) {
         const key = id + '|' + side;
         if (symbolsSent.has(key)) continue;

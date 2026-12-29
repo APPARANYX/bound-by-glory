@@ -115,6 +115,26 @@
     return best?.bearing;
   }
 
+  // Both proposal and revalidation use the same delivered HQ picture.
+  function restricted(flags, v, p) {
+    return (
+      flags.aaMemory === true &&
+      Array.isArray(v.aaReports) &&
+      v.aaReports.some(
+        r =>
+          r?.side === v.side &&
+          r.epoch === v.epoch &&
+          Number.isFinite(r.at) &&
+          r.at >= 0 &&
+          r.at <= v.t &&
+          (r.status === 'suspected' || r.status === 'confirmed') &&
+          inMap(r, v.size) &&
+          Number.isFinite(r.radius) &&
+          r.radius > 0 &&
+          Math.hypot(p.x - r.x, p.z - r.z) <= r.radius
+      )
+    );
+  }
   function choose(flags, v, rows) {
     const { axis, available: a, belief } = v;
     if (
@@ -135,6 +155,7 @@
       // A paid replacement can reinforce a reported depleted holder. The
       // reserve is never committed and an ordinary pending respawn wins.
       if (
+        restricted(flags, v, axis) ||
         flags.airDrop !== true ||
         flags.respawn !== true ||
         a.drop !== true ||
@@ -169,6 +190,7 @@
       .sort((a, b) => b.r.contact.observedAt - a.r.contact.observedAt);
     for (const row of contacts) {
       const point = row.r.contact;
+      if (restricted(flags, v, point)) continue;
       // Conservative game-space veto covering the authored pass and edge clamp.
       if (rows.some(({ r }) => Math.hypot(r.x - point.x, r.z - point.z) <= 65)) continue;
       const bomb = flags.airBombing === true && a.bomb === true;
@@ -194,6 +216,7 @@
           const mid = { x: (point.x + q.x) / 2, z: (point.z + q.z) / 2 };
           const bearing = heading(v.side, q.x - point.x, q.z - point.z);
           if (
+            restricted(flags, v, mid) ||
             !clear(mid, bearing) ||
             rows.some(
               ({ r }) => Math.hypot(r.x - mid.x, r.z - mid.z) <= 65 || Math.hypot(r.x - q.x, r.z - q.z) <= 65

@@ -24,6 +24,7 @@ const FX_ATLAS = {
   damage: [0, 1024],
   winter: [720, 1024],
   grenades: [1064, 352],
+  sites: [1360, 4],
   haze: { mist: [1024, 0], other: [1024, 160] }
 };
 FX_ATLAS.white = [1024 + 360, 512]; // between the grenade columns (live.cjs)
@@ -767,6 +768,7 @@ function createFx(b, look, climate) {
     'cloth_ge'
   ];
   const handArt = new (fxImage(FX_ATLAS.grenades, 640))();
+  const siteArt = b.aaSites && new (fxImage(FX_ATLAS.sites, 336))();
   const fragArt = new (fxImage([1024, 720], 576))();
   const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
   const NEAR_MISS = 3,
@@ -1401,6 +1403,27 @@ function createFx(b, look, climate) {
     else if (woodland) woodland.paint(g, xy, labView(), b.terrain, b.time, traces);
     if (traces && view.keepTraces) keptTraces();
     else if (traces) traces.paint(g, xy, labView(), b.time);
+    if (siteArt)
+      for (const site of b.aaSites()) {
+        if (offView(site.x, site.z, 6) || (fps && !fpsSees(site.x, site.z, 'prone'))) continue;
+        const p = xy(site.x, site.z),
+          extent = 5 * scale;
+        g.save();
+        g.translate(p[0], p[1]);
+        g.rotate(site.angle);
+        g.drawImage(
+          siteArt,
+          site.stage * 84,
+          site.row * 84,
+          84,
+          84,
+          -extent,
+          -extent,
+          2 * extent,
+          2 * extent
+        );
+        g.restore();
+      }
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, false);
     drawMarks();
     drawPools();

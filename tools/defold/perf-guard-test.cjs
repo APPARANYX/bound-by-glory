@@ -138,6 +138,9 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
+  'aaSites', // Passive sites only when requested.
+  'aaMemory', // Optional HQ reporting with passive sites.
+  'aaDemo', // Staged damage requires aaSites too.
   'mortarFX', // Opt in to mortar presentation only.
   'supportScene', // Explicit staged comparison T1, T2 or T3.
   'pixels',
@@ -399,6 +402,14 @@ local function check(query, active)
 end
 local normal=check({},true)
 assert(normal.supportPoints==true)
+assert(not normal.aaSites and not normal.aaDemo and not normal.aaMemory)
+assert(not check({aaMemory="1"},true).aaMemory)
+assert(not check({aaSites="1",aaMemory="0"},true).aaMemory)
+assert(check({aaSites="1",aaMemory="1"},true).aaMemory)
+assert(not check({aaSites="0",aaDemo="1"},true).aaDemo)
+assert(not check({aaSites="1"},true).aaDemo)
+local staged=check({aaSites="1",aaDemo="1"},true)
+assert(staged.aaSites and staged.aaDemo)
 for _,off in ipairs({"0","false","OFF"}) do
     assert(check({supportPoints=off},true).supportPoints==false)
 end
