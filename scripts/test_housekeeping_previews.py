@@ -146,6 +146,16 @@ class Retention(unittest.TestCase):
             rows.append(dict(name="Braid Defold web build", path=".github/workflows/braid-defold-web.yml"))
             self.assertTrue(job.deploying())
 
+    def test_deploy_check_waits_for_queued_publishers(self):
+        queued = [dict(name="Braid Defold web build", path=".github/workflows/braid-defold-web.yml",
+                       status="queued")]
+
+        def active_runs(path, query):
+            return [] if "status=in_progress" in path else queued
+
+        with patch.object(job, "api", side_effect=active_runs):
+            self.assertTrue(job.deploying())
+
     def test_busy(self):
         self.run_job(busy=True)
         self.assertFalse(self.ftp.writes)

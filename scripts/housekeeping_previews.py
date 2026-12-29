@@ -37,12 +37,22 @@ def unchanged(pr):
 
 def deploying():
     # A publisher writes the identifying manifest last. Do not touch the
-    # previous build while it might be uploading the next one.
-    runs = api("actions/runs?status=in_progress&per_page=100",
-               ".workflow_runs[] | {path,name}")
-    return any(re.search("deploy|preview|defold.web|tactical.skills.lab|tactical.observation",
-                         r["path"] + " " + r["name"], re.I)
-               for r in runs if r["path"].split("@")[0] != ".github/workflows/preview-retention.yml")
+    # previous build while a deployment is queued, waiting or in progress.
+    runs = []
+    for status in ("queued", "in_progress", "waiting", "requested", "pending"):
+        runs.extend(
+            api(
+                f"actions/runs?status={status}&per_page=100",
+                ".workflow_runs[] | {path,name,status}",
+            )
+        )
+    return any(
+        r.get("status") != "completed"
+        and re.search("deploy|preview|defold.web|tactical.skills.lab|tactical.observation",
+                      r["path"] + " " + r["name"], re.I)
+        for r in runs
+        if r["path"].split("@")[0] != ".github/workflows/preview-retention.yml"
+    )
 
 
 def slug(branch, area):
@@ -193,9 +203,6 @@ def sweep(ftp, root, cutoff, apply=False):
                 continue
             size = sum(n for _, n in files)
             if apply:
-                if deploying():
-                    report("- Deployment active. Deferring cleanup until the next run.")
-                    return
                 # Recheck closed state, shared branches, open tests and folder
                 # identity after the potentially slow walk of a large build.
                 current = pulls("open")
@@ -205,6 +212,11 @@ def sweep(ftp, root, cutoff, apply=False):
                         or identity(ftp, area, name) != marker):
                     report(f"- Kept `{path}` (in use or changed)")
                     continue
+                # Check deployments only after the slower rechecks, immediately
+                # before removal, so a queued or just-started publisher is seen.
+                if deploying():
+                    report("- Deployment active. Deferring cleanup until the next run.")
+                    return
                 # Keep both identity markers until the payload is gone. A failed
                 # transfer can then be checked and retried on a later run.
                 for file, _ in sorted(files, key=lambda item: item[0].endswith("/build.json")):
