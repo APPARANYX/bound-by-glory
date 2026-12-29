@@ -26,9 +26,17 @@ function M.cap(dt, fix, real)
     return capped, math.max(0, (real or dt) - capped)
 end
 
--- The time owed after a frame of dt seconds.
-function M.credit(acc, dt, fix)
-    return acc + math.min(dt, fix and M.FRAME_CAP or M.OLD_CAP)
+-- Scale only the spectator's time credit, after capping wall time. Every
+-- worker request still advances exactly one normal TICK. No fast catch-up
+-- when the spectator slows down or takes control.
+function M.rate(value)
+    local n = tonumber(value)
+    if n == 0.5 or n == 2 or n == 4 or n == 8 then return n end
+    return 1
+end
+
+function M.credit(acc, dt, fix, rate)
+    return acc + math.min(dt, fix and M.FRAME_CAP or M.OLD_CAP) * (rate or 1)
 end
 
 -- Whether the frame may advance another tick, having advanced n already (the worker's readiness is the

@@ -116,7 +116,7 @@ const project = read('project.cjs');
 assert.match(project, /\[engine\]\\nmax_time_step = 0\.5/);
 const live = read('live.script');
 assert.match(live, /CLOCK_FIX, TICK_EARLY = s\.flag\("clockFix", true\), s\.flag\("tickEarly", true\)/);
-assert.match(live, /self\.acc = clock\.credit\(self\.acc, dt, CLOCK_FIX\)/);
+assert.match(live, /self\.acc = clock\.credit\(self\.acc, dt, CLOCK_FIX, self\.watch_rate\)/);
 assert.match(live, /dt, lost = clock\.cap\(math\.min\(dt, \.5\), CLOCK_FIX, real\)/);
 assert.match(live, /perf\.add\("capped", nil, lost \* 1000\)/);
 // turn ends at the worker's answer reaching the page in every arm (not only with clockFix), pickup apart.
@@ -183,3 +183,82 @@ console.log(
   'slow worker',
   slowFix.toFixed(3)
 );
+
+// Use the exported page's own preference reader. No simulation or gameplay
+// state on the page, and no speed preference in the battle's input packets.
+const page = read('web-page.html');
+const controls = page.match(/<script id="watch-controls">([\s\S]+?)<\/script>/)[1];
+const vm = require('node:vm');
+function picker(speed) {
+  const node = { hidden: true, value: '1', addEventListener() {} };
+  const window = {};
+  vm.runInNewContext(controls, {
+    window, URLSearchParams, location: { search: speed }, document: { getElementById: () => node }
+  });
+  assert.equal(node.hidden, true);
+  return { node, get: window.braidWatchSpeed };
+}
+for (const rate of ['0.5', '1', '2', '4', '8']) {
+  assert(page.includes('value="' + rate + '"'));
+  const { node, get } = picker('?seed=4&speed=' + rate);
+  assert.equal(get(true), rate);
+  assert.equal(node.hidden, false);
+  assert.equal(get(false), '1');
+  assert(node.hidden);
+  node.value = '2';
+  assert.equal(get(true), '2');
+}
+for (const arg of ['', '?speed=0', '?speed=NaN', '?speed=80']) assert.equal(picker(arg).get(true), '1');
+const disabled = picker('?speed=off');
+assert.equal(disabled.get(true), '1');
+assert(disabled.node.hidden);
+
+// Simulate an immediately available worker. For a slower worker the same
+// backlog and per-frame limits still apply. Count actual 100 ms ticks.
+const watchSpeed = live.match(/local function watch_speed\(self, dt\)[\s\S]*?\nend/)[0];
+assert.equal(run(`
+local clock = (function() ${read('clock.lua')} end)()
+local TICK = clock.TICK
+local s = {frame={player=0}, options={}}
+local selected = '4'
+local html5 = {run=function(code)
+    if code == "window.braidWatchSpeed(false)" then return '1' end
+    assert(code == "window.braidWatchSpeed(true)")
+    return selected
+end}
+${watchSpeed}
+local a = {edges={}, watch_rate=1, watch_poll=0, acc=0}
+for _,speed in ipairs({0.5, 1, 2, 4, 8}) do
+    selected = tostring(speed)
+    watch_speed(a, .2)
+    assert(a.watch_rate == speed)
+    local acc, ticks = 0, 0
+    for i=1,600 do
+        acc = clock.credit(acc, 1/60, true, a.watch_rate)
+        local n = 0
+        while clock.may_step(acc, n, true) do
+            n, ticks, acc = n+1, ticks+1, acc-TICK
+        end
+        assert(n<=3)
+        acc = clock.settle(acc, true)
+    end
+    assert(math.abs(ticks*TICK + acc - 10*speed)<1e-6)
+end
+assert(clock.rate('20')==1 and clock.rate('bad')==1)
+assert(clock.settle(clock.credit(0, 5, true, 8), true)==clock.BACKLOG)
+a.acc=.48
+a.edges.next=true
+watch_speed(a, .01)
+assert(a.watch_rate==1 and a.acc<=TICK)
+a.edges.next=nil
+s.frame.player=3
+watch_speed(a, .2)
+assert(a.watch_rate==1)
+s.frame.player=0
+watch_speed(a, .01)
+assert(a.watch_rate==8)
+s.frame.drop={}
+watch_speed(a, .01)
+assert(a.watch_rate==1)
+return 'ok'`), 'ok');
+console.log('Spectator speed passed at 0.5x, 1x, 2x, 4x and 8x, including 1x takeover.');

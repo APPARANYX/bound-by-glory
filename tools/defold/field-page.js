@@ -3,7 +3,8 @@ const query = new URLSearchParams(location.search);
 if (
   query.get('menus') === '0' ||
   (query.get('menus') !== '1' &&
-    (['man', 'tanks', 'mem', 'views'].some(k => query.has(k)) ||
+    (['0.5', '1', '2', '4', '8'].includes(query.get('speed')) ||
+      ['man', 'tanks', 'mem', 'views'].some(k => query.has(k)) ||
       ['menu', 'play', 'perf'].some(k => query.get(k) === '1')))
 )
   return;
