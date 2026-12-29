@@ -4,7 +4,14 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const { createCanvas } = require('@napi-rs/canvas');
-const fragment = require('./field-page.cjs')();
+const build = {};
+const bundle = require('./road/export.cjs')((path, data) => (build[path] = data));
+const fragment = require('./field-page.cjs')(bundle);
+assert.ok(fragment.includes(bundle));
+assert.ok(!fragment.includes('The Shingle'), 'campaign must load separately');
+const campaignScript = build['bundle/web/' + bundle];
+assert.equal((campaignScript.match(/data:image\/webp;base64,/g) || []).length, 24);
+assert.doesNotMatch(campaignScript, /data:audio/);
 const html = fs
   .readFileSync(__dirname + '/web-page.html', 'utf8')
   .replace('<!-- BRAID_MENU -->', () => fragment);
@@ -58,8 +65,10 @@ function client(search = '', denied = false) {
       saved.set(k, v);
     }
   };
-  script.runInNewContext({ window, document, location: { search }, URLSearchParams, localStorage });
+  const host = vm.createContext({ window, document, location: { search }, URLSearchParams, localStorage });
+  script.runInContext(host);
   return {
+    host,
     ui: window.braidMenu,
     root,
     map,
@@ -93,10 +102,365 @@ const cfg = {
   trucks: 2,
   climate: { light: ['noon', 'night'] }
 };
+// Drive the same script-loading and click paths as the real title menu. Media clocks are stubbed.
+function campaignClient(search = '?menus=1&sound=0', denied = false) {
+  const { host, click, ui, root } = client(search, denied);
+  const { document } = host;
+  const assets = [],
+    fields = new Map();
+  let track,
+    now = 0,
+    paintFrame;
+  Object.assign(host, {
+    innerWidth: 1024,
+    clearTimeout,
+    performance: { now: () => now },
+    requestAnimationFrame: fn => {
+      paintFrame = fn;
+      return 1;
+    },
+    cancelAnimationFrame() {
+      paintFrame = null;
+    },
+    matchMedia: () => ({ matches: true }),
+    Audio: class {
+      constructor() {
+        track = this;
+        this.readyState = 1;
+      }
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+    }
+  });
+  document.head = {
+    appendChild(node) {
+      assets.push(node);
+    }
+  };
+  document.addEventListener = () => {};
+  document.createElement = k =>
+    k === 'canvas' ? Object.assign(createCanvas(1, 1), { setAttribute() {} }) : {};
+  const find = root.querySelector;
+  root.querySelector = k => {
+    if (root.className !== 'road' || k === '.custom-photo') return find(k);
+    if (!fields.has(k))
+      fields.set(k, {
+        clientWidth: 800,
+        style: {},
+        querySelectorAll: () => [],
+        focus() {},
+        closest() {},
+        setAttribute(k, v) {
+          this[k] = v;
+        },
+        getAttribute(k) {
+          return this[k];
+        },
+        prepend() {},
+        insertAdjacentHTML() {},
+        getContext: () => createCanvas(1200, 580).getContext('2d')
+      });
+    return fields.get(k);
+  };
+  function load() {
+    const script = assets.at(-1);
+    assert.equal(script.src, bundle);
+    vm.runInContext(campaignScript, host);
+    script.onload();
+    return track;
+  }
+  return {
+    host,
+    load,
+    click,
+    ui,
+    root,
+    fields,
+    assets,
+    advance(ms) {
+      now += ms;
+      const fn = paintFrame;
+      paintFrame = null;
+      fn?.(now);
+    }
+  };
+}
+
+// When Defold finishes loading under a pressed pointer, a full repaint would detach the target.
+{
+  const { root, ui, click, load } = campaignClient();
+  let html = root.innerHTML,
+    writes = 0;
+  const scenario = {};
+  const find = root.querySelector;
+  root.querySelector = k => (k === '.foot .scenario' ? scenario : find(k));
+  Object.defineProperty(root, 'innerHTML', {
+    get() {
+      return html;
+    },
+    set(value) {
+      html = value;
+      writes++;
+    }
+  });
+  ui.boot({ ...cfg });
+  assert.equal(scenario.textContent, 'Meeting engagement');
+  assert.equal(writes, 0, 'do not replace the pressed Campaign button');
+  click('campaign');
+  load();
+  assert.equal(root.className, 'road', 'first click opens the campaign');
+  click('rd-back');
+}
+function campaignTest() {
+  const { load, click, ui, root, assets, fields } = campaignClient();
+  click('campaign');
+  assert.equal(assets[0].src, bundle);
+  assets[0].onerror();
+  assert.match(root.innerHTML, /unavailable/);
+  click('campaign');
+  ui.pad('pad_b');
+  const track = load();
+  assert.equal(root.className, 'home', 'late load must not reopen Campaign');
+  click('campaign');
+  ui.boot({ ...cfg });
+  assert.equal(root.className, 'road');
+  assert.match(root.innerHTML, /0 \/ 6 complete/);
+  const briefs = require('./road/briefings.json');
+  assert.equal(briefs.length, 6);
+  for (const [i, brief] of briefs.entries()) {
+    click('rd-choose', {}, i);
+    click('rd-watch');
+    track.onended();
+    assert.match(root.innerHTML, /Skip scene/);
+    track.onended();
+    assert.ok(track.src.startsWith('Assets/audio/open-the-road/ambience/m0' + (i + 1) + '-ending.mp3?v='));
+    assert.ok(root.innerHTML.includes(brief.ending.title));
+    assert.equal(fields.get('.intertitle p').textContent, brief.ending.captions[0]);
+    track.onended();
+    assert.ok(root.innerHTML.includes((i ? 1 : 0) + ' / 6 complete'), 'Watch story must not award victories');
+    click('rd-brief');
+    assert.ok(root.innerHTML.includes('Skip briefing'));
+    const id = 'm0' + (i + 1) + '.mp3?v=';
+    assert.ok(track.src.startsWith('Assets/audio/open-the-road/voices/' + id));
+    assert.equal(track.muted, true);
+    assert.equal(brief.at.length, 3);
+    for (const [j, t] of brief.at.entries()) {
+      assert.ok((j === 0 ? t === 0 : t > brief.at[j - 1]) && t < brief.duration);
+      click('rd-cue', {}, j);
+      assert.equal(track.currentTime, t);
+      assert.equal(fields.get('.subtitle').textContent, brief.captions[j].split(/(?<=\.) /)[0]);
+      assert.match(fields.get('.draw').innerHTML, /marker-end/);
+    }
+    click('rd-movie');
+    assert.ok(track.src.startsWith('Assets/audio/open-the-road/ambience/' + id));
+    assert.match(root.innerHTML, /data-action="rd-skip"/);
+    if (i === 0) track.onended();
+    else click('rd-skip');
+    assert.ok(track.paused);
+    assert.match(fields.get('#turn').innerHTML, /Turn 1 of/);
+    assert.match(root.innerHTML, /class="mission-note"/);
+    ui.pad('pad_b');
+    click('rd-retry');
+    if (i === 0) {
+      for (const turn of ['020', '200', '004']) {
+        if (turn === '004') click('rd-reserve');
+        Array.from(turn, Number).forEach((n, j) => {
+          for (let a = 0; a < n; a++) click('rd-add', {}, j);
+        });
+        click('rd-commit');
+      }
+      assert.ok(root.innerHTML.includes(brief.ending.title));
+      assert.equal(JSON.parse(saved.get('bbg.121.b.v1')).best[0], 3, 'record the win before the ending');
+      click('rd-skip');
+      assert.match(root.innerHTML, /Mission complete/);
+      click('rd-ending');
+      track.onended();
+      assert.match(root.innerHTML, /Mission complete/);
+      click('rd-back');
+      assert.match(root.innerHTML, /1 \/ 6 complete/);
+    } else {
+      ui.pad('pad_b');
+      click('rd-menu');
+    }
+  }
+  click('rd-back');
+  assert.equal(root.className, 'home');
+  assert.equal(ui.take(), '', 'campaign must never send live battle orders');
+  click('quick');
+  assert.deepEqual(JSON.parse(ui.take()), { action: 'field', side: 0 });
+  console.log(
+    'Campaign export, first click, late load, retry, 18 map cues, 12 scenes, first win and Quick Play passed'
+  );
+}
+campaignTest();
+function narratorTest() {
+  saved.clear();
+  const key = 'bbg.briefing.voices.v1';
+  const { click, load, root, fields } = campaignClient('?menus=1');
+  const pressed = (el, id) => el.innerHTML.includes('data-action="rd-' + id + '" aria-pressed="true"');
+  const button = id => fields.get('[data-action="rd-' + id + '"]');
+  click('campaign');
+  const track = load();
+  assert.ok(pressed(root, 'us') && pressed(root, 'female'));
+  click('rd-sample');
+  assert.ok(track.src.includes('/voices/m01.mp3?'));
+  click('rd-veteran');
+  assert.ok(track.src.includes('/voices/m01-veteran.mp3?'));
+  assert.equal(button('veteran')['aria-pressed'], 'true');
+  assert.equal(button('female')['aria-pressed'], 'false');
+  track.onended();
+  assert.equal(track.paused, true);
+  click('rd-brief');
+  assert.ok(pressed(root, 'veteran'));
+  click('rd-cue', {}, 1);
+  click('rd-play');
+  click('rd-mute');
+  click('rd-ge');
+  assert.equal(button('female')['aria-pressed'], 'true');
+  assert.ok(track.src.includes('/voices/m01.mp3?'));
+  assert.equal(track.currentTime, require('./road/briefings.json')[0].at[1]);
+  assert.equal(track.paused, true);
+  assert.equal(track.muted, true);
+  assert.deepEqual(JSON.parse(saved.get(key)), { us: 'veteran', ge: 'female', active: 'ge', side: 'us' });
+  click('rd-play');
+  track.onended();
+  assert.match(button('movie').innerHTML, /Begin mission/);
+  click('rd-back');
+  const reload = campaignClient('?menus=1');
+  reload.click('campaign');
+  const audio = reload.load();
+  assert.ok(pressed(reload.root, 'ge') && pressed(reload.root, 'female'));
+  reload.click('rd-us');
+  for (let i = 0; i < 6; i++) {
+    reload.click('rd-choose', {}, i);
+    reload.click('rd-brief');
+    const suffix = '-veteran';
+    assert.ok(audio.src.includes('/voices/m0' + (i + 1) + suffix + '.mp3?'));
+    assert.ok(!reload.root.innerHTML.includes('Female recording only'));
+    reload.click('rd-back');
+  }
+  reload.click('rd-back');
+  reload.click('profile');
+  reload.click('save', { call: 'Fox', unit: 'Able', crest: 0, side: 1, slot: 0, role: 0 });
+  reload.click('campaign');
+  assert.ok(pressed(reload.root, 'ge') && pressed(reload.root, 'female'), 'follow a changed profile faction');
+  const blocked = campaignClient('?menus=1', true);
+  blocked.click('campaign');
+  const session = blocked.load();
+  blocked.click('rd-veteran');
+  blocked.click('rd-back');
+  blocked.click('campaign');
+  blocked.click('rd-brief');
+  assert.ok(session.src.includes('/voices/m01-veteran.mp3?'));
+  saved.clear();
+  console.log(
+    'Narrator preview, per-faction saves, profile changes, blocked storage, cue switches and all six veterans passed'
+  );
+}
+narratorTest();
+function captionTest() {
+  saved.clear();
+  const briefs = require('./road/briefings.json');
+  const { click, load, fields, advance } = campaignClient('?menus=1');
+  click('campaign');
+  const track = load();
+  const caption = () => fields.get('.subtitle').textContent;
+  let lines = 0;
+  for (const voice of ['female', 'veteran']) {
+    click('rd-' + voice);
+    for (const [i, brief] of briefs.entries()) {
+      click('rd-choose', {}, i);
+      click('rd-brief');
+      const timing = voice === 'female' ? brief : brief.veteran;
+      track.onplaying();
+      for (const [j, starts] of timing.sentenceAt.entries()) {
+        const sentences = brief.captions[j].split(/(?<=\.) /);
+        assert.equal(starts[0], timing.at[j]);
+        assert.equal(starts.length, sentences.length);
+        for (const [k, t] of starts.entries()) {
+          track.currentTime = t + 0.001;
+          advance(16);
+          assert.equal(caption(), sentences[k]);
+          lines++;
+        }
+      }
+      click('rd-back');
+    }
+  }
+  assert.equal(lines, 76);
+  click('rd-choose', {}, 4);
+  click('rd-brief');
+  const first = caption();
+  advance(7000);
+  assert.equal(caption(), first, 'media startup must not skip opening words');
+  track.onplaying();
+  assert.equal(track.currentTime, 0, 'do not seek to a wall clock when audio starts');
+  track.currentTime = 6;
+  advance(16);
+  assert.equal(caption(), 'Bring the engineers up to the bank.');
+  track.onwaiting();
+  advance(12500);
+  assert.equal(caption(), 'Bring the engineers up to the bank.', 'waiting holds the map');
+  track.onplaying();
+  assert.equal(track.currentTime, 6);
+  track.currentTime = 10;
+  advance(16);
+  assert.equal(caption(), 'Open a gap wide enough for the first tank.');
+  click('rd-play');
+  click('rd-cue', {}, 2);
+  assert.equal(track.currentTime, briefs[4].veteran.at[2]);
+  assert.equal(track.paused, true);
+  const stale = track.onerror;
+  click('rd-female');
+  stale();
+  assert.equal(track.currentTime, briefs[4].at[2]);
+  assert.equal(track.paused, true);
+  click('rd-play');
+  track.onplaying();
+  track.currentTime = 18;
+  advance(16);
+  assert.equal(caption(), 'The far field is still under fire.');
+  click('rd-back');
+  click('rd-brief');
+  track.readyState = 0;
+  advance(8100);
+  assert.equal(track.paused, true, 'startup timeout stops the delayed audio');
+  track.onplaying();
+  advance(7000);
+  assert.equal(caption(), 'Bring the engineers up to the bank.');
+  click('rd-back');
+  track.readyState = 1;
+  track.play = () => ({ catch: fn => fn(new Error('playback denied')) });
+  click('rd-brief');
+  assert.equal(fields.get('#speech').textContent, 'Captions');
+  advance(7000);
+  assert.equal(caption(), 'Bring the engineers up to the bank.');
+  click('rd-play');
+  advance(8000);
+  assert.equal(caption(), 'Bring the engineers up to the bank.');
+  click('rd-play');
+  advance(7000);
+  assert.equal(caption(), 'Get the armor through, then cover the men on foot.');
+  click('rd-back');
+  saved.clear();
+  console.log(
+    'All 76 timed sentences, loading, buffering, stale errors, paused seek, timeout and denied audio passed'
+  );
+}
+captionTest();
 const first = client();
 assert.match(first.root.innerHTML, /class="wordmark" aria-label="Bound by Glory" role="img"/);
 assert.doesNotMatch(first.root.innerHTML, />BOUND<|>GLORY</);
-assert.equal((first.root.innerHTML.match(/Coming soon/g) || []).length, 2);
+assert.equal((first.root.innerHTML.match(/Coming soon/g) || []).length, 1);
+assert.match(first.root.innerHTML, /data-action="campaign"/);
+const off = client('?campaign=0');
+assert.equal((off.root.innerHTML.match(/Coming soon/g) || []).length, 2);
+assert.doesNotMatch(off.root.innerHTML, /data-action="campaign"/);
 const prefs = { call: '<West>', unit: 'Fox', crest: 1, side: 1, slot: 0, role: 4 };
 first.click('profile');
 assert.equal((first.root.innerHTML.match(/data-action="face"/g) || []).length, 6);
@@ -696,3 +1060,155 @@ checkFaces().catch(err => {
   console.error(err);
   process.exitCode = 1;
 });
+
+// The web title uses the same deployment queue and worker as the real Lua menu.
+// Exercise the full title and the real exported campaign factory. Only the result
+// reports at the end are fixtures so we needn't run six battles to test this UI.
+{
+  assert(!Object.keys(build).some(k => k.endsWith('.html')), 'no second battlefield client');
+  assert.doesNotMatch(campaignScript, /createElement\(['"]iframe/);
+  const fieldKey = 'bbg.road.field.v1';
+  saved.delete(fieldKey);
+  const scores = () => JSON.parse(saved.get('bbg.121.b.v1') || '{}').best || Array(6).fill(0);
+  const orders = scores();
+  const { click, load, ui, root } = campaignClient('?menus=1');
+  const start = () => {
+    click('campaign');
+    return load();
+  };
+  const track = start();
+  const exported = require('./export.cjs');
+  const source = require('./live.cjs').bundle({
+    ...exported.labOptions(),
+    ...exported.scenarios().get('meeting'),
+    seed: 7,
+    scenario: 'meeting'
+  });
+  const make = vm.runInNewContext(require('./road/field/build.cjs')(source));
+  const take = () => JSON.parse(ui.take());
+  for (let chapter = 1; chapter <= 6; chapter++) {
+    click('rd-choose', {}, chapter - 1);
+    if (chapter === 5) click('rd-veteran');
+    click('rd-field');
+    assert.match(root.innerHTML, /rd-fieldDeploy/);
+    if (chapter === 1) {
+      assert.match(root.innerHTML, /25 of 48/);
+      assert.match(root.innerHTML, /dragon’s teeth/);
+    }
+    if (chapter === 5) assert.match(track.src, /m05-veteran\.mp3/);
+    click('rd-movie');
+    assert.match(root.innerHTML, /rd-skip/);
+    assert.equal(ui.take(), '', 'film sends no live input');
+    click('rd-skip');
+    if (chapter === 1) ui.boot({ ...cfg });
+    const q = take();
+    assert.deepEqual(q, { action: 'road', road: chapter });
+    assert.equal(ui.take(), '');
+    const makeField = () => {
+      const tick = make(JSON.stringify({ road: chapter, scenario: 'mission', beachArmor: chapter === 1 }));
+      const field = data => JSON.parse(tick(JSON.stringify({ field: data, packet: 2, views: 6 })));
+      const snapshot = field({ side: 0 });
+      assert.equal(snapshot.side, 0);
+      assert.equal(snapshot.objectives.length, chapter === 6 ? 6 : 3);
+      assert.equal(snapshot.jobs.length, [10, 2, 0, 2, 1, 3][chapter - 1]);
+      assert.equal(ui.receive(snapshot), 'show');
+      assert.equal(root.className, 'deployment');
+      assert.match(root.innerHTML, /Company B/);
+      assert.doesNotMatch(root.innerHTML, /id="fm-(force|battle|seed)"/);
+      click('orders');
+      if (snapshot.jobs.length) assert(root.innerHTML.includes(snapshot.jobs[0].label));
+      click('rosterBack');
+      return { field, snapshot };
+    };
+    let { field, snapshot } = makeField();
+    if (chapter === 1) {
+      click('leave');
+      assert.equal(root.className, 'road');
+      assert.equal(saved.has(fieldKey), false);
+      click('rd-field');
+      click('rd-fieldDeploy');
+      assert.deepEqual(take(), q);
+      ({ field, snapshot } = makeField());
+    }
+    const play = () => {
+      click('take');
+      const cmd = take();
+      assert.equal(cmd.action, 'field');
+      assert.equal(cmd.side, 0);
+      assert.equal(ui.receive(field(cmd)), 'deploy');
+      ui.hide();
+      assert(root.hidden);
+      ui.open(cfg.settings);
+    };
+    play();
+    if (chapter === 1) {
+      ui.receive({
+        ...snapshot,
+        ended: true,
+        time: 251,
+        winner: 'ge',
+        survivors: { alive: 24, total: 48, minimum: 25 }
+      });
+      assert.match(root.innerHTML, /24\/48 alive/);
+      assert.match(root.innerHTML, /Too few soldiers survived/);
+      click('rd-fieldRetry');
+      assert.deepEqual(take(), q);
+      ({ field, snapshot } = makeField());
+      play();
+    }
+    if (chapter === 2) {
+      ui.receive({ ...snapshot, time: 1, locked: true });
+      click('leave');
+      click('quit');
+      assert.equal(root.className, 'road');
+      assert.deepEqual(JSON.parse(saved.get(fieldKey)), [0]);
+      click('rd-field');
+      click('rd-fieldDeploy');
+      assert.deepEqual(take(), q);
+      ({ field, snapshot } = makeField());
+      play();
+    }
+    if (chapter === 5) {
+      ui.receive({ ...snapshot, ended: true, time: 540, winner: 'ge' });
+      assert.match(root.innerHTML, /Mission failed/);
+      assert.deepEqual(JSON.parse(saved.get(fieldKey)), [0, 1, 2, 3]);
+      click('rd-fieldRetry');
+      assert.deepEqual(take(), q);
+      ({ field, snapshot } = makeField());
+      play();
+    }
+    ui.receive({
+      ...snapshot,
+      ended: true,
+      time: 60,
+      winner: 'us',
+      jobs: snapshot.jobs.map(j => ({ ...j, done: true }))
+    });
+    assert.equal(JSON.parse(saved.get(fieldKey)).length, chapter);
+    assert.match(track.src, new RegExp('m0' + chapter + '-ending[.]mp3'));
+    click('rd-skip');
+    assert.match(root.innerHTML, chapter === 6 ? /Campaign complete/ : /Mission complete/);
+    if (chapter < 6) {
+      click('rd-fieldNext');
+      assert.match(track.src, new RegExp('m0' + (chapter + 1)));
+      click('rd-back');
+    } else click('rd-menu');
+    assert(root.innerHTML.includes('Battlefields ' + chapter + ' / 6'));
+    assert.equal(ui.take(), '');
+  }
+  assert.deepEqual(scores(), orders, 'turn scores isolated');
+  click('rd-back');
+  click('quick');
+  const fresh = take();
+  assert.equal(fresh.action, 'new');
+  assert.equal(fresh.scenario, cfg.scenario);
+  assert(!('road' in fresh));
+  const off = campaignClient('?menus=1&battlefields=0');
+  off.click('campaign');
+  off.load();
+  assert.doesNotMatch(off.root.innerHTML, /rd-field"/);
+  assert.match(off.root.innerHTML, /rd-brief"/);
+  console.log(
+    'Six native field deployments, Shingle survival report, M05 veteran track, retry, abandon, victories, stock reset and rollback passed'
+  );
+}

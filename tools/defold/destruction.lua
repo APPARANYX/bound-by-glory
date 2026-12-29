@@ -159,7 +159,7 @@ function M.draw(out,e,st,t,m,now)
     local x,y=d.x-st.x,d.z-st.z
     local length=t.hull.size[2]/t.metre
     local toss=d.mode=="cookoff"
-    local burn=d.mode~="cold"
+    local burn=d.mode~="cold" and d.mode~="smolder"
     put(out,"char","scorch",0,x,y,d.hull,length*1.55,.95,.3)
     steel(out,"body",m.body,x,y,d.hull,length*m.body.span,2,1)
     local u=toss and math.min(1,age/1.12) or 0
@@ -178,6 +178,17 @@ function M.draw(out,e,st,t,m,now)
         put(out,"bits","shards",0,x,y,a*.12,length*(.5+math.min(age*3,1)),.9,.65)
     elseif burn then burst(out,"boom","he",age,x,y,0,length*1.1,.65) end
     steel(out,"turret",m.turret,tx,ty+2.1*h,a,span*(1+.24*h),h>0 and 9.85 or 3,1)
-    if burn then fire(out,age,x,y,d.hull,length,toss) end
+    if d.mode=="smolder" then
+        -- Already burnt out at deployment. Two overlapping wisps, no
+        -- initial blast, new kill event or looping destruction sound.
+        for i=1,2 do
+            local t=age*.21+i*.5
+            local p=t-math.floor(t)
+            local drift=math.sin(age*.63+i)*.34*p
+            put(out,"ash"..i,"soot",(math.floor(t)+i)%4,x+p*3.6+drift,y+p*4.4,
+                d.hull+i+p*.7,length*(.32+1.18*p),.63*math.sin(p*math.pi),8+i*.1)
+        end
+        put(out,"ember","embers",0,x,y,d.hull,length*.56,.20+.07*math.sin(age*2),7)
+    elseif burn then fire(out,age,x,y,d.hull,length,toss) end
 end
 return M

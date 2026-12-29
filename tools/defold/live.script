@@ -346,7 +346,11 @@ local function reset(self, options)
     vehicle_sound.reset() -- a worker can take several frames to start the new battle
     options = options or s.options or {}
     s.options = options
-    local js = assert(sys.load_resource("/data/battle.js"))
+    -- One factory per reset, shared by the battle, the tile painter and their
+    -- page fallbacks. Quick Play always reloads its original factory.
+    self.road = nil
+    local factory = html5 and options.road and "/data/road-battle.js" or "/data/battle.js"
+    local js = assert(sys.load_resource(factory))
     -- climate.js's detail: the Lab's phone detail on a phone, as its 'auto' gives it there.
     local opts = {}
     for k, v in pairs(options) do opts[k] = v end
@@ -362,6 +366,15 @@ local function reset(self, options)
     -- Troop trucks (?trucks=0 to 4 a side, or the battle menu's TRUCKS; 2 a side unless asked otherwise): they fetch
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
+    if options.road then opts.armor, opts.trucks = nil, nil end
+    if options.road == 1 then
+        opts.higgins = s.flag("higgins", true)
+        opts.beachArmor = s.flag("beachArmor", true)
+        opts.beachRange = s.flag("beachRange", true)
+        opts.beachWaypoints = opts.beachArmor and s.flag("beachWaypoints", true)
+        opts.beachRespawn = opts.beachWaypoints and s.flag("beachRespawn", true)
+        opts.landingCorners = s.flag("landingCorners", true)
+    end
     opts.aiSpread = s.flag("aiSpread", true)
     air_options(opts)
     if opts.airDemo and opts.airDrop then
@@ -614,6 +627,7 @@ function init(self)
     for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "i", "z", "j", "k", "y", "l", "q"}) do
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
+    meshes.boat = msg.url("fxboat#mesh")
     fxl.init(meshes, tex, sun_tex)
     local support = air_options({})
     air.init(support.airBombing, support.airDrop, support.airStrafe, support.supportPoints)
@@ -912,6 +926,7 @@ local function player_frame(self)
         id = e.next and self.play_id or nil
     }
     f.aiming = k.steady or (p.pad_lt or 0) > .35 or f.aimIn
+    if self.road then field.roadInput(self, f) end
     return f
 end
 
@@ -990,6 +1005,12 @@ local function advance(self)
     -- A jumper controls the glide before he has a place on the ground roster.
     if s.fieldMode and (f.ended or f.lost == 1 or (f.player == 0 and not f.drop)) then
         field.open(self, clear_input, mouse_lock)
+    end
+    -- An early tick must use the worker's latest reach decision, even though
+    -- s.frame still holds the previous view for interpolation below.
+    if s.options.road then
+        self.road = f.road
+        if self.road then html5.run("window.braidMenu.roadFrame(" .. json.encode(self.road) .. ");void 0") end
     end
     if TICK_EARLY and not f.ended then
         -- tickEarly: the worker starts the next tick now, while this one's meshes, sound and tiles are made.
@@ -1298,6 +1319,24 @@ local function draw(self, alpha)
     self.was_dropping = s.frame.drop ~= nil
     s.anchor = anchor
     local t0 = perf.now()
+    -- The hull, ramp and wake share one parent-space offset, independent
+    -- of camera turn, zoom and the controlled soldier's own steps.
+    local shift = s.frame.fx and s.frame.fx.boatShift
+    if shift then
+        local p = self.boat_position or go.get_position("/fxboat")
+        local y = (shift[1] + (shift[2] - shift[1]) * alpha) * s.ppm
+        if y ~= p.y then
+            p.y = y
+            go.set_position(p, "/fxboat")
+        end
+        self.boat_position = p
+        -- Same interpolation as the mesh. No independent wall clock on pause.
+        local wash = s.frame.fx.boatWash
+        if wash then
+            local t = math.max(0, s.frame.time - (1 - alpha) * TICK)
+            go.set("fxboat#mesh", "u_wake", vmath.vector4(t, y / s.ppm, t - wash[1], wash[2]))
+        end
+    end
     actors.draw(s.frame.views, alpha)
     perf.add("men", t0)
     nests.draw(armor.on and not range.on and armor.nests(alpha) or nil)
@@ -1342,6 +1381,9 @@ local function draw(self, alpha)
     -- The ground's tiles for what the screen shows (its corners in world metres), at its px a metre.
     local ww, wh, fz, ox, oy = window_fit()
     local co, si = math.cos(s.camrot), math.sin(s.camrot)
+    if self.road and s.fps and not self.field and not s.paused then
+        field.roadMarker(self.road, anchor, ww, wh, fz, ox, oy, co, si)
+    end
     local function world_at(px, py)
         local lx, ly = (px - ox) / fz - anchor.x, (py - oy) / fz - anchor.y
         return {(s.cx + (co * lx + si * ly) / s.zoom) / s.ppm, (s.cy + (-si * lx + co * ly) / s.zoom) / s.ppm}

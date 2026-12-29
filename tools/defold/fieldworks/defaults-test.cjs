@@ -11,16 +11,22 @@ const lines = view.split('\n').filter(line => keys.some(k => line.trim().startsW
 assert.equal(lines.length, 4);
 const flag = read('state.lua').match(/function M.flag\(name, default\)[\s\S]*?\nend/)[0];
 const factory = vm.runInNewContext(read('data/battle.js'), { URLSearchParams });
-for (const value of ['', '0', '1']) {
+function optionsFor(value, road) {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
   const code = `M={option=function() return "${value}" end}
  ${flag}
- local s,opts=M,{}
+ local s,opts=M,{road=${road || 'nil'}}
  ${lines.join('\n')}
  return ${keys.map(k => 'opts.' + k).join(',')}`;
   if (lauxlib.luaL_dostring(L, s(code))) throw Error(t(lua.lua_tostring(L, -1)));
   const options = Object.fromEntries(keys.map((key, i) => [key, !!lua.lua_toboolean(L, i + 1)]));
+  return options;
+}
+for (const value of ['', '0', '1']) {
+  const options = optionsFor(value);
+  const campaign = optionsFor(value, 5);
+  assert.deepEqual(campaign, { ...options, worldMesh: value === '1' });
   const active = value !== '0';
   for (const key of keys) assert.equal(options[key], active, key);
   const frame = JSON.parse(factory(JSON.stringify(options))('{"peek":true}'));
