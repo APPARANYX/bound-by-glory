@@ -1,0 +1,100 @@
+'use strict';
+const editor = require('./editor-test.cjs'),
+  assert = require('node:assert/strict');
+async function check() {
+  const { nodes, click, place, prop, result, engine } = await editor(null, false, null, process.argv[2]);
+  const act = (s, v) => click('scenario', { s, v }),
+    map = (...coords) => place(null, ...coords);
+  const read = async () => {
+    click('export');
+    return JSON.parse(await result.exported.text());
+  };
+  click('orders');
+  assert.match(nodes.details.innerHTML, /ORDERS &amp; TRIGGERS/);
+  act('tab', 'vehicles');
+  act('add');
+  map(140, 200);
+  const vehicle = (await read()).plan.vehicles[0];
+  assert(vehicle);
+  act('route', vehicle.id);
+  act('add');
+  map(215, 200);
+  map(270, 160);
+  map(300, 215);
+  let route = (await read()).plan.orders[0];
+  assert.equal(route.points.length, 3);
+  map(215, 200, 190, 220);
+  let changed = (await read()).plan.orders[0];
+  assert.notEqual(route.points[0].x, changed.points[0].x);
+  act('down', 0);
+  act('point', 0);
+  act('insert');
+  map(260, 280);
+  const moved = (await read()).plan.orders[0];
+  assert.equal(moved.points.length, 4);
+  assert.equal(moved.points[2].id, route.points[0].id);
+  act('remove', 1);
+  act('when');
+  prop('when.0.event', 'time');
+  prop('when.0.seconds', 6);
+  prop('logic', 'any');
+  prop('delay', 2);
+  prop('mode', 'once');
+  prop('resume', false);
+  act('tab', 'groups');
+  act('add');
+  prop('member.' + vehicle.id, true);
+  prop('color', '#fea345');
+  act('tab', 'zones');
+  act('add');
+  map(170, 90);
+  map(320, 90);
+  map(300, 310);
+  map(180, 310);
+  prop('name', 'Perimeter');
+  prop('mode', 'lock');
+  prop('member.' + vehicle.id, true);
+  act('tab', 'jobs');
+  act('add');
+  map(150, 180);
+  prop('marker', true);
+  act('tab', 'policy');
+  prop('air', true);
+  prop('roster', 'dynamic');
+  prop('replacements', true);
+  prop('us.respawn', true);
+  prop('ge.pool', 8);
+  prop('map.duration', 420);
+  const edited = await read(),
+    p = edited.plan;
+  assert.equal(p.orders[0].points.length, 3);
+  assert(!p.orders[0].resume);
+  assert.equal(p.orders[0].when[0].seconds, 6);
+  assert.equal(p.zones[0].points.length, 4);
+  assert.deepEqual(p.groups[0].members, [vehicle.id]);
+  assert.equal(p.policy.ge.pool, 8);
+  assert(p.policy.air && p.policy.replacements && p.policy.us.respawn && p.jobs[0].marker);
+  assert.equal(edited.duration, 420);
+  act('example');
+  click('play');
+  assert.match(nodes.modal.innerHTML, /MISSION BRIEFING/);
+  click('start', { side: 'us' });
+  const demo = structuredClone(result.m);
+  assert.equal(demo.plan.vehicles.length, 8);
+  assert.equal(demo.plan.orders.length, 16);
+  assert.equal(demo.plan.zones.length, 4);
+  assert.deepEqual(demo, await read());
+  const file = result.exported;
+  click('undo');
+  assert.deepEqual(await read(), edited);
+  await nodes.upload.onchange({ target: { files: [file] } });
+  assert.deepEqual(await read(), demo);
+  assert.equal(engine.validate(demo).length, 0);
+  console.log(
+    'Orders UI passed. Placement, drag, reorder, insert, remove, delays, groups, polygons, jobs, settings, undo, import, export and play.'
+  );
+}
+check().catch(e => {
+  console.error(e);
+  process.exitCode = 1;
+});

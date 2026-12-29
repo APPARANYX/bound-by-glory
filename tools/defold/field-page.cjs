@@ -28,6 +28,7 @@ ${read('face.js')
 ${read('studio.js')}
 ${read('score.js')}
 ${read('engineer.js')}
+${read('missions.js')}
 ${read('page.js')
   .replace('SCORE_CONFIG', () => JSON.stringify(require('./field-score.json')))
   .replace('ROAD_BUNDLE', () => roadBundle)}

@@ -361,3 +361,22 @@
   #field-menu .unit select {margin-top:0}
   #field-menu .unit .shield {height:40px;width:36px}
 }
+
+#field-menu.builder {padding:0;overflow:hidden}
+#field-menu.builder iframe {display:block;width:100%;height:100%;border:0;flex:1}
+#field-menu .heading:has(.mission-name) {min-width:0}
+#field-menu .mission-name {display:block;font:600 14px/1.45 var(--mono);color:#dfc792;
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:5px}
+#field-menu .setup [data-action=orders] {flex:none;align-self:end}
+#field-menu.orders .paper {overflow-wrap:anywhere}
+#field-menu.orders .brief {white-space:pre-wrap}
+#field-menu.orders li {margin:.4em 0}
+#field-menu.orders li b {color:var(--gold)}
+@media (max-width:660px) {
+  #field-menu .heading:has(.mission-name) h1 {flex:none;font-size:20px}
+  #field-menu .mission-name {font-size:12px;margin-top:0}
+  #field-menu .setup:has([data-action=orders]) {justify-content:space-between}
+}
+@media (orientation:landscape) and (max-height:390px) and (min-width:520px) {
+  #field-menu.home:has([data-action=builder]) nav button {min-height:38px;padding-block:6px}
+}

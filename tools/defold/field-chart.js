@@ -97,7 +97,19 @@ function fieldChart(canvas, snapshot, selectedGroupId) {
   g.rect(edge, edge, span, span);
   g.clip();
   g.lineJoin = g.lineCap = 'round';
-  const { banks = [], roads = [], marks = [] } = chart || {};
+  const { banks = [], roads = [], marks = [], fields = [] } = chart || {};
+  for (const [x, z, w, d, angle, crop] of fields) {
+    const hw = (w * scale) / 2,
+      hd = (d * scale) / 2;
+    g.save();
+    g.translate(X(x), Y(z));
+    g.rotate(-angle);
+    g.fillStyle = crop === 'green' ? '#718b4755' : crop === 'plough' ? '#8f573c55' : '#c9983366';
+    g.fillRect(-hw, -hd, 2 * hw, 2 * hd);
+    g.fillStyle = '#60481e29';
+    for (let u = -hw + 3; u < hw - 1; u += 8) g.fillRect(u, -hd, 1, 2 * hd);
+    g.restore();
+  }
   if (banks.length) {
     const north = banks.map(([x, z]) => [X(x), Y(z)]);
     const south = banks.map(([x, , z]) => [X(x), Y(z)]).reverse();

@@ -126,6 +126,23 @@ const cfg = {
   trucks: 2,
   climate: { light: ['noon', 'night'] }
 };
+// Builder playback bypasses the Quick Play start function.
+{
+  const { ui, click, music, root } = client('?menus=1&sound=1');
+  const frame = {
+    addEventListener() {},
+    contentWindow: { MissionEngine: { validate: () => [], sanitize: draft => draft } }
+  };
+  const find = root.querySelector;
+  root.querySelector = k => (k === '#fm-builder' ? frame : find(k));
+  click('builder');
+  assert(!music.paused);
+  assert(ui.playMission({ seed: 42 }, 0));
+  assert.equal(JSON.parse(ui.take()).action, 'mission');
+  assert(music.paused, 'starting a custom mission stops the menu playlist');
+  ui.hide();
+  assert(music.paused, 'custom missions do not inherit the Shingle score');
+}
 // Drive the same script-loading and click paths as the real title menu. Media clocks are stubbed.
 function campaignClient(search = '?menus=1&sound=0', denied = false) {
   const { host, click, ui, root, music } = client(search, denied);
