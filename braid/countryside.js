@@ -63,51 +63,94 @@
     }
 
     /* ---- villages and roads ---- */
-    var band = mid + R(-40, 40);
-    var V = [
-      { id: 'A', x: size * 0.25 + R(-30, 30), z: band + R(-45, 45), priority: 1 },
-      { id: 'B', x: mid + R(-30, 30), z: band + R(-20, 20), priority: 1.35 },
-      { id: 'C', x: size * 0.75 + R(-30, 30), z: band + R(-45, 45), priority: 1 }
-    ];
-    // East-west road through the three villages, wandering between them.
-    var ew = [[0, V[0].z + R(-30, 30)]];
-    var stops = [V[0], V[1], V[2]];
-    var prev = ew[0];
-    stops.forEach(function (v) {
-      var n = 6;
-      for (var s = 1; s <= n; s++) {
-        var t = s / n,
-          bow = Math.sin(Math.PI * t) * R(6, 18) * (rnd() < 0.5 ? -1 : 1);
-        ew.push([prev[0] + (v.x - prev[0]) * t, prev[1] + (v.z - prev[1]) * t + (s < n ? bow : 0)]);
+    const valleys = gopts && gopts.twinValleys;
+    let V;
+    const bases = [];
+    if (valleys) {
+      // Both ends have the same distances to the two junctions and the outer farms.
+      // Roads are laid out before buildings, hedgerows and woods use roadDist.
+      const farm = R(225, 265),
+        inset = R(340, 370),
+        offset = R(142, 158);
+      const node = (id, x, z, priority = 1) => ({ id, x, z, priority });
+      const south = node('S', mid, 100),
+        north = node('N', mid, size - 100);
+      bases.push(south, north);
+      V = [
+        node('A', farm, inset),
+        node('B', mid - offset, mid, 1.35),
+        node('C', size - farm, inset),
+        node('D', farm, size - inset),
+        node('E', mid + offset, mid),
+        node('F', size - farm, size - inset)
+      ];
+      const [a, b, c, d, e, f] = V;
+      const road = (...nodes) => roads.push({ pts: nodes.map(v => [v.x, v.z]), w: 7 });
+      road(south, b, north);
+      road(south, e, north);
+      road(south, a, d, north);
+      road(south, c, f, north);
+      road(a, b, d);
+      road(c, e, f);
+      road(b, e);
+      // Leave the starting lines and both headquarters free of scenery.
+      for (const base of bases) claim(base.x, base.z, 58);
+      for (const v of V) {
+        // Inside the objective radius so normal sightings can reach the G5 observer.
+        for (const dx of [-28, 28]) {
+          const x = v.x + dx;
+          if (roadDist(x, v.z) <= 5) continue;
+          features.push({ type: 'foxhole', x, z: v.z, r: 1.8, depth: 1.4 });
+          claim(x, v.z, 4);
+        }
       }
-      prev = [v.x, v.z];
-    });
-    ew.push([size, V[2].z + R(-30, 30)]);
-    roads.push({ pts: ew, w: 6 });
-    // North-south road through B: the crossroads.
-    var ns = [],
-      p1 = R(0, 6),
-      p2 = R(0, 6);
-    for (var z = 0; z <= size + 1; z += 40) {
-      var wob = 34 * Math.sin(z / 170 + p1) + 14 * Math.sin(z / 61 + p2),
-        wobB = 34 * Math.sin(V[1].z / 170 + p1) + 14 * Math.sin(V[1].z / 61 + p2),
-        fade = Math.min(1, Math.abs(z - V[1].z) / 90);
-      ns.push([V[1].x + (wob - wobB) * fade, z]);
-    }
-    roads.push({ pts: ns, w: 6 });
-    // Farm lanes: from A to the south edge, from C to the north edge.
-    function lane(from, toZ) {
-      var pts = [[from.x, from.z]],
-        x = from.x,
-        steps = 10;
-      for (var s = 1; s <= steps; s++) {
-        x += R(-14, 14);
-        pts.push([x, from.z + ((toZ - from.z) * s) / steps]);
+    } else {
+      var band = mid + R(-40, 40);
+      V = [
+        { id: 'A', x: size * 0.25 + R(-30, 30), z: band + R(-45, 45), priority: 1 },
+        { id: 'B', x: mid + R(-30, 30), z: band + R(-20, 20), priority: 1.35 },
+        { id: 'C', x: size * 0.75 + R(-30, 30), z: band + R(-45, 45), priority: 1 }
+      ];
+      // East-west road through the three villages, wandering between them.
+      var ew = [[0, V[0].z + R(-30, 30)]];
+      var stops = [V[0], V[1], V[2]];
+      var prev = ew[0];
+      stops.forEach(function (v) {
+        var n = 6;
+        for (var s = 1; s <= n; s++) {
+          var t = s / n,
+            bow = Math.sin(Math.PI * t) * R(6, 18) * (rnd() < 0.5 ? -1 : 1);
+          ew.push([prev[0] + (v.x - prev[0]) * t, prev[1] + (v.z - prev[1]) * t + (s < n ? bow : 0)]);
+        }
+        prev = [v.x, v.z];
+      });
+      ew.push([size, V[2].z + R(-30, 30)]);
+      roads.push({ pts: ew, w: 6 });
+      // North-south road through B: the crossroads.
+      var ns = [],
+        p1 = R(0, 6),
+        p2 = R(0, 6);
+      for (var z = 0; z <= size + 1; z += 40) {
+        var wob = 34 * Math.sin(z / 170 + p1) + 14 * Math.sin(z / 61 + p2),
+          wobB = 34 * Math.sin(V[1].z / 170 + p1) + 14 * Math.sin(V[1].z / 61 + p2),
+          fade = Math.min(1, Math.abs(z - V[1].z) / 90);
+        ns.push([V[1].x + (wob - wobB) * fade, z]);
       }
-      roads.push({ pts: pts, w: 4 });
+      roads.push({ pts: ns, w: 6 });
+      // Farm lanes: from A to the south edge, from C to the north edge.
+      function lane(from, toZ) {
+        var pts = [[from.x, from.z]],
+          x = from.x,
+          steps = 10;
+        for (var s = 1; s <= steps; s++) {
+          x += R(-14, 14);
+          pts.push([x, from.z + ((toZ - from.z) * s) / steps]);
+        }
+        roads.push({ pts: pts, w: 4 });
+      }
+      lane(V[0], 0);
+      lane(V[2], size);
     }
-    lane(V[0], 0);
-    lane(V[2], size);
 
     function roadAngleAt(x, z) {
       // Direction of the nearest road segment, as a building angle.
@@ -204,7 +247,8 @@
       [-1, 1].forEach(function (side) {
         var gx = v.x + nx * side * 62,
           gz = v.z + nz * side * 62;
-        if (roadDist(gx, gz) > 10 && clearOf(gx, gz, 4))
+        // A garden hedge can reach 30 m either way. Keep its ends off connecting roads.
+        if (roadDist(gx, gz) > (valleys ? 32 : 10) && clearOf(gx, gz, 4))
           features.push({ type: 'hedgerow', x: gx, z: gz, hw: R(18, 30), hd: 1.6, a: a, h: 2.0 });
       });
       /* Low stone walls, waist high (0.9-1.3 m): what makes a village
@@ -287,7 +331,7 @@
             claim(fx, fz, 2);
           }
         }
-        if (v.id === 'B') {
+        if (!valleys && v.id === 'B') {
           var tz2 = v.z + front * 95,
             tx1 = v.x - 75,
             tx2 = v.x - 25;
@@ -312,7 +356,7 @@
           for (var s = -half; s <= half && ok; s += 5) {
             var px = cx + Math.cos(a) * s,
               pz = cz + Math.sin(a) * s;
-            if (roadDist(px, pz) < 7) ok = false;
+            if (roadDist(px, pz) < 7 || (valleys && (pz < 200 || pz > size - 200))) ok = false;
             for (var vi = 0; vi < V.length; vi++) if (dist(px, pz, V[vi].x, V[vi].z) < 95) ok = false;
             for (var k = 0; k < solids.length && ok; k++)
               if (dist(px, pz, solids[k].x, solids[k].z) < solids[k].r + 3) ok = false;
@@ -359,11 +403,12 @@
       size: size,
       features: features,
       roads: roads,
-      objectives: V.map(function (v) {
+      objectives: V.concat(bases).map(function (v) {
         return { id: v.id, x: v.x, z: v.z, r: 42, priority: v.priority };
       }),
-      // Forces start 250 m in from their edges, ~700 m apart.
-      spawn: { usZ: 250, geZ: size - 250, hqUsZ: 120, hqGeZ: size - 120, spacing: 170 }
+      spawn: valleys
+        ? { usZ: 160, geZ: size - 160, hqUsZ: 100, hqGeZ: size - 100, spacing: 110 }
+        : { usZ: 250, geZ: size - 250, hqUsZ: 120, hqGeZ: size - 120, spacing: 170 }
     };
   }
 
