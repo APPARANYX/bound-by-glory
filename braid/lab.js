@@ -1066,6 +1066,7 @@
       made.ownForceReports &&
       kinds.some(key => made[key]);
     made.airBearing = made.airGeneral;
+    if (made.airGeneral && made.supportPoints && airOn('airRecon')) made.airRecon = true;
     if (made.airSupport && made.airDrop && made.airDemo) {
       const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
       if (altitude && +altitude[1] >= 300 && +altitude[1] <= 1000) made.airDropAltitudeFt = +altitude[1];
@@ -4845,6 +4846,7 @@
           x.travel +
           ', enemy ' +
           x.threat +
+          (x.recon ? ', recon ' + x.recon.toFixed(2) : '') +
           (x.culminated ? ', culminated ' + x.culminated : '')
         );
       })
@@ -4959,6 +4961,22 @@
           ', the enemy there proves much stronger than believed, or an objective we hold is lost.'
         : 'an objective we hold is lost, or the enemy masses at another.') +
       '</p></div>';
+    if (br.recon) {
+      const r = br.recon;
+      const axis = String(r.axis).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      html +=
+        '<p><b>Air recon</b> · ' +
+        axis +
+        ' at ' +
+        clock(r.observedAt) +
+        ' · flag ' +
+        r.owner +
+        ' · activity ' +
+        r.activity +
+        ' · confidence ' +
+        Math.ceil(r.confidence * 100) +
+        '%</p>';
+    }
     const review = br.courseChoice?.opportunity;
     if (review) {
       const esc = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

@@ -125,6 +125,7 @@ const OPTIONS = [
   'airBattery', // A4.1 default fighter profile. 0 restores A4.
   'airBombing', // A2: bombing availability
   'airAudit', // Spectator receipt display only
+  'airRecon', // A7 HQ report, opt in only.
   'airGeneral', // A5 defaults on with the report-enabled general. 0 disables requests.
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
   'airDropAltitudeFt', // optional transport height for the A3 preview
@@ -412,6 +413,11 @@ local function check(query, active)
 end
 local normal=check({},true)
 assert(normal.supportPoints==true)
+assert(not normal.airRecon and not check({airRecon="0"},true).airRecon)
+assert(check({airRecon="1"},true).airRecon)
+assert(not check({airRecon="1",general="off"},false).airRecon)
+assert(not check({airRecon="1",supportPoints="0"},true).airRecon)
+assert(not check({airRecon="1",supportScene="T1"},false).airRecon)
 assert(not normal.vehicleDemand and not normal.supportBudget)
 assert(not normal.strongpointEvidence and not normal.strongpointCosts)
 assert(not check({general="off",g5Assessment="1"},false).strongpointCosts)
