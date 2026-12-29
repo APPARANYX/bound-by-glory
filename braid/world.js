@@ -898,14 +898,14 @@
         }
         return out;
       }
-      function segmentHitsCircle(ax, az, bx, bz, cx, cz, r) {
+      function segmentHitsCircle(ax, az, bx, bz, cx, cz, r, inclusive) {
         var dx = bx - ax,
           dz = bz - az;
         var len2 = dx * dx + dz * dz || 1e-9;
         var t = clamp(((cx - ax) * dx + (cz - az) * dz) / len2, 0, 1);
         var px = ax + dx * t - cx,
           pz = az + dz * t - cz;
-        return px * px + pz * pz < r * r;
+        return inclusive ? Math.sqrt(px * px + pz * pz) <= r : px * px + pz * pz < r * r;
       }
       function smokeBlocks(ax, az, bx, bz) {
         for (var k = 0; k < smokes.length; k++) {
@@ -1873,6 +1873,52 @@
         }
       }
       setupScenario();
+      // G5a. Issue only fixed fieldwork geometry, never occupants or dynamic terrain.
+      // Keep the original map even if the world later changes.
+      if (
+        opts.strongpointEvidence === true &&
+        rt.flags.tankEffort &&
+        rt.flags.intention &&
+        opts.axisLedger === true &&
+        opts.defendObserve === true &&
+        opts.pullBackObserve === true
+      ) {
+        rt.flags.strongpointEvidence = true;
+        if (opts.strongpointCourses === true) {
+          rt.flags.strongpointCourses = true;
+          if (opts.strongpointLinks === true) {
+            rt.flags.strongpointLinks = true;
+            if (opts.strongpointComparison === true) {
+              rt.flags.strongpointComparison = true;
+              if (opts.strongpointShelter === true) {
+                rt.flags.strongpointShelter = true;
+                if (opts.strongpointCosts === true) rt.flags.strongpointCosts = true;
+              }
+            }
+          }
+        }
+        const works = terrain.features
+          .filter(f => f.type === 'trench' || f.type === 'foxhole')
+          .map(({ type, x, z, x2, z2, w, r }) => ({ type, x, z, x2, z2, w, r }));
+        const areas = objectives.map(({ id, x, z, r }) => ({ id, x, z, r }));
+        rt.workAt = (x, z) => {
+          if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+          const axes = areas.filter(o => dist(x, z, o.x, o.z) <= o.r);
+          if (axes.length !== 1) return null;
+          let found = null;
+          for (let site = 0; site < works.length; site++) {
+            const f = works[site];
+            const inside =
+              f.type === 'trench'
+                ? segmentHitsCircle(f.x, f.z, f.x2, f.z2, x, z, f.w, true)
+                : dist(x, z, f.x, f.z) <= f.r;
+            if (!inside) continue;
+            if (found) return null;
+            found = { site, axis: axes[0].id, epoch: rt.epoch, kind: f.type, x, z };
+          }
+          return found;
+        };
+      }
       // freeMarch: both generals start out knowing who holds what. The scenario tells only the defender, and whoever
       // attacks him would take a defended position for an empty one and march straight in.
       if (rt.flags.freeMarch)

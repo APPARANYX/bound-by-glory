@@ -15,7 +15,7 @@ const script = readFileSync(__dirname + '/live.script', 'utf8');
 const air = script.match(/local function air_options\(opts\)[\s\S]*?\nend/)[0];
 const L = lauxlib.luaL_newstate();
 lualib.luaL_openlibs(L);
-const source = `local query={vehicleDemand='1',supportBudget='1',mortarFX='1'}
+const source = `local query={vehicleDemand='1',supportBudget='1',mortarFX='1',g5Assessment='1'}
 local s={option=function(k) return query[k] or "" end}
 ${air}
 local list={}
@@ -51,11 +51,18 @@ const tick = vm.runInNewContext(
   bundle(opts).replace('const b = BraidWorld.createBattle(options);', '$& capture(b);'),
   { capture: b => (world = b) }
 )(JSON.stringify(flags));
-assert(world.rt.flags.supportBudget);
+assert(world.rt.flags.supportBudget && world.rt.flags.strongpointCosts);
 const costs = { tank: 30, truck: 10, mortar: 15, bomb: 35, drop: 25, strafe: 20 };
 const prior = [{}, {}],
   seen = new Set(),
   decisions = new Set();
+const sources = new Set(),
+  recorded = new WeakSet(),
+  stops = new Map();
+let decisionsWithSites = 0,
+  rows = 0,
+  comparable = 0,
+  rejected = 0;
 let f,
   frames = 0;
 while (!world.ended && world.time < seconds) {
@@ -63,6 +70,26 @@ while (!world.ended && world.time < seconds) {
   frames++;
   assert.equal(f.aaReports, undefined);
   for (let side = 0; side < 2; side++) {
+    const hq = world.rt.idOf((side ? 'ge' : 'us') + '-hq');
+    const brief = world.tactics.brief(world.rt, hq);
+    for (const w of brief?.strongpoints?.sites || []) sources.add([hq, w.source, w.site].join('/'));
+    const review = brief?.courseChoice?.defended;
+    if (review && !recorded.has(review)) {
+      recorded.add(review);
+      decisionsWithSites++;
+      if (review.rejectedFollowOn) rejected++;
+      for (const r of review.observations) {
+        rows++;
+        const cost = r.links.costs;
+        if (cost.result === 'observed only') {
+          assert.equal(cost.expectedLosses, null);
+          if (cost.alternatives.some(a => a.expectedLosses === null)) comparable++;
+        } else {
+          assert(cost.reason);
+          stops.set(cost.reason, (stops.get(cost.reason) || 0) + 1);
+        }
+      }
+    }
     const a = f.supportPoints[side],
       last = prior[side];
     assert(a.points >= 0 && a.points <= a.cap);
@@ -96,6 +123,14 @@ console.log(
     seconds: world.time,
     seen: [...seen],
     decisions: [...decisions],
+    assessment: {
+      reportsBySourceAndSite: sources.size,
+      decisionsWithSites,
+      rejected,
+      rows,
+      comparable,
+      stops: Object.fromEntries(stops)
+    },
     accounts: prior
   })
 );

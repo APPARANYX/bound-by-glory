@@ -322,6 +322,11 @@ local function air_options(opts)
     opts.aaDemo = sites == "1" and s.option("aaDemo") == "1"
     opts.vehicleDemand = opts.supportPoints and not opts.airDemo and s.option("vehicleDemand") == "1"
     opts.supportBudget = opts.vehicleDemand and s.option("supportBudget") == "1"
+    -- G5a-e includes the G5b follow-on veto. G5f only observes. World still checks the full general prerequisites.
+    if s.option("g5Assessment") == "1" and enabled(s.option("general")) and not opts.airDemo then
+        opts.strongpointEvidence, opts.strongpointCourses, opts.strongpointLinks = true, true, true
+        opts.strongpointComparison, opts.strongpointShelter, opts.strongpointCosts = true, true, true
+    end
     return opts
 end
 

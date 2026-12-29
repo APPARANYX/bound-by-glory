@@ -231,10 +231,74 @@
     }
     return result;
   }
+  // Historical geometry only. A completed leg between two objectives supplies
+  // no evidence that today's movers are at its origin or safe along it.
+  function objectiveLink(flags, now, side, origin, axis, reports) {
+    const scope = { side, axis, direction: 'inbound', mobility: 'foot', approach: origin };
+    const { assessment, reason, evidence } = intel.explain(flags, now, scope, reports);
+    const eta = sourced(forecast(now, side, origin, axis, assessment, now), evidence, []);
+    if (!eta || !Number.isFinite(assessment.exposedSeconds))
+      return { access: assessment.access === 'blocked' ? 'blocked' : 'unknown', reason };
+    return {
+      access: assessment.access,
+      reportedSeconds: assessment.travelSeconds,
+      exposedSeconds: assessment.exposedSeconds,
+      crossing: eta.sources.crossing
+    };
+  }
+  // The duration witness selected by sourced can differ from the observer
+  // whose exposure G3 retained on a tie. Credit only a joint measurement.
+  function legReference(flags, now, side, leg, reports) {
+    const scope = { side, axis: leg.to, approach: leg.from, direction: 'inbound', mobility: 'foot' };
+    const { assessment, evidence } = intel.explain(flags, now, scope, reports);
+    const point = assessment.reference;
+    const trip = leg.crossing;
+    if (
+      !point ||
+      !trip ||
+      assessment.access !== 'reported-passable' ||
+      assessment.observedAt !== trip.observedAt ||
+      assessment.travelSeconds !== leg.reportedSeconds ||
+      assessment.exposedSeconds !== leg.exposedSeconds
+    )
+      return null;
+    // A relay cannot turn a single observation into two different legs.
+    if (
+      reports.some(
+        r =>
+          Number.isFinite(r?.receivedAt) &&
+          r.receivedAt >= 0 &&
+          r.receivedAt <= now &&
+          r.side === side &&
+          r.source === trip.source &&
+          r.observation === trip.observation &&
+          (r.axis !== leg.to || r.approach !== leg.from || r.direction !== 'inbound' || r.mobility !== 'foot')
+      )
+    )
+      return null;
+    const witness = evidence.find(
+      r =>
+        r.reading === 'complete' &&
+        r.source === trip.source &&
+        r.observation === trip.observation &&
+        r.observedAt === trip.observedAt &&
+        r.receivedAt === trip.receivedAt
+    );
+    const facts = witness?.facts;
+    if (
+      facts?.reference?.x !== point.x ||
+      facts.reference.z !== point.z ||
+      facts.reference.observedAt !== point.observedAt ||
+      facts.travelSeconds !== leg.reportedSeconds ||
+      facts.exposedSeconds !== leg.exposedSeconds
+    )
+      return null;
+    return point;
+  }
   function assemblyReport(flags, now, side, axis, area, reports) {
     const scope = { side, axis, approach: area.id, direction: 'inbound', mobility: 'foot' };
     const { assessment, reason } = intel.explain(flags, now, scope, reports);
     return { ...scope, assessment, reason };
   }
-  return Object.freeze({ view, approaches, shift, assemblyAt, assemblyReport });
+  return Object.freeze({ view, approaches, shift, assemblyAt, assemblyReport, objectiveLink, legReference });
 });
