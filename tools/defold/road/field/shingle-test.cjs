@@ -92,6 +92,11 @@ module.exports = function checkShingle(start) {
     tanks.every(k => k.crossed),
     'all four pairs should drive through'
   );
+  for (let i = 0; i < 90 && tanks.some(k => k.goal?.id === 'shingle-exit'); i++) tick();
+  assert(
+    tanks.every(k => k.goal && k.goal.id !== 'shingle-exit'),
+    'support orders resume after crossing'
+  );
   // Leave the last task open across the old deadline using normal world ticks.
   while (b.time < 241 && !b.ended) b.step();
   assert(!b.ended && b.time >= 241);

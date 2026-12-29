@@ -153,7 +153,7 @@ function adaptArmor(source) {
   );
   after(
     'function order(k) {',
-    `if(k.lane) {
+    `if(k.lane && !k.crossed) {
    if(!k.goal || k.goal.id!=='shingle-exit'){
      k.goal={id:'shingle-exit',x:k.lane.x+(k.n%2? 4.5:-4.5),z:k.lane.z-7,near:2};
      k.arrived=false; k.way=null;
