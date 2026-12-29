@@ -749,6 +749,35 @@
     }
     return best;
   }
+  // Seek a missing comparison, never a free opening survey. Only use
+  // the ranked first steps and this HQ's own reported picture.
+  function reconNeed(rt, force) {
+    const plan = rt.plans?.[force];
+    if (!rt.flags.airRecon || !plan || rt.reports.recon) return null;
+    const reports = Object.values(rt.reports[force] || {});
+    let known = false,
+      missing = null;
+    for (const row of plan.considered) {
+      const id = row.steps[0];
+      const o = rt.objectives.get(id);
+      if (!o || ownerOf(rt, force, id) === sideOf(rt, force)) continue;
+      if (eyesOn(rt, force, o) <= EVIDENCE_AGE) {
+        // Distant status reports during the opening march do not justify a purchase.
+        known ||=
+          opposition(rt, force, o) > 0 ||
+          reports.some(r => r && fresh(rt, r) && dist(r.x, r.z, o.x, o.z) <= o.r);
+      } else if (missing == null && row.legal !== false) missing = id;
+    }
+    return known ? missing : null;
+  }
+  function reconReading(rt, force) {
+    const r = rt.flags.airRecon && rt.reports.recon;
+    if (!r) return null;
+    const o = rt.objectives.get(r.axis);
+    if (!o || eyesOn(rt, force, o) <= EVIDENCE_AGE) return null;
+    if (rt.objBelief[force]?.[r.axis]?.t >= r.observedAt) return null;
+    return r;
+  }
   // Where the force believes a group of its squads is: the mean of their reported places (the HQ for none).
   function meanPos(rt, force, list) {
     var x = 0,
@@ -2346,6 +2375,19 @@
         threat: -(w * threat).toFixed(2),
         culminated: -(w * culm).toFixed(2)
       };
+      // Soft caution only. This cannot supply contact, clear a crossing,
+      // change flag beliefs or make unknown opposition count as weak.
+      if (q === 0 && rt.flags.airRecon) {
+        const r = reconReading(rt, force);
+        if (r && r.axis === o.id) {
+          const newFlag = r.owner !== 'neutral' && r.owner !== mine && ownerOf(rt, force, o.id) !== r.owner;
+          if (newFlag || r.activity === 'observed') {
+            const caution = 0.5 * r.confidence;
+            s -= caution;
+            term.recon = -caution;
+          }
+        }
+      }
       if (st) term.momentum = +(w * mom).toFixed(2);
       terms.push(term);
       cx = o.x;
@@ -3150,6 +3192,8 @@
     function stop(reason) {
       return { ...result, reason };
     }
+    const reading = reconReading(rt, force);
+    if (reading) result.reconAtDecision = { ...reading };
     if (!old) return stop('Opening plan, awaiting reports');
     if (course.defended?.rejectedFollowOn) return stop('Follow-on veto preserved');
     const direct = course.candidates.find(r => r.plan === 'direct');
@@ -5264,6 +5308,8 @@
     };
     if (rt.flags.recoveryBarrage && rt.ledgers?.[force]?.barrage)
       out.barrage = JSON.parse(JSON.stringify(rt.ledgers[force].barrage));
+    const reading = reconReading(rt, force);
+    if (reading) out.recon = { ...reading };
     if (rt.ledgers?.[force]?.air)
       out.air = { ...rt.ledgers[force].air, axis: { ...rt.ledgers[force].air.axis } };
     if (rt.flags.boundedProbe && P.probes) out.probes = JSON.parse(JSON.stringify(P.probes));
@@ -5383,6 +5429,7 @@
 
   return {
     table: force,
+    reconNeed,
     vehicleDemand,
     reserveArea,
     holdRadius: HOLD_R,

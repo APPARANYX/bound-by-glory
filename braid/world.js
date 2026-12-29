@@ -5156,7 +5156,7 @@
       var reinforce = RESPAWN ? { sides: [], posts: [], log: [], nextIncome: RF.INCOME_S } : null;
       // One account per side. Only World advances income, including in no-respawn scenarios.
       function createSupport() {
-        const costs = { bomb: 35, strafe: 20, drop: 25, mortar: 15, truck: 10, tank: 30 };
+        const costs = { bomb: 35, strafe: 20, drop: 25, mortar: 15, truck: 10, tank: 30, recon: 10 };
         const cap = 100,
           initialPoints = 80,
           perObjective = 2;
@@ -5203,6 +5203,7 @@
         function funded(side, kind) {
           sync();
           const a = accounts[side];
+          if (kind === 'recon' && !rt.flags.airRecon) return false;
           return !!a && a.points >= costs[kind] && time >= (a.ready[kind] || 0);
         }
         // A reservation is a spending floor, never a debit or a second queue.
@@ -5240,7 +5241,8 @@
           a.points -= costs[kind];
           a.purchases[kind] = (a.purchases[kind] || 0) + 1;
           // Each lost vehicle already waits on its own replacement clock.
-          if (kind !== 'tank' && kind !== 'truck') a.ready[kind] = +(time + 180).toFixed(6);
+          if (kind !== 'tank' && kind !== 'truck')
+            a.ready[kind] = +(time + (kind === 'recon' ? 120 : 180)).toFixed(6);
           return true;
         }
         function income() {
@@ -5268,7 +5270,10 @@
                 cooldown: Object.fromEntries(
                   Object.entries(a.ready)
                     .filter(([, end]) => end > time)
-                    .map(([kind, end]) => [kind, Math.ceil(end - time)])
+                    .map(([kind, end]) => [
+                      kind,
+                      Math.ceil(kind === 'recon' ? +(end - time).toFixed(6) : end - time)
+                    ])
                 )
               }))
             );
@@ -5296,7 +5301,9 @@
               period: incomePeriod,
               perObjective,
               remaining: Math.max(0, duration - time),
-              prices: Object.entries(costs).map(([kind, price]) => ({ price, ready: a.ready[kind] || 0 }))
+              prices: Object.entries(costs)
+                .filter(([kind]) => kind !== 'recon')
+                .map(([kind, price]) => ({ price, ready: a.ready[kind] || 0 }))
             };
           },
           balance(side) {
@@ -6218,6 +6225,47 @@
           claimant = null;
           return airSupport.request(hq, req);
         };
+        // One private snapshot per HQ. The cooldown outlasts the entire report.
+        // The reader releases a copy only after the simulated delivery delay.
+        const readings = new Map();
+        if (opts.airRecon === true && support && rt.flags.courseChoice && !scene && !opts.aaDemo) {
+          rt.flags.airRecon = true;
+          rt.adapter.reconReport = hq => {
+            const r = readings.get(hq);
+            if (!r || r.epoch !== rt.epoch || !rt.i.alive[hq] || r.side !== rt.i.side[hq]) return null;
+            const age = +(rt.t - r.observedAt).toFixed(6);
+            if (!(age >= 5 && age < 60)) return null;
+            const { axis, owner, activity, observedAt } = r;
+            return { axis, owner, activity, observedAt, confidence: 1 - age / 60 };
+          };
+        }
+        function considerRecon(hq, ledger) {
+          const side = rt.i.side[hq];
+          if (!rt.flags.airRecon || pendingBarrage?.(side) || duration - time <= 5) return false;
+          const m = ledger.barrage;
+          if (m && !(m.end < m.observedAt && m.observedAt <= rt.t)) return false;
+          if (!support.available(side, 'recon')) return false;
+          const axis = Tactics.reconNeed(rt, hq);
+          if (axis == null) return false;
+          const o = objectives.find(point => point.id === axis);
+          if (!o || aa?.denied(side, o.x, o.z) || !support.pay(side, 'recon')) return false;
+
+          // Only already visible game activity can give a positive indication.
+          // Never send a count, a negative sighting or a character reference.
+          const witnesses = fightingList(side);
+          const seen = fightingList(1 - side).some(
+            b => witnesses.some(w => w.visible.has(b.idx)) && dist(b.x, b.z, o.x, o.z) <= o.r
+          );
+          readings.set(hq, {
+            epoch: rt.epoch,
+            side,
+            axis,
+            observedAt: rt.t,
+            owner: o.owner,
+            activity: seen ? 'observed' : 'unknown'
+          });
+          return true;
+        }
         rt.adapter.considerAir = hq => {
           const ledger = rt.ledgers?.[hq];
           if (!ledger || claimant !== null) return false;
@@ -6234,7 +6282,7 @@
             },
             airSupportResult: (id, epoch) => airSupport.result(hq, id, epoch)
           });
-          return AirGeneral.holdsSupport(policy, ledger);
+          return AirGeneral.holdsSupport(policy, ledger) || considerRecon(hq, ledger);
         };
       }
       function installBarrage() {
