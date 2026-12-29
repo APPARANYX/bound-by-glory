@@ -735,6 +735,8 @@
         sightReact: !/[?&]sightReact=(0|false|off)(&|$)/i.test(location.search),
         // ?sightFloor=0 (or the token no-sight-floor): a man seen before is made out in ~0.1 s, as before.
         sightFloor: !/[?&]sightFloor=(0|false|off)(&|$)/i.test(location.search),
+        // ?observedAim=1 opts the Lab into the transport preview's observed correction.
+        observedAim: /[?&]observedAim=1(&|$)/.test(location.search),
         // ?aiSpread=0: show the original centre line for every AI round.
         aiSpread: !/[?&]aiSpread=(0|false|off)(&|$)/i.test(location.search),
         // ?aimSettle=0 (or the token no-aim-settle): a man fires the tick he swings onto his aim.
@@ -798,7 +800,13 @@
         axisLedger: !/[?&](general|axisLedger)=(0|false|off)(&|$)/i.test(location.search),
         // defendObserve/pullBackObserve: the generals' distress missions (G2a, G2b; #905), part of the stack above.
         defendObserve: !/[?&](general|defendObserve)=(0|false|off)(&|$)/i.test(location.search),
-        pullBackObserve: !/[?&](general|pullBackObserve)=(0|false|off)(&|$)/i.test(location.search)
+        pullBackObserve: !/[?&](general|pullBackObserve)=(0|false|off)(&|$)/i.test(location.search),
+        strongpointComparison: /[?&]strongpointComparison=(1|true|on)(&|$)/i.test(location.search),
+        strongpointCosts: /[?&]strongpointCosts=(1|true|on)(&|$)/i.test(location.search),
+        strongpointShelter: /[?&]strongpointShelter=(1|true|on)(&|$)/i.test(location.search),
+        strongpointLinks: /[?&]strongpointLinks=(1|true|on)(&|$)/i.test(location.search),
+        strongpointCourses: /[?&]strongpointCourses=(1|true|on)(&|$)/i.test(location.search),
+        strongpointEvidence: /[?&]strongpointEvidence=(1|true|on)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -952,6 +960,12 @@
       freeObjective: flags.freeObjective,
       renewedAttack: flags.renewedAttack,
       objectiveSight: flags.objectiveSight,
+      strongpointEvidence: flags.strongpointEvidence,
+      strongpointCourses: flags.strongpointCourses,
+      strongpointLinks: flags.strongpointLinks,
+      strongpointComparison: flags.strongpointComparison,
+      strongpointShelter: flags.strongpointShelter,
+      strongpointCosts: flags.strongpointCosts,
       recoveryBarrage: flags.recoveryBarrage,
       footEta: flags.footEta,
       shiftAccess: flags.shiftAccess,
@@ -999,6 +1013,7 @@
       breakReach: flags.breakReach,
       sightReact: flags.sightReact,
       sightFloor: flags.sightFloor,
+      observedAim: flags.observedAim,
       aiSpread: flags.aiSpread,
       aimSettle: flags.aimSettle,
       respawn: flags.respawn,

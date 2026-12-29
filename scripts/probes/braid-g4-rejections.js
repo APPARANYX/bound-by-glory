@@ -12,6 +12,7 @@ const forceFile = require.resolve('../../braid/tactics/force/tactics.js');
 const source = fs.readFileSync(forceFile, 'utf8');
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const versions = {
+  '880b5f8af36cc91fedb56276eabec6edc0d803b01cbc8c6d8ecb20d206f83abf': 1291,
   '0c6dc1c8a53f5e6de3f1c3dd19902ecdb44eb44ae9a31c24051191f4d9c6743b': 1278,
   'b8bc4920c8e2aac7ef7be5be92475efa61ade406633abe303bc7823d97bc06a9': 1261,
   'a415d84b22f25dda21acc39dbd34a7be24b9a00e05b4a43bbfc98f009687b4d9': 1238,
@@ -29,7 +30,11 @@ function observeOrigins() {
   const file = require.resolve('../../braid/tactics/force/terrain-ledger.js');
   assert(!require.cache[file], 'Install before loading the ledger');
   const code = fs.readFileSync(file, 'utf8');
-  assert.equal(hash(code), 'daa00aeb1c57af657eb46f5933a04ae112124c88dcb8e15a4a893df6702f5403');
+  const ledgers = [
+    '8624cbfda10e170a513ccf0e5c64e75860ec7a0d559c3467fd2458174802a2bb', // since #1291
+    'daa00aeb1c57af657eb46f5933a04ae112124c88dcb8e15a4a893df6702f5403'
+  ];
+  assert(ledgers.includes(hash(code)), 'Unknown ledger code. Review its anchor before use.');
   const anchor = "return unknown('no distinct origin');";
   assert.equal(code.split(anchor).length, 2);
   const mod = new Module(file, module);

@@ -1102,10 +1102,13 @@
       w.ground(k.x, k.z);
     }
     // The next truck up from the rear for one lost RESPAWN_S ago.
+    function ready(k, now) {
+      return k.wreck && !k.replaced && now - k.destroyedAt >= MISSION.RESPAWN_S;
+    }
     function respawn() {
       for (const k of trucks) {
-        if (!k.wreck || k.replaced || time - k.destroyedAt < MISSION.RESPAWN_S) continue;
-        if (w.support && !w.support.available(k.side, 'truck')) continue;
+        if (!ready(k, time)) continue;
+        if (w.support && !w.support.replacement(k.side, 'truck')) continue;
         const n = spawn(k.side, k.slot);
         if (!n) continue;
         if (w.support) w.support.pay(k.side, 'truck');
@@ -1178,6 +1181,8 @@
 
     return {
       trucks,
+      replacementDue: (side, now) =>
+        trucks.some(k => k.side === side && ready(k, now) && parkFor(side, k.slot)),
       events,
       stats,
       step,

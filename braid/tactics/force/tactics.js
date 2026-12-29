@@ -640,6 +640,16 @@
       list.push({
         t: r.src,
         men: believedMen(r),
+        ...(rt.flags.strongpointCosts
+          ? {
+              countReported:
+                Number.isSafeInteger(r.size) &&
+                r.size > 0 &&
+                Number.isFinite(r.strength) &&
+                r.strength >= 0 &&
+                r.strength <= 1
+            }
+          : {}),
         x: r.x,
         z: r.z,
         contact: contact,
@@ -2780,6 +2790,372 @@
     };
   }
 
+  // A completed crossing to the effect can beat even the FIRST leg via a defended
+  // stop. This is a lower bound only. Neither passage proves immunity to fire,
+  // casualty cost or permission to open a new assault.
+  function compareApproaches(rt, force, old, via, direct, belowMargin) {
+    if (!direct) return 'no direct plan';
+    if (!via.legal || !direct.legal) return 'prior veto';
+    if (direct.course === 'shift' && belowMargin) return 'below consolidation margin';
+    const group = new Set(via.members);
+    if (
+      !group.size ||
+      group.size !== via.members.length ||
+      direct.members.length !== group.size ||
+      new Set(direct.members).size !== group.size ||
+      direct.members.some(m => !group.has(m))
+    )
+      return 'different movers';
+    if (
+      !(via.power.share >= EFFORT_SHARE && direct.power.share >= EFFORT_SHARE) ||
+      group.has(rt.ext[old.reserve])
+    )
+      return 'unproven concentration or reserve';
+    const a = via.passage,
+      b = direct.passage;
+    // shiftDestination may have checked a superset. Never apply that evidence
+    // to a different group, even if the reported origin name happens to match.
+    for (const [proof, axis] of [
+      [a, via.axis],
+      [b, direct.axis]
+    ]) {
+      if (!proof || !usablePassage(proof)) return 'unknown passage';
+      if (!matchingPassage(rt, force, proof, axis, group)) return 'unmatched passage';
+    }
+    if (
+      a.origin !== b.origin ||
+      !a.reference ||
+      !b.reference ||
+      a.reference.x !== b.reference.x ||
+      a.reference.z !== b.reference.z
+    )
+      return 'different origin or reference';
+    return saferShift({ passage: b }, { passage: a })
+      ? 'direct less exposed and no slower than first leg'
+      : 'no advantage proven';
+  }
+
+  function matchingPassage(rt, force, proof, axis, group) {
+    const eta = proof.footEta;
+    const fixes = eta.sources.fixes;
+    return (
+      eta.side === sideOf(rt, force) &&
+      eta.axis === axis &&
+      eta.origin === proof.origin &&
+      eta.direction === 'inbound' &&
+      eta.mobility === 'foot' &&
+      eta.issuedAt === rt.t &&
+      eta.validUntil >= rt.t &&
+      eta.secondsFromDeparture === proof.travelSeconds &&
+      Array.isArray(fixes) &&
+      fixes.length === group.size &&
+      new Set(fixes.map(fix => fix.source)).size === group.size &&
+      fixes.every(fix => group.has(fix.source))
+    );
+  }
+
+  // Historical crossing totals only. They exclude time spent at a stop and
+  // say nothing about the cost in men, current clearance or permission to move.
+  function routeTotals(rt, plan) {
+    const legs = [];
+    let travelSeconds = 0,
+      exposedSeconds = 0;
+    for (const leg of plan.legs) {
+      const reference = rt.reports.legReference?.(leg);
+      if (
+        !reference ||
+        (legs.length && (reference.x !== legs[0].reference.x || reference.z !== legs[0].reference.z))
+      )
+        return null;
+      legs.push({ crossing: leg.crossing, reference });
+      travelSeconds += leg.reportedSeconds;
+      exposedSeconds += leg.exposedSeconds;
+    }
+    // Use G3's microsecond precision. Tick sums like 0.1 + 0.2 must tie 0.3.
+    return {
+      plan: plan.plan,
+      origin: plan.legs[0].from,
+      travelSeconds: Math.round(travelSeconds * 1e6) / 1e6,
+      exposedSeconds: Math.round(exposedSeconds * 1e6) / 1e6,
+      legs
+    };
+  }
+
+  function routeComparison(rt, links, via, effect) {
+    if (via.axis === effect) return { reason: 'terminal objective' };
+    if (!links.withDefendedStopAvailable.includes(via.plan)) return { reason: 'unsupported defended route' };
+    if (!links.withoutDefendedStop.length) return { reason: 'no supported alternative' };
+    const through = routeTotals(
+      rt,
+      links.plans.find(p => p.plan === via.plan)
+    );
+    if (!through) return { reason: 'incomparable defended route' };
+    const point = through.legs[0].reference;
+    const alternatives = links.withoutDefendedStop.map(plan => {
+      const route = routeTotals(
+        rt,
+        links.plans.find(p => p.plan === plan)
+      );
+      if (!route) return { plan, reason: 'incomparable alternative' };
+      const ref = route.legs[0].reference;
+      if (route.origin !== through.origin || ref.x !== point.x || ref.z !== point.z)
+        return { plan, reason: 'different origin or reference' };
+      return {
+        ...route,
+        lessExposedAndNoSlower:
+          route.travelSeconds <= through.travelSeconds && route.exposedSeconds < through.exposedSeconds
+      };
+    });
+    return { via: through, alternatives };
+  }
+
+  // G5e. A G3 crossing measures shelter against one observed point only.
+  // Keep this historical result separate from relative cost and plan selection.
+  function reportedShelter(links, sights) {
+    const comparison = links.comparison;
+    const unknown = reason => ({ result: 'unknown', reason });
+    if (comparison.reason) return unknown(comparison.reason);
+    const first = sights[0];
+    if (!first || sights.some(w => !Number.isFinite(w.point?.x) || !Number.isFinite(w.point.z)))
+      return unknown('missing sight point');
+    const { site, point } = first;
+    if (sights.some(w => w.site !== site || w.point.x !== point.x || w.point.z !== point.z))
+      return unknown('multiple sites or points');
+    const sight = sights.reduce((a, b) => (a.observedAt <= b.observedAt ? a : b));
+    const alternatives = comparison.alternatives.map(route => {
+      const plan = route.plan;
+      if (route.reason) return { plan, ...unknown(route.reason) };
+      const legs = links.plans.find(p => p.plan === plan).legs;
+      // G3 has checked the reference by departure and the joint witness for
+      // travel, cover and exposure. Require the sight by that reference.
+      for (const { reference } of route.legs) {
+        if (reference.x !== point.x || reference.z !== point.z)
+          return { plan, ...unknown('different sight point') };
+        if (!(sight.observedAt <= reference.observedAt)) return { plan, ...unknown('sight after reference') };
+      }
+      // Only continuous cover can carry zero in G3. Never use rounded totals.
+      const exposed = legs.find(leg => leg.exposedSeconds > 0);
+      return exposed
+        ? { plan, result: 'exposure reported', crossing: exposed.crossing }
+        : { plan, result: 'shelter reported' };
+    });
+    return { site, point: { ...point }, source: sight.source, observedAt: sight.observedAt, alternatives };
+  }
+
+  // G5f. Preserve the G1 count window for each reporting squad separately.
+  // An observed reduction is neither a casualty forecast nor attributable to a site.
+  // Reading the brief must never create a ledger or influence course selection.
+  function reportedCosts(rt, force, via, links) {
+    const reason = links.comparison.reason || links.shelter.reason;
+    if (reason) return { result: 'unknown', reason };
+    const sight = links.shelter;
+    if (
+      links.assessedAt !== rt.t ||
+      !Number.isFinite(sight.observedAt) ||
+      sight.observedAt < 0 ||
+      sight.observedAt > rt.t ||
+      rt.t - sight.observedAt > EVIDENCE_HOT
+    )
+      return { result: 'unknown', reason: 'missing current sighting' };
+    const origin = links.comparison.via;
+    const measurements = [];
+    for (const key of via.members) {
+      const r = rt.reports[force]?.[key];
+      const log = rt.ledgers?.[force]?.sq?.[key];
+      if (
+        !fresh(rt, r, true) ||
+        r.order !== via.axis ||
+        !Number.isFinite(r.assignedAt) ||
+        r.assignedAt < 0 ||
+        r.assignedAt > r.src ||
+        r.transit !== 0 ||
+        r.posture !== 'assault' ||
+        !Array.isArray(log) ||
+        log.at(-1)?.t !== r.src
+      )
+        return { result: 'unknown', reason: 'missing current assignment history' };
+      const at = rt.ledgers[force].stepped?.[via.axis];
+      const since = Math.max(r.assignedAt, rt.t - AXIS_WINDOW, at >= r.assignedAt ? at : 0);
+      let first = null,
+        last = null;
+      for (const sample of log) {
+        if (sample.t < since) continue;
+        if (
+          !Number.isFinite(sample.t) ||
+          sample.t > rt.t ||
+          sample.epoch !== r.assignedAt ||
+          sample.obj !== via.axis ||
+          sample.countReported !== true ||
+          !Number.isFinite(sample.men) ||
+          sample.men < 0 ||
+          (last && (sample.t <= last.t || sample.t - last.t > EVIDENCE_HOT || sample.men > last.men))
+        )
+          return { result: 'unknown', reason: 'interrupted or reinforced history' };
+        first ??= sample;
+        last = sample;
+      }
+      if (!first || last.t - first.t < AXIS_FULL) return { result: 'unknown', reason: 'short history' };
+      measurements.push({ source: key, from: first.t, to: last.t, reportedDecrease: first.men - last.men });
+    }
+    const alternatives = links.comparison.alternatives.map(route => {
+      const shelter = links.shelter.alternatives.find(s => s.plan === route.plan);
+      if (route.reason || !shelter || shelter.result === 'unknown')
+        return {
+          plan: route.plan,
+          result: 'unknown',
+          reason: route.reason || shelter?.reason || 'missing reference'
+        };
+      return {
+        plan: route.plan,
+        travelSeconds: route.travelSeconds,
+        exposedSeconds: route.exposedSeconds,
+        historicalSight: shelter.result,
+        expectedLosses: null
+      };
+    });
+    return {
+      result: 'observed only',
+      sighting: {
+        source: sight.source,
+        site: sight.site,
+        age: rt.t - sight.observedAt,
+        defenderCount: null,
+        clearance: null
+      },
+      measurements,
+      travelSeconds: origin.travelSeconds,
+      exposedSeconds: origin.exposedSeconds,
+      expectedLosses: null,
+      alternatives
+    };
+  }
+
+  // Compare existing plans for one effect. Removing a stop from this view
+  // does not prove that the underlying footpath avoids the defended area.
+  function objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore, sights) {
+    const group = new Set(via.members);
+    const plans = [];
+    for (const option of scored) {
+      if (!option.steps.length || option.steps[option.steps.length - 1] !== effect) continue;
+      const row = rows.find(c => c.plan === option.id);
+      const proof = row.passage;
+      const status = { plan: row.plan, stops: option.steps.slice(), legs: [] };
+      plans.push(status);
+      if (!row.legal) {
+        status.veto = row.veto || 'prior legality';
+        continue;
+      }
+      if (row.course === 'shift' && option.raw < holdScore + PLAN_MARGIN - 1e-9) {
+        status.veto = 'below consolidation margin';
+        continue;
+      }
+      if (
+        !group.size ||
+        group.has(rt.ext[old.reserve]) ||
+        !(row.power.share >= EFFORT_SHARE) ||
+        row.members.length !== group.size ||
+        new Set(row.members).size !== group.size ||
+        row.members.some(m => !group.has(m))
+      ) {
+        status.veto = 'unproven concentration or different movers';
+        continue;
+      }
+      if (
+        !proof ||
+        !usablePassage(proof) ||
+        !matchingPassage(rt, force, proof, row.axis, group) ||
+        !proof.footEta.sources.crossing
+      ) {
+        status.veto = 'no matching first passage';
+        continue;
+      }
+      status.legs.push({
+        from: proof.origin,
+        to: row.axis,
+        access: proof.access,
+        reportedSeconds: proof.travelSeconds,
+        exposedSeconds: proof.exposedSeconds,
+        crossing: proof.footEta.sources.crossing
+      });
+      for (let i = 1; i < option.steps.length; i++) {
+        const from = option.steps[i - 1],
+          to = option.steps[i];
+        const link = rt.reports.objectiveLink?.(from, to) ?? { access: 'unknown', reason: 'no link reader' };
+        status.legs.push({ from, to, ...link });
+      }
+    }
+    const supported = plans.filter(p => !p.veto && p.legs.every(leg => leg.access === 'reported-passable'));
+    const links = {
+      assessedAt: rt.t,
+      plans,
+      withDefendedStopAvailable: supported.map(p => p.plan),
+      withoutDefendedStop: supported
+        .filter(p => !p.stops.includes(via.axis) && p.legs[0].from !== via.axis)
+        .map(p => p.plan)
+    };
+    if (rt.flags.strongpointComparison) links.comparison = routeComparison(rt, links, via, effect);
+    if (rt.flags.strongpointShelter)
+      links.shelter = reportedShelter(
+        links,
+        sights.filter(w => w.axis === via.axis)
+      );
+    if (rt.flags.strongpointCosts) links.costs = reportedCosts(rt, force, via, links);
+    return links;
+  }
+
+  // Use the actual G4 candidates from this commitment, never an earlier brief.
+  // Record why same-effect comparisons stop. This cannot admit a rejected plan.
+  function defendedCourses(rt, force, old, scored, course, avail, override) {
+    const sights = rt.flags.strongpointShelter ? [] : null;
+    const sites = strongpoints(rt, force, old, sights).sites;
+    if (!sites.length) return false;
+    const rows = course.candidates;
+    const observations = [];
+    for (const entry of scored) {
+      const [axis] = entry.steps;
+      const works = sites.filter(w => w.axis === axis);
+      if (!works.length) continue;
+      const effect = entry.steps[entry.steps.length - 1];
+      const via = rows.find(r => r.plan === entry.id);
+      const straight = scored.find(e => e.steps.length === 1 && e.steps[0] === effect);
+      const direct = straight && rows.find(r => r.plan === straight.id);
+      const holdScore =
+        rt.flags.strongpointLinks || (axis !== effect && straight)
+          ? scorePlan(rt, force, { steps: [] }, avail).score
+          : null;
+      const comparison =
+        axis === effect
+          ? 'terminal objective'
+          : compareApproaches(
+              rt,
+              force,
+              old,
+              via,
+              direct,
+              straight && straight.raw < holdScore + PLAN_MARGIN - 1e-9
+            );
+      observations.push({
+        plan: entry.id,
+        axis,
+        effect,
+        comparison,
+        sites: works.map(w => ({ site: w.site, source: w.source, age: rt.t - w.observedAt })),
+        direct: direct?.plan || null,
+        veto: via.veto,
+        directVeto: direct?.veto || null,
+        ...(rt.flags.strongpointLinks
+          ? { links: objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore, sights) }
+          : {})
+      });
+    }
+    // Keep the arbiter's complete result, including its roster and garrison.
+    // A follow-on can name the same objective with a different set of squads.
+    const blocked = !!override && sites.some(w => w.axis === override[0]);
+    if (observations.length || blocked)
+      course.defended = { observations, rejectedFollowOn: blocked ? override.slice() : null };
+    return blocked;
+  }
+
   /* Weigh the plans and commit one. The plan in hand keeps PLAN_MARGIN.
      The plan keeps its main effort and the reserve's state when it is the
      same plan. */
@@ -2869,10 +3245,18 @@
       courseMembers = decision.members;
     }
     // nextObjective: holding outscores the attack he went on to as well. Only the ledger or a better attack ends that one.
-    const underWay =
+    let underWay =
       !next && old?.next && !best.steps.length && !best.consolidate
         ? scored.find(e => e.kept && e.steps.length)
         : null;
+    if (
+      rt.flags.strongpointCourses &&
+      old &&
+      defendedCourses(rt, force, old, scored, course, avail, next?.steps || underWay?.steps)
+    ) {
+      next = null;
+      underWay = null;
+    }
     if (next || underWay) {
       best = underWay || scored.find(e => sameSteps(e.steps, next.steps));
       course = { ...course, selected: 'next' };
@@ -4663,6 +5047,47 @@
     }
     return { all: all, effort: mine, share: all > 0 ? mine / all : 0 };
   }
+  // A reported defender in a work is evidence of a defended site, never a
+  // head count or clearance of any other route. Read the latest HQ inbox only.
+  function strongpoints(rt, force, plan, sights) {
+    const sites = new Map();
+    for (const j of rt.children[force]) {
+      const r = rt.reports[force]?.[rt.ext[j]];
+      if (!r?.works || !fresh(rt, r, true)) continue;
+      if (plan.sent[j] !== undefined && plan.sent[j] !== r.order) continue;
+      for (const w of r.works) {
+        if (w.axis !== r.order || w.assignedAt !== r.assignedAt || rt.t - w.observedAt > EVIDENCE_HOT)
+          continue;
+        // Keep disagreements between reporting squads visible to G5e before
+        // the public site summary selects the newest report.
+        if (sights) {
+          const delivered =
+            w.source === rt.ext[j] &&
+            w.reportedAt === r.src &&
+            w.receivedAt === r.t &&
+            Number.isFinite(w.observedAt) &&
+            w.assignedAt <= w.observedAt &&
+            w.observedAt <= w.sentAt &&
+            w.sentAt <= w.heardAt &&
+            w.heardAt <= w.reportedAt;
+          sights.push(delivered ? w : { axis: w.axis });
+        }
+        const prior = sites.get(w.site);
+        if (
+          !prior ||
+          prior.observedAt < w.observedAt ||
+          (prior.observedAt === w.observedAt && w.source < prior.source)
+        )
+          sites.set(w.site, {
+            ...w,
+            ...(w.point ? { point: { ...w.point } } : {}),
+            onFocus: w.axis === plan.focus
+          });
+      }
+    }
+    return { sites: Array.from(sites.values()).sort((a, b) => a.site - b.site) };
+  }
+
   /* The pre-mission brief: the plan as the general holds it, from his
      beliefs only. Null with intention off. */
   function brief(rt, force) {
@@ -4736,6 +5161,7 @@
     if (rt.flags.openingCommitment && P.opening) out.opening = JSON.parse(JSON.stringify(P.opening));
     if (P.reportedPower) out.reportedPower = P.reportedPower;
     if (P.courseChoice) out.courseChoice = P.courseChoice;
+    if (rt.flags.strongpointEvidence) out.strongpoints = strongpoints(rt, force, P);
     // axisLedger: each axis as the ledger has it (the objectives assaulted), and the one consolidated.
     if (rt.flags.axisLedger) {
       out.axes = rt.ledgers && rt.ledgers[force] ? axesBrief(rt, force) : {};
@@ -4756,6 +5182,81 @@
     return out;
   }
 
+  // Choose whether to replace a missing slot. This never changes the plan,
+  // issues orders, or asks for an enemy roster. Equipment counts are friendly.
+  function vehicleDemand(rt, hq, own) {
+    const plan = rt.plans[hq];
+    if (!rt.i.alive[hq] || !plan) return {};
+    let armor = false,
+      holding = false,
+      pressure = false,
+      lift = false;
+    const side = rt.i.side[hq] ? 'ge' : 'us';
+    for (const j of rt.children[hq]) {
+      if (!rt.i.alive[j] || rt.i.kind[j] !== K.SQUAD || rt.i.side[j] !== rt.i.side[hq]) continue;
+      const r = rt.reports[hq]?.[rt.ext[j]];
+      if (!fresh(rt, r, true)) continue;
+      if (
+        Number.isFinite(r.armorAt) &&
+        r.armorAt >= 0 &&
+        r.armorAt <= r.src &&
+        rt.t - r.armorAt <= EVIDENCE_HOT
+      )
+        armor = true;
+      const o = rt.objectives.get(r.order);
+      if (
+        !o ||
+        !Number.isFinite(r.assignedAt) ||
+        r.assignedAt < 0 ||
+        r.assignedAt > r.src ||
+        !Number.isFinite(r.x) ||
+        !Number.isFinite(r.z) ||
+        r.transit !== 0 ||
+        !(r.strength > 0 && r.strength <= 1) ||
+        !Number.isSafeInteger(r.size) ||
+        r.size <= 0 ||
+        plan.sent?.[j] !== r.order
+      )
+        continue;
+      const d = dist(r.x, r.z, o.x, o.z);
+      if (!r.contact && r.size * r.strength >= 3 && d >= own.lift && !own.carried.has(j)) lift = true;
+      const belief = rt.objBelief[hq]?.[o.id];
+      if (
+        r.posture === 'defend' &&
+        plan.focus &&
+        plan.focus !== o.id &&
+        d <= o.r &&
+        belief?.owner === side &&
+        Number.isFinite(belief.t) &&
+        belief.t >= 0 &&
+        belief.t <= rt.t &&
+        rt.t - belief.t <= EVIDENCE_AGE
+      )
+        holding = true;
+      if (
+        o.id === plan.focus &&
+        contactFresh(rt, r, true) &&
+        r.contact.conf > 0 &&
+        dist(r.contact.x, r.contact.z, o.x, o.z) <= o.r &&
+        own.covered.has(o.id) &&
+        !own.air(o)
+      )
+        pressure = true;
+    }
+    const needs = {};
+    if (!own.hasTank) {
+      if (armor) needs.tank = 'reported armor';
+      else if (pressure) needs.tank = 'reported pressure without air';
+      else if (holding) needs.tank = 'hold while advancing';
+    }
+    if (!own.freeTruck) {
+      if (own.reinforcing) needs.truck = 'reinforcement lift';
+      else if (lift) needs.truck = 'long transfer';
+      else if (!own.hasTruck) needs.truck = 'transport reserve';
+    }
+    return needs;
+  }
+
   var force = [
     {
       id: 'allocate',
@@ -4772,6 +5273,7 @@
 
   return {
     table: force,
+    vehicleDemand,
     reserveArea,
     holdRadius: HOLD_R,
     prepare: prepare,

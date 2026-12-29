@@ -696,6 +696,17 @@
     return best;
   };
 
+  // The contact's tactical fix predicts motion. Only the original visual
+  // fix can place a defender in a mapped work. Do not forward an actor ID.
+  Runtime.prototype.sightedWork = function (i, threat) {
+    if (!this.flags.strongpointEvidence || !this.workAt || threat.src !== SRC.seen || !(threat.sub >= 0))
+      return null;
+    for (let k = i * TRACKS; k < (i + 1) * TRACKS; k++)
+      if (this.tr.src[k] === SRC.seen && this.tr.sub[k] === threat.sub && this.tr.seen[k] === threat.seen)
+        return this.workAt(this.tr.x[k], this.tr.z[k]);
+    return null;
+  };
+
   Runtime.prototype.pressure = function (i) {
     var base = i * TRACKS,
       p = 0;
@@ -1040,6 +1051,25 @@
     this.stats.mailPeak = Math.max(this.stats.mailPeak, this.mailHeap.a.length);
     if (kind === 'directive') {
       this.metrics.ordersIssued++;
+      // HQ remembers what it issued. A return to the same objective, or a
+      // change of posture there, cannot revive reports from the earlier order.
+      if (
+        this.flags.strongpointEvidence &&
+        this.i.kind[from] === KIND.FORCE &&
+        this.i.kind[to] === KIND.SQUAD &&
+        this.i.parent[to] === from
+      ) {
+        const issued = this.workOrders || (this.workOrders = []);
+        const last = issued[to];
+        if (!last || last.from !== from || last.axis !== data.objectiveId || last.posture !== data.posture) {
+          issued[to] = { from, axis: data.objectiveId, posture: data.posture, times: new Set() };
+          const old = this.reports[from]?.[this.ext[to]];
+          if (old?.works) delete old.works;
+        }
+        // A retry may be the first order received. Once the squad reports
+        // which issue it adopted, further copies cannot begin a new epoch.
+        if (!issued[to].confirmed) issued[to].times.add(data.issuedAt);
+      }
       if (this.i.kind[from] === KIND.FORCE) this.metrics.forceOrders++;
       else if (this.i.kind[from] === KIND.SQUAD) this.metrics.tasksIssued++;
     }
@@ -1150,6 +1180,97 @@
     leg.reply = { ...copy(ack), sentAt: d.sentAt, deliveredAt: this.t };
     (leg.returns || (leg.returns = [])).push(leg.reply);
   };
+
+  // G5a. Soldier and squad use the normal delayed channels. The observation
+  // clock survives both hops. No inference from the projected contact fix.
+  function mappedWork(rt, w) {
+    if (!w || w.epoch !== rt.epoch) return false;
+    const site = rt.workAt(w.x, w.z);
+    return !!site && site.site === w.site && site.axis === w.axis && site.kind === w.kind;
+  }
+  function orderedClocks(...times) {
+    return times.every((t, i) => Number.isFinite(t) && t >= (i ? times[i - 1] : 0));
+  }
+  function hearWork(rt, from, to, d) {
+    const I = rt.i,
+      w = d.work,
+      assignedAt = rt.f.assignedAt[to];
+    if (
+      I.kind[from] !== KIND.SOLDIER ||
+      I.kind[to] !== KIND.SQUAD ||
+      I.parent[from] !== to ||
+      I.side[from] !== I.side[to] ||
+      !Number.isSafeInteger(d.sub) ||
+      d.sub < 0 ||
+      !mappedWork(rt, w) ||
+      w.axis !== rt.orders[to]?.objectiveId ||
+      !orderedClocks(assignedAt, d.observedAt, d.sentAt, rt.t) ||
+      rt.t - d.observedAt > 15
+    )
+      return;
+    const inbox = rt.workSightings || (rt.workSightings = []);
+    const rows = inbox[to] || (inbox[to] = new Map());
+    const old = rows.get(w.site);
+    if (!old || old.observedAt < d.observedAt)
+      rows.set(w.site, {
+        ...w,
+        source: rt.ext[to],
+        assignedAt,
+        observedAt: d.observedAt,
+        sentAt: d.sentAt,
+        heardAt: rt.t
+      });
+  }
+  function receiveWorks(rt, from, to, d, kept) {
+    const I = rt.i,
+      issued = rt.workOrders?.[from];
+    if (
+      I.kind[from] !== KIND.SQUAD ||
+      I.kind[to] !== KIND.FORCE ||
+      I.parent[from] !== to ||
+      I.side[from] !== I.side[to] ||
+      d.probeEpoch !== rt.epoch ||
+      !issued ||
+      issued.from !== to ||
+      issued.axis !== d.order ||
+      issued.posture !== d.posture ||
+      !issued.times.has(d.assignedAt) ||
+      !orderedClocks(d.assignedAt, d.sentAt, rt.t)
+    )
+      return;
+    if (!issued.confirmed) {
+      issued.times.clear();
+      issued.times.add(d.assignedAt);
+      issued.confirmed = true;
+    }
+    if (!Array.isArray(d.works)) return;
+    const rows = [];
+    for (const w of d.works) {
+      if (
+        !mappedWork(rt, w) ||
+        w.source !== rt.ext[from] ||
+        w.axis !== d.order ||
+        w.assignedAt !== d.assignedAt ||
+        !orderedClocks(w.assignedAt, w.observedAt, w.sentAt, w.heardAt, d.sentAt, rt.t) ||
+        rt.t - w.observedAt > 15
+      )
+        continue;
+      rows.push({
+        site: w.site,
+        ...(rt.flags.strongpointShelter ? { point: { x: w.x, z: w.z } } : {}),
+        kind: w.kind,
+        axis: w.axis,
+        source: w.source,
+        assignedAt: w.assignedAt,
+        observedAt: w.observedAt,
+        sentAt: w.sentAt,
+        heardAt: w.heardAt,
+        reportedAt: d.sentAt,
+        receivedAt: rt.t
+      });
+    }
+    if (rows.length) kept.works = rows;
+  }
 
   Runtime.prototype.deliver = function (m) {
     var to = m.to;
@@ -1268,8 +1389,10 @@
       }
       if (I.kind[to] === KIND.SQUAD) {
         var prevOrder = this.orders[to];
-        if (!prevOrder || prevOrder.objectiveId !== d.objectiveId || prevOrder.posture !== d.posture)
+        if (!prevOrder || prevOrder.objectiveId !== d.objectiveId || prevOrder.posture !== d.posture) {
           f.assignedAt[to] = d.issuedAt != null ? d.issuedAt : this.t;
+          if (this.flags.strongpointEvidence && this.workSightings) this.workSightings[to] = null;
+        }
         if (this.flags.mutualSupport && this.rearScreen?.[to]) {
           const s = this.rearScreen[to];
           // A helper can drop out while a squad's own grenade is in flight.
@@ -1385,6 +1508,22 @@
       if (inbox[from] && inbox[from].sentAt >= d.sentAt) return;
       inbox[from] = d;
       this.trace(to, 'mutual', 'heard ' + this.ext[from] + ' ' + d.kind + ' ' + d.status);
+    } else if (m.kind === 'armor-notice') {
+      // A single timestamp. No vehicle identity, position or access to the opposing roster.
+      if (
+        !this.flags.vehicleDemand ||
+        I.kind[to] !== KIND.SQUAD ||
+        I.kind[m.from] !== KIND.SOLDIER ||
+        I.parent[m.from] !== to ||
+        I.side[m.from] !== I.side[to] ||
+        d.epoch !== this.epoch ||
+        !Number.isFinite(d.at) ||
+        d.at < 0 ||
+        d.at > this.t
+      )
+        return;
+      const notes = (this.armorNotices ??= []);
+      notes[to] = Math.max(notes[to] ?? -1, d.at);
     } else if (m.kind === 'smoke-result') {
       // Results obey the same authority and latency as other reports. A
       // late result from a former squad member or earlier request is inert.
@@ -1406,6 +1545,7 @@
       } else return;
       this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'contact') {
+      if (this.flags.strongpointEvidence && d.work) hearWork(this, m.from, to, d);
       var fresh = this.upsertTrack(
         to,
         d.sub,
@@ -1450,9 +1590,24 @@
         (Number.isFinite(d.sentAt) && prior.src <= d.sentAt && d.sentAt <= this.t)
       )
         this.reports[to][this.ext[m.from]] = kept;
+      if (this.flags.strongpointEvidence && this.reports[to][this.ext[m.from]] === kept)
+        receiveWorks(this, m.from, to, d, kept);
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;
       if (d.size !== undefined) kept.size = d.size;
+      if (
+        this.flags.vehicleDemand &&
+        d.armorEpoch === this.epoch &&
+        I.kind[to] === KIND.FORCE &&
+        I.kind[m.from] === KIND.SQUAD &&
+        I.parent[m.from] === to &&
+        I.side[m.from] === I.side[to] &&
+        Number.isFinite(d.armorAt) &&
+        d.armorAt >= 0 &&
+        d.armorAt <= d.sentAt &&
+        d.sentAt <= this.t
+      )
+        kept.armorAt = d.armorAt;
       if (
         this.flags.coordinatedAssault &&
         d.wave &&
@@ -2320,8 +2475,11 @@
     delete this.rearScreen;
     delete this.helperRisk;
     delete this.footFix;
+    delete this.workOrders;
+    delete this.workSightings;
     delete this.pendingGround;
     delete this.reports.ground;
+    delete this.armorNotices;
     this.ledgers = undefined; // the generals' ledgers, when there are any: of the old clock too
     // The order channel's memory (Core.sendOrder, sendTask): what each squad and man was last sent and when. Of the old
     // clock, it would hold back the first order or task of the new one. The four are made together, so all four go.

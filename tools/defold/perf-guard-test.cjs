@@ -145,6 +145,9 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
+  'g5Assessment', // Opt in to G5a-e and the G5f observer.
+  'supportBudget', // Protect due urgent purchases inside the existing account.
+  'vehicleDemand', // Optional replacement decisions.
   'aaSites', // Default on in normal Defold play.
   'aaMemory', // Default on with sites, separately reversible.
   'aaDemo', // Staged damage requires aaSites too.
@@ -409,6 +412,19 @@ local function check(query, active)
 end
 local normal=check({},true)
 assert(normal.supportPoints==true)
+assert(not normal.vehicleDemand and not normal.supportBudget)
+assert(not normal.strongpointEvidence and not normal.strongpointCosts)
+assert(not check({general="off",g5Assessment="1"},false).strongpointCosts)
+assert(not check({supportScene="T1",g5Assessment="1"},false).strongpointCosts)
+local assessment=check({g5Assessment="1"},true)
+assert(assessment.strongpointEvidence and assessment.strongpointCourses and assessment.strongpointLinks)
+assert(assessment.strongpointComparison and assessment.strongpointShelter and assessment.strongpointCosts)
+assert(not check({supportBudget="1"},true).supportBudget)
+assert(check({vehicleDemand="1",supportBudget="1"},true).supportBudget)
+assert(not check({vehicleDemand="1",supportBudget="1",supportPoints="0"},true).supportBudget)
+assert(check({vehicleDemand="1"},true).vehicleDemand)
+assert(not check({vehicleDemand="1",supportPoints="0"},true).vehicleDemand)
+assert(not check({vehicleDemand="1",supportScene="T1"},false).vehicleDemand)
 assert(normal.aaSites and normal.aaMemory and not normal.aaDemo)
 assert(check({aaSites="1"},true).aaMemory)
 assert(check({aaSites="1",aaMemory="1"},true).aaMemory)

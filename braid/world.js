@@ -53,6 +53,73 @@
     var clamp = Braid.clamp;
     var dist = Braid.dist;
 
+    // Retain angular bias, range bias and observation latency separately from weapon scatter.
+    function createSight(random) {
+      let track;
+      const signed = () => random() * 2 - 1;
+      function shot(id, time, distance, height, bearing, scatter, visible = true) {
+        const elevation = Math.atan2(height, distance);
+        if (!visible) track = null;
+        if (
+          !track ||
+          track.id !== id ||
+          time - track.time > 3 ||
+          time < track.time ||
+          Math.abs(distance - track.distance) > 12 ||
+          Math.abs(elevation - track.elevation) > 0.15 ||
+          Math.cos(bearing - track.bearing) < 0.985
+        ) {
+          track = {
+            id,
+            yaw: signed() * 0.004,
+            pitch: signed() * 0.003,
+            range: signed() * 0.09,
+            pending: null,
+            count: 0
+          };
+        }
+        const m = track;
+        if (m.pending && time >= m.pending.at) {
+          const o = m.pending;
+          m.yaw -= 0.62 * o.yaw;
+          m.pitch -= 0.62 * o.pitch;
+          m.range -= 0.62 * o.range;
+          m.pending = null;
+          m.count++;
+        }
+        Object.assign(m, { time, distance, elevation, bearing });
+        const estimated = distance * (1 + m.range);
+        const angle = Math.atan2(height, estimated) + m.pitch + (estimated - distance) * 0.000011;
+        const lateral = distance * Math.tan(m.yaw) + scatter * signed();
+        const vertical = distance * Math.tan(angle) - height + scatter * signed();
+        const revision = m.count;
+        return {
+          lateral,
+          vertical,
+          angle,
+          estimated,
+          revision,
+          observe(readable, observedLateral = lateral, observedVertical = vertical) {
+            if (!visible || !readable || m !== track || m.pending || revision !== m.count) return;
+            const residual =
+              observedVertical - distance * (Math.tan(Math.atan2(height, estimated)) - Math.tan(elevation));
+            m.pending = {
+              at: time + 0.27 + Math.hypot(height, distance) / 740,
+              yaw: Math.atan2(observedLateral, distance),
+              pitch: Math.atan2(residual, distance),
+              range: (estimated - distance) / distance
+            };
+          }
+        };
+      }
+      return {
+        shot,
+        reset() {
+          track = null;
+        }
+      };
+    }
+
     function createBattle(opts) {
       opts = opts || {};
       var seed = opts.seed == null ? 7 : opts.seed | 0;
@@ -427,10 +494,17 @@
        M1919A6 or MG 42 on a 250-round belt in bursts. */
       var WEAPONS = opts.weapons !== false && !!Weapons;
       // A separate stream for the path of each AI round. Never advance the combat or player RNG.
+      const observedAim = opts.observedAim === true && WEAPONS;
+      let sightTracks = observedAim ? new WeakMap() : null;
+      let sightNoise = observedAim ? new Braid.Rng(seed ^ 0x70ea31) : null;
       var spreadRng = WEAPONS && opts.aiSpread !== false ? new Braid.Rng(seed ^ 0x6b3f912d) : null;
       // rt.reset starts a new battle clock: rewind this stream with it. The
       // combat RNG is reset separately by Runtime.prototype.reset.
       rt.resetSpread = function (s) {
+        if (observedAim) {
+          sightTracks = new WeakMap();
+          sightNoise = new Braid.Rng((s == null ? 1 : s) ^ 0x70ea31);
+        }
         spreadRng =
           WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
       };
@@ -898,14 +972,14 @@
         }
         return out;
       }
-      function segmentHitsCircle(ax, az, bx, bz, cx, cz, r) {
+      function segmentHitsCircle(ax, az, bx, bz, cx, cz, r, inclusive) {
         var dx = bx - ax,
           dz = bz - az;
         var len2 = dx * dx + dz * dz || 1e-9;
         var t = clamp(((cx - ax) * dx + (cz - az) * dz) / len2, 0, 1);
         var px = ax + dx * t - cx,
           pz = az + dz * t - cz;
-        return px * px + pz * pz < r * r;
+        return inclusive ? Math.sqrt(px * px + pz * pz) <= r : px * px + pz * pz < r * r;
       }
       function smokeBlocks(ax, az, bx, bz) {
         for (var k = 0; k < smokes.length; k++) {
@@ -1873,6 +1947,52 @@
         }
       }
       setupScenario();
+      // G5a. Issue only fixed fieldwork geometry, never occupants or dynamic terrain.
+      // Keep the original map even if the world later changes.
+      if (
+        opts.strongpointEvidence === true &&
+        rt.flags.tankEffort &&
+        rt.flags.intention &&
+        opts.axisLedger === true &&
+        opts.defendObserve === true &&
+        opts.pullBackObserve === true
+      ) {
+        rt.flags.strongpointEvidence = true;
+        if (opts.strongpointCourses === true) {
+          rt.flags.strongpointCourses = true;
+          if (opts.strongpointLinks === true) {
+            rt.flags.strongpointLinks = true;
+            if (opts.strongpointComparison === true) {
+              rt.flags.strongpointComparison = true;
+              if (opts.strongpointShelter === true) {
+                rt.flags.strongpointShelter = true;
+                if (opts.strongpointCosts === true) rt.flags.strongpointCosts = true;
+              }
+            }
+          }
+        }
+        const works = terrain.features
+          .filter(f => f.type === 'trench' || f.type === 'foxhole')
+          .map(({ type, x, z, x2, z2, w, r }) => ({ type, x, z, x2, z2, w, r }));
+        const areas = objectives.map(({ id, x, z, r }) => ({ id, x, z, r }));
+        rt.workAt = (x, z) => {
+          if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+          const axes = areas.filter(o => dist(x, z, o.x, o.z) <= o.r);
+          if (axes.length !== 1) return null;
+          let found = null;
+          for (let site = 0; site < works.length; site++) {
+            const f = works[site];
+            const inside =
+              f.type === 'trench'
+                ? segmentHitsCircle(f.x, f.z, f.x2, f.z2, x, z, f.w, true)
+                : dist(x, z, f.x, f.z) <= f.r;
+            if (!inside) continue;
+            if (found) return null;
+            found = { site, axis: axes[0].id, epoch: rt.epoch, kind: f.type, x, z };
+          }
+          return found;
+        };
+      }
       // freeMarch: both generals start out knowing who holds what. The scenario tells only the defender, and whoever
       // attacks him would take a defended position for an empty one and march straight in.
       if (rt.flags.freeMarch)
@@ -1900,6 +2020,16 @@
       var TOSS_LIVE = opts.tossLive !== false;
       const support = opts.supportPoints === true ? createSupport() : null;
       if (support) rt.flags.supportPoints = true;
+      if (
+        support &&
+        opts.vehicleDemand === true &&
+        rt.flags.axisLedger &&
+        rt.flags.evidenceAge &&
+        rt.cfg.ownForceReports &&
+        !opts.airDemo
+      )
+        rt.flags.vehicleDemand = true;
+      if (rt.flags.vehicleDemand && opts.supportBudget === true) rt.flags.supportBudget = true;
       // Air Command applies the scenario restrictions. Only a clearance report can
       // remove a restriction. The renderer reads physical state independently.
       const aa = opts.aaSites === true ? createSites() : null;
@@ -2124,6 +2254,14 @@
               // A man who makes out a tank near him keeps down from it, as from fire (imprecisely placed).
               threat: function (m, x, z) {
                 rt.signal(m.idx, 'suppressed', { x: x, z: z });
+                if (rt.flags.vehicleDemand) {
+                  const sq = rt.i.parent[m.idx];
+                  if (sq >= 0 && (m.armorEpoch !== rt.epoch || rt.t - m.armorCall >= 5)) {
+                    m.armorEpoch = rt.epoch;
+                    m.armorCall = rt.t;
+                    rt.send(m.idx, sq, 'armor-notice', { epoch: rt.epoch, at: rt.t }, 'voice');
+                  }
+                }
               },
               burst: shellBurst,
               smoke: smokeAt,
@@ -3590,6 +3728,10 @@
       function sighting(b) {
         var s = rt.sight[b.idx];
         if (!s) s = rt.sight[b.idx] = { from: new Map(), last: new Map(), known: new Set(), back: new Map() };
+        if (observedAim) {
+          const old = sightTracks.get(b);
+          if (old && (!b.visible.has(old.idx) || old.weapon !== b.weapon)) sightTracks.delete(b);
+        }
         noteSeen(s, b.visible);
         if (b.visibleDown) {
           var sd = sightDown[b.idx];
@@ -4018,6 +4160,35 @@
           }
           headOnly = true;
         }
+        // Ranging constrains the existing hit roll. A good estimate never bypasses cover or stress.
+        let rangeShot = null,
+          aligned = true,
+          readable = false;
+        if (observedAim && d > 0 && !target.downed) {
+          let record = sightTracks.get(b);
+          if (!record || record.idx !== target.idx || record.weapon !== b.weapon) {
+            record = { idx: target.idx, weapon: b.weapon, sight: createSight(() => sightNoise.next()) };
+            sightTracks.set(b, record);
+          }
+          const height = terrain.eye(tx, tz, target.stance) - terrain.eye(b.x, b.z, b.stance);
+          rangeShot = record.sight.shot(target.idx, time, d, height, Math.atan2(tz - b.z, tx - b.x), 0);
+          const x = tx + ((tz - b.z) * rangeShot.lateral) / d;
+          const z = tz - ((tx - b.x) * rangeShot.lateral) / d;
+          const clear = clearLane(b, target, x, z, Math.hypot(d, rangeShot.lateral));
+          aligned =
+            clear &&
+            Math.abs(rangeShot.lateral) <= (headOnly ? 0.09 : 0.25) &&
+            Math.abs(rangeShot.vertical) <= (headOnly ? 0.12 : (top * shows) / 2);
+          if (!aligned && clear) {
+            lastShot.tx = fire.tx = x;
+            lastShot.tz = fire.tz = z;
+          }
+          lastShot.elevation = rangeShot.angle;
+          lastShot.rangeEstimate = rangeShot.estimated;
+          lastShot.corrections = rangeShot.revision;
+          // Only a visible trace, never an unseen outcome. The player stays manually aimed.
+          readable = clear && b.visible.has(target.idx) && los(b.x, b.z, x, z, b.stance, target.stance);
+        }
         var hit =
           rng.next() <
           (headOnly ? 0.35 : 1) *
@@ -4031,6 +4202,7 @@
             settled *
             (b.aimMul || 1) *
             (headOnly ? 1 : Math.min(1, shows * 1.25));
+        hit = hit && aligned;
         if (hit) {
           showRound(b, target, fire, d, sigma, true, headOnly);
           noteHit(b, d);
@@ -4040,7 +4212,11 @@
             trucks.struck(target.aboard, b.role === ROLE.gunner);
           rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
           weaponStat(b).suppressed++;
-          showRound(b, target, fire, d, sigma, false);
+          showRound(b, target, fire, d, aligned ? sigma : 0, false);
+        }
+        if (rangeShot && readable) {
+          const observed = ((fire.tx - tx) * (tz - b.z) - (fire.tz - tz) * (tx - b.x)) / d;
+          rangeShot.observe(los(b.x, b.z, fire.tx, fire.tz, b.stance, target.stance), observed);
         }
       }
       /* Rounds, hits, kills and suppression by weapon model (stats.weapons):
@@ -4961,16 +5137,77 @@
           if (epoch === rt.epoch) return;
           next = (epoch === undefined ? 0 : time) + RF.INCOME_S;
           epoch = rt.epoch;
-          accounts = [0, 1].map(() => ({ points: 80, ready: {}, purchases: {} }));
+          accounts = [0, 1].map(() => ({ points: 80, ready: {}, purchases: {}, decision: {} }));
           mirror = null;
         }
-        function available(side, kind) {
+        // Cache only map facts at setup. Current damage and occupants are not HQ inputs.
+        const covered = new Set();
+        if (opts.vehicleDemand === true)
+          for (const o of objectives)
+            if (
+              terrain.features.some(
+                f =>
+                  (f.type === 'trench' || f.type === 'foxhole') &&
+                  segmentHitsCircle(f.x, f.z, f.x2 ?? f.x, f.z2 ?? f.z, o.x, o.z, o.r)
+              )
+            )
+              covered.add(o.id);
+        function demand(side) {
+          const hq = rt.idOf(sideName(side) + '-hq');
+          const fleet = (trucks?.trucks || []).filter(k => k.side === side && !k.wreck);
+          return Tactics.vehicleDemand(rt, hq, {
+            covered,
+            lift: Trucks?.MISSION.LIFT,
+            hasTank: !!armor?.tanks.some(k => k.side === side && !k.wreck),
+            hasTruck: fleet.length > 0,
+            freeTruck: fleet.some(k => k.squad == null),
+            carried: new Set(fleet.map(k => k.squad)),
+            reinforcing: reinforce?.sides[side]?.due != null,
+            air: o =>
+              !!rt.adapter.considerAir &&
+              !pendingBarrage?.(side) &&
+              ((opts.airBombing && funded(side, 'bomb')) || (opts.airStrafe && funded(side, 'strafe'))) &&
+              !(aa?.reports?.(side) || []).some(
+                r => r.status !== 'cleared' && dist(o.x, o.z, r.x, r.z) <= r.radius
+              )
+          });
+        }
+        function funded(side, kind) {
           sync();
           const a = accounts[side];
           return !!a && a.points >= costs[kind] && time >= (a.ready[kind] || 0);
         }
-        function pay(side, kind) {
+        // A reservation is a spending floor, never a debit or a second queue.
+        // It disappears immediately when demand, readiness or the report expires.
+        // Ordinary air vs mortar priority stays with the existing single HQ decision.
+        function available(side, kind) {
+          if (!funded(side, kind)) return false;
+          if (!rt.flags.supportBudget) return true;
+          const tankDue = armor?.replacementDue(side, time);
+          const truckDue = trucks?.replacementDue(side, time);
+          if (!tankDue && !truckDue) return true;
+          const needs = demand(side);
+          const keepTank = tankDue && needs.tank === 'reported armor';
+          const keepTruck = truckDue && needs.truck === 'reinforcement lift';
+          if (kind === 'tank' && keepTank) return true;
+          let floor = keepTank ? costs.tank : 0;
+          if (keepTruck && kind !== 'truck') floor += costs.truck;
+          if (kind === 'truck' && !keepTruck && tankDue && needs.tank && !keepTank) floor += costs.tank;
+          return accounts[side].points - costs[kind] >= floor;
+        }
+        // Vehicle owners ask before spawning. Payment follows a successful spawn
+        // synchronously, so the new vehicle cannot veto its own charge.
+        function replacement(side, kind) {
           if (!available(side, kind)) return false;
+          if (!rt.flags.vehicleDemand) return true;
+          const reason = demand(side)[kind];
+          accounts[side].decision[kind] = reason || 'save';
+          return !!reason;
+        }
+        function pay(side, kind) {
+          // Vehicle authorization was checked before spawn. A spawn changes fleet demand.
+          if (!(kind === 'tank' || kind === 'truck' ? funded(side, kind) : available(side, kind)))
+            return false;
           const a = accounts[side];
           a.points -= costs[kind];
           a.purchases[kind] = (a.purchases[kind] || 0) + 1;
@@ -4999,6 +5236,7 @@
                 men: reinforce ? (reinforce.sides[side]?.pool ?? RF.POOL0 * perSquad) : 0,
                 menCap: reinforce ? RF.CAP * perSquad : 0,
                 purchases: { ...a.purchases },
+                ...(rt.flags.vehicleDemand ? { decision: { ...a.decision } } : {}),
                 cooldown: Object.fromEntries(
                   Object.entries(a.ready)
                     .filter(([, end]) => end > time)
@@ -5014,6 +5252,7 @@
         });
         return {
           available,
+          replacement,
           pay,
           income,
           balance(side) {
@@ -6695,6 +6934,6 @@
       };
     }
 
-    return { createBattle: createBattle };
+    return { createBattle: createBattle, createSight: createSight };
   }
 );

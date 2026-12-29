@@ -67,6 +67,13 @@
       const rear = flags.assemblyIntel ? rt.assemblyAreas?.[hq] : undefined;
       picture.shiftAccess = (axis, movers) =>
         Land.shift(flags, now, side, axis, issued, reports, delivered, movers, rear);
+      if (flags.strongpointComparison)
+        picture.legReference = leg => Land.legReference(flags, now, side, leg, delivered);
+      if (flags.strongpointLinks)
+        picture.objectiveLink = (origin, axis) =>
+          origin !== axis && issued.some(o => o.id === origin) && issued.some(o => o.id === axis)
+            ? Land.objectiveLink(flags, now, side, origin, axis, delivered)
+            : { access: 'unknown', reason: 'unissued endpoints' };
     }
     // The HQ report picture has two uses. Fresh squad fixes support planning.
     // The last delivered warning may still veto a route after the squad is gone.
@@ -139,6 +146,7 @@
 
   return {
     assemblyMap,
+    vehicleDemand: Force.vehicleDemand,
     assemblyAt: (areas, x, z) => Land.assemblyAt(areas, x, z),
     ROLE: Core.ROLE,
     TASK: Core.TASK,

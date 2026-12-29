@@ -129,6 +129,12 @@ jobs:
           if [ -d braid ]; then
             mkdir -p .preview/braid
             cp braid/*.js braid/*.html .preview/braid/
+            # Build only for refs carrying the standalone transport demo. The existing
+            # braid mirror publishes this file without exposing the nested sources.
+            if [[ -f braid/transport/build.cjs ]]; then
+              node braid/transport/build.cjs .preview/braid/transport-fire.html
+              test -s .preview/braid/transport-fire.html
+            fi
             # The tactics modules live a folder down (braid/tactics/<layer>/tactics.js); lab.html loads them.
             if [ -d braid/tactics ]; then (cd braid && find tactics -type f -name '*.js' -exec cp --parents {} ../.preview/braid/ \;); fi
             # Baked sprite sheets for the optional atlas renderer (?spriteAtlas=1): atlas.json and WebP sheets.
@@ -271,6 +277,12 @@ jobs:
             done
             echo "Vehicle Animation Lab preview and vehicle/animation inventory verified: $vehicle_lab_url"
           fi
+          if [[ -f braid/transport/build.cjs ]]; then
+            transport_url="https://test.ivandpopov.com/${WEB_ROOT}/preview/$SLUG/braid/transport-fire.html?v=$SHA"
+            curl -fsSL --retry 3 "$transport_url" -o "$RUNNER_TEMP/transport-fire.html"
+            cmp .preview/braid/transport-fire.html "$RUNNER_TEMP/transport-fire.html"
+            echo "Transport preview verified: $transport_url"
+          fi
           if [[ -f braid/lab.html ]]; then
             braid_lab_url="https://test.ivandpopov.com/${WEB_ROOT}/preview/$SLUG/braid/lab.html"
             braid_lab_html="$(curl -fsSL "$braid_lab_url")"
@@ -298,6 +310,9 @@ jobs:
             fi
             if [[ -f braid/lab.html ]]; then
               echo "- BRAID Lab: https://test.ivandpopov.com/${WEB_ROOT}/preview/$SLUG/braid/lab.html"
+            fi
+            if [[ -n "${transport_url:-}" ]]; then
+              echo "- Omaha and Airborne: $transport_url"
             fi
             echo "- Asset upload: only branch-changed FBX/GLB/PNG/BIN; unchanged assets served from production."
             echo "- Production untouched; preview makes no telemetry, policy or learning writes."
