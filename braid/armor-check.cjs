@@ -957,6 +957,17 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   );
   assert.equal(run({ tankInside: false }).b.armor.stats.tactics.entered, undefined, '?tankInside=0');
   assert.deepEqual(kept.way, off.way, 'with an enemy in there it does what it did before');
+  // A wreck must not be counted as driving into the objective.
+  const wreck = run({ tankInside: true });
+  wreck.b.armor.place(wreck.k, wreck.o.x + 32, wreck.o.z, 0);
+  wreck.k.goal = { id: wreck.o.id, x: wreck.o.x, z: wreck.o.z };
+  wreck.k.arrived = true;
+  wreck.k.enterAt = 0;
+  wreck.k.wreck = true;
+  wreck.k.known.clear();
+  const entered = wreck.b.armor.stats.tactics.entered;
+  wreck.b.armor.step(0.1);
+  assert.equal(wreck.b.armor.stats.tactics.entered, entered, 'a wreck does not enter');
   console.log(
     'Into the objective: once it knows of nobody there, inside from then on; an enemy in there; off flag'
   );
