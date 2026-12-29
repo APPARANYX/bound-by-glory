@@ -50,6 +50,7 @@
       picture = [],
       assignments = [];
     picture[hq] = reports;
+    if (rt.flags.g5Opportunity) picture.account = () => rt.adapter.opportunityAccount(hq);
     // Issued radio propagation allowance plus a squad decision interval.
     if (rt.flags.coordinatedAssault) picture.stepLead = rt.cfg.radioDelay + 0.4 + rt.cfg.think[Core.K.SQUAD];
     if (rt.flags.boundedProbe) picture.probeEpoch = rt.epoch;
