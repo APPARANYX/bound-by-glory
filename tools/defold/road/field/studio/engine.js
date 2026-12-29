@@ -390,6 +390,12 @@
       trucks: 0,
       swap: false,
       respawn: false,
+      // The Shingle has a fixed roster, including three preplaced wrecks.
+      // Override inherited Meeting options before World creates either side's
+      // replacement account or air missions. Scripted defender returns are separate.
+      ...(map.campaign === 1
+        ? { supportPoints: false, airSupport: false, aaSites: false, supportScene: null }
+        : {}),
       nests: map.nests.length > 0,
       missionMap: map,
       seed: mission.seed,
