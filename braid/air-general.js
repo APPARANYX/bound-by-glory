@@ -115,6 +115,26 @@
     return best?.bearing;
   }
 
+  // Both proposal and revalidation use the same delivered HQ picture.
+  function restricted(flags, v, p) {
+    return (
+      flags.aaMemory === true &&
+      Array.isArray(v.aaReports) &&
+      v.aaReports.some(
+        r =>
+          r?.side === v.side &&
+          r.epoch === v.epoch &&
+          Number.isFinite(r.at) &&
+          r.at >= 0 &&
+          r.at <= v.t &&
+          (r.status === 'suspected' || r.status === 'confirmed') &&
+          inMap(r, v.size) &&
+          Number.isFinite(r.radius) &&
+          r.radius > 0 &&
+          Math.hypot(p.x - r.x, p.z - r.z) <= r.radius
+      )
+    );
+  }
   function choose(flags, v, rows) {
     const { axis, available: a, belief } = v;
     if (
@@ -135,6 +155,7 @@
       // A paid replacement can reinforce a reported depleted holder. The
       // reserve is never committed and an ordinary pending respawn wins.
       if (
+        restricted(flags, v, axis) ||
         flags.airDrop !== true ||
         flags.respawn !== true ||
         a.drop !== true ||
@@ -169,6 +190,7 @@
       .sort((a, b) => b.r.contact.observedAt - a.r.contact.observedAt);
     for (const row of contacts) {
       const point = row.r.contact;
+      if (restricted(flags, v, point)) continue;
       // Conservative game-space veto covering the authored pass and edge clamp.
       if (rows.some(({ r }) => Math.hypot(r.x - point.x, r.z - point.z) <= 65)) continue;
       const bomb = flags.airBombing === true && a.bomb === true;
@@ -194,6 +216,7 @@
           const mid = { x: (point.x + q.x) / 2, z: (point.z + q.z) / 2 };
           const bearing = heading(v.side, q.x - point.x, q.z - point.z);
           if (
+            restricted(flags, v, mid) ||
             !clear(mid, bearing) ||
             rows.some(
               ({ r }) => Math.hypot(r.x - mid.x, r.z - mid.z) <= 65 || Math.hypot(r.x - q.x, r.z - q.z) <= 65
@@ -280,13 +303,17 @@
   // Recheck the submitted point against the adapter's own current, scoped input.
   // The authority supplies this view independently. Never trust a caller's roster,
   // availability, target coordinates or claim that a report is still current.
+  function requestId(flags, v, kind) {
+    const prefix = 'air-' + v.side + '-' + v.epoch;
+    return flags.supportPoints === true ? prefix + '-' + kind + '-' + Math.round(v.t * 1e6) : prefix;
+  }
   function matchesReport(flags, trusted, req) {
     if (
       !enabled(flags) ||
       !validScope(trusted) ||
       !req?.provenance ||
       req.epoch !== trusted.epoch ||
-      req.id !== 'air-' + trusted.side + '-' + trusted.epoch
+      req.id !== requestId(flags, trusted, req.kind)
     )
       return false;
     const rows = fixes(trusted);
@@ -309,7 +336,7 @@
     );
   }
 
-  // A single finite slot. The world decides availability and charges resources.
+  // The world decides availability and charges resources.
   // The arbiter excludes recovery artillery while pending.
   function consider(flags, v, ledger, c) {
     if (
@@ -321,10 +348,11 @@
     )
       return;
     const previous = ledger.air;
-    if (previous) {
-      if (previous.epoch !== v.epoch || previous.side !== v.side) return;
-      if (previous.status !== 'rejected') return follow(v, previous, c);
-    }
+    const byKind = flags.supportPoints === true ? (ledger.airByKind ??= {}) : null;
+    if (previous && (previous.epoch !== v.epoch || previous.side !== v.side)) return;
+    if (byKind) {
+      for (const m of Object.values(byKind)) follow(v, m, c);
+    } else if (previous && previous.status !== 'rejected') return follow(v, previous, c);
     const barrage = ledger.barrage;
     if (
       barrage &&
@@ -340,8 +368,9 @@
     const pick = rows && choose(flags, v, rows);
     if (!pick || (previous && pick.seen <= previous.at)) return;
     const { kind, source, point, seen, r } = pick;
+    if (byKind && outstanding(byKind[kind])) return;
     const { id: axis, x, z, r: radius } = v.axis;
-    const id = 'air-' + v.side + '-' + v.epoch;
+    const id = requestId(flags, v, kind);
     const req = {
       id,
       epoch: v.epoch,
@@ -369,6 +398,7 @@
       sent: r.src,
       delivered: r.t
     });
+    if (byKind) byKind[kind] = m;
     const receipt = c.requestAirSupport(req);
     if (receipt === null) m.status = 'rejected';
     else if (
@@ -391,7 +421,11 @@
   // A replan or a terminal receipt alone cannot waive the observation requirement.
   function holdsSupport(flags, ledger) {
     if (!enabled(flags)) return false;
-    const m = ledger?.air;
+    if (flags.supportPoints === true && ledger?.airByKind)
+      return Object.values(ledger.airByKind).some(outstanding);
+    return outstanding(ledger?.air);
+  }
+  function outstanding(m) {
     return (
       !!m &&
       (m.status === 'scheduled' ||

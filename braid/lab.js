@@ -760,7 +760,7 @@
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
         popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
-        // axis ledger through freeObjective. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
+        // axis ledger through objectiveSight. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
         evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(location.search),
         ownForceReports: !/[?&](general|ownForceReports)=(0|false|off)(&|$)/i.test(location.search),
         shiftTies: !/[?&](general|shiftTies)=(0|false|off)(&|$)/i.test(location.search),
@@ -783,6 +783,8 @@
         freeMarch: !/[?&](general|freeMarch)=(0|false|off)(&|$)/i.test(location.search),
         tankEffort: !/[?&](general|tankEffort)=(0|false|off)(&|$)/i.test(location.search),
         freeObjective: !/[?&](general|freeObjective)=(0|false|off)(&|$)/i.test(location.search),
+        renewedAttack: !/[?&](general|renewedAttack)=(0|false|off)(&|$)/i.test(location.search),
+        objectiveSight: !/[?&](general|objectiveSight)=(0|false|off)(&|$)/i.test(location.search),
         recoveryBarrage: !/[?&](general|recoveryBarrage)=(0|false|off)(&|$)/i.test(location.search),
         assemblyIntel: !/[?&](general|assemblyIntel)=(0|false|off)(&|$)/i.test(location.search),
         selectiveCommitment: !/[?&](general|selectiveCommitment)=(0|false|off)(&|$)/i.test(location.search),
@@ -948,6 +950,8 @@
       freeMarch: flags.freeMarch,
       tankEffort: flags.tankEffort,
       freeObjective: flags.freeObjective,
+      renewedAttack: flags.renewedAttack,
+      objectiveSight: flags.objectiveSight,
       recoveryBarrage: flags.recoveryBarrage,
       footEta: flags.footEta,
       shiftAccess: flags.shiftAccess,
@@ -1012,6 +1016,9 @@
     // Normal play offers all missions. An explicit selection isolates a preview or a subset of tools.
     const airOff = key => new RegExp('[?&]' + key + '=(0|false|off)(&|$)', 'i').test(location.search);
     const airOn = key => new RegExp('[?&]' + key + '=1(&|$)').test(location.search);
+    const scene = /[?&]supportScene=(T[123])(&|$)/.exec(location.search);
+    made.supportPoints = !airOff('supportPoints');
+    if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);
     made.airSupport = !airOff('airSupport');
@@ -1019,6 +1026,14 @@
     if (!made.respawn) made.airDrop = false;
     made.airBattery = made.airStrafe && !airOff('airBattery');
     if (selected && kinds.some(key => made[key]) && airOn('airDemo')) made.airDemo = true;
+    if (scene) {
+      made.supportScene = scene[1];
+      made.airBombing = scene[1] === 'T1' && made.airSupport && !airOff('airBombing');
+      made.airStrafe = scene[1] === 'T2' && made.airSupport && !airOff('airStrafe');
+      made.airDrop = false;
+      made.airBattery = made.airStrafe && !airOff('airBattery');
+      made.airDemo = true;
+    }
     made.airGeneral =
       made.airSupport &&
       !made.airDemo &&
@@ -2329,6 +2344,8 @@
     }
 
     hitchMark('over');
+    if ((b.mortar || b.supportScene) && globalThis.BraidMortar)
+      globalThis.BraidMortar.paint(ctx, xy, scale, b, !fps);
     var blasts = null;
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
@@ -2348,6 +2365,8 @@
         ctx.beginPath();
         ctx.arc(ep[0], ep[1], 10 * scale, 0, Math.PI * 2);
         ctx.fill();
+      } else if (fx.mortar && globalThis.BraidMortar) {
+        if (BLAST_WARP) (blasts || (blasts = [])).push(fx);
       } else if (fx.kind === 'explosion') {
         var ep = xy(fx.x, fx.z);
         var progress = 1 - fx.life / (fx.max || 0.7);
@@ -2633,6 +2652,43 @@
     }
     drawPlayer(b);
     if (fps) drawPlayerHud(b);
+    if (!fps && !dropView && b.rt.player < 0 && b.__opts?.supportPoints) drawAccounts(b.stats.supportPoints);
+  }
+
+  function drawAccounts(rows) {
+    const width = Math.min(304, (VW - 28) / 2);
+    if (!rows || width < 120) return;
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    rows.forEach((row, i) => {
+      ctx.font = 'bold ' + Math.min(12, width / 22) + 'px monospace';
+      const x = VW / 2 + (i ? 4 : -width - 4);
+      const clocks = Object.entries(row.cooldown)
+        .map(([name, sec]) => name.toUpperCase() + ' ' + sec + 's')
+        .join('  ');
+      ctx.fillStyle = 'rgba(12,18,16,0.92)';
+      ctx.fillRect(x, 8, width, clocks ? 68 : 48);
+      ctx.fillStyle = i ? '#ff7869' : '#73afff';
+      ctx.fillRect(x, 8, 3, 48);
+      function meter(y, title, n, cap, color) {
+        ctx.fillStyle = color;
+        ctx.fillText((i ? 'GE ' : 'US ') + title + (cap ? ' ' + n + '/' + cap : ' OFF'), x + 8, y);
+        const len = width * 0.24;
+        ctx.fillStyle = '#35433e';
+        ctx.fillRect(x + width - len - 8, y - 3, len, 6);
+        ctx.fillStyle = color;
+        if (cap) ctx.fillRect(x + width - len - 8, y - 3, (len * n) / cap, 6);
+      }
+      meter(22, 'Reinforcements', row.men, row.menCap, '#a6d98c');
+      meter(43, 'Support Points', row.points, row.cap, '#fcbb50');
+      if (clocks) {
+        ctx.fillStyle = '#f4f0d2';
+        ctx.font = Math.min(11, (width - 16) / (clocks.length * 0.62)) + 'px monospace';
+        ctx.fillText(clocks, x + 8, 63);
+      }
+    });
+    ctx.restore();
   }
 
   // This frame's player view, or null: he is played, on his feet, in battle A.
@@ -4837,7 +4893,7 @@
       (br.focus ? ' on ' + br.focus : '') +
       '.</p>' +
       (barrage
-        ? '<p><b>Artillery</b> · ' +
+        ? (b.mortar ? '<p><b>Mortar support</b> · ' : '<p><b>Artillery</b> · ') +
           barrage.axis +
           ' · requested ' +
           clock(barrage.at) +
@@ -5883,7 +5939,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=14');
+      w = new Worker('sim-worker.js?v=15');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5991,6 +6047,7 @@
     fill(b.effects, m.effects);
     fill(b.grenades, m.grenades);
     fill(b.smokes, m.smokes);
+    if (m.mortar) b.mortar = m.mortar;
     if (m.airSounds) {
       for (const e of m.airSounds)
         if (!b.sounds.length || e.seq > b.sounds[b.sounds.length - 1].seq) b.sounds.push(e);

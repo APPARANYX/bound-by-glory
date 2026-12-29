@@ -50,7 +50,25 @@ for (const arm of ['off', 'g4a', 'g4b']) {
   const [a, b] = pair.map(q => q.bodyList().map(m => [m.id, m.x, m.z, m.hp, m.ammo]));
   assert.deepEqual(a, b, arm + ' against himself');
 }
+// objectiveSight: whose an objective is, seen later than the moment it fell, is news only to the general with that option.
+{
+  const b = duel(name, ['g4b', 'g4b+objectiveSight']),
+    { rt } = b,
+    { send } = rt,
+    told = [0, 0];
+  rt.send = function (from, to, kind) {
+    if (kind === 'objective') told[rt.i.side[from]]++;
+    return send.apply(this, arguments);
+  };
+  const tell = more => {
+    for (const side of [0, 1])
+      rt.signal(b.bodyList(side)[0].id, 'objective', { id: 'A', owner: 'us', ...more });
+    return [...told];
+  };
+  assert.deepEqual(tell({ seen: true }), [0, 1]);
+  assert.deepEqual(tell({}), [1, 2]);
+}
 assert.throws(() => one('meeting:5:5:0:0', ['g4b', 'g4a']), /held-out/);
 console.log(
-  'generals-duel probe: own first plans, own options, a general against himself and the refusals passed'
+  'generals-duel probe: own first plans, own options, own news, a general against himself and the refusals passed'
 );

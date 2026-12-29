@@ -33,12 +33,9 @@ const SEED = Number(process.env.SEED || 7);
 // The Lab's options plus the game's (as live-test.cjs builds the battle), at the Lab's scenario sizes.
 function options(scenario) {
   return {
-    ...require('./export.cjs').labOptions(),
+    ...require('./export.cjs').labOptions('?general=off'),
     // The shipping general, pinned: this guards rendering moments in a known battle with fire in its
     // window. The new general's default is asserted in live-test.cjs; his timing moves the window.
-    ...Object.fromEntries(
-    'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort'.split(' ').map(k => [k, false])
-  ),
     scenario,
     seed: SEED,
     squads: 3,

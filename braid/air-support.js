@@ -95,6 +95,9 @@
     forceSide,
     impact,
     cue,
+    support,
+    denied,
+    overflight,
     bombing = true,
     bearings = false,
     battery = false,
@@ -156,7 +159,11 @@
           previous.altitudeFt === altitudeFt
           ? copy(previous.receipt)
           : null;
-      if (missions.filter(m => m.side === side).length >= LIMIT) return null;
+      if (denied && denied(side, req.x, req.z)) return null;
+      if (
+        support ? !support.available(side, req.kind) : missions.filter(m => m.side === side).length >= LIMIT
+      )
+        return null;
       const now = clock();
       if (!Number.isFinite(now) || now < 0) return null;
       const launch = round(now + 2),
@@ -222,6 +229,10 @@
       if (drop) {
         const airborne = Math.round((altitudeFt * 10) / DESCENT_FT_PER_SECOND) / 10;
         receipt.end = round(launch + FIRST_EXIT + airborne + FLARE_TIME);
+      }
+      if (support && !support.pay(side, req.kind)) {
+        if (drop) drop.release();
+        return null;
       }
       missions.push({
         id: req.id,
@@ -321,6 +332,12 @@
         due = [];
       for (const m of missions) {
         if (m.aborted || m.terminal) continue;
+        // Actual presentation track only. A booking, replay or skipped pass
+        // supplies no observation. Never rely on a renderer sampling a frame.
+        if (overflight && now >= m.launch && now < m.exit) {
+          const p = positionOfPlane(m, now);
+          overflight(m.side, p.x, p.z);
+        }
         // Emit only on the first active tick. A skipped flight never plays on catch-up.
         if (cue && m.receipt.kind === 'bomb' && !m.passSent && now >= m.launch && now < m.exit) {
           m.passSent = true;
@@ -411,6 +428,9 @@
         m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.receipt.end };
         if (m.drop) once(m, 'touchdown', m.receipt.end, m.center, now);
       }
+    }
+    function positionOfPlane(m, t) {
+      return m.receipt.kind === 'strafe' ? fighterAt(m, t) : { x: flightX(m, t), z: m.z };
     }
     function fighterAt(m, t) {
       if (!m.line) return { x: flightX(m, t) - m.dir * 20, z: m.z };
@@ -511,7 +531,7 @@
           planes.push({
             side: m.side,
             ...(m.receipt.kind !== 'bomb' ? { kind: m.receipt.kind } : {}),
-            ...(fighter ? fighterAt(m, t) : { x: flightX(m, t), z: m.z }),
+            ...positionOfPlane(m, t),
             heading,
             altitude: fighter ? 0.5 : 1,
             alpha: Math.min(1, (t - m.launch) * 2, (m.exit - t) * 2)
@@ -550,7 +570,10 @@
         ...(playerDrop ? { playerDrop } : {}),
         ...(landedPlayer ? { landedPlayer } : {}),
         ...(jumpers ? { jumpers } : {}),
-        budget: [0, 1].map(side => LIMIT - visible.filter(m => m.side === side).length),
+        budget: [0, 1].map(side =>
+          support ? support.balance(side) : LIMIT - visible.filter(m => m.side === side).length
+        ),
+        ...(support ? { requested: visible.length > 0 } : {}),
         ...(strafe
           ? { strafeRounds: visible.reduce((n, m) => n + m.rounds.filter(r => r.resolved).length, 0) }
           : {}),
@@ -563,11 +586,16 @@
       remaining(side) {
         sync();
         if (side !== 0 && side !== 1) return 0;
-        return mirror ? mirror.budget[side] : LIMIT - missions.filter(m => m.side === side).length;
+        return mirror
+          ? mirror.budget[side]
+          : support
+            ? support.balance(side)
+            : LIMIT - missions.filter(m => m.side === side).length;
       },
       // The worker mirror has only the public budget. A reservation consumes a slot until reset.
       requested: () =>
-        current === epoch() && (mirror ? mirror.budget.some(n => n < LIMIT) : missions.length > 0),
+        current === epoch() &&
+        (mirror ? (mirror.requested ?? mirror.budget.some(n => n < LIMIT)) : missions.length > 0),
       steerDrop,
       sync,
       result,

@@ -1300,12 +1300,15 @@ local function spread(pts)
                 local ox, oy = W - math.abs(dx), H - math.abs(dy)
                 if ox > 0 and oy > 0 then
                     moved = true
-                    if ox < oy then
+                    -- Keep confirmed sites at their reported map depth even in a crowd.
+                    if ox < oy or (a.site and b.site) then
                         local p = (dx >= 0 and 1 or -1) * (ox * .5 + .25)
                         a.x, b.x = a.x - p, b.x + p
                     else
                         local p = (dy >= 0 and 1 or -1) * (oy * .5 + .25)
-                        a.y, b.y = a.y - p, b.y + p
+                        if a.site then b.y = b.y + 2 * p
+                        elseif b.site then a.y = a.y - 2 * p
+                        else a.y, b.y = a.y - p, b.y + p end
                     end
                 end
             end
@@ -1320,7 +1323,10 @@ local function squad_icons(v, squads, symbols, css)
     if a <= 0 then return end
     local pts = {}
     -- In css px, y down as the Lab's screen (which way two level with each other part).
-    for i, q in ipairs(squads) do pts[i] = {x = q.x * U / css, y = -q.z * U / css, key = q.key} end
+    for i, q in ipairs(squads) do
+        pts[i] = {x = q.x * U / css, y = -q.z * U / css, key = q.key,
+            site = q.key == "aa-site|0" or q.key == "aa-site|1"}
+    end
     spread(pts)
     for _, p in ipairs(pts) do
         local ox, oy = p.x * css - 512, -p.y * css - 512

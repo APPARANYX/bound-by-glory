@@ -39,7 +39,8 @@ false`; the soldier's own action `with-tank`), and it keeps to their pace. They 
     40 m along the way it came, front and guns to them, then waits 20 s for its infantry (`?tankFallback=0`).
   - Come to an objective among houses it takes, within 36 m, the place with the longest view toward the enemy and the
     least else open to it, not the angle another tank of its side holds, and stays there with its front that way for
-    at least 15 s (`?tankAngles=0`).
+    at least 15 s (`?tankAngles=0`). A way there of more than 72 m, twice as far as it looks for a place, is not worth
+    it (`?tankNear=0`: any way, searched for over the whole map, 0.6 s in which the battle stands still).
 - What a tank touches does not hold it: another tank, a truck's wreck, the end of a wall. A pose is refused only when it
   brings the tank nearer than 0.2 m to a hull or 0.05 m to a wall, and nearer than it is. With no way back it goes out
   forward, and it tries its only way again, as in a lane, before it gives an objective up (`?tankApart=0`,

@@ -12,7 +12,7 @@ const { createBattle } = require('../../braid/world.js');
 
 // (Seed 4 has both a tank lost and a man hit outright by its 48th second.)
 const options = more => ({
-  ...exported.labOptions(),
+  ...exported.labOptions('?general=off'),
   ...exported.scenarios().get('crossing'),
   scenario: 'crossing',
   seed: 16,
@@ -20,9 +20,6 @@ const options = more => ({
   trueFlight: true,
   // What is read back is tried here, not the tactics (braid/armor-check.cjs): without them these seeds fight soon.
   // The shipping general, pinned for the same reason; his default is asserted in live-test.cjs.
-  ...Object.fromEntries(
-    'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort'.split(' ').map(k => [k, false])
-  ),
   tankScreen: false,
   tankFallback: false,
   tankAngles: false,

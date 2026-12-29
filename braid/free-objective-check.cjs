@@ -131,6 +131,48 @@ for (const [squads, gone] of [
   assert.deepEqual(names(act(2).effort), ['us-s0', 'us-s1']);
   assert.deepEqual(errands(), gone);
 }
+// His only squad finishes its attack first. With renewedAttack it then goes on from one free objective to the next, and does not
+// stay on the one it took: that one stays his while nobody comes for it. In contact it stays.
+{
+  const { act, errands, names, owned, sent } = begin({ squads: 1, enemySquads: 1, renewedAttack: true });
+  act(0.1);
+  let p = act(2);
+  assert.ok(p.focus === 'B' && p.steps.length);
+  assert.deepEqual([names(p.effort), errands()], [['us-s0'], {}]);
+  owned('B', 'us', 60);
+  act(60, { 'us-s0': enemy(250, 330, 60, { x: 250, z: 250 }) });
+  assert.deepEqual(errands(), {}, 'in contact');
+  for (const t of [62, 64]) {
+    act(t, { 'us-s0': { x: 250, z: 250 } });
+    assert.deepEqual([errands(), sent.get('us-s0')], [{ 'us-s0': 'A' }, 'defend A']);
+  }
+  owned('A', 'us', 120);
+  act(120, { 'us-s0': { x: 120, z: 250 } });
+  assert.deepEqual([errands(), sent.get('us-s0')], [{ 'us-s0': 'C' }, 'defend C']);
+  owned('C', 'us', 180);
+  p = act(180, { 'us-s0': { x: 380, z: 250 } });
+  assert.deepEqual([errands(), p.steps], [{}, []], 'all his');
+}
+// Without renewedAttack it stays, and of two squads one stays with it or without: the other goes on.
+{
+  const { act, errands, owned } = begin({ squads: 1, enemySquads: 1 });
+  act(0.1);
+  act(2);
+  owned('B', 'us', 60);
+  for (const t of [62, 64]) {
+    act(t, { 'us-s0': { x: 250, z: 250 } });
+    assert.deepEqual(errands(), {});
+  }
+}
+for (const renewedAttack of [true, false]) {
+  const { act, errands, names, owned } = begin({ squads: 2, enemySquads: 2, renewedAttack });
+  act(0.1);
+  act(2);
+  owned('B', 'us', 60);
+  const p = act(60, { 'us-s0': { x: 250, z: 250 }, 'us-s1': { x: 250, z: 240 } });
+  assert.deepEqual([names(p.effort), p.steps.length, errands()], [['us-s1'], 1, {}]);
+  assert.deepEqual(Object.values(p.garrison), ['B']);
+}
 // Who does not go: a squad in contact (here with an enemy 90 m to its side), on a truck, or with under 30% of its men.
 for (const [what, report] of [
   ['in contact', enemy(250, 90, 2)],
@@ -212,8 +254,8 @@ for (const taken of [true, false]) {
 }
 
 // ---- who holds what he took --------------------------------------------------------------------------------------
-{
-  const { act, names, owned, rt } = begin(),
+for (const renewedAttack of [false, true]) {
+  const { act, names, owned, rt } = begin({ renewedAttack }),
     at = {
       'us-s0': { x: 215, z: 200 },
       'us-s1': { x: 120, z: 180 },
@@ -232,14 +274,15 @@ for (const taken of [true, false]) {
   assert.deepEqual(holds(), { 'us-s1': 'A', 'us-s2': 'B', 'us-s3': 'C' });
   assert.deepEqual(names(p.effort), ['us-s0', 'us-s4']);
   // A is his too, and he loses B. The squad that held it is the nearest to A of those with nothing to hold, so it goes there.
+  // With renewedAttack he does not recover at A, which is his: they all go back for B.
   Object.assign(at, { 'us-s0': { x: 140, z: 220 }, 'us-s1': { x: 120, z: 240 } });
   owned('A', 'us', 80);
   act(80, at);
   owned('B', 'ge', 120);
   p = act(120, at);
-  assert.equal(p.focus, 'A');
+  assert.deepEqual([p.focus, p.steps], renewedAttack ? ['B', ['B']] : ['A', []]);
   assert.deepEqual(holds(), { 'us-s1': 'A', 'us-s3': 'C' });
-  assert.deepEqual(names(p.effort), ['us-s2']);
+  assert.deepEqual(names(p.effort), renewedAttack ? ['us-s0', 'us-s2', 'us-s4'] : ['us-s2']);
 }
 
 // A dead errand holder cannot keep a living squad from taking over the objective.

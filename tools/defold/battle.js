@@ -909,6 +909,22 @@ function startBattle(options) {
     // lab.js squadIcons, and each new symbol's drawing once.
     if (!m) {
       data.squads = squadIcons();
+      if (!drop && !ctl.playing()) {
+        for (const k of b.armor?.tanks || [])
+          if (!k.wreck) data.squads.push([k.id, 'armor', k.side, r2(k.x), r2(k.z)]);
+        // Keep warnings and radii at HQ. A confirmed symbol belongs to the site, not the observer.
+        if (b.aaReports)
+          for (const hq of [0, 1])
+            for (const r of b.aaReports(hq))
+              if (r.status === 'confirmed')
+                data.squads.push([
+                  'aa-' + r.owner + '-' + r.x + '-' + r.z,
+                  'aa-site',
+                  r.owner === 'us' ? 0 : 1,
+                  r.x,
+                  r.z
+                ]);
+      }
       for (const [, id, side] of data.squads) {
         const key = id + '|' + side;
         if (symbolsSent.has(key)) continue;
@@ -1047,13 +1063,18 @@ function startBattle(options) {
     }
     // Optional observer readout. The ordinary pool only accounts for troop replacements.
     // Read the same HQ ledger after each tick, without issuing a request or consulting live units.
+    if (options.supportPoints === true && !m && !data.lost && !drop && !ctl.playing())
+      data.supportPoints = b.stats.supportPoints;
     if (options.airAudit === true && !m && !data.lost && !drop) {
       const mode = options.airDemo ? 'DEMO' : rt.adapter.considerAir ? 'ON' : 'OFF';
       const receipts = ['us', 'ge'].map((side, index) => {
         const name = side.toUpperCase();
         const mission = rt.ledgers?.[rt.idOf(side + '-hq')]?.air;
         if (!mission || mission.epoch !== rt.epoch || mission.side !== side) return name + ' --';
-        const spent = air?.budget?.[index] === 0;
+        const spent =
+          options.supportPoints === true
+            ? data.supportPoints?.[index].purchases[mission.kind] > 0
+            : air?.budget?.[index] === 0;
         const status =
           mission.status === 'scheduled' && !spent ? 'UNCONFIRMED' : mission.status.toUpperCase();
         return name + ' ' + mission.kind.toUpperCase() + ' ' + mission.at.toFixed(1) + 's ' + status;

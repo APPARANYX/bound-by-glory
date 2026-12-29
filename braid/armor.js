@@ -460,8 +460,9 @@
       return (shut(1, 0) && shut(-1, 0)) || (shut(0, 1) && shut(0, -1));
     }
     /* A way from (ax, az) to within `near` m of (bx, bz), as points, or null. Round the other tanks and wrecks as
-       they stand, and round `avoid` (points). */
-    function route(k, bx, bz, near, avoid) {
+       they stand, and round `avoid` (points). None that costs more than `most`. To find that there is none
+       takes a look at the whole map: half a second in which the battle stands still. */
+    function route(k, bx, bz, near, avoid, most = Infinity) {
       const rev = T.damage ? T.damage.revision : 0;
       if (rev !== gridAt) {
         grid.fill(0);
@@ -521,7 +522,7 @@
                     ? HEDGE.TIGHT
                     : 0,
               g = cost[i] + hypot(dx, dz) * CELL * road + risk;
-            if (g < cost[j] - 1e-9) {
+            if (g <= most && g < cost[j] - 1e-9) {
               cost[j] = g;
               from[j] = i;
               heap.push(g + 0.8 * rest(cx + dx, cz + dz), j);
@@ -1446,7 +1447,9 @@
         return;
       }
       k.search = null;
-      const go = q.best && q.best.q > q.here.q + 12 && plan(k, q.best.x, q.best.z, 2.5) ? q.best : null,
+      const far = w.near ? 2 * ANGLE.REACH : Infinity,
+        go =
+          q.best && q.best.q > q.here.q + 12 && plan(k, q.best.x, q.best.z, 2.5, null, far) ? q.best : null,
         to = go || q.here;
       k.post = { x: to.x, z: to.z, a: to.a, until: time + ANGLE.HOLD_S + (go ? 20 : 0) };
       stats.tactics.angles++;
@@ -1455,8 +1458,8 @@
         k.arrived = false;
       }
     }
-    function plan(k, x, z, near, avoid) {
-      k.way = route(k, x, z, near, avoid);
+    function plan(k, x, z, near, avoid, most) {
+      k.way = route(k, x, z, near, avoid, most);
       k.plannedAt = time;
       return !!k.way;
     }
@@ -1959,6 +1962,7 @@
         };
         const f = T.firstHit(s.x, s.z, s.h, bx, bz, hb, s.past);
         if (f) take({ t: f.t, rank: 0, on: 'solid', f: f.f });
+        if (w.aa && !s.arc && (s.ammo === 'ap' || s.ammo === 'he')) w.aa.contact(s.x, s.z, bx, bz, take);
         for (const k of tanks) {
           if (k === s.from || s.past.indexOf(k) >= 0) continue;
           const q = strikeBox(s.x, s.z, bx, bz, box(k));
@@ -2017,6 +2021,7 @@
         emit(e);
         return false;
       }
+      if (hit.on === 'site') w.aa.tank(hit.site);
       if (s.ammo === 'he') {
         if (hit.on === 'man') direct(s, hit.m);
         // The blast is met by the cover as it stood; only then does that cover break.
@@ -2027,7 +2032,7 @@
         return false;
       }
       if (s.ammo === 'heat') return shaped(s, hit, e, men);
-      if (hit.on === 'ground') {
+      if (hit.on === 'ground' || hit.on === 'site') {
         e.result = 'stop';
         emit(e);
         return false;
@@ -2346,6 +2351,7 @@
     function step(now) {
       time = now;
       tick++;
+      if (w.support) replaceLost();
       let men = w.men();
       for (const k of tanks) {
         if (!k.wreck && (tick + k.n) % 3 === 0) {
@@ -2604,116 +2610,141 @@
     }
 
     // ---- to begin with: on open ground behind its own start line
-    roster(w.option).forEach((names, side) =>
-      names.forEach((name, j) => {
-        const spec = KINDS[name],
-          line = w.start(side),
-          k = {
-            id: w.sideName(side) + '-t' + j,
-            n: tanks.length,
-            kind: name,
-            spec,
-            side,
-            x: 0,
-            z: 0,
-            heading: line.north ? PI : 0,
-            turret: line.north ? PI : 0,
-            v: 0,
-            left: 0,
-            right: 0,
-            tracks: true,
-            gun: true,
-            holed: 0,
-            strikes: 0,
-            cannon: 0,
-            mg: 0,
-            reload: spec.reload,
-            rounds: { he: spec.rounds[0], ap: spec.rounds[1], smoke: spec.rounds[2] },
-            wreck: false,
-            loss: null,
-            destroyedAt: null,
-            throwSide: 1,
-            land: null,
-            known: new Map(),
-            shut: {},
-            aimAt: null,
-            mgAt: null,
-            mgTruck: null,
-            mgNext: 0,
-            burst: 0,
-            due: 0,
-            firedOnAt: -99,
-            shaken: 0,
-            backUntil: 0,
-            hunt: null,
-            ranged: 0,
-            huntAt: 0,
-            screen: new Map(), // the men behind it: id to {n: his place, m, t}
-            town: false,
-            foughtFor: 0,
-            falling: null,
-            standBy: 0,
-            trail: [],
-            post: null, // {x, z, a: the way it watches, until}
-            search: null,
-            drill: null, // at a hedgerow (hedges)
-            nose: null, // its gun through one: {0, 1: the far face before it, brush: the pieces it is through}
-            passed: null,
-            under: new Set(),
-            crew: {
-              crew: 1,
-              exposed: true,
-              upAt: 0,
-              role: 'scan',
-              down: false,
-              look: 0,
-              aim: w.roofGun && line.north ? PI : 0,
-              shots: 0,
-              firing: false,
-              // The roof gun: when he took it, how it lies on the turret, where he last had someone, until when he stays.
-              manned: null,
-              rest: 0,
-              on: line.north ? PI : 0,
-              keep: 0
-            }
-          };
-        const [hl, hw] = spec.half,
-          reach = hypot(hl, hw);
-        k.solid = {
-          type: 'hull',
+    const lineup = roster(w.option);
+    lineup.forEach((names, side) => names.forEach((name, j) => spawn(side, j)));
+    function replaceLost() {
+      for (const k of tanks) {
+        if (
+          !k.wreck ||
+          k.replaced ||
+          k.destroyedAt == null ||
+          time - k.destroyedAt < 60 ||
+          time < (k.retryAt || 0) ||
+          !w.support.available(k.side, 'tank')
+        )
+          continue;
+        const next = spawn(k.side, k.slot, true);
+        if (!next) {
+          k.retryAt = time + 1;
+          continue;
+        }
+        w.support.pay(k.side, 'tank');
+        k.replaced = next.id;
+        w.ground(next.x, next.z);
+      }
+    }
+    function spawn(side, j, replacement = false) {
+      const names = lineup[side],
+        name = names[j];
+      const spec = KINDS[name],
+        line = w.start(side),
+        k = {
+          id: w.sideName(side) + '-t' + j + (replacement ? '-r' + tanks.length : ''),
+          ...(w.support ? { slot: j } : {}),
+          n: tanks.length,
+          kind: name,
+          spec,
+          side,
           x: 0,
           z: 0,
-          a: 0,
-          hw: hl,
-          hd: hw,
-          h: HEIGHT,
-          reach,
-          off: false,
-          end: { type: 'hull', x: 0, z: 0, a: 0, hw, hd: hl, h: HEIGHT, reach }
+          heading: line.north ? PI : 0,
+          turret: line.north ? PI : 0,
+          v: 0,
+          left: 0,
+          right: 0,
+          tracks: true,
+          gun: true,
+          holed: 0,
+          strikes: 0,
+          cannon: 0,
+          mg: 0,
+          reload: spec.reload,
+          rounds: { he: spec.rounds[0], ap: spec.rounds[1], smoke: spec.rounds[2] },
+          wreck: false,
+          loss: null,
+          destroyedAt: null,
+          throwSide: 1,
+          land: null,
+          known: new Map(),
+          shut: {},
+          aimAt: null,
+          mgAt: null,
+          mgTruck: null,
+          mgNext: 0,
+          burst: 0,
+          due: 0,
+          firedOnAt: -99,
+          shaken: 0,
+          backUntil: 0,
+          hunt: null,
+          ranged: 0,
+          huntAt: 0,
+          screen: new Map(), // the men behind it: id to {n: his place, m, t}
+          town: false,
+          foughtFor: 0,
+          falling: null,
+          standBy: 0,
+          trail: [],
+          post: null, // {x, z, a: the way it watches, until}
+          search: null,
+          drill: null, // at a hedgerow (hedges)
+          nose: null, // its gun through one: {0, 1: the far face before it, brush: the pieces it is through}
+          passed: null,
+          under: new Set(),
+          crew: {
+            crew: 1,
+            exposed: true,
+            upAt: 0,
+            role: 'scan',
+            down: false,
+            look: 0,
+            aim: w.roofGun && line.north ? PI : 0,
+            shots: 0,
+            firing: false,
+            // The roof gun: when he took it, how it lies on the turret, where he last had someone, until when he stays.
+            manned: null,
+            rest: 0,
+            on: line.north ? PI : 0,
+            keep: 0
+          }
         };
-        const back = line.north ? 1 : -1,
-          men = w.men(),
-          // Not nose to nose, and each side the other's mirror image: medium toward medium, heavy across from heavy.
-          home = line.x + (side ? -1 : 1) * ((j - (names.length - 1) / 2) * 60 + 45);
-        search: for (let r = 0; r < 60; r++)
-          for (const sx of [1, -1])
-            for (const dz of [6, 0, -8, 14]) {
-              const x = home + sx * r * 4,
-                z = clamp(line.z + back * dz, 8, w.size - 8);
-              if (x < 8 || x > w.size - 8 || !T.free(x, z, 3.2) || !fits(k, x, z, k.heading)) continue;
-              if (men.some(m => hypot(m.x - x, m.z - z) < 5.5)) continue;
-              if (tanks.some(o => hypot(o.x - x, o.z - z) < 9)) continue;
-              k.x = x;
-              k.z = z;
-              break search;
-            }
-        if (!k.x) return; // no room on this map
-        settle(k);
-        T.solids.push(k.solid);
-        T.resettle(k.x, k.z, 6);
-        tanks.push(k);
-      })
-    );
+      const [hl, hw] = spec.half,
+        reach = hypot(hl, hw);
+      k.solid = {
+        type: 'hull',
+        x: 0,
+        z: 0,
+        a: 0,
+        hw: hl,
+        hd: hw,
+        h: HEIGHT,
+        reach,
+        off: false,
+        end: { type: 'hull', x: 0, z: 0, a: 0, hw, hd: hl, h: HEIGHT, reach }
+      };
+      const back = line.north ? 1 : -1,
+        men = w.men(),
+        // Not nose to nose, and each side the other's mirror image: medium toward medium, heavy across from heavy.
+        home = line.x + (side ? -1 : 1) * ((j - (names.length - 1) / 2) * 60 + 45);
+      search: for (let r = 0; r < 60; r++)
+        for (const sx of [1, -1])
+          for (const dz of [6, 0, -8, 14]) {
+            const x = home + sx * r * 4,
+              z = clamp(line.z + back * dz, 8, w.size - 8);
+            if (x < 8 || x > w.size - 8 || !T.free(x, z, 3.2) || !fits(k, x, z, k.heading)) continue;
+            if (men.some(m => hypot(m.x - x, m.z - z) < 5.5)) continue;
+            if (tanks.some(o => hypot(o.x - x, o.z - z) < 9)) continue;
+            k.x = x;
+            k.z = z;
+            break search;
+          }
+      if (!k.x) return; // no room on this map
+      settle(k);
+      T.solids.push(k.solid);
+      T.resettle(k.x, k.z, 6);
+      tanks.push(k);
+      return k;
+    }
 
     /* For checks: a tank put somewhere, and a shell sent from its gun along a heading, to come down (or, solid
        shot, to pass at 1.3 m) after `range` m. */

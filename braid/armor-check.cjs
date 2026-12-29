@@ -840,7 +840,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
 {
   // Among houses it takes a place with a long view toward the enemy and turns its front there; with the flag off it
   // stays where it stopped. And between houses it lets the men go first.
-  const run = more => {
+  const run = (more, pocket) => {
     const b = World.createBattle({
         seed: 4,
         armor: 1,
@@ -864,8 +864,25 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     k.goal = { id: o.id, x: o.x, z: o.z };
     k.arrived = true;
     k.huntAt = Infinity;
-    ticks(b, 500);
-    return { b, k };
+    // A place walled in all round, and how much of the map one tick's search for a way there looks at.
+    const { free, onRoad } = b.terrain;
+    let looked = 0,
+      most = 0;
+    if (pocket) {
+      b.terrain.free = function (x, z) {
+        const d = Math.hypot(x - pocket.x, z - pocket.z);
+        return !(d > 4 && d < 11) && free.apply(this, arguments);
+      };
+      b.terrain.onRoad = function () {
+        looked++;
+        return onRoad.apply(this, arguments);
+      };
+    }
+    ticks(b, 500, () => {
+      most = Math.max(most, looked);
+      looked = 0;
+    });
+    return { b, k, most };
   };
   const { b, k } = run({}),
     H = b.terrain.features.filter(f => f.type === 'building').length;
@@ -874,6 +891,11 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   near(Math.cos(k.heading - k.post.a), 1, 0.02, 'its front down it');
   near(Math.hypot(k.x - k.post.x, k.z - k.post.z), 0, 3.5, 'at its place');
   assert.equal(run({ tankAngles: false }).k.post, null);
+  // No way there: it holds where it is, and has not gone over the whole map for that (0.6 s, countryside seed 124).
+  const shut = run({}, k.post);
+  assert.ok(Math.hypot(shut.k.post.x - k.post.x, shut.k.post.z - k.post.z) > 11, 'another place');
+  assert.ok(shut.most > 0 && shut.most < 30000, `one search looked at ${shut.most} neighbours`);
+  assert.ok(run({ tankNear: false }, k.post).most > 100000, '?tankNear=0: over the whole map');
   console.log('Among houses: a long view held, front to it; off flag');
 }
 

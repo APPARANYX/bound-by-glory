@@ -3,7 +3,7 @@
    it in the Lab: a low-pass (the further, the duller), its gain and pan, then one gentle limiter over all, so a
    firefight cannot clip. ?soundFilter=0 leaves the low-pass out, ?soundLimit=0 the limiter; both: Defold's own
    mixer plays, as before. The clips are the Lab's own files, fetched as the Lab does. */
-(function (filter, limit) {
+(function (filter, limit, synth) {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return 'none';
   const old = window.__braidSound;
@@ -59,6 +59,16 @@
     ended = [];
   window.__braidSound = {
     load(name, url) {
+      if (name.startsWith('audio/mortar/')) {
+        try {
+          const buffer = synth(ac, name.slice(6));
+          if (buffer) clips.set(name, buffer);
+          loaded.push([name, !!buffer]);
+        } catch (_) {
+          loaded.push([name, false]);
+        }
+        return;
+      }
       fetch(url)
         .then(r => {
           if (!r.ok) throw new Error(r.status);

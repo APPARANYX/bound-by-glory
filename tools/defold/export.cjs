@@ -15,8 +15,9 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 /* The battle options the Lab's page builds for battle A (lab.js makeBattle, with no query and the balanced
    doctrine): every behaviour flag the Lab turns on, so the game plays the Lab's battle, not world.js's
-   headless defaults. Read from lab.js itself and run with its page stubbed, so it never drifts. */
-function labOptions() {
+   headless defaults. Read from lab.js itself and run with its page stubbed, so it never drifts. `search`: as if
+   the page had been opened with it ('?general=off': the battle led by the general before the advanced one). */
+function labOptions(search = '') {
   const text = read('lab.js');
   const file = ts.createSourceFile('lab.js', text, ts.ScriptTarget.Latest, true);
   let fn = null;
@@ -27,7 +28,7 @@ function labOptions() {
   if (!fn) throw Error('lab.js makeBattle not found');
   let made = null;
   const page = {
-    location: { search: '' },
+    location: { search },
     PLAYER_CONE: true,
     TRUE_FLIGHT: true,
     DOCTRINES: { balanced: { doctrine: null } },
@@ -373,7 +374,11 @@ async function convert({
       write('data/sun.png', daylightTile());
       await require('./tank-pack.cjs').pack(write, spriteScale);
       await require('./truck-pack.cjs').pack(write, spriteScale);
-      write('data/page-sound.js', fs.readFileSync(path.join(__dirname, 'page-sound.js')));
+      // The web player is an isolated function evaluated by listen.lua. Bind the
+      // same local sound generator as the Lab, without shipping any recordings.
+      const mixer = fs.readFileSync(path.join(__dirname, 'page-sound.js'), 'utf8').trim().replace(/;$/, '');
+      const synth = require('../../braid/mortar-fx.js').synth;
+      write('data/page-sound.js', `(function(filter,limit){return (${mixer})(filter,limit,${synth});})`);
       write('data/page-paint.js', fs.readFileSync(path.join(__dirname, 'page-paint.js')));
       selected = packed.sheets;
     } else {

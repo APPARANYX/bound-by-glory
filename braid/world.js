@@ -273,7 +273,11 @@
                                             rt.flags.freeMarch = true;
                                             if (opts.tankEffort === true) {
                                               rt.flags.tankEffort = true;
-                                              if (opts.freeObjective === true) rt.flags.freeObjective = true;
+                                              if (opts.freeObjective === true) {
+                                                rt.flags.freeObjective = true;
+                                                if (opts.renewedAttack === true)
+                                                  rt.flags.renewedAttack = true;
+                                              }
                                             }
                                           }
                                         }
@@ -431,6 +435,7 @@
           WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
       };
       rt.flags.weapons = WEAPONS;
+      if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
        began on, even after an earlier round of it puts him down or kills
        him. On: it stops there (fireBody). Only with weapons: the old rifle
@@ -1893,10 +1898,177 @@
       /* tossLive:false: a man downed in the middle of a satchel throw or set finishes it the moment he gets up, with
          no wind-up. Otherwise the charge was already primed: it falls at his feet and goes off when it would have. */
       var TOSS_LIVE = opts.tossLive !== false;
+      const support = opts.supportPoints === true ? createSupport() : null;
+      if (support) rt.flags.supportPoints = true;
+      // Air Command applies the scenario restrictions. Only a clearance report can
+      // remove a restriction. The renderer reads physical state independently.
+      const aa = opts.aaSites === true ? createSites() : null;
+      function createSites() {
+        const center = objectives[Math.floor(objectives.length / 2)];
+        const sites = [],
+          radius = 62,
+          half = 4;
+        if (center)
+          for (let row = 0; row < 4; row++) {
+            const side = row < 2 ? 1 : 0;
+            // Reserve the middle 15% of the map, even when B is off centre.
+            // Round toward home on the report grid. Eight covers both the
+            // rotated sprite's half diagonal and the confirmed marker.
+            const north = startLine[side].north;
+            const edge = north
+              ? Math.ceil((size * 0.575 + 8) / 10) * 10
+              : Math.floor((size * 0.425 - 8) / 10) * 10;
+            for (let i = 0; i < 144; i++) {
+              const x = center.x + (row % 2 ? 1 : -1) * (16 + (i % 12) * 8);
+              const z = edge + (north ? 1 : -1) * Math.floor(i / 12) * 8;
+              if (
+                x < 8 ||
+                z < 8 ||
+                x > size - 8 ||
+                z > size - 8 ||
+                !free(x, z, 6) ||
+                terrain.featureAt(x, z) ||
+                terrain.buildingAt(x, z) ||
+                bodyList(null, true).some(m => dist(x, z, m.x, m.z) < 6)
+              )
+                continue;
+              const angle = hash01(seed * 17 + row) * 2 * Math.PI;
+              sites.push({ row, side, x, z, angle, hp: 6, cleared: false });
+              break;
+            }
+          }
+        // The game consumes a round at its first site contact. A lob is
+        // removed from the grenade queue on detonation. No FX replay writes.
+        function damage(site, cost) {
+          site.hp = Math.max(0, site.hp - cost);
+        }
+        function burst(g, cost) {
+          for (const s of sites) if (s.hp && dist(g.tx, g.tz, s.x, s.z) <= half) damage(s, cost);
+        }
+        // Private report books. The command refusal contains only the HQ's own
+        // requested point. Site keys never cross into the general's picture.
+        const memory = opts.aaMemory === true;
+        let books, bookEpoch;
+        function book(side) {
+          if (bookEpoch !== rt.epoch) {
+            books = [new Map(), new Map()];
+            bookEpoch = rt.epoch;
+          }
+          return books[side];
+        }
+        function reports(side) {
+          return Array.from(book(side).values(), r => ({ ...r }));
+        }
+        function denied(side, x, z) {
+          const blocked = sites.some(s => s.side !== side && !s.cleared && dist(x, z, s.x, s.z) <= radius);
+          if (blocked && memory) {
+            const log = book(side);
+            for (const r of log.values())
+              if (r.status !== 'cleared' && dist(x, z, r.x, r.z) <= r.radius) return true;
+            log.set('area-' + x + '/' + z, {
+              side: sideName(side),
+              epoch: rt.epoch,
+              at: time,
+              status: 'suspected',
+              source: 'command',
+              x,
+              z,
+              uncertainty: radius,
+              radius: radius + 24
+            });
+          }
+          return blocked;
+        }
+        function report(s, source) {
+          const side = 1 - s.side,
+            log = book(side);
+          const status = s.cleared ? 'cleared' : 'confirmed';
+          if (log.get(s.row)?.status === status) return;
+          // Round to a map cell. Its half diagonal fits inside 8 game units.
+          const x = Math.round(s.x / 10) * 10,
+            z = Math.round(s.z / 10) * 10;
+          const uncertainty = 8;
+          for (const [key, r] of log)
+            if (r.status === 'suspected' && dist(x, z, r.x, r.z) <= r.uncertainty + uncertainty)
+              log.delete(key);
+          log.set(s.row, {
+            side: sideName(side),
+            owner: sideName(s.side),
+            epoch: rt.epoch,
+            at: time,
+            status,
+            source,
+            x,
+            z,
+            uncertainty,
+            radius: s.cleared ? 0 : radius + uncertainty
+          });
+        }
+        function overflight(side, x, z) {
+          for (const s of sites)
+            if (s.side !== side && s.hp && dist(x, z, s.x, s.z) <= 24) report(s, 'aircraft');
+        }
+        let nextReport = 0,
+          phase = 0;
+        function update() {
+          // Explicit visual fixture only. Each row has a separate timeline.
+          if (opts.aaDemo === true && phase < 3 && time >= 4 + 3 * phase) {
+            const costs = [
+              [6, 0, 0],
+              [3, 3, 0],
+              [2, 2, 2],
+              [3, 2, 2]
+            ];
+            for (const s of sites) {
+              damage(s, costs[s.row][phase]);
+              if (!s.hp && !s.cleared) {
+                s.cleared = true; // staged HQ acknowledgement
+                if (memory) report(s, 'demo');
+              }
+            }
+            phase++;
+          }
+          if (time < nextReport) return;
+          nextReport = time + 1;
+          for (const s of sites) {
+            if (s.cleared || (s.hp && (!memory || book(1 - s.side).has(s.row)))) continue;
+            const seen = fightingList(1 - s.side).some(
+              m => dist(m.x, m.z, s.x, s.z) <= 32 && los(m.x, m.z, s.x, s.z, m.stance, 'prone')
+            );
+            if (!seen) continue;
+            if (!s.hp) s.cleared = true;
+            if (memory) report(s, 'ground');
+          }
+        }
+        return {
+          update,
+          burst,
+          denied,
+          ...(memory ? { reports, overflight } : {}),
+          contact(ax, az, bx, bz, take) {
+            for (const site of sites)
+              if (site.hp) {
+                const q = Armor.strikeBox(ax, az, bx, bz, {
+                  x: site.x,
+                  z: site.z,
+                  h: site.angle,
+                  hl: half,
+                  hw: half
+                });
+                if (q) take({ t: q.t, rank: 2, on: 'site', site });
+              }
+          },
+          tank: site => damage(site, 3),
+          snapshot: () =>
+            sites.map(s => ({ ...s, radius, stage: s.hp === 6 ? 0 : s.hp >= 3 ? 1 : s.hp ? 2 : 3 }))
+        };
+      }
       var armor =
         opts.armor && Armor
           ? Armor.create({
               option: opts.armor,
+              aa,
+              support,
               seed: seed,
               size: size,
               dt: dt,
@@ -1915,6 +2087,8 @@
               screen: opts.tankScreen !== false,
               fallback: opts.tankFallback !== false,
               angles: opts.tankAngles !== false,
+              // An angle close by is worth no long way round (armor.js angle; ?tankNear=0: any way there is).
+              near: opts.tankNear !== false,
               // What it touches does not hold it (armor.js nearer; ?tankApart=0: it stands there for good).
               apart: opts.tankApart !== false,
               // The roof gun on its own ring, and the drill at a hedgerow (armor.js ROOF, HEDGE).
@@ -2022,6 +2196,7 @@
         opts.trucks && Trucks
           ? Trucks.create({
               option: opts.trucks,
+              support,
               gain: opts.truckGain !== false,
               route: opts.truckRoute !== false,
               grace: opts.laneGrace !== false,
@@ -2401,6 +2576,7 @@
         g.h = 1.8;
       }
       function explodeSatchel(g) {
+        if (aa) aa.burst(g, 6);
         stats.explosions++;
         mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 2.6 });
         rt.noise(g.tx, g.tz, g.side, 240, true);
@@ -4774,6 +4950,77 @@
         OVERRUN_S: 5 // s: ... this long destroys a post
       };
       var reinforce = RESPAWN ? { sides: [], posts: [], log: [], nextIncome: RF.INCOME_S } : null;
+      // One account per side. Only World advances income, including in no-respawn scenarios.
+      function createSupport() {
+        const costs = { bomb: 35, strafe: 20, drop: 25, mortar: 15, truck: 10, tank: 30 };
+        const cap = 100;
+        let epoch, accounts, next, mirror;
+        function sync() {
+          if (epoch === rt.epoch) return;
+          next = (epoch === undefined ? 0 : time) + RF.INCOME_S;
+          epoch = rt.epoch;
+          accounts = [0, 1].map(() => ({ points: 80, ready: {}, purchases: {} }));
+          mirror = null;
+        }
+        function available(side, kind) {
+          sync();
+          const a = accounts[side];
+          return !!a && a.points >= costs[kind] && time >= (a.ready[kind] || 0);
+        }
+        function pay(side, kind) {
+          if (!available(side, kind)) return false;
+          const a = accounts[side];
+          a.points -= costs[kind];
+          a.purchases[kind] = (a.purchases[kind] || 0) + 1;
+          // Each lost vehicle already waits on its own replacement clock.
+          if (kind !== 'tank' && kind !== 'truck') a.ready[kind] = +(time + 180).toFixed(6);
+          return true;
+        }
+        function income() {
+          sync();
+          if (time < next) return;
+          next += RF.INCOME_S;
+          for (const o of objectives) {
+            const a = accounts[o.owner === 'us' ? 0 : o.owner === 'ge' ? 1 : -1];
+            if (a) a.points = Math.min(cap, a.points + 2);
+          }
+        }
+        Object.defineProperty(stats, 'supportPoints', {
+          enumerable: true,
+          get() {
+            sync();
+            return (
+              mirror ||
+              accounts.map((a, side) => ({
+                points: a.points,
+                cap,
+                men: reinforce ? (reinforce.sides[side]?.pool ?? RF.POOL0 * perSquad) : 0,
+                menCap: reinforce ? RF.CAP * perSquad : 0,
+                purchases: { ...a.purchases },
+                cooldown: Object.fromEntries(
+                  Object.entries(a.ready)
+                    .filter(([, end]) => end > time)
+                    .map(([kind, end]) => [kind, Math.ceil(end - time)])
+                )
+              }))
+            );
+          },
+          set(value) {
+            sync();
+            mirror = value;
+          }
+        });
+        return {
+          available,
+          pay,
+          income,
+          balance(side) {
+            sync();
+            return accounts[side].points;
+          }
+        };
+      }
+
       function nearestFighting(side, x, z) {
         var all = fightingList(side),
           best = Infinity;
@@ -5123,8 +5370,50 @@
           stats.captures.push({ t: +time.toFixed(1), id: o.id, owner: side });
           for (var q = 0; q < alive.length; q++) {
             var s = alive[q];
-            if (dist(s.x, s.z, o.x, o.z) < o.r + 12) rt.signal(s.idx, 'objective', { id: o.id, owner: side });
+            if (!beside(s, o)) continue;
+            said[o.id + side + s.side] = time;
+            rt.signal(s.idx, 'objective', { id: o.id, owner: side });
           }
+        }
+      }
+      function beside(b, o) {
+        return dist(b.x, b.z, o.x, o.z) < o.r + 12;
+      }
+
+      /* objectiveSight: whose an objective is can be seen at any time, not only by the men beside it at the moment it falls. With
+         none of his left there the general never heard, and held it to be his for the rest of the battle. So until he knows,
+         a man of his who comes that near, or who sees an enemy in it, says whose it is. His word may take WORD_S s to get to
+         his squad leader (braid.js send), and nobody says it again before that. They look once a second. */
+      const WORD_S = 16,
+        said = Object.create(null); // objective, owner and side -> when a man of that side last said so
+      var nextLook = 0;
+      function seeObjectives() {
+        if (time < nextLook) return;
+        nextLook = time + 1;
+        const men = fightingList(null);
+        for (const o of objectives) {
+          if (o.owner === 'neutral') continue;
+          const on = men.filter(b => dist(b.x, b.z, o.x, o.z) <= o.r);
+          ['us-hq', 'ge-hq'].forEach(function (id, side) {
+            const hq = rt.idOf(id),
+              word = o.id + o.owner + side;
+            if (hq < 0 || rt.objBelief[hq]?.[o.id]?.owner === o.owner) return;
+            if (time - (said[word] ?? -Infinity) < WORD_S) return;
+            // The one nearest to his squad: his word gets through to its leader, if anybody's does.
+            let witness = null,
+              near = Infinity;
+            for (const b of men) {
+              const j = b.side === side ? rt.i.parent[b.idx] : -1,
+                d = j < 0 ? Infinity : dist(b.x, b.z, rt.f.x[j], rt.f.z[j]);
+              if (d >= near) continue;
+              if (!beside(b, o) && !on.some(e => b.visible.has(e.idx))) continue;
+              witness = b;
+              near = d;
+            }
+            if (!witness) return;
+            said[word] = time;
+            rt.signal(witness.idx, 'objective', { id: o.id, owner: o.owner, seen: true });
+          });
         }
       }
 
@@ -5462,6 +5751,12 @@
       // on the map and never two at a time. The world owns the fixed points and
       // the result. Only the scheduled end is acknowledged to the force.
       let pendingBarrage;
+      // Opt-in scenery and presentation only. No pending point leaves World.
+      const scene = ['T1', 'T2', 'T3'].includes(opts.supportScene) ? opts.supportScene : null;
+      const mortar =
+        opts.mortarFX === true && rt.flags.recoveryBarrage
+          ? { falls: [], bursts: [], seq: 0, epoch: rt.epoch }
+          : null;
       const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
       // The playable clients select the available missions. Drops spend an existing reinforcement pool.
       const dropEnabled = opts.airDrop === true && RESPAWN;
@@ -5469,6 +5764,9 @@
         opts.airSupport === true && (opts.airBombing === true || dropEnabled || opts.airStrafe === true)
           ? Air.create({
               size,
+              denied: aa && aa.denied,
+              overflight: aa?.overflight,
+              support,
               bombing: opts.airBombing === true,
               reserveDrop: dropEnabled ? reserveDrop : null,
               bearings: opts.airBearing === true,
@@ -5524,21 +5822,34 @@
           set: airSupport.mirror
         });
         // Explicit isolated preview, not a general policy. Public map points only.
-        if (opts.airDemo === true)
-          for (const side of [0, 1]) {
-            airSupport.request(rt.idOf(sideName(side) + '-hq'), {
-              id: 'preview-' + side,
-              epoch: rt.epoch,
-              kind: opts.airBombing === true ? 'bomb' : dropEnabled ? 'drop' : 'strafe',
-              altitudeFt: opts.airDropAltitudeFt,
-              x: size * (side ? 0.68 : 0.32),
-              z: size * 0.5
-            });
+        if (opts.airDemo === true && scene !== 'T3')
+          for (const side of scene ? [0] : [0, 1]) {
+            const kinds = [
+              opts.airBombing === true && 'bomb',
+              dropEnabled && 'drop',
+              opts.airStrafe === true && 'strafe'
+            ].filter(Boolean);
+            // Only an explicit paid demo stages the selected types together, in separate display lanes.
+            const count = support && !scene ? kinds.length : 1;
+            for (let i = 0; i < count; i++) {
+              airSupport.request(rt.idOf(sideName(side) + '-hq'), {
+                id: 'preview-' + side + (i ? '-' + kinds[i] : ''),
+                epoch: rt.epoch,
+                kind: kinds[i],
+                altitudeFt: opts.airDropAltitudeFt,
+                x: size * (scene ? 0.5 : side ? 0.68 : 0.32),
+                z: size * (0.5 + (i - (count - 1) / 2) * 0.12)
+              });
+            }
           }
       }
+      // One scripted receipt in the explicit comparison. Ordinary play never enters this path.
+      if (scene === 'T3' && updateBarrage) rt.adapter.requestBarrage(rt.idOf('us-hq'), size / 2, size / 2);
       function installGeneralAir() {
         const policy = Object.freeze({
+          supportPoints: !!support,
           airGeneral: true,
+          aaMemory: !!aa?.reports,
           airSupport: true,
           axisLedger: true,
           evidenceAge: true,
@@ -5594,14 +5905,15 @@
             axis,
             belief: rt.objBelief[hq]?.[focus],
             mappedCover: { side, epoch, segments },
+            ...(aa?.reports ? { aaReports: aa.reports(index) } : {}),
             available: {
               side,
               epoch,
               at: t,
               budget: pendingBarrage?.(index) ? 0 : airSupport.remaining(index),
-              bomb: policy.airBombing,
-              strafe: policy.airStrafe,
-              drop: dropEnabled,
+              bomb: policy.airBombing && (!support || support.available(index, 'bomb')),
+              strafe: policy.airStrafe && (!support || support.available(index, 'strafe')),
+              drop: dropEnabled && (!support || support.available(index, 'drop')),
               replacementAvailable: !!pool && pool.pool >= perSquad && !pool.airHeld,
               respawnPending: pool?.due != null
             }
@@ -5656,6 +5968,10 @@
           epoch = rt.epoch;
           mirror = null;
           pending.length = missions.length = 0;
+          if (mortar) {
+            mortar.falls.length = mortar.bursts.length = 0;
+            mortar.epoch = epoch;
+          }
         }
         Object.defineProperty(stats, 'barrages', {
           enumerable: true,
@@ -5690,7 +6006,8 @@
             return null;
           const side = rt.i.side[force],
             fired = missions.filter(m => m.side === side);
-          if (fired.length >= salvos || fired.some(m => rt.t <= m.end)) return null;
+          if (fired.some(m => rt.t <= m.end)) return null;
+          if (support ? !support.pay(side, 'mortar') : fired.length >= salvos) return null;
           const at = rt.t,
             due = i => +(at + delay + interval * i).toFixed(6);
           const m = {
@@ -5732,8 +6049,10 @@
           m.impacts++;
           m.hits += hurt.hits;
           m.kills += hurt.kills;
-          effects.push({ kind: 'explosion', x, z, life: 0.7, max: 0.7, r: shell.reach });
-          sound({ kind: 'explosion', x, z, side });
+          const tag = mortar ? { mortar: true } : null;
+          if (mortar) mortar.bursts.push({ x, z, t: time, r: shell.reach, variant: (m.impacts + side) % 3 });
+          effects.push({ kind: 'explosion', x, z, life: 0.7, max: 0.7, r: shell.reach, ...tag });
+          sound({ kind: 'explosion', x, z, side, ...tag });
           mark({ kind: 'scorch', x, z, r: 2.4 });
           if (terrain.damage) {
             const before = terrain.damage.revision;
@@ -5743,10 +6062,21 @@
         }
         return function () {
           checkEpoch();
+          if (mortar) {
+            for (const list of [mortar.falls, mortar.bursts])
+              while (list.length && time - list[0].t >= 2) list.shift();
+            for (const p of pending) {
+              if (p.t - rt.t > 1.000001) break;
+              if (p.cued || p.t <= rt.t || p.x < 0 || p.x > size || p.z < 0 || p.z > size) continue;
+              p.cued = true;
+              mortar.falls.push({ id: ++mortar.seq, t: time });
+            }
+          }
           while (pending.length && pending[0].t <= rt.t) impact(pending.shift());
         };
       }
       function explodeGrenade(g) {
+        if (aa) aa.burst(g, 2);
         stats.explosions++;
         effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
         mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
@@ -6201,9 +6531,12 @@
           claimOpen = false;
         }
         execute(dt);
+        if (aa) aa.update();
         sampleTactical();
         updateObjectives(dt);
+        if (rt.flags.objectiveSight) seeObjectives();
         if (reinforce) reinforceStep(dt);
+        if (support) support.income();
         if (time >= nextHistory) {
           sampleHistory();
           nextHistory += 30;
@@ -6324,6 +6657,10 @@
         smokes: smokes,
         marks: marks,
         sounds: sounds,
+        ...(mortar ? { mortar } : {}),
+        ...(aa ? { aaSites: aa.snapshot } : {}),
+        ...(aa?.reports ? { aaReports: aa.reports } : {}),
+        ...(scene ? { supportScene: scene } : {}),
         ...(airSupport ? { airRequested: airSupport.requested } : {}),
         ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),
         ...(airSupport && dropEnabled ? { airDrop: true } : {}),
