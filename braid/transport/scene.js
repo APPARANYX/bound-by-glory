@@ -368,8 +368,7 @@ function scene(p, A, clips, s) {
         const canopyX = X + fold * 5,
           canopyY = Y - ease((d - 0.49) / 0.37) * (w * 0.54 + 0.6) - fold * 3;
         if (d < 33.3) {
-          for (const k of [-1, 1])
-            line(X + k * 0.17, Y, canopyX + k * w * 0.31, canopyY, '#e3deb9', 0.025);
+          for (const k of [-1, 1]) line(X + k * 0.17, Y, canopyX + k * w * 0.31, canopyY, '#e3deb9', 0.025);
         }
         local(canopyX, canopyY, 0.11 * sin(d * 2), () => {
           p.globalAlpha = (0.56 + 0.44 * ease((d - 25) / 8)) * (1 - fold);
