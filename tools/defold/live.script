@@ -312,6 +312,7 @@ local function reset(self, options)
         opts.beachArmor = s.flag("beachArmor", true)
         opts.beachRange = s.flag("beachRange", true)
         opts.beachWaypoints = s.flag("beachWaypoints", false)
+        opts.beachRespawn = opts.beachWaypoints and s.flag("beachRespawn", true)
         opts.landingCorners = s.flag("landingCorners", true)
     end
     opts.aiSpread = s.flag("aiSpread", true)

@@ -152,6 +152,27 @@ module.exports = function shingle({ replace, after, read }) {
       return;
     }`
   );
+  // Attach only to the opt-in waypoint mission. Use the world clock, after
+  // vehicle arrivals, before the mission checks who occupies the works.
+  after(
+    'var reinforce = RESPAWN ? { sides: [], posts: [], log: [], nextIncome: RF.INCOME_S } : null;',
+    shingleDefenders.toString() +
+      `
+    const replaceDefenders = sectors && opts.armor.routes && opts.beachRespawn !== false
+      ? shingleDefenders() : null;`
+  );
+  after('if (reinforce) reinforceStep(dt);', 'if(replaceDefenders) replaceDefenders();');
+  // The corpse cache belongs to one life. Do not reveal a later death of
+  // the same roster member just because the player saw an earlier one.
+  after(
+    'b.step();\n      feel.scan(b);',
+    `
+      if (seenOnce && b.defenderReturns !== seenOnce.returns) {
+        for (const m of seenOnce.at.keys()) if(m.alive) seenOnce.at.delete(m);
+        seenOnce.returns=b.defenderReturns;
+      }`
+  );
+  after('survivors, sectors,', 'get defenderReturns(){return replaceDefenders?.count || 0;},');
   const armor = read('../../../../braid/armor.js');
   replace(armor, adaptArmor(armor));
 };
@@ -282,5 +303,108 @@ function beachOrder(k) {
     k.way = null;
     k.arrived = false;
     k.avoid = null;
+  }
+}
+
+// The web game indexes actors by object identity. Restore a fallen defender's
+// original slot in place, without exhausting the fixed runtime or swelling
+// the draw list. Captured once, after kit issue and before the first tick.
+function shingleDefenders() {
+  const columns = [...Object.values(rt.i), ...Object.values(rt.f)];
+  const slots = bodyList(1).map(m => {
+    const body = { ...m };
+    delete body.beachPost; // opening seat assignment has expired
+    if (m.sidearm) body.sidearm = { ...m.sidearm };
+    const parent = rt.i.parent[m.idx];
+    return { m, body, parent, values: columns.map(column => column[m.idx]) };
+  });
+  const groups = opts.armor.lanes.map(lane => ({ lane, pair: armor.tanks.filter(k => k.lane === lane) }));
+  let closed = false;
+  function tickDefenders() {
+    if (closed) return;
+    // Losing a whole pair still requires clearing its lane. A mobile tank
+    // holds the gate until actual waypoint arrival, including on the last tick.
+    if (groups.every(({ lane, pair }) => lane.done && pair.every(k => k.crossed || k.wreck || !k.tracks))) {
+      closed = true;
+      return;
+    }
+    for (const slot of slots) {
+      const m = slot.m;
+      if (m.alive || m.diedAt == null || time + 1e-6 < m.diedAt + RF.DELAY_S) continue;
+      const point = space(slot.body);
+      if (!point) continue;
+      restore(slot, point);
+      tickDefenders.count++;
+    }
+  }
+  tickDefenders.count = 0;
+  return tickDefenders;
+
+  function space(home) {
+    const others = bodyList(null, true);
+    for (let r = 0; r <= 12; r += 2) {
+      for (let j = 0; j < (r ? 12 : 1); j++) {
+        const x = home.x + r * Math.sin((j * Math.PI) / 6),
+          z = home.z + r * Math.cos((j * Math.PI) / 6);
+        if (free(x, z, WALL_MARGIN) && !others.some(m => (m.x - x) ** 2 + (m.z - z) ** 2 < 1.5 ** 2))
+          return [x, z];
+      }
+    }
+    return null;
+  }
+
+  function restore({ m, body, parent, values }, [x, z]) {
+    const i = m.idx;
+    for (const key of Object.keys(m)) if (!(key in body)) delete m[key];
+    Object.assign(m, body, { visible: new Set() });
+    if (body.sidearm) m.sidearm = { ...body.sidearm };
+    if (rt.i.parent[i] !== parent) rt.reparent(i, parent);
+    for (let c = 0; c < columns.length; c++) columns[c][i] = values[c];
+    sightDown[i] = null;
+    moveBodyTo(m.id, x, z);
+    rt.tr.sub.fill(-1, i * Braid.TRACKS, (i + 1) * Braid.TRACKS);
+    for (const key of [
+      'tasks',
+      'orders',
+      'goalResults',
+      'lastDirective',
+      'smokePending',
+      'smokeResults',
+      'smokeIntents',
+      'satchelIntents',
+      'rifleGrenadeIntents',
+      'sight',
+      'reports',
+      'objBelief',
+      'avoidPts',
+      'coverState',
+      'downEnemy',
+      'pinTrail',
+      'panicPlan',
+      '_taskKeys',
+      '_taskAt',
+      'decisions'
+    ]) {
+      if (rt[key]) rt[key][i] = null;
+    }
+    rt.smokeResolvedAt[i] = 0;
+    rt.actionName[i] = 'idle';
+    rt.f.lastDecay[i] = time;
+    rt.f.thinkAt[i] = Infinity;
+    if (!rt.i.alive[parent]) {
+      rt.i.alive[parent] = 1;
+      rt.actionName[parent] = 'idle';
+      rt.f.thinkAt[parent] = Infinity;
+      rt.f.leaderlessUntil[parent] = 0;
+      rt.tasks[parent] = rt.orders[parent] = null;
+      rt.schedule(rt.i.parent[parent], time + dt);
+    }
+    if (
+      rt.i.role[i] === ROLE.sergeant &&
+      rt.children[parent].some(j => j !== i && rt.i.alive[j] && rt.i.role[j] === ROLE.sergeant)
+    )
+      rt.i.role[i] = ROLE.rifleman;
+    rt.schedule(parent, time + dt);
+    rt.schedule(i, time + dt);
   }
 }

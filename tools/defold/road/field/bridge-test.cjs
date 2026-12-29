@@ -164,8 +164,10 @@ for n=1,6 do
     assert((n==1) == (opts.beachRange==true) and opts.beachRange==painter.beachRange)
     if n==1 then
         assert(opts.beachWaypoints==false and painter.beachWaypoints==false)
+        assert(opts.beachRespawn==false and painter.beachRespawn==false)
     else
         assert(opts.beachWaypoints==nil and painter.beachWaypoints==nil)
+        assert(opts.beachRespawn==nil and painter.beachRespawn==nil)
     end
     assert((n==1) == (opts.higgins==true) and opts.higgins==painter.higgins)
     assert(painter.__paint and not opts.__paint and not opts.armor and not opts.trucks)

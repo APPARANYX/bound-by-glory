@@ -26,7 +26,8 @@ function start(
   landingCorners = true,
   beachArmor = false,
   beachRange = false,
-  beachWaypoints = undefined
+  beachWaypoints = undefined,
+  beachRespawn = undefined
 ) {
   const options = {
     road,
@@ -39,6 +40,7 @@ function start(
     destruction: true
   };
   if (beachWaypoints !== undefined) options.beachWaypoints = beachWaypoints;
+  if (beachRespawn !== undefined) options.beachRespawn = beachRespawn;
   const tick = factory(JSON.stringify(options));
   const b = tick.world;
   const packet = o => JSON.parse(tick(JSON.stringify(o)));
@@ -328,3 +330,4 @@ function checkAudio() {
 checkAudio();
 require('./shingle-test.cjs')(start);
 require('./beach-range-test.cjs')(start);
+require('./defender-test.cjs')(start);

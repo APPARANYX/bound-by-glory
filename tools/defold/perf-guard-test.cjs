@@ -25,6 +25,7 @@ const DEFAULT_ON = [
   'artSlotFix',
   'beachArmor',
   'beachRange',
+  'beachRespawn',
   'beamTurn',
   'charges',
   'clockFix',
