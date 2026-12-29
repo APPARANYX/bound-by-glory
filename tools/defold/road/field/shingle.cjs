@@ -3,11 +3,12 @@
 function shingleMission(map, staged) {
   const jobs = globalThis.BraidEngineers.sites(1, true);
   const lanes = jobs.filter(s => s.skin === 'teeth');
-  // Replace the decorative teeth and trim only the short scenery segments
-  // spanning the four new exits. The painter compiles the same map.
+  // Replace the infantry map’s wire and decorative teeth. Trim scenery
+  // across the four exits. The painter and collision use this same map.
   map.objects = map.objects.filter(
     o =>
       o.skin !== 'teeth' &&
+      o.skin !== 'wire' &&
       !(
         ['shingle', 'sandbags'].includes(o.skin) &&
         lanes.some(s => Math.abs((o.x + o.x2) / 2 - s.x) < s.length / 2 + 2)
@@ -43,21 +44,72 @@ function shingleMission(map, staged) {
         ];
       })
     : null;
-  if (staged) {
-    // Wire spans the outer two approaches. Cut a matching gap in the
-    // compiled map so collision and the terrain painter agree.
-    map.objects = map.objects.flatMap(o => {
-      if (o.skin !== 'wire') return [o];
-      const lane = lanes.find(l => o.x < l.x - l.length / 2 && o.x2 > l.x + l.length / 2);
-      if (!lane) return [o];
-      const x = lane.x - lane.length / 2,
-        x2 = lane.x + lane.length / 2;
-      const z = at => o.z + ((o.z2 - o.z) * (at - o.x)) / (o.x2 - o.x);
-      return [
-        { ...o, x2: x, z2: z(x) },
-        { ...o, x: x2, z: z(x2) }
-      ];
-    });
+  // One continuous line for the four-lane mission. The engineer job is
+  // the removable bottom of each U. Its shoulders stay on the map.
+  function run(skin, w, points) {
+    for (let i = 1; i < points.length; i++) {
+      const [x, z] = points[i - 1],
+        [x2, z2] = points[i];
+      map.objects.push({ type: 'wall', skin, w, x, z, x2, z2 });
+    }
+  }
+  const bends = [
+    [
+      [45.625, 229.375],
+      [73.125, 228.75]
+    ],
+    [
+      [133.75, 226.25],
+      [155, 230]
+    ],
+    [
+      [256.875, 230],
+      [276.875, 226.25]
+    ],
+    [[348.125, 227.5]],
+    [[453.125, 226.25]]
+  ];
+  let edge = [0, 226.875];
+  for (const [i, lane] of lanes.entries()) {
+    const { x, z, length, w } = lane;
+    const shoulder = sign => {
+      const end = x + sign * length / 2;
+      const lip = [end + sign * 8, z + 21];
+      run('teeth', w, [
+        [end, z],
+        [end + sign * 4, z + 2],
+        [end + sign * 6, z + 6],
+        lip
+      ]);
+      return lip;
+    };
+    run('wire', 1.32, [edge, ...bends[i], shoulder(-1)]);
+    edge = shoulder(1);
+  }
+  run('wire', 1.32, [edge, ...bends[lanes.length], [map.size, 228.75]]);
+
+  // Stagger short stake rows and hedgehogs at the old wire breaks,
+  // outside the four approaches and clear of the rally point.
+  for (const [x, z, tilt] of [
+    [78, 232, -1],
+    [161, 225, 1],
+    [225, 233, -1],
+    [279, 232, 1],
+    [354, 232, -1],
+    [459, 231, 1]
+  ]) {
+    run('stakes', 1.8, [
+      [x - 6, z - tilt],
+      [x + 6, z + tilt]
+    ]);
+    run('hedgehog', 1.75, [
+      [x - 5, z - 12],
+      [x - 2.7, z - 12 + tilt]
+    ]);
+    run('hedgehog', 1.75, [
+      [x + 2, z - 10],
+      [x + 4.3, z - 10 - tilt]
+    ]);
   }
   beach.push([105, 300, 1.06, true], [285, 296, -0.73, true], [392, 301, 0.63, true]);
   const sectors = map.objects

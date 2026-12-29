@@ -21,6 +21,16 @@ module.exports = function checkShingle(start) {
   for (const s of jobs.slice(2)) assert.equal(tanks.filter(k => k.lane === s).length, 2);
   const terrain = b.terrain,
     anchor = b.objectives[0];
+  // The old wire breaks let foot traffic bypass every sealed crossing.
+  const inland = b.objectives[2];
+  assert(!terrain.path(anchor.x, anchor.z, inland.x, inland.z, b.size * b.size), 'open shingle bypass');
+  for (const lane of jobs.slice(2)) {
+    assert(terrain.segmentBlocked(lane.x, lane.z + 3, lane.x, lane.z - 3, 0.3));
+    for (const sign of [-1, 1]) {
+      const x = lane.x + sign * 22;
+      assert(terrain.segmentBlocked(lane.x, lane.z + 10, x, lane.z + 10, 0.3), 'missing U side');
+    }
+  }
   for (const job of jobs) {
     const x = job.x,
       z = job.z + (job.skin === 'marker' ? 0.8 : 1.4);
@@ -121,6 +131,10 @@ module.exports = function checkShingle(start) {
     }
     assert.equal(armed, site.kind === 'demo');
     assert(site.done && !b.ended);
+    for (const lane of jobs.slice(2)) {
+      const closed = terrain.segmentBlocked(lane.x, lane.z + 3, lane.x, lane.z - 3, 0.3);
+      assert.equal(closed, !lane.done, 'independent exit ' + lane.flag);
+    }
     if (j === 0 || j === 1) assert.equal(tick().road.satchels, 2);
     if (j === 0) {
       approach(jobs[4]);
