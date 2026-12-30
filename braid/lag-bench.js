@@ -1,6 +1,5 @@
-/* BRAID Lab lag test (Ivan 2026-12-20, after the reinforcement runs on #1078): one button, like the GPU test,
- * that plays the same battle under each sim setting and takes a snapshot at the start, the middle and late in
- * the battle. Sim on the page (the old path) against the sim in a worker, with and without reinforcements.
+/* The BRAID Lab lag test samples the start, middle and end of the same battle under different settings.
+ * It compares simulation on the page and in a worker, with and without reinforcements.
  *
  * Each setting is its own page load (the flags are read at load): the plan and results live in sessionStorage
  * and the page reloads itself with the next setting. A setting whose page dies part way (an iPhone memory
@@ -8,8 +7,8 @@
  *
  * For each snapshot the battle skips to that battle time with nothing drawn (how fast it gets there is the
  * sim's own load: battle seconds per real second), then at 1x on the map at fit for a few seconds of frames:
- * frame times, slow frames, draw time and texture memory (BraidGL.stats), men alive. Nothing here changes the
- * battle. ?benchQuick=1 runs a short version, to check the test itself.
+ * frame times, slow frames, draw time and men alive. Nothing here changes the battle.
+ * ?benchQuick=1 runs a short version to check the test itself.
  */
 (function () {
   'use strict';
@@ -67,13 +66,6 @@
   function lab() {
     return window.braidLab || null;
   }
-  function glStats(reset) {
-    try {
-      return typeof BraidGL !== 'undefined' && BraidGL.stats ? BraidGL.stats(reset) : null;
-    } catch (e) {
-      return null;
-    }
-  }
   function setSpeed(v) {
     var sel = el('speed');
     if (!sel) return;
@@ -98,7 +90,7 @@
       var times = [],
         last = 0,
         end = performance.now() + ms;
-      glStats(true);
+      var before = lab().drawTiming();
       function tick(now) {
         if (last) times.push(now - last);
         last = now;
@@ -112,7 +104,8 @@
           sum = times.reduce(function (a, b) {
             return a + b;
           }, 0),
-          gl = glStats(false);
+          after = lab().drawTiming(),
+          frames = after.frames - before.frames;
         done({
           fps: +((times.length * 1000) / Math.max(1, sum)).toFixed(1),
           avgMs: times.length ? +(sum / times.length).toFixed(1) : null,
@@ -121,9 +114,7 @@
           slow40: times.filter(function (t) {
             return t > 40;
           }).length,
-          drawMs: gl ? gl.drawMs : null,
-          sheetsMB: gl && gl.ktx2 ? gl.ktx2.MB : null,
-          canvasMB: gl && gl.plain ? gl.plain.MB : null
+          drawMs: frames ? +((after.ms - before.ms) / frames).toFixed(2) : null
         });
       }
       requestAnimationFrame(tick);
@@ -197,7 +188,7 @@
         (QUICK ? ' · quick' : ''),
       plan.env,
       '',
-      'snap    battle s  alive  fps   avg   p95   worst  >40ms  draw  sheets MB  canvas MB  sim speed x'
+      'snap    battle s  alive  fps   avg   p95   worst  >40ms  draw  sim speed x'
     ];
     plan.results.forEach(function (r) {
       rows.push('');
@@ -218,8 +209,6 @@
             c(m.worstMs, 7) +
             c(m.slow40, 7) +
             c(m.drawMs, 6) +
-            c(m.sheetsMB, 11) +
-            c(m.canvasMB, 11) +
             c(m.simX, 13)
         );
       });
@@ -331,7 +320,7 @@
   }
 
   function addButton() {
-    var anchor = el('gpuTest') || el('export');
+    var anchor = el('export');
     if (!anchor || el('lagTest')) return;
     var b = document.createElement('button');
     b.id = 'lagTest';

@@ -75,7 +75,6 @@
     MIN_PX = /[?&]trueSize=(0|false|off)(&|$)/i.test(search) ? 11 : 1;
   /* One book per baked role: its folder, atlas.json's cache tag (up by one with every export that changes it)
      and the atlas once loaded. The rifleman's book is the one every other role borrows under ?spriteAtlas=all. */
-  var GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null; // ?webgl=1 (gl-layer.js, loaded first)
   var BOOKS = {
       rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 7, a: null, loading: false },
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
@@ -146,26 +145,12 @@
     if (!c) return null;
     var key = bk.name + '/' + fac + '/' + name,
       im = images[key];
-    // Replace only a failed stand-in (or all of them on context loss).
-    // Keep a pending or decoded WebP in the same slot across frames.
-    if (!im || (im.__glSheet && !GL.useSheets(im))) {
+    if (!im) {
       var url = bk.base + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
-      if (!im && GL && GL.useSheets()) {
-        var sw = 0,
-          sh = 0;
-        c.rects.forEach(function (r) {
-          sw = Math.max(sw, r[0] + r[2]);
-          sh = Math.max(sh, r[1] + r[3]);
-        });
-        im = images[key] = GL.sheet(url, sw, sh);
-      } else {
-        im = images[key] = new Image();
-        im.decoding = 'async';
-        im.src = url;
-      }
+      im = images[key] = new Image();
+      im.decoding = 'async';
+      im.src = url;
     }
-    // A KTX2 sheet is drawn only through the WebGL context, and once it has loaded.
-    if (im.__glSheet) return GL.active() && GL.ready(im) ? { clip: c, img: im, px: bk.a.pxPerMetre } : null;
     return im.complete && im.naturalWidth ? { clip: c, img: im, px: bk.a.pxPerMetre } : null;
   }
   function frameOf(c, t) {
@@ -435,7 +420,7 @@
     }
     return frameOf(c, ch.t);
   }
-  function blit(ctx, s, k, x, y, scale, facing, mul, id, shadow, opacity) {
+  function blit(ctx, s, k, x, y, scale, facing, mul) {
     var c = s.clip,
       r = c.rects[k],
       px = s.px,
@@ -443,33 +428,7 @@
       f = (Math.max(scale, MIN_PX / 2.6) / px) * mul,
       w = r[2] * f,
       root = c.root && c.root[k];
-    if (ctx.painters && id != null && !s.half) {
-      var dx = -w / 2,
-        dy = -w / 2;
-      if (root && !s.hips) {
-        dx -= root[0] * f;
-        dy -= root[1] * f;
-      }
-      if (
-        ctx.painters.soldier(
-          ctx,
-          id,
-          shadow,
-          s.img,
-          r,
-          x,
-          y,
-          w,
-          facing,
-          dx,
-          dy,
-          ctx.alpha * (opacity == null ? 1 : opacity)
-        )
-      )
-        return;
-    }
-    // A KTX2 stand-in is drawn only through the WebGL context (a held frame from before a lost context is not).
-    if (!s.img || (s.img.__glSheet && !ctx.braidGL)) return;
+    if (!s.img) return;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(facing);
@@ -656,7 +615,6 @@
   /* The shadow is his own frame, darkened: built once per sheet at half resolution (a shadow is soft) and
      kept as an ImageBitmap where the browser has one, which draws as fast as a sheet. */
   function silhouette(s) {
-    if (s.img.__glSheet) return { img: null }; // a KTX2 stand-in has no pixels here (blit draws nothing)
     var key = s.img.src,
       t = tinted[key];
     if (t) return t;
@@ -696,14 +654,10 @@
     ctx.fill();
     ctx.restore();
   }
-  function drawShadow(ctx, fr, x, y, scale, solid, over, id) {
+  function drawShadow(ctx, fr, x, y, scale, solid, over) {
     var sh = over || SH[fr.stance] || SH.stand,
       u = Math.max(scale, MIN_PX / 2.6),
       off = sh.off * u * fr.mul;
-    if (ctx.painters && id != null && SHADOW_MODE !== 'contact') {
-      blit(ctx, fr.s, fr.k, x + off * 0.8, y + off, scale, fr.facing, fr.mul, id, true, solid ? 1 : sh.a);
-      return;
-    }
     ctx.save();
     if (!solid) ctx.globalAlpha *= sh.a;
     if (SHADOW_MODE === 'contact') {
@@ -722,10 +676,6 @@
         Math.PI * 2
       );
       ctx.fill();
-    } else if (ctx.braidGL) {
-      // ?webgl=1: his own frame tinted near-black on the GPU (no silhouette canvas, no WebP pixels).
-      ctx.braidTint('#080d08');
-      blit(ctx, fr.s, fr.k, x + off * 0.8, y + off, scale, fr.facing, fr.mul);
     } else
       blit(
         ctx,
@@ -756,9 +706,9 @@
     }
     var fr = frameFor(body, now);
     if (!fr) return false;
-    if (layer !== 'body') drawShadow(ctx, fr, x, y, scale, solid, null, body.id);
+    if (layer !== 'body') drawShadow(ctx, fr, x, y, scale, solid);
     if (layer !== 'shadow') {
-      blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul, body.id, false);
+      blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
       if (body.flash > 0) flash(ctx, fr, x, y, scale);
       stats.drawn++;
     }
@@ -772,7 +722,7 @@
       });
     });
   }
-  /* preloadBar (Ivan 2026-12-20): the sheets lab.js loads, and uploads to the GPU, before a battle runs, one
+  /* preloadBar (Ivan 2026-12-20): the sheets lab.js loads before a battle runs, one
      per file, most likely first. o.want: men per 'book/side' in this battle (only those are listed, each side's
      roles taking turns by how many men they have); o.core adds the core poses, o.all every clip. Null while a
      book still loads. */
@@ -925,25 +875,16 @@
       if (!cf) return false;
       var a = SH[cf.was],
         z = SH.prone;
-      drawShadow(
-        ctx,
-        cf,
-        x,
-        y,
-        scale,
-        solid,
-        {
-          off: a.off + (z.off - a.off) * cf.p,
-          a: a.a + (z.a - a.a) * cf.p
-        },
-        body.id
-      );
+      drawShadow(ctx, cf, x, y, scale, solid, {
+        off: a.off + (z.off - a.off) * cf.p,
+        a: a.a + (z.a - a.a) * cf.p
+      });
       return true;
     }
     // The body: the same frame, facing, size and anchor its shadow was drawn with.
     var fr = corpseFrame(body, now);
     if (!fr) return false;
-    blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul, body.id, false);
+    blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
     return true;
   }
 

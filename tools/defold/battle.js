@@ -1330,7 +1330,6 @@ function startBattle(options) {
           m[1] * e + m[3] * f + m[5]
         ]);
     const own = {
-      painters: undefined,
       save: () => kept.push(m),
       restore: () => (m = kept.pop() || m),
       translate: (x, y) => by(1, 0, 0, 1, x, y),

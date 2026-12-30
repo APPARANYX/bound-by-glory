@@ -293,9 +293,17 @@ check('3 sight: a breached building blocks everywhere but through its breach', (
 let clock = 0;
 Art.roofClock(() => (clock += 20));
 check('4 roofs: a roof canvas is released when replaced, collapsed, or its battle ends', () => {
-  const released = [];
-  global.BraidGL = { release: c => released.push(c) };
-  const g = createCanvas(300, 300).getContext('2d');
+  // Capture the actual cached bitmaps drawn by the painter.
+  const drawn = [];
+  const target = createCanvas(300, 300).getContext('2d');
+  const g = {
+    drawImage(bitmap, ...args) {
+      assert.ok(bitmap.width > 0 && bitmap.height > 0, 'no empty roof drawn');
+      drawn.push(bitmap);
+      target.drawImage(bitmap, ...args);
+    }
+  };
+  const emptied = bitmap => bitmap.width === 0 && bitmap.height === 0;
   const f = {
     type: 'building',
     x: 50,
@@ -308,18 +316,19 @@ check('4 roofs: a roof canvas is released when replaced, collapsed, or its battl
   };
   Art.roof(g, f, f.hw, f.hd);
   assert.equal(Art.stats().roofs.live, 1);
-  assert.equal(released.length, 0);
+  assert.equal(drawn.length, 1);
   f.damageVersion = 2; // hit again: the picture is replaced
   Art.roof(g, f, f.hw, f.hd);
-  assert.equal(released.length, 1, 'the old texture is released');
-  assert.equal(released[0].width, 0, 'and its bitmap emptied');
+  assert.equal(drawn.length, 2);
+  assert.notEqual(drawn[0], drawn[1]);
+  assert.ok(emptied(drawn[0]), 'the replaced bitmap is empty');
   assert.equal(Art.stats().roofs.live, 1);
-  f.collapsed = true; // the roof is gone
+  f.collapsed = true;
   Art.roof(g, f, f.hw, f.hd);
-  assert.equal(released.length, 2, 'collapse releases the last picture');
+  assert.ok(emptied(drawn[1]), 'collapse empties the last picture');
   assert.equal(Art.stats().roofs.live, 0);
   Art.roof(g, f, f.hw, f.hd);
-  assert.equal(released.length, 2, 'and nothing is drawn or kept after');
+  assert.equal(drawn.length, 2, 'nothing is drawn after collapse');
   // a battle's end
   const f2 = {
     type: 'building',
@@ -335,9 +344,9 @@ check('4 roofs: a roof canvas is released when replaced, collapsed, or its battl
   assert.equal(Art.stats().roofs.live, 1);
   Art.release({ features: [f, f2] });
   assert.equal(Art.stats().roofs.live, 0);
-  assert.equal(released.length, 3);
-  delete global.BraidGL;
-  return Art.stats().roofs.released + ' released, 0 held';
+  assert.equal(drawn.length, 3);
+  assert.ok(emptied(drawn[2]), 'battle end empties the remaining picture');
+  return drawn.length + ' bitmaps emptied, 0 held';
 });
 
 // ---- 5 signs
@@ -458,12 +467,10 @@ check(
     draw(roofs, g.getContext('2d'));
     assert.equal(Art.stats().roofs.built, before, 'the queue is empty');
     assert.equal(Art.stats().roofs.live, 7);
-    const final = createCanvas(400, 100),
-      finalRoofs = roofs.map(r => ({ ...r }));
-    finalRoofs[7].collapsed = true;
-    let t2 = 3e9;
-    Art.roofClock(() => (t2 += 20));
-    draw(finalRoofs.slice(0, 6), final.getContext('2d'));
+    // Draw the cached bitmaps themselves. Cloning these keys would rebuild the reference instead.
+    const final = createCanvas(400, 100);
+    draw(roofs.slice(0, 6), final.getContext('2d'));
+    assert.equal(Art.stats().roofs.built, before, 'the comparison reused the drained pictures');
     const a = pixels(final),
       b = refPixels;
     let off = 0;
@@ -473,16 +480,9 @@ check(
       for (let x = 0; x < w; x++)
         for (let c = 0; c < 4; c++) if (a[(y * w + x) * 4 + c] !== b[(y * w + x) * 4 + c]) off++;
     assert.equal(off, 0, 'the drained pictures equal the unbudgeted ones');
-    Art.release({ features: roofs.concat(finalRoofs) });
+    Art.release({ features: roofs });
     assert.equal(Art.stats().roofs.live, 0);
-    return (
-      '2 painted in the burst frame, 6 deferred, drained in ' +
-      frames +
-      ' frames, ' +
-      done.built -
-      first.built +
-      ' pictures'
-    );
+    return `2 painted in the burst frame, 6 deferred, drained in ${frames} frames, ${done.built - first.built} pictures`;
   }
 );
 

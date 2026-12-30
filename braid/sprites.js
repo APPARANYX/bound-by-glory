@@ -442,11 +442,6 @@
     return { dir: c.dir, p: (now - c.from) / (c.until - c.from) };
   }
 
-  /* The chosen man's ring: as heavy as an objective ring (2) under FXAA (Ivan 2026-12-17), so the smoothing
-     does not wash it out; 1 as before with MSAA or AA off. */
-  function selectedWidth() {
-    return typeof BraidGL !== 'undefined' && BraidGL.FINE > 1 ? 2 : 1;
-  }
   function draw(ctx, body, x, y, scale, selected, now, layer) {
     var stance = body.stance || 'stand';
     var stride = stance === 'prone' ? 1.1 : stance === 'crouch' ? 1.6 : 2.4;
@@ -491,7 +486,7 @@
     ) {
       if (selected && layer !== 'shadow') {
         ctx.strokeStyle = '#f5e6ad';
-        ctx.lineWidth = selectedWidth();
+        ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(x, y, sizeTo * 0.46, 0, Math.PI * 2);
         ctx.stroke();
@@ -524,7 +519,7 @@
     ctx.restore();
     if (selected) {
       ctx.strokeStyle = '#f5e6ad';
-      ctx.lineWidth = selectedWidth();
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(x, y, sizeTo * 0.46, 0, Math.PI * 2);
       ctx.stroke();

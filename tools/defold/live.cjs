@@ -350,14 +350,12 @@ async function fxAtlas() {
     URLSearchParams
   };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'climate.js'), 'utf8'), context);
-  // climate.js atmosphere's haze, as it hands it to the Lab's GPU painters (its 9th argument).
+  // Bake the same cached haze used by climate.js without starting a renderer.
   const haze = weather => {
     const c = { document: context.document, location: { search: '?terrainArt=normandy&weather=' + weather } };
     c.URLSearchParams = URLSearchParams;
     vm.runInNewContext(fs.readFileSync(path.join(root, 'climate.js'), 'utf8'), c);
-    let fog = null;
-    const painters = { atmosphere: (...a) => (fog = a[8]), weather() {} };
-    c.BraidClimate.atmosphere({ painters }, 320, 160, 0, 1);
+    const fog = c.BraidClimate.prepareHaze();
     if (!fog || fog.width !== 320 || fog.height !== 160) throw Error('Unexpected climate.js haze');
     return fog;
   };
