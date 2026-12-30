@@ -12,8 +12,7 @@
     typeof OffscreenCanvas !== 'undefined' &&
     OffscreenCanvas.prototype.convertToBlob &&
     typeof createImageBitmap !== 'undefined' &&
-    typeof Worker !== 'undefined' &&
-    new OffscreenCanvas(1, 1).getContext('2d');
+    typeof Worker !== 'undefined';
   if (!able) return 'page';
   /* In the worker: every request answered once, in {id, out, png}: out is paint()'s own answer, png the picture
      when there is one. */
@@ -38,13 +37,18 @@
   };
   let worker, url;
   try {
+    if (!new OffscreenCanvas(1, 1).getContext('2d')) return 'page';
     url = URL.createObjectURL(
       new Blob(['(' + serve.toString() + ')(' + window.__braid_factory.toString() + ');'], {
         type: 'text/javascript'
       })
     );
     worker = new Worker(url);
+    worker.postMessage({
+      opts: JSON.stringify(Object.assign(JSON.parse(opts), { __base: document.baseURI }))
+    });
   } catch (e) {
+    if (worker) worker.terminate();
     return 'page';
   } finally {
     if (url) URL.revokeObjectURL(url);
@@ -55,7 +59,7 @@
     last = 0,
     page = null;
   const stop = () => {
-    worker.onmessage = worker.onerror = null;
+    worker.onmessage = worker.onerror = worker.onmessageerror = null;
     worker.terminate();
     for (const m of made) if (m[1]) URL.revokeObjectURL(m[1]);
     made = [];
@@ -63,7 +67,7 @@
   const back = why => {
     if (page) return;
     console.warn('BRAID ground painter: back on the page (' + why + ')');
-    worker.onmessage = worker.onerror = null;
+    worker.onmessage = worker.onerror = worker.onmessageerror = null;
     worker.terminate();
     page = window.__braid_factory(opts);
     for (const q of impacts) page.paint(q);
@@ -72,22 +76,33 @@
   };
   worker.onmessage = e => {
     const { id, out, png } = e.data;
-    flying.delete(id);
-    if (out.need || out.cropRuns) made.push([id, '', 0, out]);
-    else made.push([id, png ? URL.createObjectURL(png) : '', out.rev || 0]);
+    if (!flying.has(id)) return;
+    // Keep the request outstanding until we have a usable answer. On
+    // failure the page can then retry it with every other pending layer.
+    try {
+      if (out.need || out.cropRuns) made.push([id, '', 0, out]);
+      else made.push([id, png ? URL.createObjectURL(png) : '', out.rev || 0]);
+      flying.delete(id);
+    } catch (e) {
+      back('picture transfer');
+    }
   };
   worker.onerror = e => {
     if (e.preventDefault) e.preventDefault();
     back((e.message || 'error') + ' ' + (e.lineno || 0));
   };
-  worker.postMessage({ opts: JSON.stringify(Object.assign(JSON.parse(opts), { __base: document.baseURI })) });
+  worker.onmessageerror = () => back('unreadable reply');
   window.__paint = {
     paint(q) {
       if (page) return page.paint(q);
       const id = --last;
       flying.add(id);
       if (JSON.parse(q).impacts) impacts.push(q);
-      worker.postMessage({ id, q });
+      try {
+        worker.postMessage({ id, q });
+      } catch (e) {
+        back('request transfer');
+      }
       return '{"blob":' + id + '}';
     },
     blobs() {

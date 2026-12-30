@@ -271,3 +271,7 @@ Run `node tools/defold/fx-birds-test.cjs` with optional `FX_CONTROL` and `TRACES
 ### R9g · Generated project wiring
 
 Run `node braid/renderer-check.cjs --project "$project"` on the assembled project. In a disposable copy change the HTML5 shell, collection, render setup or either resource root in game.project. Each change must fail. Remove fx/braid.render_script and require rejection too. The normal audit still lists active painters. Require separate compiled and device checks.
+
+### R6j · Worker handoff failures
+
+Run `node tools/defold/paint-handoff-test.cjs` and `node tools/defold/paint-worker-test.cjs` for Port and with `SCENARIO=ardennes`. Verify startup fallback, exactly one replay for each terrain edit, one retry per outstanding ID, no stale URLs on reset and equal final pictures with and without the worker.

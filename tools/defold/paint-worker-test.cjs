@@ -3,6 +3,7 @@
 // scenery sheets and water, and ends with the same pictures in the same places; so too when the ground is hit
 // while tiles are on their way, and when the worker fails halfway.
 // Usage: [SCENARIO=port] node paint-worker-test.cjs
+require('./paint-handoff-test.cjs');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
