@@ -867,6 +867,11 @@
     disc(g, 0.068, '#e1bb76');
     g.restore();
   }
+  // Availability for the round prop pass, where no rail position is supplied.
+  function propReady(index) {
+    if (index === 26 && gardens) return true;
+    return index < 16 ? !!(town && frames[index]) : !!(portSheet && marine[index - 16]);
+  }
   function prop(g, index, x, y, w, h, worldZ) {
     if (index === 26 && garden(g, 'fence', x, y, w, h)) return true;
     if (index === 13 && freight && Number.isFinite(worldZ)) {
@@ -2263,6 +2268,7 @@
       return textures[k];
     },
     prop,
+    propReady,
     air,
     prepare,
     panes,

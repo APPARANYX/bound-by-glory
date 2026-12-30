@@ -1389,10 +1389,7 @@
     g.restore();
     return true;
   }
-  function paintRegion(g, xy, scale, region, features, roads, w, h, layer, scenery) {
-    roads = roads || [];
-    var GROUND = layer !== 'over',
-      OVER = layer !== 'ground';
+  function terrainRandom() {
     var seed = 1;
     function reseed(n) {
       seed = ((n | 0) * 2654435761) >>> 0 || 1;
@@ -1403,6 +1400,35 @@
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed / 4294967296;
     }
+    return { reseed, rnd };
+  }
+  // Use the original feature index, including skipped and off-map entries.
+  function chooseCrown(f, rnd) {
+    var tall = f.h >= 4,
+      crown = tall ? ['oak', 'ash', 'spruce'][Math.floor(rnd() * 3)] : rnd() < 0.5 ? 'thorn' : 'bramble';
+    species.set(f, crown);
+    return crown;
+  }
+  // The effects host has no tile. Select only the sprites the over pass would stamp.
+  function prepareCrowns(terrain, retained) {
+    if (!atlas) return;
+    const { reseed, rnd } = terrainRandom();
+    for (let k = 0; k < terrain.features.length; k++) {
+      const f = terrain.features[k];
+      if (f.type !== 'hedge' || f.hw != null || (retained && retained(f))) continue;
+      if (f.regional != null && regions) continue;
+      if (f.skin != null && climate && climate.propReady(f.skin)) continue;
+      const box = f._artB || bounds(f);
+      if (box.x1 < 0 || box.z1 < 0 || box.x0 > terrain.size || box.z0 > terrain.size) continue;
+      reseed(k * 7919 + 13);
+      chooseCrown(f, rnd);
+    }
+  }
+  function paintRegion(g, xy, scale, region, features, roads, w, h, layer, scenery) {
+    roads = roads || [];
+    var GROUND = layer !== 'over',
+      OVER = layer !== 'ground';
+    const { reseed, rnd } = terrainRandom();
     function oval(x, y, rx, ry, fill, rot) {
       g.fillStyle = fill;
       g.beginPath();
@@ -2017,10 +2043,8 @@
       }
       if (f.skin != null && climate && climate.prop(g, f.skin, p[0] - r, p[1] - r, r * 2, r * 2)) continue;
       if (atlas && f.type === 'hedge') {
-        var tall = f.h >= 4,
-          crown = tall ? ['oak', 'ash', 'spruce'][Math.floor(rnd() * 3)] : rnd() < 0.5 ? 'thorn' : 'bramble',
+        var crown = chooseCrown(f, rnd),
           reach = r * 1.09;
-        species.set(f, crown);
         foliageShadow(g, crown, p[0] - reach + cast[0] * scale, p[1] - reach + cast[1] * scale, reach * 2);
         stamp(g, crown, p[0] - reach, p[1] - reach, reach * 2, reach * 2);
         continue;
@@ -2681,6 +2705,7 @@
   return {
     wreckage,
     breeze: breeze,
+    prepareCrowns,
     crownRest: crownRest,
     crownSway: crownSway,
     drawCrops: drawCrops,

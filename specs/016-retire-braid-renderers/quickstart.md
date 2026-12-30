@@ -167,3 +167,7 @@ In a disposable checkout with the locked dependencies, move braid/lab.js and bra
 ### R6d · District loading
 
 Run `node tools/defold/live-test.cjs` for no-DOM load sequences, duplicate suppression and exported weather. Run the destruction-risks check for sign failure, backoff and recovery. Compare the R9c and candidate factories with identical terrain sheet dimensions in Station, Port, Urban Village, Metropolitan, Urban Town and Meeting. Require identical setup at seed 7 for clear and rain and seed 43 for storm, with city art enabled. In Defold check benches, signs and parked cars after startup and a map switch.
+
+### R6e · Wind sprites
+
+In a disposable R6d checkout, save the generated script immediately after the bundle call in tools/defold/fx-breeze-test.cjs for each SCENARIO of meeting, ardennes, port and urban-village. On the candidate run `SCENARIO=meeting BREEZE_CONTROL=/tmp/meeting.js node tools/defold/fx-breeze-test.cjs`, updating both values for each case. Require matching serialized frames and compare retained sprite and leaf motion to the direct path. Reassemble fieldworks, breakable mesh, memory and campaign. Run the worker test on the installed factory. Inspect M1 canopy alignment, ordinary hedges and winter regional art in Defold, including a reset and the mesh rollback.

@@ -733,13 +733,6 @@ function artGraded(image, grade, args) {
   };
 }
 
-// A canvas that draws nothing (any call, any property): for the Lab's code run only for what it picks.
-const NOTHING = new Proxy(function () {}, {
-  get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : NOTHING),
-  apply: () => NOTHING,
-  set: () => true
-});
-
 // An Image the Lab's modules load: one of the atlas's sheets, there at once.
 function fxImage(sheet, size) {
   return class {
@@ -1443,8 +1436,11 @@ function createFx(b, look, climate) {
     // The crowns moving in the wind over the 'over' layer (terrain-art.js breeze).
     const Art = globalThis.BraidTerrainArt;
     if (traces && climate && !climate.still && Art && Art.breeze) {
-      knowCrowns(Art);
-      if (crownsKnown && cam.keepCrowns && Art.crownRest) keptCrowns(Art);
+      if (!crownsKnown) {
+        Art.prepareCrowns(b.terrain);
+        crownsKnown = true;
+      }
+      if (cam.keepCrowns && Art.crownRest) keptCrowns(Art);
       else Art.breeze(g, xy, labView(), b.terrain, b.time);
     }
     objectives(labels);
@@ -1621,32 +1617,7 @@ function createFx(b, look, climate) {
     return Object.keys(out.sm).length ? out : null;
   }
   // The Lab's tile view for combat-art strikes: the screen's box in metres (x0 left, z1 top), its px.
-  /* breeze moves the crowns the 'over' tiles were painted with (terrain-art.js picks each tree's as it paints
-     it); the painter paints those, so here its 'over' pass runs once over the whole map on a canvas that
-     draws nothing, for the same picks. */
   let crownsKnown = false;
-  function knowCrowns(Art) {
-    if (crownsKnown) return;
-    const T = b.terrain;
-    try {
-      const all = { x0: 0, x1: T.size, z0: 0, z1: T.size };
-      Art.paintRegion(
-        NOTHING,
-        (x, z) => [x, T.size - z],
-        1,
-        all,
-        T.features,
-        T.roads,
-        T.size,
-        T.size,
-        'over',
-        T.scenery
-      );
-      crownsKnown = true;
-    } catch (e) {
-      // Keep drawing directly until a complete pass has chosen the crowns.
-    }
-  }
   /* The footprints the game keeps (battle.js view.keepTraces; ?fxTraces=0 off): a footprint or grass mark
      changes only by fading (field-traces.js), so each goes to the game once, drawn new (paintMark), and the
      game fades it by its age (fx.lua) for as long as the Lab draws it; water rings, which grow, are drawn
