@@ -211,3 +211,7 @@ Run `node tools/defold/fx-pixels-test.cjs` on a Pillow WebP host. Repeat with Py
 ### R5c · Retained fieldworks output
 
 From tools/defold run `node fieldworks/build.cjs /tmp/works --overlay` at R4q. At the candidate run the same command with another output directory and compare all standalone files, decoding works.png before comparison. Then run `node fieldworks/build.cjs /tmp/retained --overlay --retained-only` without native drawing on a Pillow WebP host. Run `node fieldworks/atlas-test.cjs /tmp/retained /tmp/works`. Repeat on the Node fallback host. Use the seven retained files with install.cjs in a fresh live export. Compare the installed Meeting 7 overlay, including low zoom, the campsite, every junction, mirrored sections and contact shadows. Compare the original workflow with the opt-in output and retain the standalone reference checks.
+
+### R7f · Direct effects quads
+
+Run `node tools/defold/fx-quad-test.cjs` with FX_CONTROL set to a saved R5c fx.js, then run fx-pack-test.cjs, fx-mesh-test.cjs and grenade-art-test.cjs. Check all 240 frames with both packet layouts. In paired Defold captures compare first and last site cells, debris at an oblique angle, burst progression and fading at two zoom levels. Require unchanged layer order, placement, tint and UV edges. Other effects still use recording.
