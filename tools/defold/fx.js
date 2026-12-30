@@ -25,6 +25,8 @@ const FX_ATLAS = {
   winter: [720, 1024],
   grenades: [1064, 352],
   sites: [1360, 4],
+  debris: [1448, 1032],
+  burst: [1024, 720],
   haze: { mist: [1024, 0], other: [1024, 160] }
 };
 FX_ATLAS.white = [1024 + 360, 512]; // between the grenade columns (live.cjs)
@@ -46,6 +48,39 @@ function fxColor(css) {
   if (!m) return [0, 0, 0, 1];
   const p = m[1].split(',').map(Number);
   return [p[0] / 255, p[1] / 255, p[2] / 255, p.length > 3 ? p[3] : 1];
+}
+
+// An atlas rectangle is two triangles in the target Defold mesh.
+// Keep the same corner order, quantization and adjacent record batching
+// for direct sprites and the remaining recorded artwork.
+function fxQuad(list, scale, pack, alpha, origin, sx, sy, w, h, points) {
+  const round = v => Math.round(v * 1000) / 1000;
+  const u0 = round((origin[0] + sx) / FX_ATLAS.w),
+    u1 = round((origin[0] + sx + w) / FX_ATLAS.w);
+  const v0 = round(1 - (origin[1] + sy) / FX_ATLAS.h),
+    v1 = round(1 - (origin[1] + sy + h) / FX_ATLAS.h);
+  const opacity = round(alpha);
+  if (pack && origin === FX_ATLAS.grenades) {
+    const quad = [8, u0, v0, u1, v1, opacity];
+    for (const [x, y] of points) quad.push(Math.round((x / scale) * 100), Math.round((-y / scale) * 100));
+    list.push(quad);
+    return;
+  }
+  let record = list[list.length - 1];
+  if (!record || record[0] !== 0) list.push((record = [0]));
+  for (const i of [0, 1, 2, 0, 2, 3]) {
+    const [x, y] = points[i];
+    record.push(
+      Math.round((x / scale) * 100) / 100,
+      Math.round((-y / scale) * 100) / 100,
+      i === 1 || i === 2 ? u1 : u0,
+      i < 2 ? v0 : v1,
+      1,
+      1,
+      1,
+      opacity
+    );
+  }
 }
 
 // Defold ring command in world metres, independent of the path recorder.
@@ -630,25 +665,12 @@ function createRecorder(fine, pack) {
       }
       if (img.__picture) return placePicture(img, sx, sy, sw, sh, dx, dy, dw, dh);
       if (img.__art) return artImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
-      const o = img.__sheet,
-        U = x => (o[0] + x) / FX_ATLAS.w,
-        V = y => 1 - (o[1] + y) / FX_ATLAS.h,
-        list = out(),
-        c = [1, 1, 1, 1],
-        a = [T(dx, dy), [U(sx), V(sy)]],
-        b = [T(dx + dw, dy), [U(sx + sw), V(sy)]],
-        d = [T(dx + dw, dy + dh), [U(sx + sw), V(sy + sh)]],
-        e = [T(dx, dy + dh), [U(sx), V(sy + sh)]];
-      if (pack && o === FX_ATLAS.grenades) {
-        // One rectangle and opacity per stamp. Keep all four positions in centimetres:
-        // reconstructing a rotated corner from the other three would compound rounding.
-        const quad = [8, r3(a[1][0]), r3(a[1][1]), r3(d[1][0]), r3(d[1][1]), r3(st.alpha)];
-        for (const [p] of [a, b, d, e])
-          quad.push(Math.round((p[0] / S) * 100), Math.round((-p[1] / S) * 100));
-        list.push(quad);
-        return;
-      }
-      for (const [p, uv] of [a, b, d, a, d, e]) vert(list, p, [r3(uv[0]), r3(uv[1])], c);
+      fxQuad(out(), S, pack, st.alpha, img.__sheet, sx, sy, sw, sh, [
+        T(dx, dy),
+        T(dx + dw, dy),
+        T(dx + dw, dy + dh),
+        T(dx, dy + dh)
+      ]);
     }
   };
   return g;
@@ -779,7 +801,6 @@ function createFx(b, look, climate) {
   if (climate && climate.enabled && b.terrain.scenery) climate.prepareDistrict(b.terrain.scenery);
   // terrain-art.js's damage fragments (normandy-damage.webp, 720 square; regraded in winter).
   // The destruction kit's debris and grenade bursts (live.cjs fxAtlas).
-  const debrisArt = new (fxImage([1448, 1032], 576))();
   const debrisKeys = [
     'scrap',
     'shards',
@@ -801,8 +822,6 @@ function createFx(b, look, climate) {
     'cloth_ge'
   ];
   const handArt = new (fxImage(FX_ATLAS.grenades, 640))();
-  const siteArt = b.aaSites && new (fxImage(FX_ATLAS.sites, 336))();
-  const fragArt = new (fxImage([1024, 720], 576))();
   const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
   const HOLE_DUST = 0.6,
     TRUE_TRACER_MAX = 3.5;
@@ -1151,17 +1170,33 @@ function createFx(b, look, climate) {
       );
     }
   }
+  // Centre and turn the atlas cell directly in the requested layer.
+  function stamp(list, origin, col, row, cell, [x, y], size, angle, alpha) {
+    const c = Math.cos(angle),
+      s = Math.sin(angle),
+      r = size / 2;
+    const point = (u, v) => [c * u - s * v + x, s * u + c * v + y];
+    fxQuad(list, scale, cam.pack, alpha, origin, col * cell, row * cell, cell, cell, [
+      point(-r, -r),
+      point(r, -r),
+      point(r, r),
+      point(-r, r)
+    ]);
+  }
   function aftermath(art, x, z, heading, metres, alpha) {
     const i = debrisKeys.indexOf(art);
     if (i < 0) return;
-    const ep = xy(x, z),
-      size = scale * metres;
-    g.save();
-    g.translate(ep[0], ep[1]);
-    g.rotate(heading || 0);
-    g.globalAlpha = alpha;
-    g.drawImage(debrisArt, (i % 3) * 96, Math.floor(i / 3) * 96, 96, 96, -size / 2, -size / 2, size, size);
-    g.restore();
+    stamp(
+      g.lists.e,
+      FX_ATLAS.debris,
+      i % 3,
+      Math.floor(i / 3),
+      96,
+      xy(x, z),
+      scale * metres,
+      heading || 0,
+      alpha
+    );
   }
   // The effects layer uses untransformed screen circles. Preserve the two-decimal
   // metre coordinates, three-decimal radius and CSS opacity from the old paths.
@@ -1203,10 +1238,26 @@ function createFx(b, look, climate) {
         const p = Math.max(0, Math.min(1, 1 - fx.life / (fx.max || 0.7)));
         const frame = p < 0.09 ? 0 : p < 0.27 ? 1 : p < 0.55 ? 2 : 3;
         const size = (2.2 + 4.5 * Math.sqrt(p)) * scale;
-        g.save();
-        g.globalAlpha = Math.min(1, 2 * (1 - p));
-        g.drawImage(fragArt, frame * 144, 0, 144, 144, ep[0] - size / 2, ep[1] - size / 2, size, size);
-        g.restore();
+        // Preserve the order of the original sub-pixel additions.
+        const x = ep[0] - size / 2,
+          y = ep[1] - size / 2;
+        fxQuad(
+          g.lists.e,
+          scale,
+          cam.pack,
+          Math.min(1, 2 * (1 - p)),
+          FX_ATLAS.burst,
+          frame * 144,
+          0,
+          144,
+          144,
+          [
+            [x, y],
+            [x + size, y],
+            [x + size, y + size],
+            [x, y + size]
+          ]
+        );
       } else if (fx.kind === 'explosion') {
         const ep = xy(fx.x, fx.z),
           progress = 1 - fx.life / (fx.max || 0.7);
@@ -1357,26 +1408,20 @@ function createFx(b, look, climate) {
     else if (woodland) woodland.paint(g, xy, labView(), b.terrain, b.time, traces);
     if (traces && view.keepTraces) keptTraces();
     else if (traces) traces.paint(g, xy, labView(), b.time);
-    if (siteArt)
+    if (b.aaSites)
       for (const site of b.aaSites()) {
         if (offView(site.x, site.z, 6) || (fps && !fpsSees(site.x, site.z, 'prone'))) continue;
-        const p = xy(site.x, site.z),
-          extent = 5 * scale;
-        g.save();
-        g.translate(p[0], p[1]);
-        g.rotate(site.angle);
-        g.drawImage(
-          siteArt,
-          site.stage * 84,
-          site.row * 84,
+        stamp(
+          g.lists.u,
+          FX_ATLAS.sites,
+          site.stage,
+          site.row,
           84,
-          84,
-          -extent,
-          -extent,
-          2 * extent,
-          2 * extent
+          xy(site.x, site.z),
+          10 * scale,
+          site.angle,
+          1
         );
-        g.restore();
       }
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, false);
     drawMarks();
