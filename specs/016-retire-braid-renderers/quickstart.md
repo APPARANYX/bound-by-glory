@@ -291,3 +291,7 @@ Compare against full live control exports using `node tools/defold/role-pixels-t
 ### R6k · Sheet replacement on HTML5
 
 Run `node tools/defold/web-image-test.cjs`, `node tools/defold/render-recovery-test.cjs` and both paint-worker scenarios. Reverse two decode completions, induce a failed draw and replace a sheet inside its load callback. Require only the current sheet to publish and verify the page load count returns to zero after every load or error.
+
+### R4t · Shared sheet conversion
+
+Run `node tools/defold/webp-sheet-test.cjs CONTROL` with a complete control export. Repeat with `EXPECT_NATIVE=1` on Node-only hosts. Run `node tools/defold/truck-pixels-test.cjs CONTROL_DIR` using the three saved truck controls. Require identical decoded output and manifests. Verify that a missing Python decoder keeps working through the existing fallback.

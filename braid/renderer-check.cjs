@@ -319,6 +319,7 @@ const noRaster = new Set([
   'tools/defold/live.cjs',
   'tools/defold/road/field/crew.cjs',
   'tools/defold/role-pixels.cjs',
+  'tools/defold/truck-pack.cjs',
   'tools/defold/fx-pixels.cjs',
   'tools/defold/haze-pixels.cjs',
   'tools/defold/road/movie.js',

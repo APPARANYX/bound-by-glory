@@ -115,18 +115,7 @@ async function paint(battle, pixels, view) {
   return image.toBuffer('image/png');
 }
 
-async function wholeSheet(file) {
-  const converted = require('./webp-sheet.cjs')(file);
-  if (converted) return converted;
-  // Keep older Node-only build hosts usable until WebP support is universal.
-  const { createCanvas, loadImage } = raster();
-  const image = await loadImage(fs.readFileSync(file));
-  const canvas = createCanvas(image.width, image.height);
-  canvas.getContext('2d').drawImage(image, 0, 0);
-  const bytes = canvas.toBuffer('image/png');
-  canvas.width = canvas.height = 1;
-  return { width: image.width, height: image.height, bytes };
-}
+const { wholeSheet } = require('./sheet-filter.cjs');
 
 /* The pictures the game's painter can load (terrain-art.js's and climate.js's Normandy sheets: any
    scenario, season or weather may want any of them), as PNGs the game decodes and hands to its Canvas 2D

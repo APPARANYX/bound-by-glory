@@ -1,8 +1,6 @@
 // Exact-size sheets only. Resampling and composition belong to separate packers.
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { png } = require('../terrain-bake/png.js');
-const readback = require('./pixel-readback.cjs');
 let unavailable = false;
 
 function decode(file) {
@@ -23,11 +21,4 @@ function decode(file) {
   return { width, height, rgba };
 }
 
-module.exports = function webpSheet(file) {
-  const image = decode(file);
-  if (!image) return null;
-  const { width, height, rgba } = image;
-  const samples = readback({ rgba }, { webp: true });
-  return { width, height, bytes: png(width, height, samples, 4, { average: true }) };
-};
-module.exports.decode = decode;
+module.exports = { decode };
