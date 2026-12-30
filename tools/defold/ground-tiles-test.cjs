@@ -353,4 +353,52 @@ for (const mesh of [false, true]) {
   assert.equal(+g.value('water'), 1);
   assert.equal(g.value('tostring(G.ready)'), 'true');
 }
+// A differently sized map needs a new mask. Rebind every mesh before releasing
+// the old texture with the ground's deferred queue, including across resets.
+for (const flags of [{}, { tileRelease: '0' }]) {
+  const gameHost = game(flags);
+  const crops = fs.readFileSync(path.join(__dirname, 'crops.lua'), 'utf8');
+  gameHost.run(
+    `
+ package.loaded.ground=G
+ local C=(function()
+ ${crops}
+ end)()
+ local released, bindings = {}, {}
+ function resource.create_texture(name) return name end
+ function resource.set_texture() reused = reused + 1 end
+ function resource.release(texture)
+   assert(not released[texture])
+   for _,current in pairs(bindings) do assert(current~=texture) end
+   released[texture]=true
+   count=count+1
+ end
+ function go.set(url,k,v) if k=="texture0" then bindings[url]=v end end
+ buffer={get_stream=function() return setmetatable({},{__index=function() return 0 end}) end}
+ count,reused=0,0
+ C.init({"a","b"},"c","d")
+ local function image(gen,px)
+   C.reset(4,true)
+   C.arrived({gen=gen,px=px},{})
+   assert(bindings.a and bindings.a==bindings.b and bindings.a==bindings.c and bindings.a==bindings.d)
+ end
+ image(1,256)
+ local first=bindings.a
+ image(2,256)
+ assert(reused==1 and bindings.a==first)
+ image(3,512)
+ assert(bindings.a~=first)
+ C.arrived({gen=1,px=256},{})
+ assert(bindings.a~=first)
+ for i=4,13 do image(i,i%2==0 and 256 or 512) end
+ G.reset(500,1)
+ `,
+    'crop swaps'
+  );
+  for (let n = 0; n < 3; n++) {
+    assert.equal(+gameHost.value('count'), 0, 'active crop texture released too early');
+    gameHost.update(40, 40, 100, 8);
+  }
+  assert.equal(+gameHost.value('count'), flags.tileRelease === '0' ? 0 : 11, 'old crop mask leaked on resize');
+}
 console.log('ground-tiles-test passed');

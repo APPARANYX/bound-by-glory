@@ -93,11 +93,13 @@ function M.arrived(q, pixels, failed, runs)
     if not pixels then revision, ask_at = nil, socket.gettime() + .5 return end
     local info = {type = graphics.TEXTURE_TYPE_2D, width = q.px, height = q.px, format = graphics.TEXTURE_FORMAT_RGBA}
     if not texture or px ~= q.px then
+        local old = texture
         px = q.px
         texture = resource.create_texture("/braid/crops" .. gen .. ".texturec", info, pixels)
         for _, m in ipairs(meshes) do go.set(m, "texture0", texture) end
         go.set(gaps, "texture0", texture)
         go.set(chaff, "texture0", texture)
+        if old then ground.retire_texture(old) end
     else resource.set_texture(texture, info, pixels) end
     local channel = not runs and pcall(buffer.get_stream, pixels, "data") and "data" or "rgba"
     local data = buffer.get_stream(pixels, channel)
