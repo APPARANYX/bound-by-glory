@@ -4,7 +4,8 @@ const { assess } = require('./belief.cjs')
 const amount = x => Number.isFinite(x) && x >= 0
 const named = x => typeof x === 'string' && x.length > 0
 function current(r, s) {
-  return r && r.side === s.side && r.squad === s.squad && r.epoch === s.epoch && r.axis === s.axis &&
+  return r && r.battleId === s.battleId && r.side === s.side && r.squad === s.squad &&
+    r.epoch === s.epoch && r.axis === s.axis &&
     amount(r.at) && r.at >= s.start && r.at <= r.received && amount(r.received) &&
     r.received <= s.now && s.now-r.at <= 15
 }
@@ -25,8 +26,8 @@ function alternative(scope, sample, exit, aid) {
   return {course:'relieve', effect:'defensive-reinforcement', area:aid.rendezvous}
 }
 
-// Delivery stamps the side and receipt time. The caller supplies a single snapshot of
-// predecision G4 eligibility and never replace it with the downgraded total.
+// Delivery stamps side, receipt time and battleId when used by the scope.
+// Preserve the caller's snapshot of predecision G4 eligibility.
 function picture(prior, flags, input) {
   if (flags?.cohesionReports !== true ||
       !['g2','ca','g3','g4','g5','kit'].every(k => flags[k] === true)) return prior
@@ -34,9 +35,7 @@ function picture(prior, flags, input) {
   if (!named(scope.side) || !named(scope.axis) || !['foot','transport'].includes(scope.phase) || !amount(eligiblePower) || typeof g2 !== 'boolean' ||
       typeof protectedByG2 !== 'boolean') throw Error('incomplete picture')
   const foot = scope.phase === 'foot'
-  const reports = foot ? inbox.filter(r => r.side === scope.side) : []
-  const priorBelief = previous?.side === scope.side ? previous : null
-  const belief = Object.freeze({ ...assess(scope,reports,priorBelief,g2), side:scope.side })
+  const belief = assess(scope,foot ? inbox : [],previous,g2)
   const r = belief.sample
   const hold = protectedByG2 || belief.since !== null
   const expired = belief.protectedUntil !== null && scope.now >= belief.protectedUntil

@@ -13,10 +13,11 @@ function valid(r) {
     typeof r.unable === 'boolean' && ['none','close','pinned','surrounded'].includes(r.pressure) &&
     ['low','mid','high'].includes(r.band)
 }
-function history({squad,epoch,start,now}, inbox) {
+function history({battleId,side,squad,epoch,axis,start,now}, inbox) {
   const samples = new Map()
   for (const r of inbox) {
-    if (r.squad !== squad || r.epoch !== epoch || !Number.isFinite(r.at) ||
+    if (r.battleId !== battleId || r.side !== side || r.squad !== squad || r.epoch !== epoch ||
+        (r.axis !== undefined && r.axis !== axis) || !Number.isFinite(r.at) ||
         !Number.isFinite(r.received) || r.at < start || r.at > r.received ||
         r.received > now || now-r.at > 30) continue
     const row = Object.fromEntries(fields.map(k => [k,r[k]]))
@@ -34,13 +35,15 @@ function history({squad,epoch,start,now}, inbox) {
 }
 
 function assess(scope, inbox, previous, g2 = false) {
-  const {squad,epoch,start,now} = scope
+  const {battleId,side,squad,epoch,start,now} = scope
   if (typeof squad !== 'string' || !squad || !count(epoch) || !Number.isFinite(start) ||
       start < 0 || !Number.isFinite(now) || now < start) throw Error('invalid scope')
-  const same = previous && previous.squad === squad && previous.epoch === epoch &&
-    previous.start === start
-  if (same && previous.now > now) throw Error('reset before rewind')
-  let since = same ? previous.since : null
+  // Only the episode clock follows the squad. Rebuild all evidence for this
+  // assignment. Callers without battle IDs reset by dropping previous and inbox.
+  const sameSquad = previous && previous.battleId === battleId &&
+    previous.side === side && previous.squad === squad
+  if (sameSquad && previous.now > now) throw Error('reset before rewind')
+  let since = sameSquad ? previous.since : null
   const rows = history(scope,inbox)
   const last = rows.at(-1)
   const fresh = !!last && now-last.at <= 15
@@ -76,7 +79,7 @@ function assess(scope, inbox, previous, g2 = false) {
   const first = rows[0]
   const trend = rows.length < 2 || !fresh ? 'unknown' :
     Math.sign(['low','mid','high'].indexOf(last.band)-['low','mid','high'].indexOf(first.band))
-  return Object.freeze({ squad,epoch,start,now,state,since,trigger,trend,recoveryAge,
+  return Object.freeze({ battleId,side,squad,epoch,start,now,state,since,trigger,trend,recoveryAge,
     protectedUntil: since === null ? null : since+60,
     sample: fresh ? Object.freeze(last) : null })
 }
