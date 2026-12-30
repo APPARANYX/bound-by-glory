@@ -83,6 +83,7 @@ const host = {
   }
 };
 require('./host-split-test.cjs')(script, bundle(opts, { sheets, atlases }, undefined, { native: true }));
+require('./rain-rings-test.cjs')(script);
 const embedded = vm.runInNewContext(script, host)('{}');
 assert.equal(rendererReads, 0, 'Defold touched the host renderer during startup');
 const clean = vm.runInNewContext(script)('{}');
