@@ -90,6 +90,11 @@ local function drop(t, why)
     if t.atlas or t.tex then doomed[#doomed + 1] = {t.atlas, t.tex, 3} end
 end
 
+-- A rebound crop sampler can still be in use by a pending draw.
+function M.retire_texture(texture)
+    if texture then drop({tex = texture}) end
+end
+
 local function release_doomed()
     local i = 1
     while doomed[i] do

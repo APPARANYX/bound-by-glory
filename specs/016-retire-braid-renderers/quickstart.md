@@ -187,3 +187,7 @@ Run `node braid/camera-check.cjs` in a disposable tree without braid/lab.html or
 ### R6f · Direct crop masks
 
 Run crops-test.cjs and ground-tiles-test.cjs in tools/defold. Require byte-identical grain, grass and blank pixels, matching bottom-up rows and no late upload after a reset. Run paint-worker-test.cjs separately with SCENARIO set to meeting, port and ardennes for direct and worker replies, including empty fields. In Defold HTML5 compare `cropRuns=1` with `cropRuns=0` in Meeting and Trench at seed 7, including field edges, a ground revision, crop movement on and off, reset, worker and page. Inspect occupied cells, texture orientation, chaff, frame time and upload cost. The default stays on the previous path until device checks.
+
+### R6g · Crop texture lifetime
+
+Run `node tools/defold/ground-tiles-test.cjs` and `node tools/defold/crop-buffer-test.cjs`. Alternate two field maps with different mask sizes. Re-enter the same size, then reset while a mask is in flight. Confirm all stalk, gap and chaff samplers move together and the replaced resources disappear after three ground updates, with no growth over repeated cycles. Check both mask paths. Use `tileRelease=0` only as the no-release diagnostic.
