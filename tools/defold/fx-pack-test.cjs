@@ -184,3 +184,15 @@ for (let i = 0; i < 40; i++) {
 assert.ok(flat > 0, 'no flat-colour records packed');
 assert.ok(packedKB < plainKB * 0.8, 'packed ' + packedKB + ' KB vs ' + plainKB);
 console.log('fx pack: 40 ticks match; tick text', plainKB.toFixed(0), '->', packedKB.toFixed(0), 'KB');
+
+// Exercise sustained overlapping clouds through the actual Lua mesh uploader.
+{
+  const host = require('./fx-host.cjs').game({}, ['s']);
+  const batch = Array.from({length:12},(_,i)=>({x:5+i,z:8,r:10,life:14,age:7}));
+  const list=[];
+  smoke(list,batch,13.75);
+  const tris=host({s:list},7,6.875,2).tris;
+  console.log('12 clouds', list.length, 'discs', tris.length, 'triangles');
+  assert.equal(tris.length,12*7*2);
+  assert.equal(host({s:[]},8,6.875,2).tris.length,0);
+}

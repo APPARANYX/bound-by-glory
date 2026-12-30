@@ -612,9 +612,30 @@ local function woods_mesh()
     woods_dirty = kept_mesh(woods, plant_buffer, meshes.v)
 end
 
+-- fxSmoke emits circular, three-stop gradients. A unit square with the
+-- exact normalized stops and alpha values replaces its triangle rings.
+-- Only the smoke material interprets this reserved UV range.
+local function color_at(rec, i, r, g, b)
+    -- Buffer decoders can round the serialized decimals to float32.
+    return math.abs(rec[i]-r)<.00001 and math.abs(rec[i+1]-g)<.00001 and math.abs(rec[i+2]-b)<.00001
+end
+local function cloud(v, rec, U)
+    local r = rec[4]
+    if #rec ~= 21 or r <= 0 or r ~= rec[5] or rec[17] ~= r or rec[21] ~= 0
+        or not color_at(rec, 8, .839, .851, .816)
+        or not color_at(rec, 13, .769, .784, .745)
+        or not color_at(rec, 18, .745, .765, .725) then return false end
+    for _, i in ipairs(QUAD) do
+        local x, y = CORNER[i][1], CORNER[i][2]
+        push(v, (rec[2]+x*r)*U-512, (rec[3]+y*r)*U-512, x-4, y,
+            rec[7]/r, rec[12]/r, rec[11], rec[16])
+    end
+    return true
+end
+
 -- A layer's vertices; and whether it has curves (made for this zoom), and whether it wants a sheet still coming.
 -- into: a list to add them to.
-local function layer(list, U, px, now, into)
+local function layer(list, U, px, now, into, smoke)
     local v = into or {}
     local round, waiting = false, false
     for _, rec in ipairs(list or {}) do
@@ -664,8 +685,10 @@ local function layer(list, U, px, now, into)
                 push(v, rec[i] * U - 512, rec[i + 1] * U - 512, WU, WV, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5])
             end
         elseif kind == 1 then
-            round = true
-            disc(v, rec, U, px)
+            if not (smoke and cloud(v, rec, U)) then
+                round = true
+                disc(v, rec, U, px)
+            end
         elseif kind == 2 then
             round = true
             annulus(v, rec[2] * U - 512, rec[3] * U - 512, rec[4] * U, rec[5] * U, px / U, rec[6], rec[7], rec[8], rec[9])
@@ -1008,7 +1031,7 @@ function M.tick(fx)
                 glide_upload(k, v, from)
                 gliding[k] = not was -- the same list made again: it is where it was
             else
-                v, round, waiting = layer(list, U, px, now)
+                v, round, waiting = layer(list, U, px, now, nil, k == "s")
                 -- Their meshes have the stream either way (the engine takes no buffer without it).
                 if GLIDE[k] then glide_upload(k, v, v) else upload(meshes[k], v) end
             end

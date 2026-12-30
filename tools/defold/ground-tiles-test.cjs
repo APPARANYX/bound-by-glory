@@ -33,15 +33,19 @@ function json.decode(s) return assert(REQ[s], "decode of an unknown string") end
 OBJECTS, PAINT = {}, {}
 local n = 0
 factory = {create = function(url, p) n = n + 1 local id = "go" .. n OBJECTS[id] = {z = p.z, shown = true} return id end}
-go = {set_parent = function() end, set_rotation = function() end, set_scale = function() end,
+go = {set_parent = function() end, set_rotation = function() end, set_scale = function(v,id) OBJECTS[id].scale=v end,
     delete = function(id) OBJECTS[id] = nil end,
-    set_position = function(p, id) OBJECTS[id].z = p.z end,
+    set_position = function(p, id) OBJECTS[id].z = p.z OBJECTS[id].pos = p end,
     set = function(id, prop, v)
+        if prop == "image" then OBJECTS[id].width=v.width OBJECTS[id].height=v.height end
         if prop == "position.z" then OBJECTS[id].z = v end
     end, get_position = function() return {x = 0, y = 0} end, get_scale = function() return {x = 1} end}
 msg = {url = function(_, id) return id end, post = function(id, m) if OBJECTS[id] then OBJECTS[id].shown = m == "enable" end end}
 sprite = {play_flipbook = function() end}
-resource = {create_texture = function() return "tex" end, create_atlas = function() return "atlas" end, release = function() end}
+WRITES = 0
+resource = {create_texture = function(p) return p end, create_atlas = function(p,a) return a.geometries[1] end,
+    set_texture = function(tex, spec) assert(tex and spec.width==512) WRITES=WRITES+1 end,
+    release = function() end}
 -- The painter: every request answered on the next update, with its art's revision REV.
 REV = 0
 braid_sim = {paint = function(raw) PAINT[#PAINT + 1] = raw end}
@@ -60,7 +64,7 @@ function DELIVER()
         local q = REQ[raw]
         if q.overview then OVERVIEWS = OVERVIEWS + 1 end
         local header = "h" .. raw
-        REQ[header] = {q = q, size = {w = 512, h = 512, rev = REV}}
+        REQ[header] = {q = q, size = {w = q.px or 512, h = q.px or 512, rev = REV}}
         done[#done + 1] = header
         if q.L then
             n = n + 1
@@ -129,6 +133,40 @@ function game(flags) {
     return v;
   };
   return { run: call, update, shown, value };
+}
+
+// The Shingle: rotate through the two observed levels with one reply per frame.
+// Probe interior points in each transparent layer, not just total cache occupancy.
+{
+  const g = game({});
+  g.run(`
+    G.reset(500,2.048,{upload=function() end})
+    SLOW=1
+    function copies(x,z,top)
+      local n=0
+      for _,o in pairs(OBJECTS) do
+        if o.shown and (o.z > .1)==top and o.pos and
+          math.abs(x*2.048-512-o.pos.x)<(o.width or 512)*.5*o.scale.x and
+          math.abs(z*2.048-512-o.pos.y)<(o.height or 512)*.5*o.scale.y then n=n+1 end
+      end
+      return n
+    end
+  `, 'coverage');
+  for (let i=0;i<50;i++) g.update(320,128,90,13.75);
+  for(const dev of [8.25,13.75,8.25,13.75]) {
+    const side=dev<10?144:90;
+    for(let i=0;i<35;i++) {
+      g.update(365-side/2,173-side/2,side,dev);
+      g.run(`for x=330,401,17 do for z=142,208,17 do for _,top in ipairs({false,true}) do
+          local n=copies(x,z,top)
+          assert(n==1, 'coverage '..n..' at '..x..','..z)
+      end end end`, 'zoom '+dev+' frame '+i);
+    }
+  }
+  g.run('G.impacts({{365,173,1}})', 'impact');
+  for(let i=0;i<40;i++) g.update(320,128,90,13.75);
+  assert.ok(+g.value('WRITES')>0, 'same-key impact must refresh the existing texture');
+  console.log('Shingle: single coverage through four zoom changes and in-place impact refresh');
 }
 
 // A material can arrive with the first overview layer. Hold the other replies
