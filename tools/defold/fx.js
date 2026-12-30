@@ -191,6 +191,65 @@ function fxSmoke(list, smokes, scale) {
   }
 }
 
+// Shared tessellation for the remaining paths and direct wing meshes.
+function fxStrokeQuad(p, q, hw) {
+  const dx = q[0] - p[0],
+    dy = q[1] - p[1],
+    L = Math.hypot(dx, dy);
+  if (L < 1e-6) return null;
+  // A small overlap at the joins, so a curve's segments leave no gaps.
+  const ux = dx / L,
+    uy = dy / L,
+    ex = ux * Math.min(hw, L) * 0.5,
+    ey = uy * Math.min(hw, L) * 0.5,
+    nx = -uy * hw,
+    ny = ux * hw;
+  const a = [p[0] - ex + nx, p[1] - ey + ny],
+    b = [p[0] - ex - nx, p[1] - ey - ny],
+    c = [q[0] + ex - nx, q[1] + ey - ny],
+    d = [q[0] + ex + nx, q[1] + ey + ny];
+  return [a, b, c, d];
+}
+
+function fxCurve(pts, m, scale, T, qx, qy, x, y) {
+  // The control and end points in user space; the start is the last point, back from the screen.
+  const det = m[0] * m[3] - m[1] * m[2] || 1,
+    last = pts[pts.length - 1],
+    lx = last[0] - m[4],
+    ly = last[1] - m[5],
+    sx = (m[3] * lx - m[2] * ly) / det,
+    sy = (-m[1] * lx + m[0] * ly) / det,
+    n = Math.max(4, Math.min(24, Math.ceil((Math.hypot(x - sx, y - sy) * scale) / 3)));
+  for (let i = 1; i <= n; i++) {
+    const t = i / n,
+      u = 1 - t;
+    pts.push(T(u * u * sx + 2 * u * t * qx + t * t * x, u * u * sy + 2 * u * t * qy + t * t * y));
+  }
+}
+
+// The first sky layer is a pair of curved wings per visible bird.
+// Preserve the adaptive subdivision, edge overlap and flat UV batching.
+function fxBirds(list, traces, xy, view, time, pack) {
+  const s = view.ppm;
+  traces.eachBird(xy, view, time, ([x, y], angle, alpha, wing) => {
+    const c = s * Math.cos(angle),
+      d = s * Math.sin(angle);
+    const m = [c, d, -d, c, x, y];
+    const unit = Math.sqrt(c * c + d * d);
+    const point = (a, b) => [c * a - d * b + x, d * a + c * b + y];
+    const { span, bend, rise } = traces.birdStyle;
+    const pts = [point(-span, wing)];
+    fxCurve(pts, m, unit, point, -bend, rise, 0, 0);
+    fxCurve(pts, m, unit, point, bend, rise, span, wing);
+    const hw = (traces.birdStyle.width * unit) / 2;
+    const color = fxRgb(traces.birdStyle.color);
+    for (let i = 1; i < pts.length; i++) {
+      const quad = fxStrokeQuad(pts[i - 1], pts[i], hw);
+      if (quad) fxSolidQuad(list, s, pack, color, alpha, quad);
+    }
+  });
+}
+
 /* A canvas that records. Supports what the effects use: the transform stack, globalAlpha and 'lighter',
    paths of lines, arcs, ellipses and rects (convex, as these are), fills and strokes in a colour or a linear
    or radial gradient, fillRect / strokeRect, and drawImage from the atlas's sheets, the Lab's sprite sheets
@@ -391,23 +450,9 @@ function createRecorder(fine, pack) {
       hw = (st.lw * unitScale()) / 2,
       n = poly.length;
     for (let i = 0; i + 1 < n + (closed ? 1 : 0); i++) {
-      const p = poly[i],
-        q = poly[(i + 1) % n],
-        dx = q[0] - p[0],
-        dy = q[1] - p[1],
-        L = Math.hypot(dx, dy);
-      if (L < 1e-6) continue;
-      // A small overlap at the joins, so a curve's segments leave no gaps.
-      const ux = dx / L,
-        uy = dy / L,
-        ex = ux * Math.min(hw, L) * 0.5,
-        ey = uy * Math.min(hw, L) * 0.5,
-        nx = -uy * hw,
-        ny = ux * hw;
-      const a = [p[0] - ex + nx, p[1] - ey + ny],
-        b = [p[0] - ex - nx, p[1] - ey - ny],
-        c = [q[0] + ex - nx, q[1] + ey - ny],
-        d = [q[0] + ex + nx, q[1] + ey + ny];
+      const quad = fxStrokeQuad(poly[i], poly[(i + 1) % n], hw);
+      if (!quad) continue;
+      const [a, b, c, d] = quad;
       for (const v of [a, b, c, a, c, d]) vert(list, v, WHITE, paintAt(style, v));
     }
   }
@@ -632,20 +677,7 @@ function createRecorder(fine, pack) {
     quadraticCurveTo(qx, qy, x, y) {
       if (!cur) g.moveTo(qx, qy);
       cur.ell = null;
-      // The control and end points in user space; the start is the last point, back from the screen.
-      const m = st.m,
-        det = m[0] * m[3] - m[1] * m[2] || 1,
-        last = cur.pts[cur.pts.length - 1],
-        lx = last[0] - m[4],
-        ly = last[1] - m[5],
-        sx = (m[3] * lx - m[2] * ly) / det,
-        sy = (-m[1] * lx + m[0] * ly) / det,
-        n = Math.max(4, Math.min(24, Math.ceil((Math.hypot(x - sx, y - sy) * unitScale()) / 3)));
-      for (let i = 1; i <= n; i++) {
-        const t = i / n,
-          u = 1 - t;
-        cur.pts.push(T(u * u * sx + 2 * u * t * qx + t * t * x, u * u * sy + 2 * u * t * qy + t * t * y));
-      }
+      fxCurve(cur.pts, st.m, unitScale(), T, qx, qy, x, y);
     },
     arc(x, y, r, a0, a1, ccw) {
       g.ellipse(x, y, r, r, 0, a0, a1, ccw);
@@ -1553,7 +1585,7 @@ function createFx(b, look, climate) {
     if (climate && climate.enabled) {
       const view = labView();
       g.layer = 'x';
-      if (traces) traces.birds(g, xy, view, b.time);
+      if (traces) fxBirds(g.lists.x, traces, xy, view, b.time, cam.pack);
       if (cam.airGpu) {
         /* air in the Lab's order round the chimneys' smoke the game draws (fxz): what air draws before the smoke
            (dust, the fountain) here in 'x', after the birds; what after it (the hedges' sun rays, glints and

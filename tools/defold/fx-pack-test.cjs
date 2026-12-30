@@ -3,6 +3,7 @@
 // records (kind 4) get the white block's u, v back (as fx.lua gives them) and other u, v are within 1e-5.
 const assert = require('node:assert/strict');
 require('./fx-quad-test.cjs');
+require('./fx-birds-test.cjs');
 require('./fx-wreckage-test.cjs');
 require('./fx-overlay-test.cjs');
 const vm = require('node:vm');

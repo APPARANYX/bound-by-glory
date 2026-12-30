@@ -24,11 +24,10 @@
         }
       }
   }
-  function birds(g, xy, view, time) {
+  // Both presentations consume the same observer-local poses in draw order.
+  const birdStyle = { color: '#171815', width: 0.11, span: 0.52, bend: 0.25, rise: -0.28 };
+  function eachBird(xy, view, time, visit) {
     if (!flocks.length || view.ppm < 3) return;
-    g.save();
-    g.strokeStyle = '#171815';
-    g.lineCap = 'round';
     for (const flock of flocks)
       for (let i = 0; i < 5; i++) {
         const t = time - flock.stamp - 0.062 * i;
@@ -36,20 +35,29 @@
         const a = flock.angle + (i - 2) * 0.26 + 0.14 * Math.sin(t * 2 + i);
         const dist = (6 + i * 0.76) * t;
         const p = xy(flock.x + dist * Math.cos(a), flock.z + dist * Math.sin(a) + Math.min(t, 1) * 3);
-        g.save();
-        g.translate(...p);
-        g.scale(view.ppm, view.ppm);
-        g.rotate(Math.PI / 2 - a);
-        g.globalAlpha = Math.min(1, 4 - t);
-        g.lineWidth = 0.11;
-        const wing = 0.28 * Math.sin(t * 23 + i);
-        g.beginPath();
-        g.moveTo(-0.52, wing);
-        g.quadraticCurveTo(-0.25, -0.28, 0, 0);
-        g.quadraticCurveTo(0.25, -0.28, 0.52, wing);
-        g.stroke();
-        g.restore();
+        visit(p, Math.PI / 2 - a, Math.min(1, 4 - t), 0.28 * Math.sin(t * 23 + i));
       }
+  }
+  function birds(g, xy, view, time) {
+    if (!flocks.length || view.ppm < 3) return;
+    g.save();
+    g.strokeStyle = birdStyle.color;
+    g.lineCap = 'round';
+    eachBird(xy, view, time, (p, angle, alpha, wing) => {
+      g.save();
+      g.translate(...p);
+      g.scale(view.ppm, view.ppm);
+      g.rotate(angle);
+      g.globalAlpha = alpha;
+      g.lineWidth = birdStyle.width;
+      g.beginPath();
+      const { span, bend, rise } = birdStyle;
+      g.moveTo(-span, wing);
+      g.quadraticCurveTo(-bend, rise, 0, 0);
+      g.quadraticCurveTo(bend, rise, span, wing);
+      g.stroke();
+      g.restore();
+    });
     g.restore();
   }
   const feet = new Map();
@@ -223,5 +231,5 @@
       if (age >= 0 && age < 4 && m.type !== 'water' && m.type !== 'sand') visit(m.x, m.z, 1 - age / 4);
     }
   }
-  return { sample, paint, paintMark, birds, recentSteps };
+  return { sample, paint, paintMark, birds, eachBird, birdStyle, recentSteps };
 });
