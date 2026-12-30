@@ -48,6 +48,22 @@ const script = bundle(opts, { sheets, atlases });
   assert.equal(frame.time, source.dt);
   assert.equal(frame.men.length, source.bodyList().length);
 }
+// A surrounding page may still run an unrelated renderer. A throwing VM global
+// getter can be swallowed by typeof, so count all reads and compare real frames.
+let rendererReads = 0;
+const host = {
+  get BraidGL() {
+    rendererReads++;
+    return { ON: false };
+  }
+};
+const embedded = vm.runInNewContext(script, host)('{}');
+assert.equal(rendererReads, 0, 'Defold touched the host renderer during startup');
+const clean = vm.runInNewContext(script)('{}');
+for (const input of ['{"peek":true}', '{"pl":{"now":0},"views":0}']) {
+  assert.equal(embedded(input), clean(input), 'host globals changed the exported frame');
+}
+assert.equal(rendererReads, 0, 'Defold touched the host renderer during playback');
 const tick = vm.runInNewContext(script)('{}');
 const men = source.bodyList();
 // The source side runs the same player controls (player.js, BraidRunGesture) on the source battle.

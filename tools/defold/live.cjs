@@ -53,6 +53,8 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     // No fetch for the modules, as natively: atlas.js fetches each role's atlas.json in a page, and in the
     // browser build its 404 would land after the game's adopt() and take the men's sheets away.
     'const fetch=undefined;\n' +
+    // Shared art modules must never reach a renderer on the embedding page.
+    'const BraidGL=undefined;\n' +
     // The Lab's painters (terrain-art.js) paint the ground in the game: natively on canvas.js (braid_ext's
     // Canvas 2D), in the browser on its own canvas. Its Normandy art is on, as in the Lab and the export.
     'const location={search:"?"+Object.entries(Object.assign({terrainArt:"normandy",scenario:options.scenario},options.scenery||{})).map(([k,v])=>k+"="+encodeURIComponent(v)).join("&")};\n' +
