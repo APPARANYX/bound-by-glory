@@ -56,6 +56,8 @@ const VIEW = {
   keepSame: true,
   turnBeam: true,
   grenadeArt: true,
+  crewArt: undefined, // Omit both opt-in fields from JSON, like the default Lua view.
+  crewDemo: undefined,
   gore: true,
   airGpu: true,
   dustGpu: true
