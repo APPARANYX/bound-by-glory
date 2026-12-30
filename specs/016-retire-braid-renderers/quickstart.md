@@ -71,3 +71,7 @@ Run `node tools/defold/test.cjs` and `node tools/defold/road/field/crew-test.cjs
 ## R4e breakables atlas
 
 Follow the web assembly through `fieldworks/world.cjs` on Meeting 7. Run the control and candidate `fieldworks/breakable.cjs` on separate copies of that project. Require matching 2048×2048 decoded RGBA, including transparent gutters, and compare PNG sizes. Check contact shadows, mesh damage and reset on Meeting and Bocage. Finish the memory and default checks before the KTX2 steps above. The stamp painter still needs the native package.
+
+## R4f project textures
+
+Run `node tools/defold/project-pixels-test.cjs` and `node tools/defold/live-test.cjs` without npm packages. Compare the emitted flash and blank textures with the decoded R4e control, including edge alpha and orientation. The art packers still require their installed dependencies.
