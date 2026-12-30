@@ -25,15 +25,32 @@ module.exports = function beachRange(start) {
     if (enabled) {
       const assigned = b.bodyList(1).filter(m => m.beachPost);
       assert.equal(assigned.length, 2);
-      assert(b.nests.guns.every(g => g.beachRange && g.shots > 0));
+      assert(b.nests.guns.every(g => g.autoFill && g.beachRange && g.shots > 0));
       for (let i = 0; i < 14; i++) step();
       assert(b.landing.open);
       assert(
-        b.nests.guns.every(g => !g.beachRange),
+        b.nests.guns.every(g => g.autoFill && !g.beachRange),
         'opening rule survived ramp release'
       );
     }
     return { crew, shots, first };
+  }
+  // Separate casualty fixture. Leave movement, decisions and position entirely
+  // to the shipped worker. The incoming actor must actually arrive.
+  {
+    const { b } = start(true, 1, true, true, true, true);
+    const [post] = b.nests.guns;
+    while (b.time < 4.6 && !b.ended) b.step();
+    const original = b.bodies[post.men.gunner];
+    assert(original);
+    Object.assign(original, { hp: 0.025, bleedMajor: 0.2 });
+    for (let i = 0; i < 4; i++) b.step();
+    assert(!original.alive && !post.men.gunner);
+    const relief = b.bodies[post.relief];
+    assert(relief && relief.id !== original.id && !relief.gun);
+    while (b.time < 30 && !b.ended && !post.men.gunner) b.step();
+    assert.equal(post.men.gunner, relief.id);
+    console.log('M1 auto-fill', original.id, 'to', relief.id, 'at', b.time);
   }
   const off = approach(false);
   assert.equal(off.crew.size, 0);

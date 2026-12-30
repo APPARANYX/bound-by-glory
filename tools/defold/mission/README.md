@@ -2,6 +2,12 @@
 
 Use Mission Builder from the HTML5 title. Save a named local copy before clearing storage. Export a JSON file to transfer the mission to another browser. The builder can store incomplete work. Play validates again inside the field factory. Use ?missions=0 to remove the builder entry.
 
+## Automatic crew replacement
+
+Choose **Nest** to place one, or select an existing **N** marker. Set the side and switch **Auto-fill** on to send the nearest available AI teammate to an empty position anywhere on the map. The selected soldier walks there and can respond to nearby opponents along the way. If the soldier is lost, another can take the assignment. An assistant already there gets first choice. Auto-fill is off for new markers and older files unless explicitly enabled. Off still allows nearby volunteers.
+
+Both mission formats store the optional boolean `autoFill` per nest. The Shingle enables it for its two opening posts. Use `?nestAutoFill=0` to turn off automatic assignments without editing a scenario.
+
 ## Data and execution
 
 Version 1 remains the original mission contract. Opening Orders adds a version 2 plan and stable object IDs. Campaign chapter numbers in an imported file only select geography. A custom file cannot request campaign execution. The orders module accepts bounded declarative data. It never evaluates user strings.

@@ -15,6 +15,8 @@ function beachPosts(map) {
     const member = squad.members[1];
     Object.assign(member, seats.at(post, post.a, seats.PLACE.gunner));
     member.beachPost = post;
+    // Keep the opening posts staffed after the landing ends.
+    post.autoFill = true;
     post.beachRange = map.size / 2;
   }
 }
