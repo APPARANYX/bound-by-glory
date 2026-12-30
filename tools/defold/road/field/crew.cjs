@@ -5,7 +5,6 @@
 
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const fs = require('node:fs');
 const poses = require('./units/traverse/traverse.json');
 const { w, h, cols, steps, roles } = poses;
 const frames = {};
@@ -43,44 +42,17 @@ async function pack(write) {
   for (const sheet of sheets) {
     const { cell } = sheet;
     const filename = path.join(__dirname, 'units/traverse', path.basename(sheet.png, '.png') + '.webp');
-    const source = decode(filename);
-    if (source) {
-      assert.equal(source.width, cols * w);
-      assert.equal(source.height, Math.ceil(sheet.frames / cols) * h);
-      const frames = Array.from({ length: sheet.frames }, (_, k) => [
-        (k % cols) * w,
-        Math.floor(k / cols) * h,
-        w,
-        h
-      ]);
-      write(sheet.png.slice(1), half(source, frames, cell, sheet.cols));
-      continue;
-    }
-    // Keep existing Node-only builds usable without Pillow.
-    const { createCanvas, loadImage } = require('@napi-rs/canvas');
-    const image = await loadImage(fs.readFileSync(filename));
-    assert.equal(image.width, cols * w);
-    assert.equal(image.height, Math.ceil(sheet.frames / cols) * h);
-    const canvas = createCanvas(sheet.cols * cell, Math.ceil(sheet.frames / sheet.cols) * cell);
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingQuality = 'high';
-    // The rectangular source is a centered crop of a 192 px square at
-    // 80 px/m. Pad the sides to restore its pivot before the 2:1 reduction.
-    for (let k = 0; k < sheet.frames; k++) {
-      ctx.drawImage(
-        image,
-        (k % cols) * w,
-        Math.floor(k / cols) * h,
-        w,
-        h,
-        (k % sheet.cols) * cell + (h - w) / 4,
-        Math.floor(k / sheet.cols) * cell,
-        w / 2,
-        cell
-      );
-    }
-    write(sheet.png.slice(1), canvas.toBuffer('image/png'));
-    canvas.width = canvas.height = 1;
+    const source = decode(filename) || (await require('../../sheet-filter.cjs').nativePixels(filename));
+    assert.equal(source.width, cols * w);
+    assert.equal(source.height, Math.ceil(sheet.frames / cols) * h);
+    // Centre each rectangular source in its 192 px cell before reducing.
+    const frames = Array.from({ length: sheet.frames }, (_, k) => [
+      (k % cols) * w,
+      Math.floor(k / cols) * h,
+      w,
+      h
+    ]);
+    write(sheet.png.slice(1), half(source, frames, cell, sheet.cols));
   }
 }
 

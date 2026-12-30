@@ -73,7 +73,7 @@ const { taps, fineTaps } = require('./sheet-filter.cjs');
 
 // Filter a frame crop in isolation. Adjacent atlas cells and discarded
 // borders never contribute to the quarter-size mip.
-function mip({ width, rgba }, x, y, crop) {
+function mip({ width, rgba, premultiplied }, x, y, crop) {
   const stride = width * 4,
     size = crop / 2,
     data = Buffer.allocUnsafe(size * size * 4);
@@ -87,12 +87,13 @@ function mip({ width, rgba }, x, y, crop) {
         r = rgba[b + 3],
         s = rgba[b + 7];
       for (let k = 0; k < 3; k++)
-        data[d++] =
-          (Math.floor((rgba[a + k] * p) / 255) +
-            Math.floor((rgba[a + 4 + k] * q) / 255) +
-            Math.floor((rgba[b + k] * r) / 255) +
-            Math.floor((rgba[b + 4 + k] * s) / 255)) >>
-          2;
+        data[d++] = premultiplied
+          ? (rgba[a + k] + rgba[a + 4 + k] + rgba[b + k] + rgba[b + 4 + k]) >> 2
+          : (Math.floor((rgba[a + k] * p) / 255) +
+              Math.floor((rgba[a + 4 + k] * q) / 255) +
+              Math.floor((rgba[b + k] * r) / 255) +
+              Math.floor((rgba[b + 4 + k] * s) / 255)) >>
+            2;
       data[d++] = (p + q + r + s) >> 2;
     }
   }
@@ -143,13 +144,17 @@ function quarter(image, rects, crop, cell, cols, out, w) {
   }
 }
 
-function rolePixels({ width, rgba }, rects, crop, cell, cols) {
+function rolePixels({ width, rgba, premultiplied }, rects, crop, cell, cols) {
   const w = cols * cell,
     h = Math.ceil(rects.length / cols) * cell;
   const out = Buffer.alloc(w * h * 4);
   if (cell < crop / 2) {
-    quarter({ width, rgba }, rects, crop, cell, cols, out, w);
-    return { width: w, height: h, rgba: readback({ rgba: out }, { premultiplied: true }) };
+    quarter({ width, rgba, premultiplied }, rects, crop, cell, cols, out, w);
+    return {
+      width: w,
+      height: h,
+      rgba: readback({ rgba: out }, { premultiplied: true })
+    };
   }
   for (const [n, [x, y, size]] of rects.entries()) {
     const pad = (size - crop) / 2;
@@ -178,16 +183,21 @@ function rolePixels({ width, rgba }, rects, crop, cell, cols) {
         if (!alpha) continue;
         out[dst + 3] = alpha;
         for (let k = 0; k < 3; k++) {
-          out[dst + k] =
-            (tl * Math.floor((rgba[a + k] * p) / 255) +
-              tr * Math.floor((rgba[a + k + right] * q) / 255) +
-              bl * Math.floor((rgba[b + k] * r) / 255) +
-              br * Math.floor((rgba[b + k + right] * s) / 255)) >>
-            8;
+          out[dst + k] = premultiplied
+            ? (tl * rgba[a + k] + tr * rgba[a + k + right] + bl * rgba[b + k] + br * rgba[b + k + right]) >> 8
+            : (tl * Math.floor((rgba[a + k] * p) / 255) +
+                tr * Math.floor((rgba[a + k + right] * q) / 255) +
+                bl * Math.floor((rgba[b + k] * r) / 255) +
+                br * Math.floor((rgba[b + k + right] * s) / 255)) >>
+              8;
         }
       }
     }
   }
-  return { width: w, height: h, rgba: readback({ rgba: out }, { premultiplied: true }) };
+  return {
+    width: w,
+    height: h,
+    rgba: readback({ rgba: out }, { premultiplied: true })
+  };
 }
 module.exports = { decoded, rolePixels };

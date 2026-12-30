@@ -283,3 +283,7 @@ Run `node tools/defold/test.cjs` and `node tools/defold/role-pixels-test.cjs`. C
 ### R5f · Retained atlas transfer
 
 Generate the fieldworks project and run `node tools/defold/fieldworks/breakable.cjs "$project"` on a fresh world installation. Compare breakables.png to the preceding atlas including all transparent padding. Keep the bounds, overlap, nonempty and final decoded round-trip checks. Terrain drawing still uses the reference painter.
+
+### R4s · Role and crew decoder parity
+
+Compare against full live control exports using `node tools/defold/role-pixels-test.cjs CONTROL SCALE` for 0.25, 0.5 and 1. Repeat with `EXPECT_NATIVE=1` on a host without Pillow. Run `node tools/defold/road/field/crew-test.cjs`. Check all four crew sheets and the actor pivots in campaign and ordinary play. A fallback decode must not premultiply stored pixels again.

@@ -14,15 +14,22 @@ async function pixels(file, width, height, source = decode(file)) {
     }
     return data;
   }
-  // Hosts without a WebP-capable Pillow still have the locked native decoder.
+  const fallback = await nativePixels(file);
+  if (fallback.width !== width || fallback.height !== height) throw Error('Unexpected size for ' + file);
+  return fallback.rgba;
+}
+
+// Node-only hosts use one native surface for WebP decoding. Keep the
+// original stored bytes for the shared crop and packing code.
+async function nativePixels(file) {
   const { loadImage, createCanvas } = require('@napi-rs/canvas');
   const image = await loadImage(fs.readFileSync(file));
-  if (image.width !== width || image.height !== height) throw Error('Unexpected size for ' + file);
+  const { width, height } = image;
   const c = createCanvas(width, height);
   c.getContext('2d').drawImage(image, 0, 0);
-  const data = Buffer.from(c.data());
+  const rgba = Buffer.from(c.data());
   c.width = c.height = 1;
-  return data;
+  return { width, height, rgba, premultiplied: true };
 }
 
 const straight = rgba => readback({ rgba }, { premultiplied: true });
@@ -100,4 +107,12 @@ function reduceSheet(pixels, width, height, scale) {
   return pixels;
 }
 
-module.exports = { pixels, straight, reduceSheet, filter, taps, fineTaps };
+module.exports = {
+  nativePixels,
+  pixels,
+  straight,
+  reduceSheet,
+  filter,
+  taps,
+  fineTaps
+};

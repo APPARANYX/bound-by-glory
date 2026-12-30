@@ -144,21 +144,20 @@ function artGrades(text) {
 }
 
 // The battle factory and offline simulation checks need no native raster library.
-const raster = () => require('@napi-rs/canvas');
+const { nativePixels } = require('./sheet-filter.cjs');
 const roleBooks = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic']; // world role ids 0..4
 
 const { cropSize } = require('./clip-bounds.cjs');
 const { decoded, rolePixels } = require('./role-pixels.cjs');
 
-// Node-only hosts use the original alpha scan until their WebP decoder is available.
-function legacyBounds(image, clip) {
-  const canvas = raster().createCanvas(image.width, image.height);
-  const g = canvas.getContext('2d');
-  g.drawImage(image, 0, 0);
-  const data = g.getImageData(0, 0, image.width, image.height).data;
-  canvas.width = canvas.height = 1;
+// Match the batched decoder's alpha > 4 threshold on the original cells.
+function alphaBounds(image, clip) {
+  const data = image.rgba;
   return clip.rects.map(([x, y, w, h]) => {
-    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    let x0 = w,
+      y0 = h,
+      x1 = 0,
+      y1 = 0;
     for (let j = 0; j < h; j++) {
       const row = ((y + j) * image.width + x) * 4 + 3;
       for (let i = 0; i < w; i++)
@@ -171,29 +170,6 @@ function legacyBounds(image, clip) {
     }
     return x1 ? [x0, y0, x1, y1] : null;
   });
-}
-
-function legacySheet(image, rects, size, crop, cell, cols) {
-  const rows = Math.ceil(rects.length / cols);
-  const out = raster().createCanvas(cols * cell, rows * cell),
-    o = out.getContext('2d');
-  o.imageSmoothingQuality = 'high';
-  rects.forEach(([x, y], k) =>
-    o.drawImage(
-      image,
-      x + (size - crop) / 2,
-      y + (size - crop) / 2,
-      crop,
-      crop,
-      (k % cols) * cell,
-      Math.floor(k / cols) * cell,
-      cell,
-      cell
-    )
-  );
-  const bytes = out.toBuffer('image/png');
-  out.width = out.height = 1;
-  return bytes;
 }
 
 /* Every clip of every baked role, as the Lab's atlas.js draws them (it picks the clip and frame in the
@@ -211,29 +187,29 @@ async function pack(write, world, all, scale = 0.5) {
       throw Error('Unsupported atlas ' + book);
     atlases[book] = atlas;
     const clips = ['us', 'ge'].flatMap(side =>
-      Object.entries(atlas.factions[side].clips).map(([name, clip]) => ({ ...clip, name, side }))
+      Object.entries(atlas.factions[side].clips).map(([name, clip]) => ({
+        ...clip,
+        name,
+        side
+      }))
     );
     for (const c of clips)
       if (!/^(us|ge)\/[\w-]+\.webp$/.test(c.file) || c.frames !== c.rects.length)
         throw Error('Bad clip ' + c.file);
     for await (const { clip: c, boxes: measured, image: source } of decoded(dir, clips)) {
-      const image = source || (await raster().loadImage(fs.readFileSync(path.join(dir, c.file))));
+      const image = source || (await nativePixels(path.join(dir, c.file)));
       const P = c.framePx;
       for (const [x, y, w, h] of c.rects)
         if (w !== P || h !== P || x < 0 || y < 0 || x + w > image.width || y + h > image.height)
           throw Error('Bad frame ' + c.file);
-      const boxes = measured || legacyBounds(image, c);
+      const boxes = measured || alphaBounds(image, c);
       if (boxes.length !== c.frames) throw Error('Missing crop measurements for ' + c.file);
       const crop = cropSize(P, boxes),
         cell = Math.max(2, 2 * Math.ceil((crop * scale) / 2)),
         cols = Math.ceil(Math.sqrt(c.frames));
       const png = 'sheets/' + book + '/' + c.file.replace(/\.webp$/, '.png');
-      if (source) {
-        const { width, height, rgba } = rolePixels(image, c.rects, crop, cell, cols);
-        write('data/' + png, encode(width, height, rgba, 4, { level: 5 }));
-      } else {
-        write('data/' + png, legacySheet(image, c.rects, P, crop, cell, cols));
-      }
+      const { width, height, rgba } = rolePixels(image, c.rects, crop, cell, cols);
+      write('data/' + png, encode(width, height, rgba, 4, { level: 5 }));
       // texel: source px per texel; the Lab's own frame is P source px across.
       sheets.push({
         book,
