@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { parseArgs } = require('node:util');
 const { createCanvas, loadImage, Image } = require('@napi-rs/canvas');
-const ts = require('typescript');
+const daylight = require('../../braid/daylight.js');
 const { compile } = require('./weapons.cjs');
 const { createBattle } = require('../../braid/world.js');
 const weapons = require('../../braid/weapons.js');
@@ -25,28 +25,8 @@ function labOptions(search = '') {
   return defaults;
 }
 
-/* lab.js's daylight (drawDaylight's light map: makeDaylight over cloudTile's noise), made by its own code
-   once, as a PNG the game repeats over the map (fx.lua). */
 function daylightTile() {
-  const text = read('lab.js');
-  const file = ts.createSourceFile('lab.js', text, ts.ScriptTarget.Latest, true);
-  const found = {};
-  (function visit(n) {
-    if (ts.isFunctionDeclaration(n) && n.name && ['cloudTile', 'makeDaylight'].includes(n.name.text))
-      found[n.name.text] = n.getText(file);
-    ts.forEachChild(n, visit);
-  })(file);
-  if (!found.cloudTile || !found.makeDaylight) throw Error('lab.js daylight not found');
-  const page = { document: { createElement: () => createCanvas(1, 1) } };
-  const tile = vm.runInNewContext(
-    'var fogTile = null, sunTile = null;\n' +
-      found.cloudTile +
-      '\n' +
-      found.makeDaylight +
-      '\nmakeDaylight();',
-    page
-  );
-  return tile.toBuffer('image/png');
+  return daylight(createCanvas).makeDaylight().toBuffer('image/png');
 }
 
 /* climate.js's choices (lab.html's climate panel: life, film, season, light, weather, water; detail is the

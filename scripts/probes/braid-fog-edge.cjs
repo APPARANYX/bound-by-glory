@@ -16,6 +16,7 @@ function run(enabled) {
   const battle = { terrain: { features: [] } };
   let ms = 0;
   const env = vm.createContext({
+    BraidDaylight: require('../../braid/daylight.js'),
     fogHouses: null, FOG_SHADE: true, DESATURATE: true, FOCUS_HALF: 80 * Math.PI / 180,
     canvas, ctx, fps, cam: fps, scale: 8, VW: 400, VH: 320, RATIO: 1, SIGHT: 112,
     performance: { now: () => ms }, document: { createElement: () => createCanvas(1, 1) },
