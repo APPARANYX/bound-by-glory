@@ -9,7 +9,7 @@ Astra owns presentation and tooling throughout. Dependencies are local to this l
 - [X] T003 [US1] [EV] Exercise current and regressed staging, launcher and Defold inputs in braid/renderer-check.cjs. Owner: Astra. Depends: T001, T002. FR-001, FR-002. Implemented in 2c75f185eaea5f1b2601f3ff59a5a0d6228d7f9d.
 - [X] T004 [US2] [EV] Detect host reads and compare clean and instrumented starts in tools/defold/live-test.cjs. Owner: Astra. Depends: T003. FR-003. Implemented in 6af44ff9fe9fb75582a995f26520bb7dcef92bdd.
 - [X] T005 [US2] Isolate the generated factory in tools/defold/live.cjs (R2a). Owner: Astra. Depends: T004. FR-003. Implemented in 6af44ff9fe9fb75582a995f26520bb7dcef92bdd.
-- [ ] T006 [US2] Retire braid/gl-layer.js, its library, tools, UI and dedicated checks together while preserving local review and shared code (R2b). Owner: Astra. Depends: T005. FR-004
+- [X] T006 [US2] Retire braid/gl-layer.js, its library, tools, UI and dedicated checks together while preserving local review and shared code (R2b). Owner: Astra. Depends: T005. FR-004. Implemented in 312ad594f37413ef07d9035334db66394424cfeb.
 - [ ] T007 [US2] [EV] Check asset loading, roof release and live equivalence, then compare local Lab and Defold views per quickstart.md. Owner: Astra offline, Kit visual. Depends: T006. FR-003, FR-004
 
 ## Remaining Canvas and Lab migration

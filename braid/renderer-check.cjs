@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
@@ -63,10 +64,25 @@ for (const bad of ["require('pixi.js')", 'vendor/pixi-braid.min.js', '"gl-layer.
   assert.match(bad, pixi);
 assert.doesNotMatch("canvas.getContext('webgl2')", signals['canvas-2d']);
 
+// Until the local reference Lab retires, every script in its load list must
+// still exist and parse without the old loader. No browser globals are executed.
+for (const page of ['braid/lab.html', 'braid/index.html']) {
+  const scripts = [...read(page).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  const files = new Set();
+  for (const [, attrs, body] of scripts) {
+    const src = /\bsrc=["']([^"'?#]+)/i.exec(attrs)?.[1];
+    if (src) files.add(src);
+    new vm.Script(src ? read('braid/' + src) : body, { filename: src || page });
+  }
+  assert(files.has('atlas.js') && files.has('world.js'), page + ' lost its shared scripts');
+  if (page === 'braid/lab.html') assert(files.has('lab.js'), 'missing Lab entry point');
+}
+
 const inventory = [];
 for (const file of [...sources('braid'), ...sources('tools/defold')].sort()) {
   const text = read(file);
-  if (file.startsWith('tools/defold/')) assert(!pixi.test(text), file + ' references the PixiJS renderer');
+  assert(!pixi.test(text) && !pixi.test(file), file + ' references the PixiJS renderer');
+  if (group(file) !== 'test') assert(!signals['host-hook'].test(text), file + ' reads the Lab renderer');
   const kinds = Object.keys(signals).filter(kind => signals[kind].test(text));
   if (kinds.length) inventory.push({ file, group: group(file), kinds });
 }

@@ -1585,7 +1585,7 @@
 
     // layer: 'ground' or 'over' (see the art's paintRegion); both if omitted.
     function drawView(ctx, view, layer) {
-      if (!tileSet) tileSet = Art.tiles(features, size, roads, opts.scenery, { patch: !!opts.destruction });
+      if (!tileSet) tileSet = Art.tiles(features, size, roads, opts.scenery);
       tileSet.draw(ctx, view, layer);
     }
 

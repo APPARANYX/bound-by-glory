@@ -202,16 +202,6 @@
 
   var canvas = document.getElementById('view');
   var ctx = canvas.getContext('2d');
-  /* ?webgl=1 (gl-layer.js): each frame is drawn through a Pixi-backed context in place of this canvas's own,
-     onto a WebGL canvas under this one (which stays the input surface). Off (the default): Canvas2D as before. */
-  var labCtx = ctx,
-    GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null,
-    // Under FXAA small particles are drawn a little bigger so the smoothing does not wash them out (gl-layer;
-    // the line weight slider changes it live).
-    fine = function () {
-      return (GL && GL.FINE) || 1;
-    };
-  if (GL) GL.init(canvas);
   /* ---- camera ----
      The canvas is the size of the stage (any shape) and shows the map
      through a camera: a centre in world metres and a zoom in CSS pixels per
@@ -1098,7 +1088,7 @@
     }
     var previous = state.a;
     state.a = makeBattle('A');
-    // The old battle's roof pictures and baked scars (canvases, and textures under ?webgl=1) go with it.
+    // Release the old battle's roof pictures and baked scars.
     if (previous && previous !== state.a && previous.terrain && typeof BraidTerrainArt !== 'undefined')
       BraidTerrainArt.release(previous.terrain);
     if (MAP !== (state.a.size || 500)) {
@@ -1201,10 +1191,10 @@
   /* groundBake: per battle, two layers of tiles (marks; the dead with their shadows), and what is in them. */
   var bake = null,
     bakeCount = 0, // items baked so far (hitchLog reads it)
-    bakeTileUps = 0; // bake tiles drawn after new paint, so re-uploaded under Pixi (hitchLog)
+    bakeTileUpdates = 0; // newly painted tiles drawn on screen (hitchLog)
   function bakeNow(b) {
     if (!GROUND_BAKE || fps || scale > BAKE_MAX_PPM) return null;
-    if (bake && bake.b !== b) freeBake(bake); // a new battle: the old tiles' canvases and textures go
+    if (bake && bake.b !== b) freeBake(bake);
     if (!bake || bake.b !== b)
       bake = {
         b: b,
@@ -1216,15 +1206,11 @@
         tile: null,
         until: 0
       };
-    /* Under Pixi the baked men are KTX2 sheets that only the WebGL context can draw: a dead man cannot be painted
-       onto a 2D tile there, so he stays live (Ivan's phone froze, #1073 7878092165). */
-    bake.gl = !!ctx.braidGL;
     return bake;
   }
   function freeBake(bk) {
     [bk.marks, bk.dead].forEach(function (layer) {
       for (var key in layer) {
-        if (typeof BraidGL !== 'undefined' && BraidGL.release) BraidGL.release(layer[key].c);
         layer[key].c.width = layer[key].c.height = 0;
       }
     });
@@ -1269,7 +1255,7 @@
       if (a[0] > VW || a[1] > VH || a[0] + w < 0 || a[1] + w < 0) continue;
       if (t.dirty) {
         t.dirty = false;
-        bakeTileUps++; // its texture goes up again with this draw (hitchLog)
+        bakeTileUpdates++;
       }
       ctx.drawImage(t.c, a[0], a[1], w, w);
     }
@@ -1311,7 +1297,7 @@
   var bakeShade = null; // groundBake: one dead man's shadow, solid, before it goes on a tile at 0.37
   function bakeDead(bk, who, now) {
     if (bk.done.has(who)) return true;
-    if (bk.gl || bk.deadOff) return false;
+    if (bk.deadOff) return false;
     if (now - (who.diedAt || 0) < BAKE_DEAD_AGE || bk.budget <= 0) return false;
     if (typeof BraidAtlas !== 'undefined' && BraidAtlas.on) {
       if (!BraidAtlas.ready()) return false;
@@ -1648,24 +1634,14 @@
      darker, and no shadow is ever painted over a neighbour's body. */
   var shadowCanvas = null;
   function drawShadows(poseTime, deadList, liveList) {
-    if (!ctx.braidGL) {
-      if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
-      if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
-        shadowCanvas.width = canvas.width;
-        shadowCanvas.height = canvas.height;
-      }
+    if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
+    if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
+      shadowCanvas.width = canvas.width;
+      shadowCanvas.height = canvas.height;
     }
-    var sc;
-    if (ctx.braidGL) {
-      // webgl: the shadows go into a Pixi group shown at the same 0.37 as a whole (no shadow canvas).
-      sc = ctx;
-      sc.save();
-      sc.braidGroup();
-    } else {
-      sc = shadowCanvas.getContext('2d');
-      sc.setTransform(1, 0, 0, 1, 0, 0);
-      sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
-    }
+    var sc = shadowCanvas.getContext('2d');
+    sc.setTransform(1, 0, 0, 1, 0, 0);
+    sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
     applyView(sc);
     BraidSprites.setShadowLayer(true);
     for (var k = 0; k < deadList.length; k++)
@@ -1695,11 +1671,6 @@
       sc.globalAlpha = 1;
     }
     BraidSprites.setShadowLayer(false);
-    if (sc.braidGL) {
-      sc.braidGroupEnd(0.37);
-      sc.restore();
-      return;
-    }
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 0.37;
@@ -1733,24 +1704,6 @@
       if (bodyBob) bodyBob.reset();
     };
   }
-  // ?webgl=1: the lens draws with the Lab's GPU layers and Pixi's own copy of the frame (camera.js opticsGL).
-  var lensIO = {
-    gl: function () {
-      return !!(GL && GL.active());
-    },
-    layer: function (name, w, h) {
-      return lowCanvas(name, w, h);
-    },
-    blur: function (src, tmp, dst, r) {
-      return blurLow(src, tmp, dst, r);
-    },
-    scene: function (scale) {
-      return GL.snapshot(scale);
-    },
-    meter: function (w, h) {
-      return GL.meter(w, h);
-    }
-  };
   /* Body-camera bob and sway (camera-bob.js): the player view's anchor moves by a few px with his steps while the
      world, fog and lens are drawn, and is back where it was before the HUD and any input. ?bodybob=0 or the
      Metrics checkbox turn it off; the Body camera "Off" setting and reduced motion do too. */
@@ -1852,23 +1805,9 @@
   }
 
   function draw(b) {
-    ctx = labCtx;
     if (HITCH_LOG) hitchPh = { at: performance.now() };
-    if (!GL || !GL.begin()) {
-      drawFrame(b);
-      hitchMark('rest');
-      return;
-    }
-    hitchMark('begin');
-    ctx = GL.ctx();
-    try {
-      drawFrame(b);
-      hitchMark('rest');
-    } finally {
-      GL.end();
-      hitchMark('submit');
-      ctx = labCtx;
-    }
+    drawFrame(b);
+    hitchMark('rest');
   }
   /* Smoke: a cluster of overlapping puffs that grows from the canister,
      drifts with the wind and thins out at the end. */
@@ -2228,10 +2167,8 @@
       ctx.restore();
     }
     var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
-    if (ctx.braidPhase) ctx.braidPhase('ground');
     tiles('ground');
     hitchMark('ground');
-    if (ctx.braidPhase) ctx.braidPhase('scenery');
     if (scenery) {
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
       else scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
@@ -2249,11 +2186,9 @@
     airDraw(air, 'shadow');
     airDraw(air, 'chuteShadow');
     hitchMark('marks');
-    if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
     if (b.terrain.damage)
       BraidTerrainArt.wreckage(ctx, xy, tileView, b.terrain.damage, sceneryTime, false, null);
-    if (ctx.braidPhase) ctx.braidPhase('');
     if (traces && !scenery.still) BraidTerrainArt.breeze(ctx, xy, tileView, b.terrain, sceneryTime);
     for (var o = 0; !clean && o < b.objectives.length; o++) {
       var ob = b.objectives[o];
@@ -2430,7 +2365,7 @@
             px = ep[0] + sx * along - sy * spread * reach * 0.6,
             py = ep[1] + sy * along + sx * spread * reach * 0.6;
           ctx.beginPath();
-          ctx.arc(px, py, Math.max(1, (big ? 0.16 : 0.11) * scale) * fine(), 0, Math.PI * 2);
+          ctx.arc(px, py, Math.max(1, (big ? 0.16 : 0.11) * scale), 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -2515,10 +2450,8 @@
       liveList,
       b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator))
     );
-    if (ctx.braidPhase) ctx.braidPhase('shadows');
     drawShadows(poseTime, deadList, liveList);
     hitchMark('crops+shadows');
-    if (ctx.braidPhase) ctx.braidPhase('fallen');
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
     for (var mr = 0; mr < memList.length; mr++) {
       var rb = memList[mr];
@@ -2552,37 +2485,28 @@
         drawSpotted(mem.tr, mem.flutterAt[body.id] || pose, 1 - made, fl);
         ctx.globalAlpha = made;
       }
-      if (ctx.braidPhase) ctx.braidPhase('actor:' + body.id);
       if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, poseTime, 'body');
-      if (ctx.braidPhase) ctx.braidPhase('');
       ctx.globalAlpha = 1;
       if (!SMOKE_OVER) drawManMarks(b, liveList[n], clean);
     }
     if (SMOKE_OVER) {
-      if (ctx.braidPhase) ctx.braidPhase('smoke');
       drawSmokes(b);
-      if (ctx.braidPhase) ctx.braidPhase('');
       for (var on = 0; fps && b.smokes.length && on < liveList.length; on++) {
         var own = liveList[on];
         if (own.body !== fps.m || !inSmoke(b, own.pose.x, own.pose.z)) continue;
         ctx.globalAlpha = OWN_IN_SMOKE;
-        if (ctx.braidPhase) ctx.braidPhase('ownInSmoke');
         BraidSprites.draw(ctx, own.pose, own.p[0], own.p[1], scale, false, poseTime, 'body');
-        if (ctx.braidPhase) ctx.braidPhase('');
         ctx.globalAlpha = 1;
       }
       for (var mn = 0; mn < liveList.length; mn++) drawManMarks(b, liveList[mn], clean);
     }
-    if (ctx.braidPhase) ctx.braidPhase('');
     hitchMark('live');
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
-    if (ctx.braidPhase) ctx.braidPhase('roofs');
     drawBuildingTops(b, liveList, sceneryTime, tileView);
     if (b.terrain.damage)
       BraidTerrainArt.wreckage(ctx, xy, tileView, b.terrain.damage, sceneryTime, true, fps ? fpsSees : null);
     hitchMark('roofs');
-    if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
     airDraw(air, 'blast');
     airDraw(air, 'soldier');
@@ -2607,7 +2531,7 @@
       else drawBlind();
     }
     if (lens && lensMode && (lensMode.value === 'all' || (fps && lensMode.value === 'player')))
-      lens.paint(ctx, b, fps, sceneryTime, !!(fps && state.playerView && state.playerView.long), lensIO);
+      lens.paint(ctx, b, fps, sceneryTime, !!(fps && state.playerView && state.playerView.long));
     if (fps && (bob.x || bob.y)) {
       // The HUD, hit indicators and input keep the player view's true anchor.
       fps.ax -= bob.x;
@@ -2771,10 +2695,9 @@
     BAKE_TILE_M = /[?&]bakeSmooth=(0|false|off)(&|$)/i.test(location.search) ? 160 : 80,
     BAKE_MAX_PPM = 6,
     BAKE_PER_FRAME = 40,
-    /* bakeSmooth (Ivan's phone, #1073 7878700513): each baked mark or man re-uploads his whole tile to the GPU on
-       the next frame it is drawn. So tiles are 80 m (320 px, a quarter of the upload of a 160 m tile), a frame
-       bakes into one tile only and for at most BAKE_MS, and a tile takes new paint at most once a second (what
-       waits is drawn live meanwhile). ?bakeSmooth=0: 160 m tiles and the count budget alone, as before. */
+    /* bakeSmooth limits the work per frame to one 80 m tile for at most BAKE_MS. A tile takes new
+       paint at most once a second. Items waiting to be baked are drawn live in the meantime.
+       ?bakeSmooth=0 uses 160 m tiles with only the count budget. */
     BAKE_SMOOTH = !/[?&]bakeSmooth=(0|false|off)(&|$)/i.test(location.search),
     BAKE_MS = 2,
     BAKE_TILE_GAP_MS = 1000,
@@ -3348,8 +3271,6 @@
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
     var src = sceneSrc(spotCanvas, g, x0, y0, n, sx, sy, sw, sh);
-    if (GL && GL.shaderWarp(src, cx, cy, R, [a, t, 0, 0], [R / n, SPOT_BULGE, SPOT_RIPPLE, SPOT_RINGS]))
-      return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < SPOT_RINGS; i++) {
@@ -3510,8 +3431,7 @@
       w = depth / bands;
     ctx.save();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
-    /* Bands of flat colour stepping in from each edge (no gradient: the Pixi painter's large radial
-       gradients do not match Canvas2D's), the outermost strongest. */
+    // Bands of flat colour step in from each edge, the outermost strongest.
     for (var n = 0; n < bands; n++) {
       var t = 1 - n / bands,
         o = n * w;
@@ -3548,7 +3468,6 @@
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
     var src = sceneSrc(blastCanvas, g, x0, y0, n, sx, sy, sw, sh);
-    if (GL && GL.shaderWarp(src, cx, cy, R, [amp, front / R, band / R, 1], [R / n, 0, 0, 0])) return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < BLAST_RINGS; i++) {
@@ -3660,37 +3579,15 @@
   var LOW = 0.25,
     SHADE_FILL = '#0a0c09', // the fog shade: opaque, the darkness's own colour
     lowCanvases = Object.create(null);
-  // A piece of the scene drawn so far (device px) into g at (dx, dy): from Pixi under ?webgl=1.
-  function copyScene(g, sx, sy, sw, sh, dx, dy) {
-    if (GL && GL.active()) g.drawImage(GL.snapshot(1, sx, sy, sw, sh), 0, 0, sw, sh, dx, dy, sw, sh);
-    else g.drawImage(canvas, sx, sy, sw, sh, dx, dy, sw, sh);
-  }
-  /* The n x n square of the scene at (x0, y0), device px, to draw from: under ?webgl=1 Pixi's own copy
-     (on the GPU unless ?webglFx=0), otherwise copied into c (its context g; on-screen part sx, sy, sw, sh). */
+  // Copy the visible part of the n x n square at (x0, y0), in device pixels.
   function sceneSrc(c, g, x0, y0, n, sx, sy, sw, sh) {
-    if (GL && GL.active()) {
-      var s = GL.snapshot(1, x0, y0, n, n);
-      if (s && s.__glLayer) return s;
-      g.clearRect(0, 0, n, n);
-      g.drawImage(s, 0, 0);
-      return c;
-    }
     g.clearRect(0, 0, n, n);
-    copyScene(g, sx, sy, sw, sh, sx - x0, sy - y0);
+    g.drawImage(canvas, sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
     return c;
   }
   function lowCanvas(name, w, h) {
     var c = lowCanvases[name];
-    /* ?webgl=1: a GPU layer of Pixi's (no readback, no upload); ?webglFx=0 or Canvas2D: a canvas. */
-    var L = GL && GL.layer(name, w, h);
-    if (L) {
-      lowCanvases[name] = L;
-      var lg = L.getContext('2d');
-      lg.reset();
-      lg.clearRect(0, 0, w, h);
-      return L;
-    }
-    if (!c || c.__glLayer) c = lowCanvases[name] = document.createElement('canvas');
+    if (!c) c = lowCanvases[name] = document.createElement('canvas');
     var g = c.getContext('2d');
     if (c.width !== w || c.height !== h) {
       c.width = w;
@@ -3704,7 +3601,6 @@
   }
   // src blurred by about r of its own pixels into dst (same size), by way of tmp.
   function blurLow(src, tmp, dst, r) {
-    if (GL && GL.shaderBlur(src, tmp, dst, r)) return dst;
     var taps = Math.max(1, Math.min(8, Math.ceil(r))),
       stepPx = r / taps,
       n = taps * 2 + 1;
@@ -3832,15 +3728,13 @@
   function drawDaylight(time) {
     if (!daylightOn) return;
     if (!sunTile) makeDaylight();
-    if (!ctx.painters && !sunlight) sunlight = ctx.createPattern(sunTile, 'repeat');
-    if (!ctx.painters && !sunlight) return;
+    if (!sunlight) sunlight = ctx.createPattern(sunTile, 'repeat');
+    if (!sunlight) return;
     var span = 416,
       unit = (span * scale) / 512,
       start = xy(0, MAP),
       dx = ((time * 1.65) % span) * scale,
       dy = -((time * 0.62) % span) * scale;
-    if (ctx.painters)
-      return ctx.painters.daylight(ctx, sunTile, start[0], start[1], MAP * scale, span * scale, dx, dy);
     ctx.save();
     ctx.translate(start[0] + dx, start[1] + dy);
     ctx.scale(unit, unit);
@@ -3860,10 +3754,6 @@
   // gain: times each layer's alpha (1 for the mist itself; more for mistAlpha's mask, where 0.46 is the two layers' full sum).
   function drawDriftFog(g, M, gain, layers) {
     layers = layers || FOG_LAYERS;
-    if (g.painters && g.layer) {
-      g.painters.fog(g, cloudTile(), invert(groundMap(M)), performance.now() / 1000, gain || 1, layers);
-      return;
-    }
     var tile = cloudTile(),
       N = tile.width,
       p0 = toScreen(0, 0),
@@ -4273,12 +4163,6 @@
       sw = canvas.width,
       shh = canvas.height,
       lvl = 0;
-    if (GL && GL.active()) {
-      // webgl: Pixi draws the scene so far straight at the low resolution (no halving chain needed).
-      src = GL.snapshot(LOW / RATIO);
-      sw = src.width;
-      shh = src.height;
-    }
     while (sw / 2 > w && lvl < 4) {
       var half = lowCanvas('sceneHalf' + lvl, Math.ceil(sw / 2), Math.ceil(shh / 2));
       half.getContext('2d').drawImage(src, 0, 0, sw, shh, 0, 0, half.width, half.height);
@@ -5616,19 +5500,12 @@
       requestAnimationFrame(frame);
     }
   }
-  /* hitchLog (Ivan's phone, #1073 7878700513): ?hitchLog=1 notes every frame that came more than HITCH_MS after
-     the last, with what that frame did: men who died, canvas uploads to the GPU (bake tiles among them), KTX2
-     sheets that finished loading this frame or the one before (they upload on their first draw), marks or men
-     baked, sim and draw ms. A box in the corner counts slow frames by cause, so a phone needs no console;
-     window.braidHitches() gives the list. */
+  /* ?hitchLog=1 records gaps over HITCH_MS along with deaths, newly baked items, repainted tiles,
+     simulation and draw times. The overlay summarizes the same frames as window.braidHitches(). */
   var HITCH_LOG = /[?&]hitchLog=(1|true|on)(&|$)/i.test(location.search),
     HITCH_MS = 40,
-    hitch = HITCH_LOG
-      ? { list: [], last: 0, prev: null, dead: 0, ktxAt: -9, n: 0, box: null, shownAt: 0 }
-      : null;
-  /* hitchLog phases (hitchMark): a frame's draw time split by what it was drawing (setup, ground, scenery, marks, over,
-     effects, lists, crops+shadows, dead, live, roofs, rest; under Pixi also begin and submit, the render call
-     whose GPU wait is the gpu figure). A slow frame notes its two longest. */
+    hitch = HITCH_LOG ? { list: [], last: 0, prev: null, dead: 0, box: null, shownAt: 0 } : null;
+  // Report the two longest drawing phases for each slow frame.
   var hitchPh = null;
   function hitchMark(name) {
     if (!hitchPh) return;
@@ -5649,32 +5526,6 @@
       })
       .join(', ');
   }
-  /* hitchLog memory line (Ivan's phone, #1077: a long battle ended in a white page): what the GPU layer holds,
-     so a phone run shows whether it grows. Sheets are KTX2 death and pose sheets; canvases are ground tiles and
-     other plain textures; ramps are gradient textures kept (out of their cap). */
-  function hitchMem() {
-    if (typeof BraidGL === 'undefined' || !BraidGL.stats) return '';
-    var g = BraidGL.stats(false);
-    if (!g || !g.ktx2) return '';
-    return (
-      '\nmem: sheets ' +
-      g.ktx2.MB +
-      ' MB (page copies freed ' +
-      (g.ktx2.pageCopiesFreed || 0) +
-      ', let go ' +
-      (g.ktx2.evicted || 0) +
-      ' of budget ' +
-      (g.ktx2.budgetMB || 0) +
-      ' MB) · canvases ' +
-      g.plain.MB +
-      ' MB (' +
-      g.plain.live +
-      ') · ramps ' +
-      g.gradientsKept +
-      '/' +
-      g.gradientsKeep
-    );
-  }
   function deadCount(b) {
     var n = 0;
     for (var id in b.bodies) if (!b.bodies[id].alive) n++;
@@ -5682,28 +5533,21 @@
   }
   function hitchNote(now, simMs, drawMs) {
     var b = battle(),
-      c = typeof BraidGL !== 'undefined' && BraidGL.counts ? BraidGL.counts() : [0, 0],
       d = b ? deadCount(b) : 0,
       p = hitch.prev;
-    hitch.n++;
-    if (p && c[1] !== p.c[1]) hitch.ktxAt = hitch.n;
     if (p && hitch.last) {
       var gap = now - hitch.last;
       hitch.frames = (hitch.frames || 0) + 1;
       hitch.sumGap = (hitch.sumGap || 0) + gap;
-      hitch.sumGpu = (hitch.sumGpu || 0) + (c[2] || 0);
       hitch.sumCpu = (hitch.sumCpu || 0) + simMs + drawMs;
       if (gap > HITCH_MS)
         hitch.list.push({
           at: b ? +b.time.toFixed(1) : 0,
           ms: Math.round(gap),
           deaths: Math.max(0, d - hitch.dead),
-          uploads: c[0] - p.c[0],
-          ktx: hitch.n - hitch.ktxAt <= 1,
           baked: bakeCount - p.baked,
-          tiles: bakeTileUps - p.tiles,
+          tiles: bakeTileUpdates - p.tiles,
           sim: +simMs.toFixed(1),
-          gpu: +(c[2] || 0).toFixed(1),
           draw: +drawMs.toFixed(1),
           top: hitchPh ? hitchTop() : '',
           out: Math.max(0, Math.round(gap - simMs - drawMs)) // time between frames spent outside sim and draw
@@ -5713,7 +5557,7 @@
     hitchPh = null;
     hitch.last = now;
     hitch.dead = d;
-    hitch.prev = { c: c, baked: bakeCount, tiles: bakeTileUps };
+    hitch.prev = { baked: bakeCount, tiles: bakeTileUpdates };
     if (now - hitch.shownAt > 500) {
       hitch.shownAt = now;
       if (!hitch.box) {
@@ -5724,28 +5568,19 @@
         document.body.appendChild(hitch.box);
       }
       var L = hitch.list,
-        k = { deaths: 0, uploads: 0, tiles: 0, ktx: 0, baked: 0, sim: 0, gpu: 0, none: 0 };
+        k = { deaths: 0, tiles: 0, baked: 0, sim: 0, none: 0 };
       L.forEach(function (h) {
         var any = false;
         if (h.deaths) {
           k.deaths++;
           any = true;
         }
-        if (h.uploads) k.uploads++; // canvases redrawn every frame upload too: a count, not a cause
         if (h.tiles) {
           k.tiles++;
           any = true;
         }
-        if (h.ktx) {
-          k.ktx++;
-          any = true;
-        }
         if (h.baked) {
           k.baked++;
-          any = true;
-        }
-        if (h.gpu > 25) {
-          k.gpu++;
           any = true;
         }
         if (h.sim > 8) {
@@ -5757,9 +5592,7 @@
       hitch.box.textContent =
         'all frames: avg ' +
         (hitch.frames ? hitch.sumGap / hitch.frames : 0).toFixed(1) +
-        ' ms · gpu ' +
-        (hitch.frames ? hitch.sumGpu / hitch.frames : 0).toFixed(1) +
-        ' · sim+draw ' +
+        ' ms · sim+draw ' +
         (hitch.frames ? hitch.sumCpu / hitch.frames : 0).toFixed(1) +
         '\n' +
         'slow frames (>' +
@@ -5769,22 +5602,15 @@
         '\n' +
         'with a death ' +
         k.deaths +
-        ' · bake tile up ' +
+        ' · updated tiles ' +
         k.tiles +
-        ' · sheet loaded ' +
-        k.ktx +
         '\n' +
         'baked ' +
         k.baked +
         ' · sim >8 ms ' +
         k.sim +
-        ' · GPU >25 ms ' +
-        k.gpu +
         ' · none of these ' +
         k.none +
-        ' · any upload ' +
-        k.uploads +
-        hitchMem() +
         L.slice(-3)
           .map(function (h) {
             return (
@@ -5794,15 +5620,10 @@
               h.ms +
               'ms d' +
               h.deaths +
-              ' up' +
-              h.uploads +
               ' tile' +
               h.tiles +
-              (h.ktx ? ' ktx' : '') +
               ' bk' +
               h.baked +
-              ' gpu' +
-              h.gpu +
               ' sim' +
               h.sim +
               ' draw' +
@@ -5819,11 +5640,8 @@
     window.braidHitches = function () {
       return hitch.list.slice();
     };
-  /* preloadBar (Ivan 2026-12-20, after the #1073 hitches): before a battle runs, the death sheets of the roles
-     and sides in it are loaded and, under Pixi, put on the GPU, most likely first, with a bar; the battle clock
-     waits for it (at most PRELOAD_MAX_MS). It stops at a memory cap: Pixi keeps each compressed sheet's data in
-     page memory after the upload too, so a sheet counts twice (GPU + page). The first version loaded every
-     role's core poses and deaths (354 sheets, ~0.5 GB counted twice on a phone) and Ivan's iPhone reloaded.
+  /* preloadBar loads the most likely sheets first, before the battle clock starts. Stop after
+     PRELOAD_MAX_MS or at the estimated memory cap, based on the decoded image dimensions.
      ?preloadMB=N sets the cap (64 on a touch screen, 512 otherwise); ?preload=core adds the core poses,
      ?preload=all every clip (both still capped); ?preload=0: sheets load at first draw, as before. */
   var PRELOAD_Q = (location.search.match(/[?&]preload=([^&]*)/i) || [])[1] || '',
@@ -5851,12 +5669,7 @@
         preload.bytes += bytes || 0;
       } else preload.failed++;
     }
-    if (im.__glSheet && typeof BraidGL !== 'undefined' && BraidGL.warm)
-      BraidGL.warm(im, function (ok, bytes, format) {
-        if (format) preload.format = format; // the texture format this device uploads (an RGBA one: uncompressed)
-        end(ok, 2 * (bytes || 0)); // on the GPU, and Pixi's copy in page memory
-      });
-    else if (im.decode)
+    if (im.decode)
       im.decode().then(
         function () {
           preload.format = 'rgba8 (Canvas2D)';
@@ -5906,13 +5719,13 @@
     if ((p.list && p.next >= p.list.length && !p.busy) || now - p.t0 > PRELOAD_MAX_MS) {
       p.finished = true;
       if (p.box) {
-        // The total stays up a few seconds, so a phone can read it (format: what this device uploads).
+        // Leave the total up for a few seconds so it is readable on a phone.
         p.box.firstChild.textContent =
           'Loaded ' +
           p.done +
           ' sheets · ' +
           (p.bytes / 1048576).toFixed(0) +
-          ' MB (GPU + page copy)' +
+          ' MB decoded' +
           (p.format ? ' · ' + p.format : '');
         var box = p.box;
         setTimeout(function () {
@@ -5953,7 +5766,7 @@
         n +
         ' · ' +
         (p.bytes / 1048576).toFixed(0) +
-        ' MB (GPU + page copy)' +
+        ' MB decoded' +
         (p.format ? ' · ' + p.format : '')
       : 'Loading soldiers…';
     p.box.lastChild.firstChild.style.width =
@@ -6181,6 +5994,9 @@
     }
     return run && me.lastAt ? Math.min(b.dt * 0.999, ((now - me.lastAt) / 1000) * sp) : 0;
   }
+  // The lag test takes two snapshots of these totals around each measurement.
+  var drawFrames = 0,
+    drawTotalMs = 0;
   function frameBody(now) {
     if (preload && !preload.finished) preloadTick(now);
     // simWorker: a worker for battle A, and for B while A/B compare runs; a worker whose battle went is stopped.
@@ -6231,7 +6047,8 @@
       var drawAt = performance.now();
       draw(battle());
       drawMs = performance.now() - drawAt;
-      if (typeof BraidGL !== 'undefined') BraidGL.time(drawMs, now); // both flag states
+      drawFrames++;
+      drawTotalMs += drawMs;
       if (HITCH_LOG) hitchNote(now, simMs, drawMs);
       updatePanel(false);
       if (sound) sound.update(battle(), listener(), state.running ? state.speed : 1);
@@ -6616,6 +6433,9 @@
       return battle();
     },
     skipTo: skipTo,
+    drawTiming: function () {
+      return { frames: drawFrames, ms: drawTotalMs };
+    },
     // lagTest: true while the preload bar holds the battle clock (no tick is taken in meanwhile).
     loading: function () {
       return !!(preload && !preload.finished);

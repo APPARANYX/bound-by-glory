@@ -53,8 +53,6 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     // No fetch for the modules, as natively: atlas.js fetches each role's atlas.json in a page, and in the
     // browser build its 404 would land after the game's adopt() and take the men's sheets away.
     'const fetch=undefined;\n' +
-    // Shared art modules must never reach a renderer on the embedding page.
-    'const BraidGL=undefined;\n' +
     // The Lab's painters (terrain-art.js) paint the ground in the game: natively on canvas.js (braid_ext's
     // Canvas 2D), in the browser on its own canvas. Its Normandy art is on, as in the Lab and the export.
     'const location={search:"?"+Object.entries(Object.assign({terrainArt:"normandy",scenario:options.scenario},options.scenery||{})).map(([k,v])=>k+"="+encodeURIComponent(v)).join("&")};\n' +
@@ -352,14 +350,12 @@ async function fxAtlas() {
     URLSearchParams
   };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'climate.js'), 'utf8'), context);
-  // climate.js atmosphere's haze, as it hands it to the Lab's GPU painters (its 9th argument).
+  // Bake the same cached haze used by climate.js without starting a renderer.
   const haze = weather => {
     const c = { document: context.document, location: { search: '?terrainArt=normandy&weather=' + weather } };
     c.URLSearchParams = URLSearchParams;
     vm.runInNewContext(fs.readFileSync(path.join(root, 'climate.js'), 'utf8'), c);
-    let fog = null;
-    const painters = { atmosphere: (...a) => (fog = a[8]), weather() {} };
-    c.BraidClimate.atmosphere({ painters }, 320, 160, 0, 1);
+    const fog = c.BraidClimate.prepareHaze();
     if (!fog || fog.width !== 320 || fog.height !== 160) throw Error('Unexpected climate.js haze');
     return fog;
   };
