@@ -171,7 +171,9 @@ for (const [column, side] of ['us', 'ge'].entries()) {
 }
 
 (async () => {
-  const atlas = await loadImage(await fxAtlas());
+  const packedAtlas = await fxAtlas();
+  require('./fx-pixels-test.cjs')(packedAtlas);
+  const atlas = await loadImage(packedAtlas);
   const sheet = await loadImage(require.resolve('../../braid/sprites/grenades/hand.webp'));
   // The Lab runs the same draw code on Canvas. Its textured paths must leave
   // the caller's transform and alpha alone, including the new smoke wisps.

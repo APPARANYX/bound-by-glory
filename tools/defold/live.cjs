@@ -270,13 +270,8 @@ async function pack(write, world, all, scale = 0.5) {
    and for its other weathers: 320 x 160 each, top right), hand grenades and their shadows, frag bursts,
    debris and the white sample for flat colour. */
 async function fxAtlas() {
-  const { createCanvas, loadImage } = raster();
   const vm = require('node:vm');
-  const root = path.join(__dirname, '../../braid');
-  const decals = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/combat-decals.webp')));
-  const damage = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/normandy-damage.webp')));
-  if (decals.width !== 1024 || damage.width !== 720) throw Error('Unexpected combat or damage sheet size');
-  const climate = fs.readFileSync(path.join(root, 'climate.js'), 'utf8');
+  const climate = local('../../braid/climate.js');
   function settings(weather) {
     const context = {
       Image: class {},
@@ -286,53 +281,7 @@ async function fxAtlas() {
     vm.runInNewContext(climate, context);
     return context.BraidClimate;
   }
-  const atlas = createCanvas(1744, 1744),
-    g = atlas.getContext('2d');
-  g.drawImage(decals, 0, 0);
-  g.drawImage(damage, 0, 1024);
-  const winter = g.getImageData(0, 1024, 720, 720);
-  settings('clear').seasonalPixels(winter.data, 720, false);
-  g.putImageData(winter, 720, 1024);
-  g.fillStyle = '#fff';
-  g.fillRect(1024, 0, 720, 1024);
-  const haze = require('./haze-pixels.cjs');
-  const patch = g.createImageData(320, 160);
-  for (const [weather, y] of [['mist', 0], ['storm', 160]]) {
-    patch.data.set(haze(settings(weather)));
-    g.putImageData(patch, 1024, y);
-  }
-  // Four rows by four stages in the unused corner right of the haze, above the hand art.
-  const aa = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/aa-sites.webp')));
-  if (aa.width !== 336 || aa.height !== 336) throw Error('Unexpected AA sheet size');
-  g.clearRect(1360, 4, 336, 336);
-  g.drawImage(aa, 1360, 4);
-  // Pack the four hand grenades between the haze and frag bursts. Preserve the white sample
-  // at (1384, 512) inside the 24 px transparent gutters between the two middle columns.
-  const grenades = await loadImage(fs.readFileSync(path.join(root, 'sprites/grenades/hand.webp')));
-  if (grenades.width !== 640 || grenades.height !== 320) throw Error('Unexpected grenade sheet size');
-  g.clearRect(1056, 344, 656, 336); // 8 px bleed for rounded UVs and linear filtering
-  g.drawImage(grenades, 1064, 352);
-  g.fillRect(1368, 496, 32, 32);
-  const bursts = await loadImage(fs.readFileSync(path.join(root, 'sprites/destruction/destruction.webp')));
-  // Four 144 px frag cells in the unused gap below the haze, away from the white sample.
-  g.clearRect(1024, 720, 576, 144);
-  g.drawImage(bursts, 0, 256, 1024, 256, 1024, 720, 576, 144);
-  // Bottom-right strip beyond both damage charts. Cells 30..47 include shrapnel and aftermath.
-  for (let i = 0; i < 18; i++) {
-    const k = 30 + i;
-    g.drawImage(
-      bursts,
-      (k % 8) * 256,
-      Math.floor(k / 8) * 256,
-      256,
-      256,
-      1448 + (i % 3) * 96,
-      1032 + Math.floor(i / 3) * 96,
-      96,
-      96
-    );
-  }
-  return atlas.toBuffer('image/png');
+  return require('./fx-pixels.cjs')(settings);
 }
 
 function install(write, tmp, world, q, packed) {
