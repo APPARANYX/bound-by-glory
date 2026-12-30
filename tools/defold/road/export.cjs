@@ -97,6 +97,7 @@ module.exports = function exportRoad(write) {
     read('rules.js'),
     read('map.js'),
     ...Object.entries(data).map(([k, value]) => 'const ' + k + '=' + JSON.stringify(value) + ';'),
+    read('movie.js'),
     read('campaign.js'),
     '})();'
   ].join('\n');

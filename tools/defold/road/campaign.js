@@ -647,8 +647,7 @@ window.braidRoad = function ({
   function movie(close = false) {
     ending = close;
     const cut = close ? endLines[idx] : m.cut,
-      length = close ? 8 : 9,
-      split = close ? 3.5 : 4.35;
+      { length, sample } = roadMovie(idx, close);
     const sceneLabel = close
       ? 'AFTER THE ACTION &nbsp; / &nbsp; ' + number(idx) + ' &nbsp; · &nbsp; ' + m.date + ' 1944'
       : m.date + ' 1944 &nbsp; / &nbsp; ' + (idx === 3 ? 'NORMANDY' : m.time);
@@ -666,51 +665,39 @@ window.braidRoad = function ({
     const a = Q('.cut0'),
       b = Q('.cut1'),
       title = Q('.intertitle'),
-      c = Q('.fx').getContext('2d'),
       sub = Q('.intertitle p');
-    const particles = Array.from({ length: 76 }, (_, k) => [
-      (k * 547) % 1200,
-      (k * k * 17 + 36) % 580,
-      ((k * 47) % 100) / 100
-    ]);
+    let layer;
     runClip(close ? lastAudio[idx] : scenes[idx], length, t => {
-      const flip = t >= split,
-        portion = flip ? (t - split) / (length - split) : t / split,
-        still = reduced.matches;
+      const frame = sample(t, reduced.matches);
       Q('.track i').style.width = (100 * t) / length + '%';
-      const n = flip ? 1 : 0;
-      if (sub.textContent !== cut[n]) sub.textContent = cut[n];
-      b.style.opacity = String(still ? +flip : Math.min(1, Math.max(0, (t - split + 0.26) / 0.52)));
-      if (!still) {
-        let motion = idx % 2 ? 1 : -1;
-        a.style.transform = `scale(${1.035 + (0.061 * t) / split}) translateX(${motion * (1.1 - t * 0.54)}%)`;
-        b.style.transform = `scale(${1.11 - 0.07 * portion}) translateX(${motion * (-2 + portion * 3)}%)`;
-        Q('.still').style.opacity = Math.min(1, Math.max(0.12, t * 2.5), Math.max(0.1, (length - t) * 1.6));
-        title.style.opacity = Math.max(
-          0,
-          Math.min(1, (t - 0.24) * 2, (length - 0.1 - t) * 2, Math.abs(t - split) * 4)
-        );
-        c.clearRect(0, 0, 1200, 580);
-        for (let [x, y, r] of particles) {
-          c.fillStyle = `rgba(255,231,182,${(0.12 + 0.15 * r) * (1 + Math.sin(r * 20 + t * 2))})`;
-          c.beginPath();
-          c.arc(
-            (x + (9 + r * 24) * t) % 1200,
-            (580 + y - t * (7 + 16 * r) + Math.sin(t * 1.45 + r * 7) * 6) % 580,
-            0.55 + 1.8 * r,
-            0,
-            Math.PI * 2
-          );
-          c.fill();
+      if (sub.textContent !== cut[frame.caption]) sub.textContent = cut[frame.caption];
+      b.style.opacity = String(frame.blend);
+      if (!frame.particles) {
+        // A mid-scene preference change must not freeze the particles,
+        // a dimmed caption or a partially faded still on screen.
+        if (layer) {
+          layer.clearRect(0, 0, 1200, 580);
+          layer = null;
+          a.style.transform = b.style.transform = '';
+          Q('.still').style.opacity = title.style.opacity = '';
         }
-        if (!close && (idx === 0 || idx === 1 || idx === 2)) {
-          const moment = [2.52, 4.55, 2.44][idx],
-            after = t - moment;
-          if (after > 0 && after < 0.8) {
-            c.fillStyle = 'rgba(255,211,145,' + 0.16 * Math.exp(-after * 7) + ')';
-            c.fillRect(0, 0, 1200, 580);
-          }
-        }
+        return;
+      }
+      a.style.transform = `scale(${frame.scaleA}) translateX(${frame.leftA}%)`;
+      b.style.transform = `scale(${frame.scaleB}) translateX(${frame.leftB}%)`;
+      Q('.still').style.opacity = frame.opacity;
+      title.style.opacity = frame.title;
+      layer ||= Q('.fx').getContext('2d');
+      layer.clearRect(0, 0, 1200, 580);
+      for (const [x, y, radius, alpha] of frame.particles) {
+        layer.fillStyle = `rgba(255,231,182,${alpha})`;
+        layer.beginPath();
+        layer.arc(x, y, radius, 0, Math.PI * 2);
+        layer.fill();
+      }
+      if (frame.flash) {
+        layer.fillStyle = 'rgba(255,211,145,' + frame.flash + ')';
+        layer.fillRect(0, 0, 1200, 580);
       }
     });
   }
