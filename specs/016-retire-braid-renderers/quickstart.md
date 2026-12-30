@@ -63,3 +63,7 @@ Compare the recorded positions, counts, layer order and opacity with the same ch
 ## R4c screenshot pixels
 
 With Node 22 and no packages, run `node tools/defold/screen-pixels-test.cjs`. Compare identical opaque capture pairs on both revisions with `node tools/defold/screen-parity.cjs diff a.png b.png --out mark.png`. Require identical exit status, metrics, bounds and decoded marks. Non-interlaced RGB8 and opaque RGBA8 take the direct path. Retain the locked reader for other formats, embedded ICC profiles and translucent screenshots until premultiplication rounding matches. Browser captures remain with Kit.
+
+## R4d exported frames
+
+Run `node tools/defold/test.cjs` and `node tools/defold/road/field/crew-test.cjs` with locked packages. Check compact sprite frame bounds and alpha, terrain width, crew padding and pose selection against R4c. The tests read PNG samples directly. Production packers still need the native library to produce the sheets.

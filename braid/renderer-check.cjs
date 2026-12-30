@@ -124,6 +124,8 @@ const noRaster = new Set([
   'tools/defold/pollen-spec-test.cjs',
   'tools/defold/smoke-test.cjs',
   'tools/defold/read-png.cjs',
+  'tools/defold/test.cjs',
+  'tools/defold/road/field/crew-test.cjs',
   'tools/defold/screen-pixels-test.cjs',
   'tools/defold/fog-mask.cjs'
 ]);
