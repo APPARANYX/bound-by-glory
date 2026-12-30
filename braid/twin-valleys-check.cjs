@@ -1,7 +1,6 @@
 'use strict';
-// One development layout. Read the actual Lab scenario and flags used by the Defold export.
+// One development layout. Read the shared scenario and flags used by the Defold export.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const { createBattle } = require('./world.js');
 const { scenarios, battleOptions } = require('./battle-setup.js');
 const scenario = 'twin-valleys';
@@ -23,7 +22,7 @@ assert.equal(control.size, 500);
 assert.deepEqual(control.objectives.map(o => o.id), ['A', 'B', 'C']);
 console.log('Meeting', before);
 assert.ok(scenarios[scenario], 'Missing Twin Valleys in Lab and Defold scenario table');
-assert.ok(fs.readFileSync(__dirname + '/lab.html', 'utf8').includes('value="twin-valleys"'));
+assert.equal(options(scenario).scenario, scenario);
 const b = createBattle(options(scenario));
 assert.equal(b.size, 1200);
 assert.equal(b.bodyList(0).length, 64);

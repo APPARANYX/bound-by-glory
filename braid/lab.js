@@ -679,15 +679,8 @@
   function bakeDead(bk, who, now) {
     if (bk.done.has(who)) return true;
     if (bk.deadOff) return false;
-    if (now - (who.diedAt || 0) < BAKE_DEAD_AGE || bk.budget <= 0) return false;
-    if (typeof BraidAtlas !== 'undefined' && BraidAtlas.on) {
-      if (!BraidAtlas.ready()) return false;
-      // A fall can be longer than the map cache's minimum age. Only stamp its
-      // settled pose and shadow into the ground, never a mid-fall frame.
-      var fall = BraidPresentation.smooth && BraidAtlas.corpse(who, now);
-      if (fall && fall.p < 1) return false;
-    }
-    if (!bakeSlot(bk, bk.dead, who.x, who.z)) return false;
+    const atlas = typeof BraidAtlas !== 'undefined' ? BraidAtlas : null;
+    if (!BraidPoseCache(bk, who, now, atlas, BraidPresentation.smooth, bakeSlot)) return false;
     bk.budget--;
     bk.done.add(who);
     bakeCount++;
@@ -1928,7 +1921,6 @@
     BAKE_MS = 2,
     BAKE_TILE_GAP_MS = 1000,
     BAKE_MARK_AGE = 90,
-    BAKE_DEAD_AGE = 3,
     /* iconSpread (Ivan 2026-12-19): squad icons that would overlap (squads bunched at an objective) are nudged
        apart on screen until each frame and its echelon dot stand clear, a few passes, nearest way out.
        ?iconSpread=0: each icon exactly at its squad's centre, piling up where squads bunch. */
@@ -2675,37 +2667,15 @@
   function coneFeatherPx() {
     return Math.max(18, Math.min(56, 4 * scale));
   }
-  const { cloudTile, makeDaylight } = BraidDaylight((width, height) => {
+  const { cloudTile, createLayer } = BraidDaylight((width, height) => {
     const tile = document.createElement('canvas');
     tile.width = width;
     tile.height = height;
     return tile;
   });
-  var daylightOn =
-    typeof location !== 'undefined' &&
-    /[?&]terrainArt=normandy(&|$)/.test(location.search) &&
-    !/[?&]daylight=0(&|$)/.test(location.search);
-  var sunlight = null,
-    sunTile = null;
-  // The view already includes camera rotation and screen pixel ratio. Move
-  // only the pattern in metres. No terrain cache invalidation or HUD tint.
+  const daylightLayer = createLayer(typeof location === 'undefined' ? '' : location.search);
   function drawDaylight(time) {
-    if (!daylightOn) return;
-    if (!sunTile) sunTile = makeDaylight();
-    if (!sunlight) sunlight = ctx.createPattern(sunTile, 'repeat');
-    if (!sunlight) return;
-    var span = 416,
-      unit = (span * scale) / 512,
-      start = xy(0, MAP),
-      dx = ((time * 1.65) % span) * scale,
-      dy = -((time * 0.62) % span) * scale;
-    ctx.save();
-    ctx.translate(start[0] + dx, start[1] + dy);
-    ctx.scale(unit, unit);
-    ctx.imageSmoothingEnabled = true;
-    ctx.fillStyle = sunlight;
-    ctx.fillRect(-dx / unit, -dy / unit, (MAP * scale) / unit, (MAP * scale) / unit);
-    ctx.restore();
+    daylightLayer.drawDaylight(ctx, xy, scale, MAP, time);
   }
   /* The two layers, laid on the ground (so they keep their place as he
      turns and walks) and drifting with the wind: a broad bank (96 m a tile,

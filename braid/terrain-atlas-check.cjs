@@ -188,7 +188,6 @@ async function test() {
     villageFeatures.push({ type: 'hedge', x, z, r, h: r === 3 ? 2 : 6 });
   villageFeatures.push({ type: 'wall', h: 0.6, x: 24, z: 6, r: 2 }, { type: 'crater', x: 38, z: 55, r: 3 });
   const terrain = terrainLib.create({ features: villageFeatures, size: 64 });
-  const lab = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
   const xy = (x, z) => [x * 16, (64 - z) * 16];
   const env = vm.createContext({ ctx, xy, scale: 16, BraidTerrainArt: art });
   const drawTops = require('./roof-view.js');
@@ -225,23 +224,15 @@ async function test() {
   assert.deepEqual(scene(false), village);
   if (process.env.VILLAGE_SAMPLE) fs.writeFileSync(process.env.VILLAGE_SAMPLE, village);
   // Render the Lab's lighting over the same static village for every sample.
-  const lightStart = lab.indexOf('const { cloudTile, makeDaylight } = BraidDaylight(');
-  const lightEnd = lab.indexOf('var FOG_LAYERS =', lightStart);
-  assert.ok(lightStart >= 0 && lightEnd > lightStart, 'Missing Lab daylight adapter');
-  const lighting = lab.slice(lightStart, lightEnd);
   const base = await loadImage(village);
   function lit(search) {
-    const state = vm.createContext({
-      ctx,
-      xy,
-      scale: 16,
-      MAP: 64,
-      BraidDaylight: require('./daylight.js'),
-      location: { search },
-      document: { createElement: () => createCanvas(1, 1) }
-    });
-    vm.runInContext(lighting, state);
-    return state;
+    const layer = require('./daylight.js')(createCanvas).createLayer(search);
+    return {
+      drawDaylight: time => layer.drawDaylight(ctx, xy, 16, 64, time),
+      get sunlight() {
+        return layer.sunlight;
+      }
+    };
   }
   function render(env, time) {
     ctx.drawImage(base, 0, 0);

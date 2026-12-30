@@ -19,20 +19,13 @@ const unit = { idx: 0, x: 0, z: 0, alive: true, heading: 0, steady: false };
 
 // At three seconds a long fall is still moving. Check when the Lab first
 // requests a tile, without creating a canvas or touching permanent assets.
-const lab = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
+const request = require('./pose-cache.js');
 let attempts = 0;
-const bake = vm.runInNewContext(
-  '(' + lab.slice(lab.indexOf('function bakeDead('), lab.indexOf('function drawMarks(')) + ')',
-  {
-    BAKE_DEAD_AGE: 3,
-    BraidAtlas: atlas,
-    BraidPresentation: presentation,
-    bakeSlot: () => {
-      attempts++;
-      return false;
-    }
-  }
-);
+const bake = (tiles, fall, now) =>
+  request(tiles, fall, now, atlas, presentation.smooth, () => {
+    attempts++;
+    return false;
+  });
 const fall = {
   ...unit,
   id: 'fall',
@@ -53,4 +46,20 @@ bake(tiles, fall, 7);
 assert.equal(attempts, 0);
 bake(tiles, fall, 8.5);
 assert.equal(attempts, 1);
+assert.equal(
+  request({ ...tiles, budget: 0 }, fall, 9, atlas, true, () => assert.fail()),
+  false
+);
+assert.equal(
+  request(tiles, fall, 9, { on: true, ready: () => false }, true, () => assert.fail()),
+  false
+);
+assert.equal(
+  request(tiles, fall, 6.9, null, false, () => assert.fail()),
+  false
+);
+assert.equal(
+  request(tiles, fall, 7, null, false, () => true),
+  true
+);
 console.log('Lab waits for the last fall pose before caching.');
