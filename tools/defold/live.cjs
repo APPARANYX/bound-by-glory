@@ -80,7 +80,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     '\n;const AIR_MANIFEST=' +
     local('../../braid/sprites/air/air.json') +
     ';\n' +
-    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons,BraidFieldTraces=globalThis.BraidFieldTraces,BraidWoodland=globalThis.BraidWoodland,BraidStreetLife=globalThis.BraidStreetLife,BraidSquadSymbols=globalThis.BraidSquadSymbols;\n' +
+    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons,BraidFieldTraces=globalThis.BraidFieldTraces,BraidWoodland=globalThis.BraidWoodland,BraidStreetLife=globalThis.BraidStreetLife;\n' +
     // The battle's effects (fx.js) on the Lab's combat art, whose decal sheet is the fx atlas's (there at once).
     '\n;(function(Image){\n' +
     local('../../braid/combat-art.js') +

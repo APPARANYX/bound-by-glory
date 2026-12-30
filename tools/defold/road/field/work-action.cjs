@@ -174,7 +174,7 @@ module.exports = function worker(src) {
 ` + impacts
   );
   replace(
-    '    if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2], i[3]);',
+    '    if (q.impacts) for (const i of q.impacts) impact.apply(T, i);',
     `    if (q.impacts) for (const i of q.impacts) {
       if (i[3]?.placed && b.engineers) {
         const job=b.engineers.sites.find(s=>s.id===i[3].placed);
@@ -182,7 +182,7 @@ module.exports = function worker(src) {
       } else if (i[3]?.road && b.engineers) {
         const job=b.engineers.sites.find(s=>s.id===i[3].road);
         if (job) {job.done=true; job.completedAt=i[2]; job.progress=1;}
-      } else T.impact(i[0], i[1], i[2], i[3]);
+      } else impact.apply(T, i);
     }`
   );
   const layer = "    if (q.layer === 'ground' && climate) {";

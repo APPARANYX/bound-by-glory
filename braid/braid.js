@@ -131,7 +131,6 @@
     runnerRange: 180,
     think: [0.3, 0.55, 1.5],
     contactThink: [0.16, 0.3, 1.0],
-    reportEvery: 1.6,
     sitrepEvery: 2.0,
     moveLease: 6 // s: longest a soldier's movement owner keeps him against same-tier actions (moveOwner)
   };
@@ -834,7 +833,11 @@
     if (type === 'death' || type === 'incapacitated') {
       /* Dead, or down: lying wounded, out of the fight. Either way he no
          longer thinks, fights or holds a place; the world keeps his body. */
-      if (!I.alive[i]) return;
+      if (!I.alive[i]) {
+        // A later death ends his eligibility for recovery. He already left the fight.
+        if (type === 'death' && this.actionName[i] === 'down') this.actionName[i] = 'dead';
+        return;
+      }
       I.alive[i] = 0;
       if (i === this.player) {
         // Down or dead, he is nobody's to control: the player picks another man.
@@ -1902,6 +1905,7 @@
     }
     kids.push(j);
     I.parent[j] = p;
+    if (this.adapter.squadChanged) this.adapter.squadChanged(this.ext[j], this.ext[p]);
     I.team[j] = t0 <= t1 ? 0 : 1;
     if (I.role[j] === 3 && hasSgt) I.role[j] = 0;
     this.tasks[j] = null;
@@ -2431,7 +2435,6 @@
       this.f.boundStart[i] = 0;
       this.f.boundX[i] = this.f.boundZ[i] = 0;
       this.f.boundFromX[i] = this.f.boundFromZ[i] = 0;
-      this.i.alive[i] = 1;
       this.i.action[i] = 0;
       // moveOwner: no lease survives a restart (its start time is of the old clock).
       this.dropMover(i);
@@ -2445,7 +2448,12 @@
       this.f.aimSwing[i] = 0;
       this.f.aimSettleAt[i] = 0;
       this.sight[i] = null;
-      this.actionName[i] = 'idle';
+      // Reset the decision clock, not the world's roster. Downed members
+      // still wait for recovery and dead members stay out of the queue.
+      if (this.i.alive[i]) {
+        this.actionName[i] = 'idle';
+        this.schedule(i, this.t);
+      }
       this.i.casSub[i] = -1;
       this.i.treat[i] = -1;
       this.i.drag[i] = -1;

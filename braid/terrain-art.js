@@ -32,7 +32,23 @@
      loaded, the plain concrete yard walls, the windows and the standing stone piles come from the painted
      sheets too, not flat fills. ?paintedWalls=0: the old drawing. */
   var paintedWalls = typeof location === 'undefined' || !/[?&]paintedWalls=0(&|$)/.test(location.search);
-  var regions = null;
+  var regions = null,
+    regionPending = false;
+  // Readiness is separate from usable artwork. Retry once on a fresh image, then
+  // let regional() take its existing procedural path if the sheet is unavailable.
+  function loadRegions(retry) {
+    regionPending = true;
+    var image = new Image();
+    image.onload = function () {
+      if (image.naturalWidth === 1254 && image.naturalHeight === 1254) regions = image;
+      regionPending = false;
+    };
+    image.onerror = function () {
+      if (!retry) loadRegions(true);
+      else regionPending = false;
+    };
+    image.src = 'sprites/terrain/normandy-regions.webp?v=1' + (retry ? '&retry=1' : '');
+  }
   var regionalFrames = [
     [0, 0, 400, 403],
     [425, 0, 399, 404],
@@ -61,12 +77,7 @@
     typeof location !== 'undefined' &&
     /[?&]terrainArt=normandy(&|$)/.test(location.search)
   ) {
-    var localArt = new Image();
-    localArt.onload = function () {
-      if (localArt.naturalWidth === 1254 && localArt.naturalHeight === 1254) regions = localArt;
-    };
-    if (!/[?&]villageArt=0(&|$)/.test(location.search))
-      localArt.src = 'sprites/terrain/normandy-regions.webp?v=1';
+    if (!/[?&]villageArt=0(&|$)/.test(location.search)) loadRegions(false);
     var sheet = new Image();
     sheet.onload = function () {
       if (sheet.naturalWidth === 1254 && sheet.naturalHeight === 1254)
@@ -2524,6 +2535,9 @@
     crownSway: crownSway,
     drawCrops: drawCrops,
     cropMask: cropMask,
+    get regionPending() {
+      return regionPending;
+    },
     get furnished() {
       return !!regions;
     },

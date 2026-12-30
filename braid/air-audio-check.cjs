@@ -85,7 +85,7 @@ async function run(missing) {
     }
     plays.push(...out.play.map(p => p[1].split('/').pop()));
     assert.equal(out.need.length, 0);
-    mirrored.push(...(worker.snapshot().airSounds || []));
+    mirrored.push(...(worker.snapshot().sounds || []).filter(e => e.air));
   }
   const events = b.sounds.filter(e => e.air);
   assert.deepEqual(
@@ -185,7 +185,7 @@ async function coldStart(options, schedule, { invalidBuild = false, oldCatalog =
     ended = out.play.map(p => p[0]);
     assert.ok(out.need.every(p => !p.includes('/aircraft/')));
     for (const p of out.play) if (p[1].includes('/aircraft/')) plays.push([b.time, p[1]]);
-    mirrored.push(...(worker.snapshot().airSounds || []));
+    mirrored.push(...(worker.snapshot().sounds || []).filter(e => e.air));
   }
   const events = b.sounds.filter(e => e.air);
   assert.deepEqual(
