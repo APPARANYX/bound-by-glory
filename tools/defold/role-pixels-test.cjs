@@ -14,6 +14,12 @@ const rgba = Buffer.alloc(width * height * 4);
 for (let i = 0; i < rgba.length; i++) rgba[i] = i % 4 === 3 ? 255 : (i * 79 + (i >> 8)) % 256;
 const rects = Array.from({ length: 6 }, (_, i) => [(i % 3) * 304, Math.floor(i / 3) * 304, 304, 304]);
 for (const [crop, cell, hash] of [
+  // Quarter-size controls cover the frame-local fine sampler, the
+  // atlas sampler and an exact 4:1 reduction.
+  [270, 68, '069b5990a21ed729d050dad293765d55a2e135dd41d686bf916c94d1e6b9e9b9'],
+  [150, 38, '2dfa751942a58a1c38f368987ad519ead2f8e518b3b4d5fba342eee74f94a8ad'],
+  [154, 40, '07ed47db1b92f2a81818446d150208fcf71970f54e849a852c286283f9aafafb'],
+  [304, 76, '9ea03ad1dd2a30ddbe2d390eae3a07b4cde8a677acf1916ebc24eb7a4da567cf'],
   [270, 136, 'd39bdb76b1a5582d3e88f46f0764eec8872ac778361af7c222d240db8560f99f'],
   [154, 78, 'b04c908a0e3eab6a24be1e48a168fb2ba008822367212d01169c4c3f134c6ad9'],
   [304, 304, 'b9b7b92d88a92a79e4e943b5b57324ade1381e74c35d7386c7e8f8f09431d563']

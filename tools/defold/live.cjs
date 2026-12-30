@@ -216,9 +216,7 @@ async function pack(write, world, all, scale = 0.5) {
     for (const c of clips)
       if (!/^(us|ge)\/[\w-]+\.webp$/.test(c.file) || c.frames !== c.rects.length)
         throw Error('Bad clip ' + c.file);
-    // Quarter-size requires another mip level, with different filtering.
-    const inputs = scale === 0.25 ? clips.map(clip => ({ clip })) : decoded(dir, clips);
-    for await (const { clip: c, boxes: measured, image: source } of inputs) {
+    for await (const { clip: c, boxes: measured, image: source } of decoded(dir, clips)) {
       const image = source || (await raster().loadImage(fs.readFileSync(path.join(dir, c.file))));
       const P = c.framePx;
       for (const [x, y, w, h] of c.rects)
