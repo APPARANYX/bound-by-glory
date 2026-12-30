@@ -117,6 +117,14 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
   }
 }
 
+// These comparisons record the climate commands without allocating pixel surfaces.
+const noRaster = new Set([
+  'tools/defold/climate-air-fixture.cjs',
+  'tools/defold/dust-spec-test.cjs',
+  'tools/defold/pollen-spec-test.cjs',
+  'tools/defold/smoke-test.cjs',
+  'tools/defold/fog-mask.cjs'
+]);
 const inventory = [];
 for (const file of [...sources('braid'), ...sources('tools/defold')].sort()) {
   const text = read(file);
@@ -125,6 +133,8 @@ for (const file of [...sources('braid'), ...sources('tools/defold')].sort()) {
   if (file.startsWith('tools/defold/'))
     assert(!signals['lab-source'].test(text), file + ' depends on the Lab entry point');
   const kinds = Object.keys(signals).filter(kind => signals[kind].test(text));
+  if (noRaster.has(file))
+    assert(!kinds.includes('node-canvas') && !kinds.includes('canvas-2d'), file + ' needs a raster surface');
   if (kinds.length) inventory.push({ file, group: group(file), kinds });
 }
 if (process.argv.includes('--inventory')) console.log(JSON.stringify(inventory, null, 2));

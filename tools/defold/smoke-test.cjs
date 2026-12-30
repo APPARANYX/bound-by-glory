@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { createCanvas } = require('@napi-rs/canvas');
+const lab = require('./climate-air-fixture.cjs');
 const { createBattle } = require('../../braid/world.js');
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 
@@ -32,14 +32,7 @@ function gpuPuff(x, z, i, t) {
   const c = [x + k * 5 + 0.42 * Math.sin(t + i), z + k * 5];
   return { c, r: 1 + k * 2.4, a: 0.53 * (1 - k), ember: { x0: c[0], x1: c[0] + 0.055, z0: c[1] - 0.09, z1: c[1], a: 1 - k } };
 }
-// The Lab's climate.js, its air drawn on a canvas that records what it fills (metres back from fx.js's xy).
-function lab(query) {
-  const env = vm.createContext({ URLSearchParams, location: { search: '?terrainArt=normandy&' + query },
-    document: { createElement: () => createCanvas(1, 1) },
-    Image: function () { return createCanvas(1, 1); } });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../braid/climate.js'), 'utf8'), env);
-  return env.BraidClimate;
-}
+// The Lab's climate.js, its air commands recorded without rasterizing (metres back from fx.js's xy).
 const S = 10; // view units a metre (fx.js scale)
 const xy = (x, z) => [x * S, -z * S];
 function recorded(climate, map, t) {

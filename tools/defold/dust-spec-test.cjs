@@ -12,26 +12,11 @@
 //     edge reaches up to 8 m into it. Not a bug to fix; a fact a full-grid GPU draw must either replicate (draw only the
 //     Lab's cells) or show invisible. For the game's two views the screen never sees that band when upright.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
-const { createCanvas } = require('@napi-rs/canvas');
+const lab = require('./climate-air-fixture.cjs');
 const { createBattle } = require('../../braid/world.js');
 const D = require('./dust-model.cjs');
 
-function lab(query, { reduced = false } = {}) {
-  const env = vm.createContext({
-    URLSearchParams,
-    location: { search: '?terrainArt=normandy&' + query },
-    matchMedia: q => ({ matches: reduced && q.includes('reduced-motion') }),
-    document: { createElement: () => createCanvas(1, 1) },
-    Image: function () {
-      return createCanvas(1, 1);
-    }
-  });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../braid/climate.js'), 'utf8'), env);
-  return env.BraidClimate;
-}
 // What air fills as dust (a radial gradient from #ffdfad), in metres, z up: centre, radius, alpha, the square.
 function recorded(climate, map, t, view) {
   const fills = [];

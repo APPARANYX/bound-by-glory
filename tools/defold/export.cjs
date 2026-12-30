@@ -32,9 +32,7 @@ function daylightTile() {
 /* climate.js's choices (lab.html's climate panel: life, film, season, light, weather, water; detail is the
    device's), for the game's battle menu. */
 function climateChoices() {
-  const { createCanvas } = raster();
   const page = {
-    document: { createElement: () => createCanvas(1, 1) },
     location: { search: '' },
     URLSearchParams
   };
