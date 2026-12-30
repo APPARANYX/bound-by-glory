@@ -1921,39 +1921,41 @@
   }
 
   // The lighthouse's turning beam alone, at `turn` radians (harborLights turns it with time: beamTurn).
-  const beamTurn = t => 0.46 * t + 0.5;
+  const beam = {
+    x: 238,
+    z: 48,
+    from: 0.5,
+    rate: 0.46,
+    length: 56,
+    halfWidth: 0.38,
+    start: '#fffddde0',
+    end: '#ffe9b900',
+    bands: Array.from({ length: 12 }, (_, j) => ({ spread: 1.9 + j * 0.72, alpha: 0.067 - j * 0.0046 }))
+  };
+  const beamTurn = t => beam.rate * t + beam.from;
   function beamLight(g, turn) {
     g.save();
-    g.translate(238, -48);
+    g.translate(beam.x, -beam.z);
     g.rotate(turn);
-    const beam = g.createLinearGradient(0, 0, 56, 0);
-    beam.addColorStop(0, '#fffddde0');
-    beam.addColorStop(1, '#ffe9b900');
-    g.fillStyle = beam;
-    for (let j = 0; j < 12; j++) {
-      const spread = 1.9 + j * 0.72;
-      g.globalAlpha = 0.067 - j * 0.0046;
+    const gradient = g.createLinearGradient(0, 0, beam.length, 0);
+    gradient.addColorStop(0, beam.start);
+    gradient.addColorStop(1, beam.end);
+    g.fillStyle = gradient;
+    for (const { spread, alpha } of beam.bands) {
+      g.globalAlpha = alpha;
       g.beginPath();
-      g.moveTo(0, -0.38);
-      g.lineTo(56, -spread);
-      g.lineTo(56, spread);
-      g.lineTo(0, 0.38);
+      g.moveTo(0, -beam.halfWidth);
+      g.lineTo(beam.length, -spread);
+      g.lineTo(beam.length, spread);
+      g.lineTo(0, beam.halfWidth);
       g.fill();
     }
     g.restore();
   }
-  /* The beam for a client that turns it itself (tools/defold): drawn at rest (turn 0), and where it turns
-     about and how: { x, z, rate, from } in metres and radians; null where there is none. */
-  function harborBeam(g, xy, view, map) {
-    if (!(map.scenery && map.scenery.port) || (light !== 'night' && light !== 'dusk')) return null;
-    const [ox, oy] = xy(0, 0);
-    g.save();
-    g.translate(ox, oy);
-    g.scale(view.ppm, view.ppm);
-    g.translate(map.scenery.dx, 0);
-    beamLight(g, 0);
-    g.restore();
-    return { x: map.scenery.dx + 238, z: 48, rate: reduced ? 0 : 0.46, from: 0.5 };
+  // The retained mesh turns around this world-space origin.
+  function harborBeam(map) {
+    if (!map.scenery?.port || (light !== 'night' && light !== 'dusk')) return null;
+    return { ...beam, x: map.scenery.dx + beam.x, rate: reduced ? 0 : beam.rate };
   }
   // noBeam: without the lighthouse's beam (harborBeam's client draws it).
   function harborLights(g, xy, view, map, time, noBeam) {
