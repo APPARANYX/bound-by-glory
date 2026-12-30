@@ -2,6 +2,45 @@
 // Ring generation must not try to paint paving into the effects recorder.
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+// Record requests with no DOM or painter. Every sheet must be requested once,
+// even if both the host and the first tile ask for it.
+function sheetRequests(scenery, flags = '') {
+  const sheets = [];
+  const host = {
+    location: { search: '?terrainArt=normandy&' + flags },
+    URLSearchParams,
+    Image: class {
+      set src(url) {
+        sheets.push(url);
+      }
+    }
+  };
+  const source = require('node:fs').readFileSync(require.resolve('../../braid/climate.js'), 'utf8');
+  vm.runInNewContext(source, host);
+  sheets.length = 0;
+  host.BraidClimate.prepareDistrict(scenery);
+  host.BraidClimate.prepareDistrict(scenery);
+  return sheets.map(url => url.match(/normandy-(.+)\.webp/)[1]);
+}
+assert.deepEqual(sheetRequests(null), []);
+assert.deepEqual(sheetRequests({}), ['town']);
+assert.deepEqual(sheetRequests({ port: true }), ['town', 'gardens', 'signs', 'port']);
+assert.deepEqual(sheetRequests({ urban: true }), ['town', 'blocks', 'gardens', 'signs', 'port', 'cars']);
+assert.deepEqual(sheetRequests({ city: true }), [
+  'town',
+  'blocks',
+  'gardens',
+  'signs',
+  'tide',
+  'spans',
+  'freight'
+]);
+assert.deepEqual(sheetRequests({ urban: true, city: true, port: true }, 'textures=0'), [
+  'town',
+  'blocks',
+  'port'
+]);
+
 const opts = {
   scenario: 'meeting',
   seed: 7,

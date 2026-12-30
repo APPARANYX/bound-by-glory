@@ -163,3 +163,7 @@ For each of Port and Ardennes save the control factory from tools/defold with `S
 ### R9c · Isolated reference checks
 
 In a disposable checkout with the locked dependencies, move braid/lab.js and braid/lab.html outside the tree. Run pose-cache, twin-valleys, air-audio and terrain-atlas checks from braid with NODE_PATH pointing at tools/defold/node_modules. Run `node tools/defold/daylight-test.cjs` separately. Restore both entry files for `node braid/renderer-check.cjs --inventory`. Require the scenario option and script order to remain valid. Inspect the remaining camera and combat art reads before retiring the entry files. The six generated 2D consumers still block retirement.
+
+### R6d · District loading
+
+Run `node tools/defold/live-test.cjs` for no-DOM load sequences, duplicate suppression and exported weather. Run the destruction-risks check for sign failure, backoff and recovery. Compare the R9c and candidate factories with identical terrain sheet dimensions in Station, Port, Urban Village, Metropolitan, Urban Town and Meeting. Require identical setup at seed 7 for clear and rain and seed 43 for storm, with city art enabled. In Defold check benches, signs and parked cars after startup and a map switch.
