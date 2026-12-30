@@ -151,3 +151,7 @@ In Defold compare rain, storm and clear starts in the village, town, metropolis,
 ### R4n · Truck sheets
 
 In a disposable R6b checkout with locked dependencies, copy the candidate tools/defold/truck-pixels-test.cjs beside the control packer. Run `node tools/defold/truck-pixels-test.cjs "$empty_directory" --save`. From the candidate run the same command without `--save` with Pillow WebP available. Repeat with Python off PATH, using the absolute Node path and `EXPECT_NATIVE=1`. Both runs must preserve all RGBA samples and manifest bytes at 1, 0.5 and 0.25. Run `node tools/defold/trucks-test.cjs` for cutouts, rider frames and Defold playback data. Recheck the final web assembly and texture delivery separately. The locked decoder remains available on hosts without Pillow.
+
+### R5b · Shared static stamps
+
+Run `node tools/defold/fieldworks/stamps-test.cjs` without a drawing host. For a paired comparison save each data/battle.js immediately after fieldworks/world.cjs in the web assembly and pass the two files (control first) to the same command. Require identical opening frames with retained terrain on and off, including both Meeting 7 layouts. Finish assembly with breakable, memory and campaign passes. Inspect mirrored strip joins, cap positions and the custom overlay at the R5a zooms. Preserve the tile fallback until that visual evidence is accepted.

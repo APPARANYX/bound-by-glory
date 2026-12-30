@@ -5,6 +5,7 @@ const fs = require('node:fs'),
   assert = require('node:assert/strict');
 const { lua, lauxlib, lualib, to_luastring: s, to_jsstring: t } = require('fengari');
 const read = f => fs.readFileSync(path.join(process.argv[2], f), 'utf8');
+require('./stamps-test.cjs');
 const view = read('view.script'),
   keys = ['fieldworks', 'worldMesh', 'breakableMesh', 'contactShadows'];
 const lines = view.split('\n').filter(line => keys.some(k => line.trim().startsWith('opts.' + k + ' =')));

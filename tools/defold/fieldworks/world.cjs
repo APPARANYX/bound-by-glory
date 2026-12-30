@@ -11,56 +11,16 @@ function swap(src, anchor, value) {
   return src.replace(anchor, () => value);
 }
 
-// Match terrain-art.js stamp(), including alternating trench strips and end caps.
-// Keep the order and indices of the painter's features intact for grain and seeded props.
-function staticStamp(f) {
-  return !f.hw && f.regional == null && (f.type === 'foxhole' || f.type === 'crater' || f.type === 'trench');
-}
-function stamps(features, custom) {
-  const list = [];
-  const pit = [432, 875, 380, 358],
-    crater = [0, 835, 415, 419],
-    strip = [848, 940, 382, 224];
-  for (const f of features) {
-    if (!staticStamp(f)) continue;
-    const { x, z, x2, z2 } = f;
-    if (f.type !== 'trench') {
-      const d = 2.72 * (f.r || f.w);
-      list.push([x, z, d, d, 0, ...(f.type === 'foxhole' ? pit : crater)]);
-    } else if (!custom) {
-      const len = Math.hypot(x2 - x, z2 - z);
-      const span = 2 * ((f.r || f.w) + 2.3);
-      const n = Math.max(1, Math.round(len / (span * 1.7)));
-      list.push([x, z, span, span, 0, ...crater], [x2, z2, span, span, 0, ...crater]);
-      for (let i = 0; i < n; i++) {
-        const t = (i + 0.5) / n;
-        list.push([
-          x + t * (x2 - x),
-          z + t * (z2 - z),
-          (i % 2 ? -1 : 1) * (len / n + 0.02),
-          span,
-          Math.atan2(z2 - z, x2 - x),
-          ...strip
-        ]);
-      }
-    }
-  }
-  return list;
-}
 const original = read('data/battle.js');
 let js = swap(
   original,
   'const globalThis={},module=undefined;',
-  'const globalThis={},module=undefined; const fixedWorld=options.worldMesh===true;\n' +
-    staticStamp +
-    '\n' +
-    stamps +
-    '\n'
+  'const globalThis={},module=undefined; const fixedWorld=options.worldMesh===true;'
 );
 js = swap(
   js,
   'data.setup = {fieldworksActive,',
-  'data.setup = {fieldworksActive,worldStamps:fixedWorld ? stamps(b.terrain.features, fieldworksActive) : undefined,'
+  'data.setup = {fieldworksActive,worldStamps:fixedWorld ? globalThis.BraidTerrainArt.worldStamps(b.terrain.features,fieldworksActive) : undefined,'
 );
 // Low rubble can break. Paint it with the other walls on the damage-aware layer.
 js = swap(
