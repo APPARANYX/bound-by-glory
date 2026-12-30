@@ -17,14 +17,12 @@ function noise(x, y) {
   );
 }
 
-function wear(g, [left, top, w, h], part) {
-  const image = g.getImageData(left, top, w, h);
-  const pixels = image.data;
+function wear({ width, pixels }, [left, top, w, h], part) {
   const wheels = part.endsWith('wheels'),
     us = part === 'us body';
   for (let j = 0; j < h; j++)
     for (let i = 0; i < w; i++) {
-      const k = 4 * (w * j + i);
+      const k = 4 * (width * (top + j) + left + i);
       if (pixels[k + 3] < 16) continue;
       const x = ((i + 0.5) * 167) / w,
         y = ((j + 0.5) * 398) / h;
@@ -100,27 +98,28 @@ function wear(g, [left, top, w, h], part) {
       pixels[k + 1] = green;
       pixels[k + 2] = b;
     }
-  g.putImageData(image, left, top);
 }
 
 // One reusable plume fits in the empty space above the rider rows.
-function weather(g, frames) {
+function weather(sheet, frames) {
   for (const name of ['us body', 'ge body', 'front wheels', 'rear wheels'])
-    for (const rect of frames[name].rects) wear(g, rect, name);
+    for (const rect of frames[name].rects) wear(sheet, rect, name);
   const x = 350,
     y = 100,
     size = 120;
   for (const f of Object.values(frames))
     for (const [a, b, w, h] of f.rects)
       if (a < x + size && a + w > x && b < y + size && b + h > y) throw new Error('No space for truck dust');
-  const puff = g.createImageData(size, size);
+  const { width, pixels } = sheet;
   for (let j = 0; j < size; j++)
     for (let i = 0; i < size; i++) {
       const t = clamp(1 - Math.hypot(i - size / 2, j - size / 2) / (size / 2));
       const n = noise(i / 14, j / 14) * 0.75 + noise(i / 5, j / 5) * 0.25;
-      puff.data.set([203, 178, 136, 255 * clamp((t + n * 0.65 - 0.45) * 1.3) * t], 4 * (j * size + i));
+      pixels.set(
+        [203, 178, 136, 255 * clamp((t + n * 0.65 - 0.45) * 1.3) * t],
+        4 * ((y + j) * width + x + i)
+      );
     }
-  g.putImageData(puff, x, y);
   frames['road dust'] = { centre: [0, 0], size: [1, 1], rects: [[x, y, size, size]] };
 }
 module.exports = { weather };
