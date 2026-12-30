@@ -874,10 +874,20 @@ async function checkFaces() {
       'deferred thumbnail changed ' + origin + '/' + head
     );
   }
-  const gallery = newPrint();
+  let surfaces = 0;
+  const gallery = faceRenderer(sheets, () => {
+    surfaces++;
+    return createCanvas(512, 512);
+  });
   gallery(proof, cleanFace({ origin: 4, uniform: 4, head: 10 }));
   gallery(proof, saved);
+  assert.equal(surfaces, 1, 'no second surface for full prints');
   const edited = region(0, 0, 512, 512);
+  gallery(expected, saved);
+  gallery(expected, cleanFace({ ...saved, head: 1, beard: 3 }));
+  gallery(proof, saved);
+  assert.equal(surfaces, 2, 'share one scaling surface across thumbnail edits');
+  assert.ok(edited.equals(region(0, 0, 512, 512)), 'thumbnail edit changed restored portrait');
   newPrint()(proof, saved);
   assert.ok(edited.equals(region(0, 0, 512, 512)), 'saved hairstyle changed after reload');
   // Exclude the collar, background, hair and eyes. A different uniform or

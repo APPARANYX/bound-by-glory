@@ -137,3 +137,7 @@ At closeout add `--require-retired` for each output. That mode must fail on the 
 ### R9b · Worker display checks
 
 Save R9a's braid/lab.js outside the checkout. Run `VIEW_CONTROL=/absolute/path/to/control.js node braid/worker-view-check.cjs`. Require both tabs, markup and read state to match for all three scenarios with and without a brief. In a disposable copy without the Lab entry points run the worker-events, sim-worker, strongpoint-courses, opportunity and air-recon checks from braid/. These use the same display helpers as the reference page without slicing its source. Recheck the intact page script order with the renderer check. No change to the Defold runtime, worker protocol or simulation.
+
+### R7d · Portrait pixels
+
+Copy the control tools/defold/field-face.js and field-whiskers.js into a separate directory. Run `node tools/defold/portrait-pixels-test.cjs /path/to/control-directory` and `node tools/defold/field-page-test.cjs`. Require exact pixels at 512, 112 and 320 across originals, roster photos, repeated beard changes and clean resets. Check one scratch surface for full prints and one additional shared surface only for resampling. In the Defold menu edit a saved portrait, switch factions and slots, restore the original and reopen it after deployment. Source extraction, display and thumbnail filtering still use the host.

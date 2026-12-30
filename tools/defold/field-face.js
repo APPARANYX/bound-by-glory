@@ -553,10 +553,10 @@ function facePrint(g, sheets, s, masks) {
   return { p, alpha };
 }
 // Reset the beard layer to the same colored face before each change.
-function finishPrint(g, { p, alpha }, s) {
-  g.putImageData(p, 0, 0);
-  if (s.beard) fieldWhiskers(g, s.head, s.beard, hairTones[s.tint], rosterPhoto(s), s.hair);
-  const pixels = s.beard ? g.getImageData(0, 0, 512, 512).data : alpha ? p.data.slice() : p.data;
+function finishPrint({ p, alpha }, s) {
+  // The cached dye pass is shared between edits. Only mutate private pixels.
+  const pixels = s.beard || alpha ? p.data.slice() : p.data;
+  if (s.beard) fieldWhiskers(pixels, s.head, s.beard, hairTones[s.tint], rosterPhoto(s), s.hair);
   if (!alpha) return pixels;
   // Premultiply only after drawing facial hair. Sampling all four channels
   // together prevents a borrowed backdrop from bleeding into hair tips.
@@ -570,12 +570,10 @@ function finishPrint(g, { p, alpha }, s) {
 }
 // Continuous inverse maps on the painted sheet. Geometry is local to the
 // feature and fades to the original portrait at the edge of its support.
-function shapeFace(g, src, s, paper, coat) {
+function shapeFace(pixels, src, s, paper, coat) {
   const size = 512;
   const [lx, ly, rx, ry, nx, ny, mx, my, cx] = faceLandmarks(s);
   const fullPhoto = !!rosterPhoto(s);
-  const dst = g.createImageData(size, size),
-    pixels = dst.data;
   const [width, jaw, height] = [
     [0, 0, 0],
     [0.02, 0.105, -0.012],
@@ -695,8 +693,6 @@ function shapeFace(g, src, s, paper, coat) {
     }
   }
   if (coat) wearCoat(pixels, coat);
-  g.putImageData(dst, 0, 0);
-  return dst;
 }
 
 // Reuse only the current portrait and the colour pass for its sliders. No image
@@ -707,8 +703,9 @@ function faceRenderer(sheets, makeCanvas) {
     c.width = c.height = 512;
     return c;
   };
-  const ink = pad().getContext('2d', { willReadFrequently: true }),
-    final = pad();
+  const ink = pad().getContext('2d', { willReadFrequently: true });
+  let final,
+    scaledReady = false;
   const paper = portraitBackdrop(ink, sheets[0]),
     maskSets = portraitForces.map(() => []);
   let lastInk, lastPrint, pixels, coat, lastCoat, layer, lastBeard, print;
@@ -721,7 +718,7 @@ function faceRenderer(sheets, makeCanvas) {
       lastBeard = -1;
     }
     if (lastBeard !== s.beard) {
-      pixels = finishPrint(ink, layer, s);
+      pixels = finishPrint(layer, s);
       lastBeard = s.beard;
     }
     if (signature !== lastPrint) {
@@ -734,7 +731,9 @@ function faceRenderer(sheets, makeCanvas) {
             : null;
         lastCoat = fitting;
       }
-      print = shapeFace(final.getContext('2d', { willReadFrequently: true }), pixels, s, paper, coat);
+      print = ink.createImageData(512, 512);
+      shapeFace(print.data, pixels, s, paper, coat);
+      scaledReady = false;
       lastPrint = signature;
     }
     // Finish scaling before reusing the work surfaces for the next face.
@@ -743,6 +742,13 @@ function faceRenderer(sheets, makeCanvas) {
     const { width, height } = canvas;
     let frame = print;
     if (width !== print.width || height !== print.height) {
+      // Only smaller tiles need the existing image filter. Full-size prints
+      // go directly to the display without a second drawing surface.
+      if (!scaledReady) {
+        final ??= pad();
+        final.getContext('2d', { willReadFrequently: true }).putImageData(print, 0, 0);
+        scaledReady = true;
+      }
       ink.drawImage(final, 0, 0, width, height);
       frame = ink.getImageData(0, 0, width, height);
     }
