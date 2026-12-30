@@ -451,7 +451,7 @@ function receive(data) {
       status = 'Preferred role unavailable. Choose another soldier.';
   }
   deploy();
-  return 'show';
+  return screen === 'relief' ? 'wait' : 'show';
 }
 function system(m) {
   const human = m.state === 'you';
@@ -576,6 +576,18 @@ function selectSquad(i, focus) {
   deploy(focus);
 }
 function deploy(focus) {
+  if (battle.awaitingRelief && !battle.ended) {
+    if (screen !== 'relief')
+      paint(
+        'relief',
+        '<section class="paper"><h1>Waiting for reinforcements</h1>' +
+          '<p role="status">The battle is running. Deployment will reopen when a soldier is available.</p>' +
+          btn('leave', 'Leave battle') +
+          '</section>',
+        '[data-action="leave"]'
+      );
+    return;
+  }
   const b = battle,
     me = current(),
     g = b.groups[slot],
@@ -693,6 +705,7 @@ function deploy(focus) {
   setZoom();
 }
 function back() {
+  if (screen === 'relief') return act('leave');
   if (screen === 'builder') return closeBuilder();
   if (screen === 'road') return road.back();
   if (screen === 'studio') return finishPortrait(false);
@@ -1031,6 +1044,7 @@ window.braidMenu = {
     paint('waiting', '<div class="kicker">Updating field reports…</div>');
   },
   receive,
+  relief: () => (screen === 'relief' ? 'wait' : screen === 'confirm' ? 'hold' : 'stop'),
   hide() {
     pending = false;
     if (screen === 'road') road.close();

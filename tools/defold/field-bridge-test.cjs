@@ -33,6 +33,11 @@ function json.encode(v)
 end
 function json.decode(k) return assert(values[tonumber(k:match("^token(%d+)$"))], k) end
 local function enqueue(q) queue[#queue+1] = json.encode(q) end
+package.loaded.clock = (function()
+${fs.readFileSync(path.join(__dirname, 'clock.lua'), 'utf8')}
+end)()
+local mode = "wait"
+local relief = '{"awaitingRelief":true}'
 local accepted = '{"ok":true}'
 local roster = '{"side":1,"contacts":[],"groups":[]}'
 local rejected = '{"side":1,"error":"Unavailable","contacts":[]}'
@@ -49,10 +54,11 @@ function html5.run(js)
     elseif method == "take" then
         assert(covered and s.paused)
         return table.remove(queue, 1) or ""
+    elseif method == "relief" then return mode
     elseif method == "receive" then
         assert(covered and s.paused and not game.ready)
         replies[#replies+1] = arg
-        return arg == accepted and "deploy" or ""
+        return arg == accepted and "deploy" or arg == relief and "wait" or ""
     elseif method == "hide" then
         assert(covered and s.fps and not s.paused and not game.field and s.menu_shut)
         hides, covered = hides+1, false
@@ -110,8 +116,8 @@ local function advance(self)
     advances = advances+1
     if s.frame.player == 0 or s.frame.lost == 1 or s.frame.ended then field.open(self, clear, unlock) end
 end
-local function update()
-    local draw = field.update(game, submit, arrived, advance, reset, clear, unlock, tick)
+local function update(dt)
+    local draw = field.update(game, submit, arrived, advance, reset, clear, unlock, tick, dt or 0.1)
     if draw then
         assert(s.frame.player > 0 and not s.frame.ended and s.frame.lost ~= 1, "observer frame revealed")
         s.fps = true
@@ -196,6 +202,35 @@ for _, frame in ipairs({{player = 0, lost = 1}, {player = 0}, {player = 12, ende
     assert(not update() and s.paused and covered and hides == 2, "invalid resume")
 end
 assert(ticks == 4 and advances == 5 and opens == 2)
+-- Automatic relief uses the existing clock, hides every spectator frame and
+-- reads the roster again after a new arrival. A leave prompt suspends it.
+s.frame = {time=0.2, player=0, lost=1}
+game.field.phase = "read"
+assert(not update())
+reply(relief)
+mode = "hold"
+assert(not update() and not pending)
+mode = "wait"
+assert(not update(0.05) and not pending)
+assert(not update(0.05) and pending == "frame")
+assert(not update(0) and pending == "frame")
+game.ready = {time=0.3, player=0, joined={1,1,1,1}}
+assert(not update(0) and pending == "menu" and covered)
+reply(roster)
+assert(not update() and not pending and ticks == 5 and hides == 2)
+game.field.phase = "read"
+assert(not update())
+reply(relief)
+assert(not update() and pending == "frame")
+game.ready = {time=0.4, player=0, ended=true}
+assert(not update(0) and pending == "menu")
+reply(roster)
+assert(not update() and not pending and covered)
+game.field.phase = "read"
+assert(not update())
+reply(relief)
+mode = "stop"
+assert(not update() and game.field.phase == "idle" and not pending)
 enqueue({action = "new", scenario = "meeting", seed = 5, side = 0, armor = 8, trucks = -1})
 assert(not update() and s.armor == 3 and s.trucks == 0 and game.fieldSide == 0)
 assert(not update() and request.side == 0 and not request.id and not request.group, "stale deployment")

@@ -157,9 +157,13 @@ function draw() {
   const counts = { us: 0, ge: 0, objective: 0 };
   for (let i = 0; i < mission.objects.length; i++) {
     const orig = mission.objects[i];
-    if (!placements.includes(orig.type)) continue;
-    const j = counts[orig.type]++,
-      o = gesture?.mode === 'move' && gesture.i === i && gesture.obj ? gesture.obj : orig;
+    if (!placements.includes(orig.type) && orig.type !== 'nest') continue;
+    const o = gesture?.mode === 'move' && gesture.i === i && gesture.obj ? gesture.obj : orig;
+    if (o.type === 'nest') {
+      label('N', ...xy(o.x, o.z), undefined, o.side ? red : blue);
+      continue;
+    }
+    const j = counts[orig.type]++;
     if (o.type === 'objective') drawFlag(o, j, i === sel);
     else drawUnit(o, j, i === sel);
   }
@@ -315,7 +319,8 @@ function outline(o, fill = false, color = gold) {
   } else if (o.h) {
     g.rotate((-o.angle * Math.PI) / 180);
     rect((-o.w * s) / 2, (-o.h * s) / 2, o.w * s, o.h * s);
-  } else if (o.r) circle(0, 0, Math.max(5, o.r * s));
+  } else if (o.type === 'nest') rect(-13, -12, 26, 24, 3);
+  else if (o.r) circle(0, 0, Math.max(5, o.r * s));
   else rect(-26, -17, 52, 34);
   if (fill) g.fill();
   g.stroke();
@@ -343,6 +348,9 @@ function hit(p, ignore) {
     } else if (['us', 'ge'].includes(o.type)) {
       if (Math.abs(o.x - p.x) * s > 24 || Math.abs(o.z - p.z) * s > 18) return;
       rank = 12;
+    } else if (o.type === 'nest') {
+      if (delta * s > (coarse() ? 16 : 12)) return;
+      rank = 12; // At Fit the markers can overlap. Pick the nearest center, as for squads.
     } else if (o.x2 != null) {
       const a = o.x2 - o.x,
         b = o.z2 - o.z,
@@ -361,7 +369,7 @@ function hit(p, ignore) {
         return;
       rank = o.type === 'house' ? 6 : 1;
     } else {
-      if (delta > Math.max(o.r, pad * 1.4)) return;
+      if (!Number.isFinite(o.r) || delta > Math.max(o.r, pad * 1.4)) return;
       rank = o.type === 'tree' ? 7 : 4;
     }
     const v = rank - delta / 1000;

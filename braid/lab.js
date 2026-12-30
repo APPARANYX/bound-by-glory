@@ -440,9 +440,6 @@
   function battle() {
     return state.view === 'B' && state.b ? state.b : state.a;
   }
-  function other() {
-    return state.view === 'B' ? state.a : state.b;
-  }
 
   function makeBattle(which, comparing) {
     const made = BraidSetup.battleOptions({
@@ -1830,8 +1827,7 @@
     for (var n = 0; n < liveList.length; n++) {
       var body = liveList[n].body,
         pose = liveList[n].pose;
-      var bp = liveList[n].p,
-        it = b.rt.intent(body.idx);
+      var bp = liveList[n].p;
       // fogMemory: an enemy he is still making out: the shimmer, and the man firming up in it.
       var made = liveList[n].made;
       if (made < 1) {
@@ -4911,7 +4907,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=15');
+      w = new Worker('sim-worker.js?v=16');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -4996,9 +4992,9 @@
     for (k in m.f) setArr(rt.f[k], m.f[k]);
     for (k in m.i) setArr(rt.i[k], m.i[k]);
     for (k in m.rt) rt[k] = m.rt[k];
-    // Airborne arrivals were created in the worker only. Make the new ids
-    // resolvable on the page before the player camera and inspector attach.
-    if (rt.steerDrop) for (k = firstNew; k < rt.n; k++) rt.ids.set(rt.ext[k], k);
+    // Ground and airborne arrivals both exist first in the worker.
+    for (k = firstNew; k < rt.n; k++) rt.ids.set(rt.ext[k], k);
+    if (m.reinforce && b.reinforce) Object.assign(b.reinforce, m.reinforce);
     for (var id in m.bodies) {
       var part = m.bodies[id],
         gone = part.__gone;
@@ -5020,8 +5016,8 @@
     fill(b.grenades, m.grenades);
     fill(b.smokes, m.smokes);
     if (m.mortar) b.mortar = m.mortar;
-    if (m.airSounds) {
-      for (const e of m.airSounds)
+    if (m.sounds) {
+      for (const e of m.sounds)
         if (!b.sounds.length || e.seq > b.sounds[b.sounds.length - 1].seq) b.sounds.push(e);
       if (b.sounds.length > 800) b.sounds.splice(0, b.sounds.length - 800);
     }

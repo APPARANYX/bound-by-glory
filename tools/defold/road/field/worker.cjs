@@ -100,7 +100,12 @@ module.exports = function roadFactory(source) {
 
   // Artist-drawn obstacles need neither a generic wall stamp nor its shadow.
   // A pillbox still goes through the standard house index and roof fade.
-  after('function drawRect(f) {', 'if((f.works||f.concrete)&&beachArt.local(g,f,xy,scale))return;');
+  // The simulation's crown selection pass uses fx.js's no-op canvas. Only
+  // the tile painter needs the authored structures and their Path2D calls.
+  after(
+    'function drawRect(f) {',
+    'if((f.works||f.concrete)&&(g===NOTHING||beachArt.local(g,f,xy,scale)))return;'
+  );
   after('var fs = features[m0];', 'if(fs.works||fs.concrete)continue;');
   after('for (const f of b.terrain.features) {', 'if(f.concrete||f.works)continue;');
   replace(

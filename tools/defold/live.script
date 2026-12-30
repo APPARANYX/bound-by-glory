@@ -296,6 +296,7 @@ local function air_options(opts)
     -- Explicit false values override the defaults in the exported battle.
     opts.airBombing, opts.airStrafe = allowed(bomb), allowed(strafe)
     opts.airBattery = opts.airStrafe and enabled(s.option("airBattery"))
+    if not opts.mission and not opts.road and not enabled(s.option("respawn")) then opts.respawn = false end
     opts.airDrop = allowed(drop) and enabled(s.option("respawn"))
     opts.airDropPlayer = opts.airDrop and s.option("airDropPlayer") == "1"
     opts.airDemo = selected and (opts.airBombing or opts.airDrop or opts.airStrafe) and s.option("airDemo") == "1"
@@ -390,14 +391,19 @@ local function reset(self, options)
         local ft = height and height:match("^%d+$") and tonumber(height)
         if ft and ft >= 300 and ft <= 1000 then opts.airDropAltitudeFt = ft end
     end
-    if s.option("general") == "g4b" then
-        for name in GENERAL_G4B:gmatch("%a%w+") do opts[name] = true end
-    elseif s.option("general") == "off" or s.option("general") == "0" or s.option("general") == "false" then
-        for name in GENERAL_G4B:gmatch("%a%w+") do opts[name] = false end
+    -- Match the Lab's per-option switches without overriding authored scenario policy.
+    local function off(value)
+        local v = value:lower()
+        return v == "0" or v == "off" or v == "false"
     end
-    -- ?freeObjective=0: he sends no squad to an objective that nobody holds.
+    local general = s.option("general")
+    for name in GENERAL_G4B:gmatch("%a%w+") do
+        if off(general) or (not options.mission and not options.road and off(s.option(name))) then
+            opts[name] = false
+        elseif general == "g4b" then opts[name] = true end
+    end
+    -- These three switches have always applied to authored missions as well.
     if not s.flag("freeObjective", true) then opts.freeObjective = false end
-    -- ?renewedAttack=0, ?objectiveSight=0: without one of the two that keep him going for the whole battle.
     if not s.flag("renewedAttack", true) then opts.renewedAttack = false end
     if not s.flag("objectiveSight", true) then opts.objectiveSight = false end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
@@ -1470,7 +1476,7 @@ function update(self, dt)
     watch_speed(self, dt)
     if self.field then
         vehicle_sound.reset()
-        if field.update(self, submit, arrived, advance, reset, clear_input, mouse_lock, tick) then draw(self, 1) end
+        if field.update(self, submit, arrived, advance, reset, clear_input, mouse_lock, tick, dt) then draw(self, 1) end
         return
     end
     if self.menu_at_start then self.menu_at_start = false; open_menu(self) end

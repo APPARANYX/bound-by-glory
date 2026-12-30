@@ -199,7 +199,7 @@ for (let i = 0; i < 30; i++) {
   if (c) cam = [c[0], c[1], c[2]];
 }
 assert.ok(
-  leaves + pictures > 500,
+  pictures > 0 && leaves + pictures > 500,
   'too few crowns: ' + leaves + ' leaves, ' + pictures + ' picture vertices'
 );
 assert.ok(keptKB < plainKB * 0.3, 'kept ' + keptKB + ' KB vs ' + plainKB);

@@ -127,7 +127,7 @@ exports.world = function ({ after, replace }) {
      const members=active.filter(m=>m.squad===u.squad&&!m.downed);
      if(!members.length)return null;
      const state=schedule.bySquad.get(u.squad);
-     const interrupted=members.some(m=>m.aboard||m.downed||m.gun||m.engineering);
+     const interrupted=members.some(m=>m.aboard||m.gun||m.engineering);
      if(interrupted&&!state.interrupted)schedule.interrupt(state);
      state.interrupted=interrupted;
      return {x:members.reduce((n,m)=>n+m.x,0)/members.length,z:members.reduce((n,m)=>n+m.z,0)/members.length};
