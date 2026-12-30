@@ -83,3 +83,7 @@ Run `python3 tools/defold/ktx2/verify.py "$project" --inputs` after terrain, mem
 ## R4h translucent readback
 
 Repeat the R4c comparison with transparent PNGs including hidden colors at zero alpha. Run `node tools/defold/screen-pixels-test.cjs` without npm packages for the locked reader's 65,536 channel/alpha combinations. Run `node tools/defold/tanks-test.cjs` and `node tools/defold/trucks-test.cjs` with locked packages for the actual atlases. Keep straight PNG bytes for packing. Only historical comparison thresholds need the rounded readback convention. Inputs outside the direct PNG reader's contract still use the legacy loader.
+
+## R4i full-size WebP conversion
+
+Use Python 3 with Pillow and WebP support from the KTX2 toolchain. With a complete R4h Meeting 7 export, run `node tools/defold/webp-sheet-test.cjs "$control"` to compare decoded terrain and air sheets. PNG and WebP use different premultiplication rounding. Compare the full export manifest, sheets, dimensions, all decoded channels and bundled WebP originals. Hosts without Python or Pillow WebP support retain the native loader. A failed decode must fail the build. Cropped animation sheets and the remaining painters still need native dependencies.
