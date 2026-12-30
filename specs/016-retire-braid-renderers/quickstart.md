@@ -335,3 +335,7 @@ Run `node tools/defold/render-recovery-test.cjs`. Fail the first scenery sheet l
 ### R4w · Standalone effects atlas checks
 
 Run `node tools/defold/fx-pixels-test.cjs` with Pillow WebP available and native Canvas blocked. Repeat with Python off PATH and `EXPECT_NATIVE=1` with the locked dependencies installed. Require the full sheet digest and all four cell, gutter and shadow checks on both paths. Run `node tools/defold/grenade-art-test.cjs` with the reference dependencies restored for its independent transform and exported battle checks.
+
+### R7p · Installed mission comparison
+
+After the campaign installation step in both trusted local web projects, run `node tools/defold/mission/project-test.cjs "$control" "$candidate"` from the checkout with the locked Defold dependencies installed. Pass the project roots, not the HTML5 release folders. Use the same simulation and settings. Record both commits. All three starter maps and a hand-edited map must survive save, reopen and transfer. Compare both sides through the first twelve player ticks. This Node fixture uses a simulated document and storage. Keep the separate device checks and the full orders exercise.
