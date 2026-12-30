@@ -332,6 +332,7 @@ local function air_options(opts)
         opts.strongpointEvidence, opts.strongpointCourses, opts.strongpointLinks = true, true, true
         opts.strongpointComparison, opts.strongpointShelter, opts.strongpointCosts = true, true, true
         if s.option("g5Opportunity") == "1" then opts.g5Opportunity = true end
+        if opts.g5Opportunity and s.option("g5Diagnostics") == "1" then opts.g5Diagnostics = true end
     end
     return opts
 end

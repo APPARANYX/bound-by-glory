@@ -2060,6 +2060,8 @@
         !opts.supportScene
       ) {
         rt.flags.g5Opportunity = true;
+        // G5h: say why each review found no comparison. A record beside the review, read by nothing in the battle.
+        if (opts.g5Diagnostics === true) rt.flags.g5Diagnostics = true;
         rt.adapter.opportunityAccount = hq => {
           for (const side of [0, 1]) {
             if (hq >= 0 && hq === rt.idOf(sideName(side) + '-hq')) return support.snapshot(side);
