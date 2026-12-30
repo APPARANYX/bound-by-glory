@@ -9,34 +9,14 @@ name: Braid Defold web build
 # braid.appmanifest means the engine is built by Defold's build server, which GitHub runners reach.
 
 on:
-  # Only the stable BRAID branch uploads itself on push (same folder, overwritten
-  # in place, so the stable link stays current). Every other branch builds on
-  # demand: dispatch this workflow with ref=<branch> (slug optional). One-off
-  # preview branches used to add themselves here and their defold/<slug> folders
-  # accumulated on the server (~50 GB with the PR previews).
   push:
-    branches:
-      - experiment/braid-solid-world
-    paths:
-      - braid/**
-      - tools/defold/**
-      - .github/workflows/braid-defold-web.yml
-  workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch, tag or commit to build (defaults to the selected branch)
-        required: false
-        default: ''
-      slug:
-        description: Folder name under defold/ (defaults to the branch name; required for a commit)
-        required: false
-        default: ''
+    branches: ['astra/preview-1398-1046d78d']
 
 permissions:
   contents: read
 
 concurrency:
-  group: braid-defold-web-${{ inputs.slug || inputs.ref || github.ref_name }}
+  group: braid-defold-web-astra-preview-1398-1046d78d
   cancel-in-progress: true
 
 jobs:
@@ -46,18 +26,18 @@ jobs:
     timeout-minutes: 30
     env:
       WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
-      DEFOLD_VERSION: 1.14.2
+      DEFOLD_VERSION: 1.14.3-beta
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: 1046d78dec4443a93b1bee576bf418a6e47ac894
 
       - name: Resolve folder
         id: id
         shell: bash
         env:
-          REF: ${{ inputs.ref || github.ref_name }}
-          SLUG: ${{ inputs.slug || '' }}
+          REF: 1046d78dec4443a93b1bee576bf418a6e47ac894
+          SLUG: astra-preview-1398-1046d78d
         run: |
           set -euo pipefail
           case "$WEB_ROOT" in grasstex|bound-by-glory) ;; *) echo "::error::Unsupported BATTLE_WEB_ROOT: $WEB_ROOT"; exit 1 ;; esac
@@ -112,7 +92,7 @@ jobs:
       - name: Build the HTML5 bundles
         shell: bash
         env:
-          REF: ${{ inputs.ref || github.ref_name }}
+          REF: 1046d78dec4443a93b1bee576bf418a6e47ac894
           SHA: ${{ steps.id.outputs.sha }}
         run: |
           set -euo pipefail
