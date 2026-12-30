@@ -35,3 +35,15 @@ Compare the ordered scenario IDs, labels, force sizes, default options and dayli
 Use the final project assembled by the [web workflow](../../.github/workflows/braid-defold-web.yml). Confirm that the **Encode ASTC KTX2** step ran on the build under review. The stable branch and dedicated KTX2 preview use it. Other branch previews currently skip it. The tracked Lab sheets are separate from Defold's generated files.
 
 Run `python3 tools/defold/ktx2/check.py lua5.1` with Pillow installed. After packing, check `data/ktx-index.json` against the exported sheets, static terrain and structures, effects and daylight. On supported hardware verify that ASTC uploads actually occur. Compare with `?ktx2=0` and check PNG fallback on an unsupported device. Record the variant, hardware and texture counters for each capture.
+
+## R4a offline fog and PNG output
+
+In a fresh full checkout with no npm packages installed, run the following from the repository root. Keep the tracked audio manifest and sprite metadata. This check uses the repository's [PNG writer](../../tools/terrain-bake/png.js).
+
+```sh
+out=$(mktemp -d)
+FOG_MASK_PNG="$out" node tools/defold/fog-mask-test.cjs
+test "$(find "$out" -name '*.png' | wc -l)" -eq 21
+```
+
+Check the seven fog moments on each map. In a separate checkout with the locked packages installed, run `node tools/defold/test.cjs`. Compare decoded RGBA values for fog, screenshot differences and the transparent 2 × 2 placeholder with the R3 control. Check that screenshot counts, thresholds and bounds match. The screenshot reader and full art export still need the native package. Keep the final KTX2 assembly checks above.
