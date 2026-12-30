@@ -131,6 +131,81 @@ function game(flags) {
   return { run: call, update, shown, value };
 }
 
+// A material can arrive with the first overview layer. Hold the other replies
+// across updates, then fail or advance one layer without repainting its peers.
+for (const mesh of [false, true]) {
+  for (const mode of ['steady', 'error', 'wait', 'stale', 'missing']) {
+    const g = game({});
+    g.run(
+      `
+      local mode = "${mode}"
+      local surface = ${mesh ? '{upload=function() end}' : 'nil'}
+      G.reset(500, 2.048, surface)
+      local pending = {}
+      calls = {ground=0, over=0, tops=0}
+      function braid_sim.paint(raw)
+        local q = json.decode(raw)
+        if q.overview then
+          calls[q.layer] = calls[q.layer] + 1
+          table.insert(pending, q)
+        end
+      end
+      local allowed
+      function braid_sim.painted()
+        if not allowed or not pending[1] then return end
+        allowed = false
+        local q = table.remove(pending, 1)
+        local h = {q=q, size={w=512, h=512, rev=1}}
+        if q.layer=="over" and calls.over==1 then
+          if mode=="error" then h.error="fixture" end
+          if mode=="wait" then h.wait=true end
+          if mode=="stale" then h.size.rev=0 end
+          if mode=="missing" then return h end
+        end
+        return h, {}
+      end
+      for i=1,12 do allowed=true G.update(nil,1) end
+    `,
+      'staggered overview'
+    );
+    assert.equal(g.value('tostring(G.ready)'), 'true');
+    assert.equal(+g.value('G.rev'), 1);
+    assert.equal(+g.value('calls.ground'), 1, mode + ' ground');
+    assert.equal(+g.value('calls.tops'), 1, mode + ' tops');
+    assert.equal(+g.value('calls.over'), mode === 'steady' ? 1 : 2, mode + ' over');
+  }
+}
+// HTML5 dispatches one layer per frame. A missing first picture must not
+// starve the other two, even if the page has to retry several times.
+for (const pace of ['1', '0']) {
+  const g = game({ tilePace: pace });
+  g.run(
+    `
+    braid_sim = nil
+    local encode = json.encode
+    local layer
+    json.encode = function(q)
+      if type(q)=="table" and q.overview then layer=q.layer end
+      return encode(q)
+    end
+    sequence = ""
+    local seen = 0
+    html5 = {run=function()
+      sequence = sequence .. layer .. " "
+      if layer=="ground" then
+        seen = seen + 1
+        if seen <= 3 then return encode({need={"sheet"}}) end
+      end
+      return encode({url="data:image/png;base64,AA==", rev=2})
+    end}
+    image = {load_buffer=function() return {width=512,height=512,buffer={}} end}
+    for i=1,14 do G.update(nil,1) end
+  `,
+    'page overview retry'
+  );
+  assert.equal(g.value('sequence'), 'ground over tops ground ground ground ');
+  assert.equal(g.value('tostring(G.ready)'), 'true');
+}
 // Ground tiles (z .03) and stand-ins (just under) in view, and nothing but the overview (.01) anywhere.
 const groundTiles = zs => zs.filter(z => z > 0.02 && z <= 0.03).length;
 const standIns = zs => zs.filter(z => z > 0.02 && z < 0.03).length;
