@@ -127,3 +127,9 @@ Save R4m's mission/paint.js outside the checkout. Run `MISSION_CONTROL=/absolute
 ### R8a · Native adapter boundary
 
 Run `node tools/defold/live-test.cjs`. In the control checkout save a plain factory with `node -e "process.stdout.write(require('./tools/defold/live.cjs').bundle({scenario:'meeting', seed:7, squads:2, enemySquads:2, perSquad:8}))" > /tmp/control-factory.js`. On the candidate run `node tools/defold/host-split-test.cjs /tmp/control-factory.js`. Compare 120 frames with the standard live overrides. Check that HTML5 battle and campaign outputs have neither native adapter nor bridge reads. Run the worker tests above and the winter variant. The simulated output and release check cannot replace native rendering. Supply the pinned QuickJS tree through `QJS_SRC` for `node tools/defold/canvas-test.cjs` and verify a desktop export with `--quickjs`. Do not remove the native extension or vendor files while desktop still uses them.
+
+### R9a · Generated dependency audit
+
+Run `node braid/renderer-check.cjs --project "$project"` on the assembled live HTML5 project before engine compilation. Repeat with `--desktop` on a QuickJS export. This standalone mode reads the output tree without requiring a Lab checkout. It rejects missing inputs, staged Lab entry points, renderer loaders, foreign hooks, Node imaging imports and native adapters in web-only builds. It lists surviving 2D and recording dependencies by output path. A zero exit with findings is a migration inventory only.
+
+At closeout add `--require-retired` for each output. That mode must fail on the current painters. Also inspect the built packages and locks, run the source inventory, start both clean builds and obtain hardware evidence. Direct text signals cannot prove runtime behavior or inspect compiled binaries.
