@@ -64,5 +64,6 @@ for (const s of [2.99, 3, 8, 13.6, 32])
         frames.update(now);
         total++;
       }
-assert.equal(frames.digest('hex'), '34f8bca2d5ae497b2752d43c2cc63f2179cdfe3a03112ad6258b7c93e47ee7be');
-console.log(total, 'wreckage frames matched the R7f control');
+// Reference vertices remapped to the 1744 x 2048 atlas, including the white sample.
+assert.equal(frames.digest('hex'), 'd5dd3d074701d27c051fffa100b75508ed53ede98c9f9ea1961b0c5b8d1c0c21');
+console.log(total, 'wreckage frames matched the remapped R7f control');
