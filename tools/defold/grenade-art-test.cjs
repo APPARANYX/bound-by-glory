@@ -172,8 +172,7 @@ for (const [column, side] of ['us', 'ge'].entries()) {
 
 (async () => {
   const packedAtlas = await fxAtlas();
-  require('./fx-pixels-test.cjs')(packedAtlas);
-  const atlas = await loadImage(packedAtlas);
+  await require('./fx-pixels-test.cjs')(packedAtlas);
   const sheet = await loadImage(require.resolve('../../braid/sprites/grenades/hand.webp'));
   // The Lab runs the same draw code on Canvas. Its textured paths must leave
   // the caller's transform and alpha alone, including the new smoke wisps.
@@ -195,41 +194,6 @@ for (const [column, side] of ['us', 'ge'].entries()) {
   for (const kind of [undefined, 'smoke']) {
     assert.deepEqual(sample(0, kind, null), sample(1, kind, null), 'same fallback before loading');
     assert.notDeepEqual(sample(0, kind, sheet), sample(1, kind, sheet), 'different Lab artwork');
-  }
-  const canvas = createCanvas(atlas.width, atlas.height);
-  const g = canvas.getContext('2d');
-  g.drawImage(atlas, 0, 0);
-  const at = (x, y, w, h) => g.getImageData(x, y, w, h).data;
-  assert.ok(
-    at(1378, 506, 12, 12).every(n => n === 255),
-    'flat color sample'
-  );
-  g.clearRect(0, 0, 640, 320);
-  g.drawImage(sheet, 0, 0);
-  assert.deepEqual(at(140, 60, 40, 40), at(1204, 412, 40, 40), 'smoke between cells');
-  assert.ok(
-    at(140, 60, 40, 40).some((value, index) => index % 4 === 3 && value > 120),
-    'visible smoke'
-  );
-  for (let col = 0; col < 4; col++) {
-    const x = col * 160 + 24;
-    assert.deepEqual(at(x, 0, 112, 320), at(1064 + x, 352, 112, 320), 'atlas cells ' + col);
-    const body = at(x, 0, 112, 160),
-      shadow = at(x, 160, 112, 160);
-    assert.ok(
-      body.some((n, i) => i % 4 === 3 && n > 220),
-      'visible cell'
-    );
-    // The body has a one-pixel dark outline, omitted on the thrown shadow.
-    let solid = 0,
-      covered = 0;
-    for (let i = 3; i < body.length; i += 4) {
-      if (body[i] > 127) solid++;
-      if (shadow[i] <= 127) continue;
-      assert.ok(body[i] > 127, 'shadow inside body');
-      covered++;
-    }
-    assert.ok(covered > 0.8 * solid, 'shadow covers the silhouette');
   }
   console.log(
     'Grenades: four hand sprites, shadows, clean atlas, packed UVs, visibility and markers. Both sides threw and landed in the exported battle.'
