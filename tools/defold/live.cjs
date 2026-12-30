@@ -276,32 +276,31 @@ async function fxAtlas() {
   const decals = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/combat-decals.webp')));
   const damage = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/normandy-damage.webp')));
   if (decals.width !== 1024 || damage.width !== 720) throw Error('Unexpected combat or damage sheet size');
-  const context = {
-    Image: class {},
-    document: { createElement: () => createCanvas(1, 1) },
-    location: { search: '?terrainArt=normandy&season=winter' },
-    URLSearchParams
-  };
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'climate.js'), 'utf8'), context);
-  // Bake the same cached haze used by climate.js without starting a renderer.
-  const haze = weather => {
-    const c = { document: context.document, location: { search: '?terrainArt=normandy&weather=' + weather } };
-    c.URLSearchParams = URLSearchParams;
-    vm.runInNewContext(fs.readFileSync(path.join(root, 'climate.js'), 'utf8'), c);
-    const fog = c.BraidClimate.prepareHaze();
-    if (!fog || fog.width !== 320 || fog.height !== 160) throw Error('Unexpected climate.js haze');
-    return fog;
-  };
+  const climate = fs.readFileSync(path.join(root, 'climate.js'), 'utf8');
+  function settings(weather) {
+    const context = {
+      Image: class {},
+      location: { search: '?terrainArt=normandy&season=winter&weather=' + weather },
+      URLSearchParams
+    };
+    vm.runInNewContext(climate, context);
+    return context.BraidClimate;
+  }
   const atlas = createCanvas(1744, 1744),
     g = atlas.getContext('2d');
   g.drawImage(decals, 0, 0);
   g.drawImage(damage, 0, 1024);
-  g.drawImage(context.BraidClimate.seasonalProps(damage, false), 720, 1024);
+  const winter = g.getImageData(0, 1024, 720, 720);
+  settings('clear').seasonalPixels(winter.data, 720, false);
+  g.putImageData(winter, 720, 1024);
   g.fillStyle = '#fff';
   g.fillRect(1024, 0, 720, 1024);
-  g.clearRect(1024, 0, 320, 320);
-  g.drawImage(haze('mist'), 1024, 0);
-  g.drawImage(haze('storm'), 1024, 160);
+  const haze = require('./haze-pixels.cjs');
+  const patch = g.createImageData(320, 160);
+  for (const [weather, y] of [['mist', 0], ['storm', 160]]) {
+    patch.data.set(haze(settings(weather)));
+    g.putImageData(patch, 1024, y);
+  }
   // Four rows by four stages in the unused corner right of the haze, above the hand art.
   const aa = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/aa-sites.webp')));
   if (aa.width !== 336 || aa.height !== 336) throw Error('Unexpected AA sheet size');

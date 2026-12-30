@@ -93,12 +93,18 @@
     const c = surface(image.width, image.height),
       g = c.getContext('2d');
     g.drawImage(image, 0, 0);
-    const pixels = g.getImageData(0, 0, c.width, c.height),
-      p = pixels.data;
+    const pixels = g.getImageData(0, 0, c.width, c.height);
+    seasonalPixels(pixels.data, c.width, marine);
+    g.putImageData(pixels, 0, 0);
+    return c;
+  }
+
+  function seasonalPixels(p, width, marine) {
+    if (season === 'summer') return;
     for (let i = 0; i < p.length; i += 4) {
       if (!p[i + 3]) continue;
-      const x = (i / 4) % c.width,
-        y = Math.floor(i / 4 / c.width);
+      const x = (i / 4) % width,
+        y = Math.floor(i / 4 / width);
       const foliage = marine
         ? (x > 930 && y > 365 && y < 688) || (x > 357 && x < 556 && y > 670 && y < 964)
         : y > 320 && y < 612 && x > 314;
@@ -111,8 +117,6 @@
         p[i + 1] *= autumn ? 0.84 : 1.17;
       }
     }
-    g.putImageData(pixels, 0, 0);
-    return c;
   }
 
   // Feather opposite borders of a repeating material in source space.
@@ -2133,21 +2137,26 @@
     night: ['#5178a685', '#132e54ae', '#05112ec4']
   };
   let haze;
+  // One pattern for the reference view and the two Defold atlas entries.
+  function hazeClouds(visit) {
+    const color = weather === 'mist' ? '#eff0df48' : '#dee5ed1e';
+    for (let i = 0; i < 25; i++) {
+      const x = random(i) * 320,
+        y = random(i + 42) * 160;
+      for (const dx of [-320, 0, 320]) visit(x + dx, y, 57, color, '#dee5ed00');
+    }
+  }
   function prepareHaze() {
     if (!haze) {
       haze = surface(320, 160);
       const fog = haze.getContext('2d');
-      for (let i = 0; i < 25; i++) {
-        const x = random(i) * 320,
-          y = random(i + 42) * 160;
-        for (const dx of [-320, 0, 320]) {
-          const cloud = fog.createRadialGradient(x + dx, y, 0, x + dx, y, 57);
-          cloud.addColorStop(0, weather === 'mist' ? '#eff0df48' : '#dee5ed1e');
-          cloud.addColorStop(1, '#dee5ed00');
-          fog.fillStyle = cloud;
-          fog.fillRect(0, 0, 320, 160);
-        }
-      }
+      hazeClouds((x, y, radius, center, edge) => {
+        const cloud = fog.createRadialGradient(x, y, 0, x, y, radius);
+        cloud.addColorStop(0, center);
+        cloud.addColorStop(1, edge);
+        fog.fillStyle = cloud;
+        fog.fillRect(0, 0, 320, 160);
+      });
     }
     return haze;
   }
@@ -2249,6 +2258,7 @@
     finish,
     tileable,
     seasonalProps,
+    seasonalPixels,
     still: reduced,
     choices,
     options,
@@ -2257,7 +2267,8 @@
     shore,
     course,
     atmosphere,
-    prepareHaze, // Defold packs the same two weather textures into its effects atlas.
+    prepareHaze,
+    hazeClouds,
     prepareDistrict,
     district,
     moving,
