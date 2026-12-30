@@ -311,3 +311,7 @@ Run `node tools/defold/paint-handoff-test.cjs` and `node tools/defold/render-rec
 ### R8d · Replace a pending desktop sheet
 
 Run `node tools/defold/live-test.cjs` and exercise desktop sheet reassignment before delivery, before a deferred callback and inside a load callback. Only the last sheet may signal completion. Ensure a switch to a game-owned sprite releases the previous surface reference and pending demand.
+
+### R7o · Mission meadow pixels
+
+Run the five mission tests (terrain-plan, editor, visual, orders and worker). Compare seed 7 and 107 at 192, 640, 1024 and 1536 px, edit the shoreline, reseed and reopen. Require exact RGBA, unchanged orders and save data and no reuse of a thumbnail as the large ground.
