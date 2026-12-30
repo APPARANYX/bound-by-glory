@@ -55,10 +55,50 @@ function checkMenu(page, campaigns) {
   assert.equal(campaigns.get(match[1]), match[1].slice(5, 17), 'Campaign bundle content changed');
 }
 
+// A complete directory can still produce a build without its menus or
+// factories if the engine resource roots or bootstrap settings change.
+function checkBootstrap(project) {
+  const settings = new Map();
+  let section = '';
+  for (const raw of project.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('[')) section = line;
+    const pair = /^(\w+)\s*=\s*(.*)$/.exec(line);
+    if (pair) settings.set(section + '.' + pair[1], pair[2]);
+  }
+  for (const [key, root] of [
+    ['[project].custom_resources', '/data'],
+    ['[project].bundle_resources', '/bundle']
+  ]) {
+    const paths = (settings.get(key) || '').split(',').map(p => p.trim());
+    assert(paths.includes(root), key + ' missing ' + root);
+  }
+  assert.equal(settings.get('[html5].htmlfile'), '/page.html', 'Wrong HTML5 shell');
+  assert.equal(settings.get('[bootstrap].main_collection'), '/main.collectionc', 'Wrong scene');
+  assert.equal(settings.get('[bootstrap].render'), '/fx/braid.renderc', 'Wrong render setup');
+}
+
+const bootstrap = `[project]
+custom_resources = /data, /more
+bundle_resources = /bundle
+[bootstrap]
+main_collection = /main.collectionc
+render = /fx/braid.renderc
+[html5]
+htmlfile = /page.html`;
+checkBootstrap(bootstrap);
+for (const path of ['/data', '/bundle', '/page.html', '/main.collectionc', '/fx/braid.renderc'])
+  assert.throws(() => checkBootstrap(bootstrap.replace(path, path + '-old')), assert.AssertionError);
+assert.throws(() => checkBootstrap(bootstrap.replace('[project]', '[display]')), /custom_resources/);
+
 function auditProject(dir, desktop, retired) {
   assert(dir && !dir.startsWith('--'), 'Supply the path to a generated live project');
   const required = new Set([
     'game.project',
+    'main.collection',
+    'view.go',
+    'fx/braid.render',
+    'fx/braid.render_script',
     'view.script',
     'page.html',
     'data/battle.js',
@@ -77,9 +117,12 @@ function auditProject(dir, desktop, retired) {
       if (item.isDirectory()) visit(file);
       else if (
         item.isFile() &&
-        /\.(?:[cm]?js|html?|lua|script|gui_script|cpp|hpp|h|project|manifest|json)$/i.test(file)
+        /\.(?:[cm]?js|html?|lua|script|gui_script|render_script|render|go|collection|cpp|hpp|h|project|manifest|json)$/i.test(
+          file
+        )
       ) {
         const text = fs.readFileSync(path.join(dir, file), 'utf8');
+        if (file === 'game.project') checkBootstrap(text);
         if (file === 'page.html') page = text;
         if (/^bundle\/web\/road-[a-f0-9]{12}\.js$/.test(file)) {
           assert(text.trim(), file + ' is empty');
@@ -164,7 +207,9 @@ function* sources(dir) {
     else if (
       entry.isFile() &&
       file !== 'braid/renderer-check.cjs' &&
-      (/\.(?:[cm]?js|ts|html|lua|script|cpp|hpp|h|sh|py)$/.test(file) ||
+      (/\.(?:[cm]?js|ts|html|lua|script|gui_script|render_script|render|go|collection|cpp|hpp|h|sh|py)$/.test(
+        file
+      ) ||
         /\/package(?:-lock)?\.json$/.test(file))
     )
       yield file;
