@@ -8,12 +8,7 @@ const read = file => fs.readFileSync(__dirname + '/' + file, 'utf8');
 const worker = vm.createContext({ BraidWorld: World, importScripts() {}, postMessage() {} });
 worker.self = worker;
 vm.runInContext(read('sim-worker.js'), worker);
-const lab = read('lab.js');
-const page = vm.createContext({});
-vm.runInContext(
-  lab.slice(lab.indexOf('function setArr('), lab.indexOf("// The worker's battle A, this")),
-  page
-);
+const page = vm.runInNewContext(read('worker-view.js') + '\nBraidWorkerView');
 const opts = { scenario: 'meeting', seed: 7, squads: 1, enemySquads: 1, perSquad: 4, respawn: true };
 for (let run = 0; run < 2; run++) {
   worker.onmessage({ data: { cmd: 'init', scripts: [], opts } });
