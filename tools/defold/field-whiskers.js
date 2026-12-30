@@ -99,7 +99,7 @@ function whiskerFibres(fit, style, seed) {
   }
   return { coverage, light };
 }
-function fieldWhiskers(ctx, face, style, rgb, photo, hair = face) {
+function fieldWhiskers(p, face, style, rgb, photo, hair = face) {
   if (!style) return;
   const army = photo ? 1 + rosterPhotos.findIndex(sheet => sheet[face] === photo) : 0;
   const fit = whiskerFits[army][face];
@@ -112,22 +112,21 @@ function fieldWhiskers(ctx, face, style, rgb, photo, hair = face) {
   const mid = tintLevels[tint]?.[1] ?? rgb[1] * 0.6;
   const tone = rgb.map(c => mid * (1 + 0.75 * (c / rgb[1] - 1)));
   if (hair !== 5) {
-    const crown = ctx.getImageData(225, 39, 70, 24).data;
     const mean = [0, 0, 0];
-    for (let i = 0; i < crown.length; i += 4) for (let k = 0; k < 3; k++) mean[k] += crown[i + k];
+    for (let y = 39; y < 63; y++)
+      for (let x = 225; x < 295; x++) for (let k = 0; k < 3; k++) mean[k] += p[(y * 512 + x) * 4 + k];
     for (let k = 0; k < 3; k++) tone[k] = tone[k] * 0.47 + (mean[k] * 0.53) / 1680;
   }
-  const image = ctx.getImageData(cx - 128, 225, 256, 208);
-  const p = image.data;
+  // The coverage mask is 256 wide, centred on the mouth of the 512 px print.
+  const origin = 225 * 512 + cx - 128;
   const ref = photo ? photo[12][1] : facePoints[face][9][1];
   for (let i = 0; i < coverage.length; i++) {
     const a = coverage[i];
     if (!a) continue;
-    const j = i * 4;
+    const j = (origin + (i >> 8) * 512 + (i & 255)) * 4;
     const illumination = 0.67 + 0.57 * Math.min(1.4, p[j + 1] / ref);
     const shine = light[i] * illumination;
     const shadow = 1 - Math.sqrt(a) * (style === 3 ? 0.21 : 0.36) - a * 0.55;
     for (let k = 0; k < 3; k++) p[j + k] = p[j + k] * shadow + tone[k] * shine + Math.max(0, shine - a) * 16;
   }
-  ctx.putImageData(image, cx - 128, 225);
 }
