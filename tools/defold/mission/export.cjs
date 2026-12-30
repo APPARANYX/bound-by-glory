@@ -16,6 +16,7 @@ module.exports = function missionBuilder(write) {
     read('../../../braid/braid.js'),
     require('../road/field/shingle.cjs').adaptArmor(read('../../../braid/armor.js')),
     read('orders.js'),
+    read('terrain-plan.js'),
     read('paint.js'),
     read('templates.js'),
     "(() => { 'use strict';",

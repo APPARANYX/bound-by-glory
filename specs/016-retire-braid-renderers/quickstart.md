@@ -119,3 +119,7 @@ With Pillow WebP support, run `node tools/defold/half-sheet-test.cjs "$control"`
 ### R4m · Stock animation sheets
 
 Run `node tools/defold/role-pixels-test.cjs` for fixed crop, pivot and long scanline checks. With the existing Pillow WebP decoder and no native package, pass an R4l live export directory as the first argument for a complete half-size comparison. Repeat with an original-size control and a second argument of `1`. Require all sheet dimensions and decoded channels to match and both manifest files to be identical. Run with Python absent and `EXPECT_NATIVE=1` for the existing Node path. Quarter-size still uses the native mip filter. Report build time separately from comparison time. Check matched Defold actor captures including transitions and zoom, with both ASTC and fallback.
+
+### R7c · Mission editor terrain updates
+
+Save R4m's mission/paint.js outside the checkout. Run `MISSION_CONTROL=/absolute/path/to/paint.js node tools/defold/mission/terrain-plan-test.cjs` with the locked dependencies. The incremental display after each change must match a fresh control paint, including when moving or deleting a shoreline segment changes the full beach. Unchanged terrain must schedule no tiles. Repeat the editor, visual, worker and orders tests in tools/defold/mission. In the Defold editor compare shoreline edits before and after save and reopen, then play twice with identical input. The existing painter still displays the plan.
