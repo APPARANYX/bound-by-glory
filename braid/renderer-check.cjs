@@ -13,7 +13,7 @@ const pixi = /\bPIXI\b|\bBraidPixiPainters\b|@pixi\/|\bpixi(?:\.js|[-/]braid|[-/
 const signals = {
   pixi,
   'host-hook': /\bBraidGL\b/,
-  'lab-source': /['"][^'"\n]*\blab\.(?:html|js)\b/,
+  'lab-source': /['"`](?:[^'"`\s]*\/)?lab\.(?:html|js)(?:[?#][^'"`\s]*)?['"`]/,
   'canvas-2d': /getContext\s*\(\s*['"]2d['"]|\bnew OffscreenCanvas\b/,
   'node-canvas': /@napi-rs\/canvas\b|require\(['"]canvas['"]\)/,
   'recording-context': /\b(?:createRecorder|artCanvasHost)\s*\(/,
@@ -64,6 +64,10 @@ for (const bad of ["require('pixi.js')", 'vendor/pixi-braid.min.js', '"gl-layer.
   assert.match(bad, pixi);
 assert.doesNotMatch("canvas.getContext('webgl2')", signals['canvas-2d']);
 
+for (const example of ["read('lab.js')", "require('../../braid/lab.js')", 'src="lab.html?v=5"'])
+  assert.match(example, signals['lab-source']);
+assert.doesNotMatch("// The Lab's old lab.js draw order", signals['lab-source']);
+
 // Until the local reference Lab retires, every script in its load list must
 // still exist and parse without the old loader. No browser globals are executed.
 for (const page of ['braid/lab.html', 'braid/index.html']) {
@@ -75,7 +79,42 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
     new vm.Script(src ? read('braid/' + src) : body, { filename: src || page });
   }
   assert(files.has('atlas.js') && files.has('world.js'), page + ' lost its shared scripts');
-  if (page === 'braid/lab.html') assert(files.has('lab.js'), 'missing Lab entry point');
+  if (page === 'braid/lab.html') {
+    const order = [...files];
+    const globals = {};
+    for (const [file, key] of [
+      ['battle-setup.js', 'BraidSetup'],
+      ['daylight.js', 'BraidDaylight'],
+      ['player-view.js', 'BraidPlayerView'],
+      ['squad-symbols.js', 'BraidSquadSymbols']
+    ]) {
+      assert(
+        files.has(file) && order.indexOf(file) < order.indexOf('lab.js'),
+        file + ' must load before lab.js'
+      );
+      vm.runInNewContext(read('braid/' + file), globals, { filename: file });
+      assert(globals[key], file + ' missing ' + key);
+    }
+    assert.equal(typeof globals.BraidDaylight, 'function');
+    assert.equal(typeof globals.BraidPlayerView.createMemory, 'function');
+    assert.equal(typeof globals.BraidPlayerView.scanFeedback, 'function');
+    assert.equal(typeof globals.BraidSquadSymbols.spreadIcons, 'function');
+    const { scenarios, battleOptions } = globals.BraidSetup;
+    assert(scenarios.meeting && scenarios.ardennes && scenarios.trench, 'Missing standard scenarios');
+    for (const [id, row] of Object.entries(scenarios)) {
+      const opts = battleOptions({ scenario: id, seed: 7 });
+      assert.equal(opts.scenario, id);
+      assert.equal(opts.seed, 7);
+      for (const key of ['squads', 'enemySquads', 'perSquad']) assert.equal(opts[key], row[key]);
+    }
+    const input = { scenario: 'meeting', seed: 7 };
+    const baseline = battleOptions(input);
+    const alternate = battleOptions({ ...input, comparing: true, variant: 'cautious' });
+    assert.equal(baseline.doctrine, null);
+    assert.equal(alternate.doctrine, globals.BraidSetup.doctrines.cautious.doctrine);
+    assert.equal(battleOptions({ ...input, search: '?general=off' }).axisLedger, false);
+    assert.deepEqual(battleOptions(input), baseline, 'A comparison leaked into the default settings');
+  }
 }
 
 const inventory = [];
@@ -83,6 +122,8 @@ for (const file of [...sources('braid'), ...sources('tools/defold')].sort()) {
   const text = read(file);
   assert(!pixi.test(text) && !pixi.test(file), file + ' references the PixiJS renderer');
   if (group(file) !== 'test') assert(!signals['host-hook'].test(text), file + ' reads the Lab renderer');
+  if (file.startsWith('tools/defold/'))
+    assert(!signals['lab-source'].test(text), file + ' depends on the Lab entry point');
   const kinds = Object.keys(signals).filter(kind => signals[kind].test(text));
   if (kinds.length) inventory.push({ file, group: group(file), kinds });
 }
