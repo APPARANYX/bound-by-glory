@@ -20,6 +20,99 @@ const signals = {
   'native-canvas': /\b(?:canvas_ity|__cv|createCanvasHost)\b|canvas_ext\.(?:h|cpp)/
 };
 
+// Audit a generated live Defold project independently from the source tree.
+// Never execute the project or interpret a WebGL display as a 2D dependency.
+function generated(file, text, desktop, retired) {
+  // An explanatory comment in the shared paint protocol names the desktop
+  // implementation. Require a bridge symbol, quoted import or actual file.
+  const kinds = Object.keys(signals).filter(kind =>
+    kind === 'native-canvas'
+      ? /\b(?:canvas_ity|__cv|createCanvasHost)\b|["'<][^"'<>\s]*canvas_ext\.(?:h|cpp)["'>]/.test(text)
+      : signals[kind].test(text)
+  );
+  const entry = path.posix.basename(file);
+  assert(!/^lab\.(?:html|js)$/i.test(entry), file + ' staged a Lab entry');
+  assert(!pixi.test('/' + file) && !kinds.includes('pixi'), file + ' packaged a retired library');
+  for (const kind of ['lab-source', 'host-hook', 'node-canvas'])
+    assert(!kinds.includes(kind), file + ' contains ' + kind);
+  if (/^(?:canvas_ext\.(?:h|cpp)|canvas_ity\.hpp)$/.test(entry) && !kinds.includes('native-canvas'))
+    kinds.push('native-canvas');
+  if (!desktop) assert(!kinds.includes('native-canvas'), file + ' packaged the desktop adapter');
+  if (retired) assert(!kinds.length, file + ' still uses ' + kinds.join(', '));
+  return kinds.sort();
+}
+
+function auditProject(dir, desktop, retired) {
+  assert(dir && !dir.startsWith('--'), 'Supply the path to a generated live project');
+  const required = new Set([
+    'game.project',
+    'view.script',
+    'page.html',
+    'data/battle.js',
+    'data/road-battle.js',
+    'bundle/web/mission-builder.html'
+  ]);
+  if (!retired) required.add('data/page-paint.js');
+  if (desktop) required.add('braidsim/src/braid_ext.cpp');
+  const findings = [];
+  function visit(parent) {
+    for (const item of fs.readdirSync(path.join(dir, parent), { withFileTypes: true })) {
+      const file = path.posix.join(parent, item.name);
+      assert(!item.isSymbolicLink(), 'Audit a materialized project without symlinks: ' + file);
+      if (item.isDirectory()) visit(file);
+      else if (
+        item.isFile() &&
+        /\.(?:[cm]?js|html?|lua|script|gui_script|cpp|hpp|h|project|manifest|json)$/i.test(file)
+      ) {
+        const text = fs.readFileSync(path.join(dir, file), 'utf8');
+        if (required.has(file)) {
+          assert(text.trim(), file + ' is empty');
+          required.delete(file);
+        }
+        const kinds = generated(file, text, desktop, retired);
+        if (kinds.length) findings.push({ file, group: 'generated', kinds });
+      }
+    }
+  }
+  visit('');
+  assert(!required.size, 'Incomplete live project. Missing ' + [...required].join(', '));
+  return findings.sort((a, b) => a.file.localeCompare(b.file, 'en'));
+}
+
+for (const [file, text] of [
+  ['bundle/web/lab.html', ''],
+  ['bundle/web/gl-layer.js', ''],
+  ['data/battle.js', "fetch('./lab.js?v=212')"],
+  ['page.html', '<script src="vendor/pixi-braid.min.js"></script>'],
+  ['bundle/web/mission-builder.html', 'window.BraidGL'],
+  ['package-lock.json', '"@napi-rs/canvas"'],
+  ['braidsim/src/canvas_ity.hpp', ''],
+  ['data/road-battle.js', 'createCanvasHost(__cv)']
+])
+  assert.throws(() => generated(file, text, false, false), assert.AssertionError);
+assert.deepEqual(generated('data/battle.js', '/* see canvas_ext.cpp */', false, true), []);
+assert.deepEqual(generated('page.html', "display.getContext('webgl2')", false, true), []);
+assert.deepEqual(generated('data/battle.js', 'createCanvasHost(__cv)', true, false), ['native-canvas']);
+for (const text of [
+  "g.getContext('2d')",
+  'new OffscreenCanvas(1, 1)',
+  'createRecorder(true)',
+  '__cv.output(id)'
+])
+  assert.throws(() => generated('data/battle.js', text, true, true), assert.AssertionError);
+
+const projectIndex = process.argv.indexOf('--project');
+if (projectIndex >= 0) {
+  const project = auditProject(
+    process.argv[projectIndex + 1],
+    process.argv.includes('--desktop'),
+    process.argv.includes('--require-retired')
+  );
+  console.log(JSON.stringify(project, null, 2));
+  return;
+}
+assert(!process.argv.includes('--require-retired') && !process.argv.includes('--desktop'), 'Use --project');
+
 function group(file) {
   if (/\/(?:package(?:-lock)?\.json)$/.test(file)) return 'package';
   if (/(?:-check|-test|\/test|\/screen-parity)\.cjs$/.test(file)) return 'test';
@@ -124,6 +217,10 @@ const noRaster = new Set([
   'tools/defold/pollen-spec-test.cjs',
   'tools/defold/smoke-test.cjs',
   'tools/defold/read-png.cjs',
+  'tools/defold/role-pixels.cjs',
+  'tools/defold/half-sheet.cjs',
+  'tools/defold/mission/terrain-plan.js',
+  'tools/defold/webp-sheet.cjs',
   'tools/defold/pixel-readback.cjs',
   'tools/defold/tanks-test.cjs',
   'tools/defold/project-pixels.cjs',
