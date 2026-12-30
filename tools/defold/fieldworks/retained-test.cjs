@@ -10,8 +10,11 @@ module.exports = function retained(read, setup) {
     assert.equal(collection.split(prefix).length, 2, id);
     return Number(collection.split(prefix)[1].match(/position\s*\{[^}]*?z:\s*([\d.]+)/)[1]);
   };
-  const order = ['soil', 'pits', 'fieldworks', 'contact', 'remnants', 'caps'].map(depth);
-  assert.deepEqual(order, [0.03, 0.032, 0.035, 0.044, 0.048, 0.252]);
+  const order = ['soil', 'pits', 'fieldworks', 'contact', 'remnants', 'caps', 'canopies'].map(depth);
+  assert.deepEqual(order, [0.03, 0.032, 0.035, 0.044, 0.048, 0.252, 0.26]);
+  assert.match(read('canopies.material'), /tags: "roof"/);
+  assert.match(read('canopies.mesh'), /textures: "\/breakables.png"/);
+  assert.match(read('view.script'), /require\("breakables"\).update\(now, s.frame.men\)/);
   assert(setup.worldStamps.length > 0);
   const stamps = setup.worldStamps.map(row => {
     assert.equal(row.length, 9);

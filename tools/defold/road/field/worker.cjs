@@ -32,9 +32,13 @@ module.exports = function roadFactory(source) {
   const engine = read('studio/engine.js');
   const marker = 'features.push(...shape);';
   if (engine.split(marker).length !== 2) throw Error('Expected one building compiler');
-  const modules = ['studio/defenses.js', 'studio/field-art.js', 'studio/engineer-art.js', 'render.js'].map(
-    read
-  );
+  const modules = [
+    'studio/defenses.js',
+    'studio/field-art.js',
+    'studio/engineer-art.js',
+    'render.js',
+    'props.js'
+  ].map(read);
   modules.push(
     engine.replace(marker, 'if(room.pillbox)for(const part of shape)part.concrete=true;\n' + marker)
   );
@@ -97,6 +101,24 @@ module.exports = function roadFactory(source) {
   if (!inView) throw Error('Crown visibility changed');
   replace(inView[0], inView[0].replaceAll('f.r', '(f.canopy || f.r)'));
 
+  // Bake these rows once per structural lifetime. Both worker instances
+  // must agree on which pictures are absent from the tile layers.
+  const retained = source.includes('const useBreakables=');
+  replace(
+    'function sceneryFrame(b) {',
+    'const persistentScenery=' + (retained ? 'useBreakables' : 'false') + ';\nfunction sceneryFrame(b) {'
+  );
+  after('const b = BraidWorld.createBattle(options);', 'const updateScenery=sceneryFrame(b);');
+  after('const data = frame(input);', 'updateScenery(data);');
+  replace(
+    'if (!q.overview && !q.L && q.roof == null',
+    'if (!q.scenery && !q.overview && !q.L && q.roof == null'
+  );
+  replace(
+    'if (q.crops && q.crops.runs)',
+    `if (q.scenery) return finish(scenerySheet(document.createElement('canvas'),q.scenery));
+    if (q.crops && q.crops.runs)`
+  );
   // Artist-drawn obstacles need neither a generic wall stamp nor its shadow.
   // A pillbox still goes through the standard house index and roof fade.
   after('function drawRect(f) {', 'if((f.works||f.concrete)&&beachArt.local(g,f,xy,scale))return;');
@@ -110,6 +132,10 @@ module.exports = function roadFactory(source) {
     after('function breakableKind(f) {', 'if(f.works||f.concrete)return 0;');
     replace('w = d = 2.2 * f.r;', 'w = d = 2.2 * (f.canopy || f.r);');
   }
+  after(
+    'function drawRect(f) {',
+    "if(persistentScenery && (f.works==='hedgehog'||f.works==='teeth'))return;"
+  );
   require('./higgins.cjs')({ read, replace, after, source });
   require('./beach-range.cjs')({ replace, after });
   require('./shingle.cjs')({ replace, after, read });

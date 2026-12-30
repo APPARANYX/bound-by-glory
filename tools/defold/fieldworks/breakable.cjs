@@ -100,7 +100,7 @@ function breakableKind(f) {
   )
     return 0;
   if (f.type === 'wall' && f.r > 0 && f.hw == null) return 1;
-  if (f.type === 'hedge' && f.r > 0 && f.hw == null && summer) return 2;
+  if (f.type === 'hedge' && f.r > 0 && f.hw == null && (summer || f.canopy)) return 2;
   if (!(f.hw > 0 && f.hd > 0)) return 0;
   if (f.type === 'hedgerow' && summer) return 3;
   if (f.type === 'cwall') return 4;
@@ -159,7 +159,9 @@ function makeChanges(b) {
                     : 1.6
                   : 0;
       const cast = BraidClimate.cast;
-      delta.push([i + 1, kind, f.x, f.z, w, d, a, ...uv, fall * cast[0], -fall * cast[1]]);
+      const row = [i + 1, kind, f.x, f.z, w, d, a, ...uv, fall * cast[0], -fall * cast[1]];
+      if (kind === 2 && h >= 4) row.push(f.canopy || f.r);
+      delta.push(row);
     });
     if (delta.length) data.breakables = delta;
   };
@@ -189,6 +191,13 @@ async function install() {
     'const data = frame(input);',
     'const data = frame(input); updateBreakables(data); updateContact(data);'
   );
+  // The roof pass now moves each tall crown itself. Never leave a second,
+  // opaque copy underneath soldiers when the top fades.
+  js = swap(
+    js,
+    "if (f.type !== 'hedge') continue;\n      if (\n        f.x + f.r < view.x0",
+    "if (f.type !== 'hedge' || (f.h >= 4 && breakableKind(f) === 2)) continue;\n      if (\n        f.x + f.r < view.x0"
+  );
   // Retained hedges already have their chosen picture in the damage mesh.
   js = swap(js, 'Art.prepareCrowns(b.terrain);', 'Art.prepareCrowns(b.terrain, breakableKind);');
   for (const [anchor, key] of [
@@ -204,7 +213,11 @@ async function install() {
     'var fs = features[m0]; if(useContact && fs.type==="building") continue;'
   );
   const view = swap(
-    read('view.script'),
+    swap(
+      read('view.script'),
+      '    ground.update({world_at(0, 0)',
+      '    require("breakables").update(now, s.frame.men)\n    ground.update({world_at(0, 0)'
+    ),
     '    opts.worldMesh =',
     '    opts.contactShadows = s.flag("contactShadows", true)\n    opts.breakableMesh = s.flag("breakableMesh", true)\n    opts.worldMesh ='
   );
@@ -220,6 +233,7 @@ async function install() {
       '    require("breakables").apply(f.breakables,f.contact)\n    ground.frame(f)'
     )
   );
+  for (const f of ['canopies.vp', 'canopies.fp']) write(f, fs.readFileSync(path.join(__dirname, f)));
   write('contact.fp', fs.readFileSync(path.join(__dirname, 'contact.fp')));
   write('breakables.fp', fs.readFileSync(path.join(__dirname, 'breakables.fp')));
   write('breakables.lua', fs.readFileSync(path.join(__dirname, 'breakables.lua')));
@@ -227,7 +241,8 @@ async function install() {
   for (const [id, z] of [
     ['contact', 0.044],
     ['remnants', 0.048],
-    ['caps', 0.252]
+    ['caps', 0.252],
+    ['canopies', 0.26]
   ]) {
     collection = swap(collection, '  children: "map"', '  children: "map"\n  children: "' + id + '"');
     collection +=
@@ -239,7 +254,10 @@ async function install() {
       z +
       ' } rotation { x: 0 y: 0 z: 0 w: 1 } }\n';
     write(id + '.go', 'components { id: "mesh" component: "/' + id + '.mesh" }\n');
-    write(id + '.buffer', read('pits.buffer'));
+    const streams = JSON.parse(read('pits.buffer'));
+    if (id === 'canopies')
+      streams.push({ name: 'foliage', type: 'float32', count: 4, data: Array(24).fill(0) });
+    write(id + '.buffer', JSON.stringify(streams));
     write(
       id + '.mesh',
       read('pits.mesh')
@@ -254,9 +272,13 @@ async function install() {
       id + '.material',
       read('works.material')
         .replace(/^samplers .*$/m, s => (id === 'contact' ? '' : s))
-        .replace('works.fp', id === 'contact' ? 'contact.fp' : 'breakables.fp')
+        .replace('works.fp', id === 'contact' || id === 'canopies' ? id + '.fp' : 'breakables.fp')
+        .replace('field.vp', id === 'canopies' ? 'canopies.vp' : 'field.vp')
         .replace('"works"', '"' + id + '"')
-        .replace('"tile"', id === 'caps' ? '"roof"' : '"tile"')
+        .replace('"tile"', id === 'caps' || id === 'canopies' ? '"roof"' : '"tile"') +
+        (id === 'canopies'
+          ? 'vertex_constants { name: "u_motion" type: CONSTANT_TYPE_USER value { x: 0 y: 1 z: 0 w: 0 } }\n'
+          : '')
     );
   }
   write('main.collection', collection);

@@ -1,0 +1,23 @@
+#version 140
+in highp vec4 position;
+in highp vec2 texcoord0;
+// phase, wind amplitude in metres, signed initial opacity, transition start.
+// Negative opacity marks an occupied crown.
+in highp vec4 foliage;
+out highp vec2 uv;
+out mediump float opacity;
+uniform vs_uniforms {
+    highp mat4 world_view_proj;
+    highp vec4 u_motion;
+};
+void main() {
+    float now = u_motion.x;
+    float gust = now * 2.2 - foliage.x;
+    float dx = foliage.y * sin(gust);
+    float lift = foliage.y > 0.0 ? 0.025 * cos(1.9 * gust) : 0.0;
+    vec2 p = position.xy + u_motion.y * vec2(dx, -0.32 * dx - lift);
+    gl_Position = world_view_proj * vec4(p,position.z,1.0);
+    uv = texcoord0;
+    float target = foliage.z < 0.0 ? 0.14 : 1.0;
+    opacity = mix(target, abs(foliage.z), pow(0.85, 60.0 * max(0.0,now - foliage.w)));
+}

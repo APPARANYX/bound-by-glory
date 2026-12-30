@@ -135,6 +135,60 @@ function game(flags) {
   return { run: call, update, shown, value };
 }
 
+// A late scenery reply must not restore a cleared row. Adjacent props
+// share their page but remain independent through zoom, LRU and damage.
+{
+  const g = game({ tileKeep: '12' });
+  g.run(`
+    package.preload.scenery = function()
+      ${fs.readFileSync(path.join(__dirname, 'scenery.lua'), 'utf8')}
+    end
+    G.reset(500,2.048,{upload=function() end})
+    local sheet={side=512,items={}}
+    for i=1,3 do
+        sheet.items[i]={i,100+i,212,2,1,0,i,16,128,80,(i-1)*132+2,2}
+    end
+    local released=0
+    resource.release=function(p)
+        if type(p)=="string" and p:find("/props") then released=released+1 end
+    end
+    local atlas=resource.create_atlas
+    local made=0
+    resource.create_atlas=function(p,a)
+        if p:find("/props") then
+            made=made+1
+            assert(#a.animations==2 and a.animations[2].frame_start==2)
+        end
+        return atlas(p,a)
+    end
+    G.frame({sceneryPages={sheet}})
+    G.update(nil,1)
+    G.frame({sceneryGone={2}})
+    DELIVER() G.update(nil,1)
+    local first,last,count=nil,nil,0
+    for id,o in pairs(OBJECTS) do
+        if o.z==.052 then
+            count=count+1
+            assert(o.scale.x==2.048/16)
+            if o.pos.x==101*2.048-512 then first=id end
+            if o.pos.x==103*2.048-512 then last=id end
+        end
+    end
+    assert(count==2 and first and last)
+    for i=1,24 do
+        DELIVER()
+        G.update({{92,202},{108,202},{108,218},{92,218}},i%2==1 and 8.45 or 13.75,i%2==1)
+        assert(OBJECTS[first].shown and OBJECTS[last].shown)
+    end
+    G.frame({sceneryGone={3}})
+    assert(not OBJECTS[last] and OBJECTS[first] and released==0 and made==1)
+    G.reset(500,2.048)
+    for i=1,4 do G.update(nil,1) end
+    assert(not OBJECTS[first] and released==1)
+  `, 'scenery');
+  console.log('Persistent props: late reply, zoom, independent retirement and shared page release passed');
+}
+
 // The Shingle: rotate through the two observed levels with one reply per frame.
 // Probe interior points in each transparent layer, not just total cache occupancy.
 {

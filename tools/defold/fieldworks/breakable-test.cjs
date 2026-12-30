@@ -21,8 +21,9 @@ module.exports = (original, js) => {
   };
   run('M=(function() ' + fs.readFileSync(__dirname + '/breakables.lua', 'utf8') + '\nend)()');
   run(`shown={} uploads=0 meshes={} msg={post=function(id,m)shown[id]=m end}
- go={get=function(id)return id end} hash=function(k)return k end
- buffer={create=function(n)return {position={},texcoord0={},n=n} end,get_stream=function(b,k)return b[k]end}
+ vmath={vector4=function(...)return {...}end}
+ go={get=function(id)return id end,set=function() end} hash=function(k)return k end
+ buffer={create=function(n)return {position={},texcoord0={},foliage={},n=n} end,get_stream=function(b,k)return b[k]end}
  resource={set_buffer=function(id,b)
     uploads=uploads+1 meshes[id]=b
     assert(#b.position==b.n*3 and #b.texcoord0==b.n*2)
@@ -34,6 +35,30 @@ module.exports = (original, js) => {
         for i=1,18 do assert(b.position[3*offset+(slot-1)*18+i]==0) end
     end
  end`);
+  run(`
+    M.reset({breakables={{1,2,15,15,11,11,0,802,1202,396,396,1,-1,5},
+                         {2,2,20,15,11,11,0,1202,1202,396,396,1,-1,5}}},2.048)
+    local b=meshes["canopies#mesh"]
+    local body=meshes["remnants#mesh"]
+    assert(#b.foliage==b.n*4 and b.foliage[3]==1 and b.foliage[27]==1)
+    assert(body.position[1]~=0 and body.position[body.n*3/2+1]==0, "shadow only under soldiers")
+    local initial=uploads
+    M.update(1,{false,{15,15,0},{30,30,2}})
+    assert(uploads==initial,"hidden, fallen or distant soldier faded a tree")
+    M.update(2,{{18,15,2},{13,15,2}})
+    assert(b.foliage[3]==-1 and b.foliage[27]==-1,"canopy radius across cell boundary")
+    M.update(2.1,{{13,15,2}})
+    assert(b.foliage[3]==-1 and math.abs(b.foliage[27]-(.14+.86*.85^6))<.0001)
+    M.update(3,{{13,15,0}})
+    assert(math.abs(b.foliage[3]-.14)<.001,"did not fade toward roof opacity")
+    M.update(4,{{13,15,0,0,0,0,2}})
+    assert(b.foliage[3]<-.999,"tree did not recover")
+    M.apply({{1}})
+    assert(b.position[1]==0 and b.position[19]~=0)
+    M.reset({},2.048)
+    assert(shown["canopies#mesh"]=="disable")
+  `);
+  console.log('Tree coverage, overlapping crowns, fade reversal, removal and reset passed');
   const table = a => JSON.stringify(a).replaceAll('[', '{').replaceAll(']', '}');
   require('./contact-test.cjs')(js, run, table);
   for (const scenario of ['meeting', 'bocage']) {

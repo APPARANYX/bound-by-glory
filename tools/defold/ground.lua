@@ -29,6 +29,7 @@ local houses, roofs, roof_state, inside, roof_asked -- the roofs (setup.houses; 
 local last_time
 local size, ppm -- the map's metres and the view's units a metre (live.script s.ppm)
 local tiles, asked, stamp
+local scenery
 local patches = {} -- cropped images borrowing an overview or cached texture
 local normal, edge_plan -- last unzoomed player view and its expanded perimeter
 local overview -- {scale, ground = tile, over = tile, dirty}
@@ -139,6 +140,7 @@ end
 
 -- A new battle: the map's size (m), the view's units a metre; everything painted before goes.
 function M.reset(map_size, units_per_metre, mesh)
+    if scenery then scenery.reset(drop) end
     for _, p in pairs(patches) do drop(p) end
     patches = {}
     surface = mesh
@@ -250,6 +252,12 @@ local function arrived(header, pixels)
             local k = key(q.layer, q.L, q.tx, q.tz)
             if asked[k] == q.n then asked[k], redo[k] = nil, nil end
         elseif q.overview then overview.dirty = true end
+    end
+    if q.scenery then
+        if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
+        counter = counter + 1
+        scenery.arrived(pixels, "/braid_ground/props" .. counter, texture_info, factory_url, root, ppm)
+        return
     end
     -- A sprite sheet for the effects' scenery (fx.lua): to its owner, or asked again later.
     if q.art then
@@ -474,6 +482,13 @@ end
 -- state and damage), from the first frame on.
 function M.frame(f)
     if not houses then return end
+    if f.sceneryPages or f.sceneryGone then
+        if not scenery then
+            scenery = require("scenery")
+            scenery.reset(drop)
+        end
+        scenery.frame(f, drop)
+    end
     if f.setup then houses = f.setup.houses or {} end
     if f.inside then
         inside = {}
@@ -833,6 +848,7 @@ function M.update(quad, dev, steady)
         end
         if html5 then break end
     end
+    if scenery then scenery.request(ask) end
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
     local L = 2 ^ math.floor(math.log(math.max(.25, math.min(64, dev))) / math.log(2) + .5)
     if steady == nil or not quad or dev <= overview.scale * 1.2 then normal, edge_plan = nil, nil end

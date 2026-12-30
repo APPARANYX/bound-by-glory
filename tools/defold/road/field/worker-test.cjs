@@ -79,16 +79,39 @@ function checkBeachView() {
   assert.deepEqual(first.views, control.views);
   assert.deepEqual(first.armor, control.armor);
   const trees = mission(1).objects.filter(o => o.type === 'tree');
+  const retained = stock.includes('const useBreakables=');
+  if (retained) {
+    const rows = first.breakables.filter(r => r[13]);
+    assert.equal(rows.length, trees.length);
+    assert(!first.fx.fc?.n?.length, 'second crown underneath the soldier');
+    for (const row of rows) {
+      const [, , x, z, w] = row,
+        radius = row[13];
+      assert(trees.some(t => t.x === x && t.z === z && t.r === radius));
+      assert(Math.abs(w - 2.2 * radius) < 1e-6);
+    }
+    const objects = first.sceneryPages.flatMap(p => p.items);
+    assert(objects.some(r => r[6] === 1) && objects.some(r => r[6] === 2));
+    assert.equal(objects.filter(r => r[6] === 3).length, 4);
+    const next = play(false);
+    assert(!next.sceneryPages && !next.breakables, 'resent stationary scenery');
+    assert(!next.fx.j?.length);
+    console.log(
+      'Shingle persistent rows',
+      objects.length,
+      'pages',
+      first.sceneryPages.length,
+      'overhead trees',
+      rows.length
+    );
+    return;
+  }
   const crowns = first.fx.fc.n;
   assert(crowns.length > 0);
   for (const [, x, z, radius, leaves, wind, , , records] of crowns) {
     const tree = trees.find(t => t.x === x && t.z === z);
     assert(tree && tree.r === radius && wind > 0 && leaves === 0);
     assert(records.some(r => r[0] === 3 && r[1].startsWith('terrain-normandy')));
-    if (stock.includes('const useBreakables=')) {
-      const base = first.breakables.find(r => r[1] === 2 && r[2] === x && r[3] === z);
-      assert(base && Math.abs(base[4] - 2.2 * radius) < 1e-6);
-    }
   }
   const next = play(false);
   assert(!next.fx.fc?.n?.length, 'stationary camera resent crowns');
@@ -100,6 +123,33 @@ function checkBeachView() {
     JSON.stringify(control.fx.j).length,
     'bytes to zero'
   );
+}
+
+// Retire only the changed objects. The work state can change without a
+// structural revision, and a split creates a new feature at a new location.
+function checkSceneryLifetime() {
+  const make = vm.compileFunction(
+    'const persistentScenery=true;\n' + read(require.resolve('./props.js')) + '\nreturn sceneryFrame;'
+  )();
+  const row = { works: 'hedgehog', type: 'cwall', x: 50, z: 210, hw: 4, hd: 1, a: 0.3 };
+  const site = { skin: 'teeth', length: 20, w: 1.3, x: 110, z: 206 };
+  const features = [row];
+  const update = make({ terrain: { features }, engineers: { sites: [site] } });
+  const frame = revision => {
+    const data = { revision };
+    update(data);
+    return data;
+  };
+  const first = frame(1).sceneryPages.flatMap(p => p.items);
+  const id = kind => first.find(a => a[6] === kind)[0];
+  site.done = true;
+  assert.deepEqual(frame(1).sceneryGone, [id(3)]);
+  features.push({ ...row, x: 52, hw: 1 });
+  row.type = 'breach';
+  const split = frame(2);
+  assert.deepEqual(split.sceneryGone, [id(1)]);
+  assert.equal(split.sceneryPages[0].items[0][1], 52);
+  assert.deepEqual(frame(3), { revision: 3 });
 }
 
 function checkChapter(i) {
@@ -255,7 +305,8 @@ async function paint(i, sites, beachArmor = false) {
       __base: 'https://local.invalid/'
     })
   );
-  async function request(q) {
+  const retained = stock.includes('const useBreakables=');
+  async function request(q, detached = false) {
     for (let n = 0; n < 200; n++) {
       const out = JSON.parse(tick.paint(JSON.stringify(q)));
       assert.deepEqual(failures, []);
@@ -264,13 +315,38 @@ async function paint(i, sites, beachArmor = false) {
           assert.equal(out.w, 512);
           assert.equal(out.h, 512);
         }
-        assert(out.url.length > 5000, 'expected painted PNG ' + JSON.stringify(q));
+        if (detached) {
+          // Intact crossing rows have moved to their own atlas. An otherwise
+          // empty underlying terrain tile is valid, but must decode normally.
+          const img = await loadImage(Buffer.from(out.url.split(',')[1], 'base64'));
+          assert.equal(img.width, 512);
+          assert.equal(img.height, 512);
+        } else assert(out.url.length > 5000, 'expected painted PNG ' + JSON.stringify(q));
         return out.url;
       }
       assert(out.need);
       await new Promise(r => setTimeout(r, 20));
     }
     assert.fail('tile dependencies not ready');
+  }
+  if (i <= 2 && retained) {
+    const packet = start(factory, i, { worldMesh: true, beachArmor }).peek();
+    const features = packet.sceneryPages.flatMap(p => p.items);
+    for (const kind of [1, 2]) assert(features.some(r => r[6] === kind));
+    for (const scenery of packet.sceneryPages) {
+      const url = await request({ scenery });
+      const png = await loadImage(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
+      const ctx = createCanvas(scenery.side, scenery.side).getContext('2d');
+      ctx.drawImage(png, 0, 0);
+      for (const row of scenery.items) {
+        const [w, h, x, y] = row.slice(8);
+        assert(x >= 2 && y >= 2 && x + w < scenery.side && y + h < scenery.side);
+        assert(
+          ctx.getImageData(x, y, w, h).data.some((v, j) => j % 4 === 3 && v > 0),
+          'empty scenery row ' + row[0]
+        );
+      }
+    }
   }
   const tile = ({ x, z }, layer, L = 32) => ({
     layer,
@@ -302,6 +378,9 @@ async function paint(i, sites, beachArmor = false) {
       if (o.skin && !tested.has(o.skin)) {
         tested.add(o.skin);
         const center = o.type === 'wall' ? { x: (o.x + o.x2) / 2, z: (o.z + o.z2) / 2 } : o;
+        // The crossing variant replaces the map editor's wire coordinates.
+        if (i === 1 && beachArmor && o.skin === 'wire') Object.assign(center, { x: 61, z: 218.5 });
+        if (retained && (o.skin === 'teeth' || o.skin === 'hedgehog')) continue; // checked on every sheet above
         const q = tile(center, o.skin === 'pillbox' ? 'ground' : 'over');
         await request(q);
       }
@@ -310,7 +389,7 @@ async function paint(i, sites, beachArmor = false) {
   for (const site of sites) {
     const updates = beachArmor ? [[site.x, site.z, 1, { road: site.id }]] : work(i, site);
     const q = tile(site, 'over');
-    let before = await request(q);
+    let before = await request(q, retained && site.skin === 'teeth');
     const road = tile(site, 'ground');
     const base = await request(road);
     for (const impact of updates) {
@@ -354,6 +433,7 @@ function checkResults() {
   }
 }
 async function main() {
+  checkSceneryLifetime();
   checkBeachView();
   checkResults();
   await paint(1, plans.BraidEngineers.sites(1, true), true);
