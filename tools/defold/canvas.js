@@ -517,14 +517,31 @@ function createCanvasHost(cv) {
     document,
     Canvas,
     output(c) {
-      cv.output(c.__id);
-      c.release();
+      try {
+        cv.output(c.__id);
+      } finally {
+        c.release();
+      }
     },
     ready: () => loading === 0,
     needs: () => [...new Set(waiting.map(i => i.__name))],
     // Before a paint (not inside a script that set src): the sheets given since load now.
     poll() {
-      waiting = waiting.filter(i => !i.__take(true));
+      // A load callback may request more sheets. Keep those for the
+      // next poll, after the unresolved members of this batch.
+      if (!waiting.length) return;
+      const batch = waiting;
+      waiting = [];
+      const pending = [];
+      let i = 0;
+      try {
+        while (i < batch.length) {
+          const image = batch[i++];
+          if (!image.__take(true)) pending.push(image);
+        }
+      } finally {
+        waiting = pending.concat(batch.slice(i), waiting);
+      }
     }
   };
 }

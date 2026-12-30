@@ -259,3 +259,7 @@ Run node tools/defold/player-feedback-test.cjs. Require exactly 24 retained tria
 ### R6i · Staggered terrain replies
 
 Run `node tools/defold/ground-tiles-test.cjs` and `GROUND_CONTROL=/path/to/previous/ground.lua node tools/defold/paint-worker-test.cjs` with `SCENARIO=port` and `SCENARIO=ardennes`. Match initial and changed textures, sheets and crop rows. Compare overview completions separately from load-dependent request counts. Check both mesh and tiled overviews after reset.
+
+### R8c · Desktop terrain ownership
+
+Run `node tools/defold/live-test.cjs`. Check that a load callback can request a new sheet, earlier requests finish first and a failed bridge output releases its pixels. Verify a cold desktop battle and a campaign restart with the pinned engine before accepting. Do not remove the native sources yet.
