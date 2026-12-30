@@ -287,3 +287,7 @@ Generate the fieldworks project and run `node tools/defold/fieldworks/breakable.
 ### R4s · Role and crew decoder parity
 
 Compare against full live control exports using `node tools/defold/role-pixels-test.cjs CONTROL SCALE` for 0.25, 0.5 and 1. Repeat with `EXPECT_NATIVE=1` on a host without Pillow. Run `node tools/defold/road/field/crew-test.cjs`. Check all four crew sheets and the actor pivots in campaign and ordinary play. A fallback decode must not premultiply stored pixels again.
+
+### R6k · Sheet replacement on HTML5
+
+Run `node tools/defold/web-image-test.cjs`, `node tools/defold/render-recovery-test.cjs` and both paint-worker scenarios. Reverse two decode completions, induce a failed draw and replace a sheet inside its load callback. Require only the current sheet to publish and verify the page load count returns to zero after every load or error.

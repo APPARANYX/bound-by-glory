@@ -384,6 +384,7 @@ async function play(mode, how = {}, factory = candidate) {
 }
 
 (async () => {
+  await require('./web-image-test.cjs')();
   const page = await play('page'),
     worker = await play('worker');
   if (process.env.GROUND_CONTROL) {
