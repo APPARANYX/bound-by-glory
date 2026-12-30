@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const readPng = require('./read-png.cjs');
 require('./daylight-test.cjs');
+require('./haze-pixels-test.cjs');
 require('./role-pixels-test.cjs');
 const { convert, catalogue, scenarios } = require('./export.cjs');
 const { createBattle } = require('../../braid/world.js');

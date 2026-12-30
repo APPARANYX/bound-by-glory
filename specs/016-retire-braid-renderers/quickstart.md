@@ -199,3 +199,7 @@ Run `node tools/defold/ground-tiles-test.cjs`, `node tools/defold/crop-buffer-te
 ### R4o · Quarter-size roles
 
 Compare against an R8b live export made with `--sprite-scale 0.25`. Run `node tools/defold/role-pixels-test.cjs /path/to/control 0.25` with Pillow WebP enabled, then repeat with Python absent from PATH and `EXPECT_NATIVE=1`. Check all decoded channels, the four campaign sheets, preload order, dimensions and manifest bytes. Fixed controls cover the two filter precisions and an exact four-to-one reduction. In matched quarter-scale Defold builds inspect idle, moving and prone poses across the first and last frame, zoom and switch roles. Require unchanged registration, edges, texture selection and fallback. Keep the half-size default.
+
+### R4p · Weather textures
+
+Run `node tools/defold/haze-pixels-test.cjs` without the native dependency, then the full effects artwork, render recovery and live comparisons. Compare all decoded channels in data/fx.png to R4o, including the 320 by 160 mist and storm rectangles and the 720 by 720 winter region. In Defold match paused and moving weather, check the wrap seam and bright flash, then inspect damaged scenery in Ardennes. The local reference still draws the same shared cloud samples.
