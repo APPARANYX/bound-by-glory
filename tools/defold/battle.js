@@ -1268,7 +1268,6 @@ function startBattle(options) {
   }
   /* What moves on the ground (water.lua), in metres: the water's banks a quarter metre apart (x from 0), its
      piers, the rain rings [x, z, radius, turn, phase, rate] and the mooring ropes' posts. */
-  const RINGS_PPM = 10; // close enough that climate.js draws every ring
   function movingWater() {
     const T = b.terrain,
       climate = globalThis.BraidClimate,
@@ -1300,55 +1299,8 @@ function startBattle(options) {
         size: T.size
       };
     if (T.scenery && T.scenery.posts) out.ropes = T.scenery.posts;
-    if (T.scenery && raining) {
-      const view = {
-          x0: 0,
-          z1: T.size,
-          w: T.size * RINGS_PPM,
-          h: T.size * RINGS_PPM,
-          ppm: RINGS_PPM,
-          dpr: 1
-        },
-        at = t => climate.moving(turning(), view, T, t);
-      const first = at(0),
-        later = at(0.1);
-      out.rings = first.map((r, i) => [...r.map(r3), r3(((later[i][4] - r[4] + 1) % 1) * 10)]);
-    }
+    if (T.scenery && raining) out.rings = climate.moving(T).map(r => r.map(r3));
     return w || out.shore || out.rings.length || out.ropes.length ? out : null;
-  }
-  // A canvas that draws nothing but keeps the transform, for the places of what climate.js would draw.
-  function turning() {
-    let m = [1, 0, 0, 1, 0, 0];
-    const kept = [],
-      by = (a, b2, c, d, e, f) =>
-        (m = [
-          m[0] * a + m[2] * b2,
-          m[1] * a + m[3] * b2,
-          m[0] * c + m[2] * d,
-          m[1] * c + m[3] * d,
-          m[0] * e + m[2] * f + m[4],
-          m[1] * e + m[3] * f + m[5]
-        ]);
-    const own = {
-      save: () => kept.push(m),
-      restore: () => (m = kept.pop() || m),
-      translate: (x, y) => by(1, 0, 0, 1, x, y),
-      scale: (x, y) => by(x, 0, 0, y, 0, 0),
-      rotate: a => by(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0),
-      transform: by,
-      // x, z (north), radius, turn (as the map's: anticlockwise), phase.
-      place: (x, y, radius, phase) => {
-        const k = Math.hypot(m[0], m[1]) / RINGS_PPM;
-        return [
-          (m[0] * x + m[2] * y + m[4]) / RINGS_PPM,
-          -(m[1] * x + m[3] * y + m[5]) / RINGS_PPM,
-          radius * k,
-          -Math.atan2(m[1], m[0]) - 0.12,
-          phase
-        ];
-      }
-    };
-    return new Proxy(own, { get: (t, k) => (k in t ? t[k] : NOTHING), set: () => true });
   }
   // The painted canvas to the game, or wait for a picture first asked for while painting (the Lab loads
   // some only when one is drawn): painted again then.

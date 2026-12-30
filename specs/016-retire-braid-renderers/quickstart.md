@@ -141,3 +141,9 @@ Save R9a's braid/lab.js outside the checkout. Run `VIEW_CONTROL=/absolute/path/t
 ### R7d · Portrait pixels
 
 Copy the control tools/defold/field-face.js and field-whiskers.js into a separate directory. Run `node tools/defold/portrait-pixels-test.cjs /path/to/control-directory` and `node tools/defold/field-page-test.cjs`. Require exact pixels at 512, 112 and 320 across originals, roster photos, repeated beard changes and clean resets. Check one scratch surface for full prints and one additional shared surface only for resampling. In the Defold menu edit a saved portrait, switch factions and slots, restore the original and reopen it after deployment. Source extraction, display and thumbnail filtering still use the host.
+
+### R6b · Rain on streets and paving
+
+At the control revision save a factory with `node -e "process.stdout.write(require('./tools/defold/live.cjs').bundle({}, {}, {'normandy-setts':[512,512]}))" > /tmp/rain-control.js`. Run `node tools/defold/rain-rings-test.cjs /tmp/rain-control.js` on the candidate. Compare 18 starts across six maps. In wet urban cases the old art recorder fails when asked for rounded paving. Compare setup with sidewalk art disabled on both sides, then require identical water with all art enabled on the candidate. The live test also exercises the rainy village without any texture metadata. Repeat worker recovery on Port and Ardennes.
+
+In Defold compare rain, storm and clear starts in the village, town, metropolis, Port and Station. Include rapid restarts, rain over rotated streets and the station offset. Check phase, direction, density and dry resets. Record control startup exceptions separately. Offline matching of positions cannot establish visual parity.

@@ -925,19 +925,87 @@
   /* The Defold client (tools/defold) moves the water, rain rings and mooring ropes itself, over ground painted
      once: a view with cut leaves them out (the water a hole its own moving water shows through), and moving()
      lists the rings a map has. The Lab passes neither. */
-  let cutting = false,
-    gathering = null;
-  function moving(g, view, map, time) {
-    gathering = [];
-    try {
-      district(g, (x, z) => [x * view.ppm, -z * view.ppm], view, map, time);
-      return gathering;
-    } finally {
-      gathering = null;
+  let cutting = false;
+  function districtRoads(map, left, right, bottom, top) {
+    return map.roads.filter(
+      ({ unpaved, pts: [[x, z], [u, v]] }) =>
+        !unpaved &&
+        Math.max(x, u) + 12 >= left &&
+        Math.min(x, u) - 12 <= right &&
+        Math.max(z, v) + 12 >= bottom &&
+        Math.min(z, v) - 12 <= top
+    );
+  }
+  function streetRain(x, z, length, w, emit) {
+    for (let i = 0; i < length / 8; i++) {
+      const n = x * 73 + z * 31 + i;
+      emit(length * random(n), (random(n + 82) - 0.5) * w * 0.72, random(n + 16));
     }
   }
+  function portRain(left, right, bottom, top, emit) {
+    for (let i = 0; i < 80; i++) {
+      const x = 85 + 320 * random(i + 38),
+        z = 86 + 3.3 * (random(i) - 0.5);
+      if (x < left - 2 || x > right + 2 || z < bottom - 1 || z > top + 1) continue;
+      emit(x, z, random(i), i);
+    }
+  }
+  function pavingRain(x, z, w, h, left, right, bottom, top, emit) {
+    if (x + w < left || x > right || z + h < bottom || z > top) return;
+    for (let i = 0; i < 22; i++) {
+      const n = x * 475 + z * 36 + i,
+        px = x + w * random(n),
+        pz = z + h * random(n + 311);
+      if (px < left - 3 || px > right + 3 || pz > top + 3 || pz < bottom - 3) continue;
+      emit(px, pz, random(n + 8), n);
+    }
+  }
+  function pavedRoads(map, emit) {
+    for (const {
+      pts: [[x, z], [x2, z2]]
+    } of map.roads)
+      emit(x - 5, z - 5, x2 - x + 10, z2 - z + 10);
+  }
+  const square = [234, 234, 32, 32],
+    walks = [
+      [195, 219, 8, 70],
+      [181, 219, 8, 70]
+    ];
+  // Defold consumes the complete map once. Keep the reference painter's order,
+  // local street axes and translated station district without drawing a frame.
+  function moving(map) {
+    const rings = [],
+      size = map.size,
+      scenery = map.scenery;
+    if (!wet || reduced || !scenery) return rings;
+    if (scenery.urban)
+      for (const {
+        pts: [[x, z], [u, v]],
+        w
+      } of districtRoads(map, 0, size, 0, size)) {
+        const angle = Math.atan2(z - v, u - x),
+          c = cos(angle),
+          s = sin(angle);
+        streetRain(x, z, Math.hypot(u - x, v - z), w, (px, py, phase) => {
+          rings.push([x + c * px - s * py, z - s * px - c * py, 0.34, -angle - 0.12, phase, 2]);
+        });
+      }
+    if (scenery.port)
+      portRain(0, size, 0, size, (x, z, phase) => rings.push([x, z, 0.39, -0.12, phase, 1.9]));
+    if (scenery.city) {
+      let offset = 0;
+      const paving = (x, z, w, h) =>
+        pavingRain(x, z, w, h, 0, size, -offset, size - offset, (px, pz, phase) => {
+          rings.push([px, pz + offset, 0.28, -0.12, phase, 1.9]);
+        });
+      pavedRoads(map, paving);
+      offset = scenery.dz || 0;
+      paving(...square);
+      for (const walk of walks) paving(...walk);
+    }
+    return rings;
+  }
   function rainRing(g, x, y, radius, phase) {
-    if (gathering) return void gathering.push(g.place(x, y, radius, phase));
     if (cutting) return;
     g.save();
     g.globalAlpha = 0.66 * (1 - phase);
@@ -1304,14 +1372,7 @@
     }
     // All passes share the exact centerlines used by terrain.onRoad.
     // Draw the complete curb network before cutting the crossings through it.
-    const roads = map.roads.filter(
-      ({ unpaved, pts: [[x, z], [u, v]] }) =>
-        !unpaved &&
-        Math.max(x, u) + 12 >= left &&
-        Math.min(x, u) - 12 <= right &&
-        Math.max(z, v) + 12 >= bottom &&
-        Math.min(z, v) - 12 <= top
-    );
+    const roads = districtRoads(map, left, right, bottom, top);
     const pass = (extra, color) => {
       for (const {
         pts: [a, b],
@@ -1353,16 +1414,13 @@
           g.fillRect(0, d, length, 0.1);
         }
       if (wet && s > 3)
-        for (let i = 0; i < length / 8; i++) {
-          const n = x * 73 + z * 31 + i,
-            px = length * random(n),
-            py = (random(n + 82) - 0.5) * w * 0.72;
+        streetRain(x, z, length, w, (px, py, phase) => {
           g.fillStyle = '#cedadd38';
           g.beginPath();
           g.ellipse(px, py, 1.2, 0.4, 0.2, 0, 2 * PI);
           g.fill();
-          if (!reduced) rainRing(g, px, py, 0.34, (time * 2 + random(n + 16)) % 1);
-        }
+          if (!reduced) rainRing(g, px, py, 0.34, (time * 2 + phase) % 1);
+        });
       g.restore();
     }
     g.restore();
@@ -1392,16 +1450,13 @@
     if (map.scenery.urban) streets(g, map, s, left, right, bottom, top, time);
     if (map.scenery.port) {
       if (wet && s >= 4) {
-        for (let i = 0; i < 80; i++) {
-          const x = 85 + 320 * random(i + 38),
-            z = 86 + 3.3 * (random(i) - 0.5);
-          if (x < left - 2 || x > right + 2 || z < bottom - 1 || z > top + 1) continue;
+        portRain(left, right, bottom, top, (x, z, phase, i) => {
           g.fillStyle = '#859aaa75';
           g.beginPath();
           g.ellipse(x, -z, 0.47 + random(i + 728), 0.32, 0.13, 0, 2 * PI);
           g.fill();
-          if (!reduced) rainRing(g, x, -z, 0.39, (time * 1.9 + random(i)) % 1);
-        }
+          if (!reduced) rainRing(g, x, -z, 0.39, (time * 1.9 + phase) % 1);
+        });
       }
       preparePort();
       moorings(g, map, reduced ? 0 : time);
@@ -1433,17 +1488,13 @@
         if (wet) {
           g.fillStyle = '#16232d6e';
           g.fillRect(x, -z - h, w, h);
-          for (let i = 0; i < 22; i++) {
-            const n = x * 475 + z * 36 + i;
-            const px = x + w * random(n),
-              pz = z + h * random(n + 311);
-            if (px < left - 3 || px > right + 3 || pz > top + 3 || pz < bottom - 3) continue;
+          pavingRain(x, z, w, h, left, right, bottom, top, (px, pz, phase, n) => {
             g.fillStyle = '#b4cdde49';
             g.beginPath();
             g.ellipse(px, -pz, 0.4 + random(n + 66), 0.14 + random(n + 45) * 0.3, 0.4 * sin(n), 0, 2 * PI);
             g.fill();
-            if (s >= 9 && !reduced) rainRing(g, px, -pz, 0.28, (time * 1.9 + random(n + 8)) % 1);
-          }
+            if (s >= 9 && !reduced) rainRing(g, px, -pz, 0.28, (time * 1.9 + phase) % 1);
+          });
         }
       }
       g.fillStyle = granite && s >= 4 ? pavement : '#726c60';
@@ -1461,15 +1512,12 @@
           g.fillRect(x - 6, -z2 - 6, x2 - x + 12, z2 - z + 12);
         }
       }
-      for (const rd of map.roads) {
-        const [[x, z], [x2, z2]] = rd.pts;
-        paving(x - 5, z - 5, x2 - x + 10, z2 - z + 10);
-      }
+      pavedRoads(map, paving);
       g.save();
       g.translate(0, -offset);
       bottom -= offset;
       top -= offset;
-      paving(234, 234, 32, 32);
+      paving(...square);
       for (const z of [242, 255]) {
         g.fillStyle = winter ? '#bbbfc1' : '#98917f';
         g.fillRect(266, -z - 3, 85, 3);
@@ -1482,8 +1530,7 @@
           }
         }
       }
-      paving(195, 219, 8, 70);
-      paving(181, 219, 8, 70);
+      for (const walk of walks) paving(...walk);
       if (textures[12] && s >= 4) {
         for (const side of [-1, 1]) {
           g.save();
