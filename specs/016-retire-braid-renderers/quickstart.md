@@ -75,3 +75,7 @@ Follow the web assembly through `fieldworks/world.cjs` on Meeting 7. Run the con
 ## R4f project textures
 
 Run `node tools/defold/project-pixels-test.cjs` and `node tools/defold/live-test.cjs` without npm packages. Compare the emitted flash and blank textures with the decoded R4e control, including edge alpha and orientation. The art packers still require their installed dependencies.
+
+## R4g final texture verification
+
+Run `python3 tools/defold/ktx2/verify.py "$project" --inputs` after terrain, memory and campaign assembly. The verifier checks the cropped sprite grid, preload indices, retained terrain, structures, effects and daylight. Run the normal ASTC pack step on a disposable copy. It now checks the written index, single-level headers, lengths and static fallback copies. Repeat with `python3 tools/defold/ktx2/verify.py "$project"` after packing. The fixtures in `check.py` exercise metadata with synthetic blocks. Only a real encoder run and device tests establish texture quality and successful uploads.

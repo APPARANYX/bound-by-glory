@@ -1,9 +1,11 @@
+import json
 import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+from verify import inputs, verify
 from pack import Image, container, pixels, MAGIC
 
 pic = Image.new('RGBA', (1, 2))
@@ -24,3 +26,55 @@ with tempfile.TemporaryDirectory() as tmp:
     test = Path(tmp) / 'test.ktx2'
     test.write_bytes(ktx)
     subprocess.run([sys.argv[1], here / 'check.lua', test, here / 'ktx.lua'], check=True)
+
+
+# Test the pack gate without invoking an encoder. Only the layout is under test.
+def reject(fn):
+    try:
+        fn()
+    except ValueError:
+        return
+    raise AssertionError('Bad texture set was accepted')
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = root / 'data'
+    sheet = '/data/sheets/unit.png'
+    names = [sheet, '/data/works.png', '/data/breakables.png', '/data/fx.png',
+             '/data/sun.png', '/data/terrain/terrain-normandy.png', '/data/terrain/normandy-grass.png']
+    image = Image.new('RGBA', (6, 5))
+    for name in names:
+        dest = root / name[1:]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if name == sheet:
+            # 3 columns, 2 rows, with the last cell unused.
+            Image.new('RGBA', (6, 4)).save(dest)
+            blocks = bytes.fromhex('13aba15c040401060000040000010000') + bytes(range(32))
+            dest.with_suffix('.ktx2').write_bytes(container(6, 4, blocks))
+        else:
+            image.save(dest)
+            dest.with_suffix('.ktx2').write_bytes(ktx)
+    for name in ('works.png', 'breakables.png'):
+        image.save(root / name)
+    (data / 'sheets.json').write_text(json.dumps([dict(png=sheet, cols=3, cell=2, frames=5)]))
+    (data / 'ahead.json').write_text('[1]')
+    expected = inputs(root)
+    assert set(expected) == set(names)
+    index = data / 'ktx-index.json'
+    index.write_text(json.dumps(expected))
+    verify(root, expected)
+    index.write_text('{}')
+    reject(lambda: verify(root, expected))
+    index.write_text(json.dumps(expected))
+    for bad in (ktx[:-1], ktx[:12] + bytes(4) + ktx[16:]):
+        (data / 'fx.ktx2').write_bytes(bad)
+        reject(lambda: verify(root, expected))
+    (data / 'fx.ktx2').write_bytes(ktx)
+    pic.save(data / 'breakables.png')
+    reject(lambda: verify(root, expected))
+    (data / 'ahead.json').write_text('[0]')
+    reject(lambda: inputs(root))
+    (data / 'ahead.json').write_text('[1]')
+    image.save(root / sheet[1:])
+    reject(lambda: inputs(root))
