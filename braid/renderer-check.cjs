@@ -117,12 +117,14 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
   }
 }
 
-// These comparisons record the climate commands without allocating pixel surfaces.
+// Keep the migrated fixture and pixel helpers independent of drawing surfaces.
 const noRaster = new Set([
   'tools/defold/climate-air-fixture.cjs',
   'tools/defold/dust-spec-test.cjs',
   'tools/defold/pollen-spec-test.cjs',
   'tools/defold/smoke-test.cjs',
+  'tools/defold/read-png.cjs',
+  'tools/defold/screen-pixels-test.cjs',
   'tools/defold/fog-mask.cjs'
 ]);
 const inventory = [];
