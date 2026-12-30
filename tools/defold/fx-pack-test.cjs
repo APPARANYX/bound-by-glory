@@ -48,7 +48,11 @@ for (const scale of [0.25, 1, 8, 13.6, 32]) {
     assert(r[6] < r[11] && r[11] < r[16]);
     assert(r[10] > r[15] && r[15] > r[20] && r[20] === 0);
   }
-  if (previous) {
+  if (previous && previous.includes('function fxSmoke(')) {
+    const old = [];
+    vm.runInNewContext(previous + '\nfxSmoke')(old, clouds, scale);
+    assert.deepEqual(JSON.stringify(list), JSON.stringify(old));
+  } else if (previous) {
     const draw = previous.match(/  function drawSmokes\(\) \{[\s\S]*?\n  \}/)[0];
     const reference = vm.runInNewContext(
       previous +
@@ -63,6 +67,45 @@ for (const scale of [0.25, 1, 8, 13.6, 32]) {
     assert.equal(JSON.stringify(list), reference);
   }
 }
+// Exercise direct packets between the existing effects, with no DOM, game or sprite sheets.
+function sample(make, scale, pack, t) {
+  const effect = { x: -12.375, z: 0.005, max: 1, life: 1 - t };
+  const battle = {
+    rt: {},
+    time: 5,
+    terrain: {},
+    bodyList: () => [],
+    order: [],
+    objectives: [],
+    grenades: [],
+    smokes: [],
+    effects: [
+      { ...effect, kind: 'smokePuff' },
+      { ...effect, kind: 'dust' },
+      { ...effect, kind: 'explosion', r: 6.2 }
+    ]
+  };
+  const look = { viewer: () => null, sees: () => false, memory: {}, memo: () => null };
+  return JSON.parse(JSON.stringify(make(battle, look).frame({ s: scale, pack }).e));
+}
+const makeFx = vm.runInNewContext(current + '\ncreateFx');
+const priorFx = previous && vm.runInNewContext(previous + '\ncreateFx');
+for (const s of [0.25, 1, 8, 13.6, 32])
+  for (const t of [0, 0.001, 0.25, 0.5, 0.77, 0.999, 1]) {
+    const a = sample(makeFx, s, false, t);
+    assert.deepEqual(
+      a.map(r => r[0]),
+      [1, 1, 1, 2]
+    );
+    assert.equal(a[0][3], 10);
+    assert.equal(a[1][3], Math.round((Math.max(3, (0.6 + t * 1.2) * s) / s) * 1000) / 1000);
+    assert.equal(a[2][10], Number((0.45 * (1 - t)).toFixed(3)));
+    assert.equal(a[3][4], Math.round((2 / s) * 1000) / 1000);
+    for (const pack of [false, true]) {
+      assert.deepEqual(sample(makeFx, s, pack, t), a);
+      if (priorFx) assert.deepEqual(sample(priorFx, s, pack, t), a);
+    }
+  }
 const plain = vm.runInNewContext(script)('{}'),
   packed = vm.runInNewContext(script)('{}');
 const WHITE = [1384 / 1744, 1 - 512 / 1744];

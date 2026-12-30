@@ -1224,6 +1224,30 @@ function createFx(b, look, climate) {
     g.drawImage(debrisArt, (i % 3) * 96, Math.floor(i / 3) * 96, 96, 96, -size / 2, -size / 2, size, size);
     g.restore();
   }
+  // The effects layer uses untransformed screen circles. Preserve the two-decimal
+  // metre coordinates, three-decimal radius and CSS opacity from the old paths.
+  function puff(px, py, radius, rgb, alpha) {
+    const r = Math.round((radius / scale) * 1000) / 1000;
+    g.lists.e.push([
+      1,
+      Math.round((px / scale) * 100) / 100,
+      Math.round((-py / scale) * 100) / 100,
+      r,
+      r,
+      0,
+      0,
+      ...rgb,
+      Number(alpha.toFixed(3))
+    ]);
+  }
+  const smokeColor = [220, 220, 210].map(c => Math.round((c / 255) * 1000) / 1000);
+  const dustColor = [150, 128, 90].map(c => Math.round((c / 255) * 1000) / 1000);
+  const flashColor = [255, 150, 60].map(c => Math.round((c / 255) * 1000) / 1000);
+  const rimColor = [60 / 255, 50 / 255, 40 / 255, 1];
+  function dustPuff(x, z, t) {
+    const p = xy(x, z);
+    puff(p[0], p[1], Math.max(3, (0.6 + t * 1.2) * scale), dustColor, 0.45 * (1 - t));
+  }
   function effects(tracers) {
     outcomes();
     if ((b.mortar || b.supportScene) && globalThis.BraidMortar)
@@ -1234,10 +1258,7 @@ function createFx(b, look, climate) {
       if (fx.kind === 'shot') launchTracer(fx, tracers);
       else if (fx.kind === 'smokePuff') {
         const ep = xy(fx.x, fx.z);
-        g.fillStyle = 'rgba(220,220,210,' + (0.35 * (fx.life / fx.max)).toFixed(3) + ')';
-        g.beginPath();
-        g.arc(ep[0], ep[1], 10 * scale, 0, Math.PI * 2);
-        g.fill();
+        puff(ep[0], ep[1], 10 * scale, smokeColor, 0.35 * (fx.life / fx.max));
       } else if (fx.kind === 'explosion' && fx.r === 11 && cam.grenadeArt) {
         const ep = xy(fx.x, fx.z);
         const p = Math.max(0, Math.min(1, 1 - fx.life / (fx.max || 0.7)));
@@ -1250,22 +1271,19 @@ function createFx(b, look, climate) {
       } else if (fx.kind === 'explosion') {
         const ep = xy(fx.x, fx.z),
           progress = 1 - fx.life / (fx.max || 0.7);
-        g.fillStyle = 'rgba(255,150,60,' + (0.45 * (1 - progress)).toFixed(3) + ')';
-        g.beginPath();
-        g.arc(ep[0], ep[1], fx.r * scale * (0.35 + progress * 0.65), 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = 'rgba(60,50,40,' + (0.6 * (1 - progress)).toFixed(3) + ')';
-        g.lineWidth = 2;
-        g.beginPath();
-        g.arc(ep[0], ep[1], fx.r * scale * (0.5 + progress * 0.7), 0, Math.PI * 2);
-        g.stroke();
+        puff(ep[0], ep[1], fx.r * scale * (0.35 + progress * 0.65), flashColor, 0.45 * (1 - progress));
+        g.lists.e.push(
+          fxRing(
+            ep[0] / scale,
+            -ep[1] / scale,
+            (fx.r * scale * (0.5 + progress * 0.7)) / scale,
+            2 / scale,
+            rimColor,
+            Number((0.6 * (1 - progress)).toFixed(3))
+          )
+        );
       } else if (fx.kind === 'dust') {
-        const dp0 = xy(fx.x, fx.z),
-          dpr = 1 - fx.life / (fx.max || 0.6);
-        g.fillStyle = 'rgba(150,128,90,' + (0.45 * (1 - dpr)).toFixed(3) + ')';
-        g.beginPath();
-        g.arc(dp0[0], dp0[1], Math.max(3, (0.6 + dpr * 1.2) * scale), 0, Math.PI * 2);
-        g.fill();
+        dustPuff(fx.x, fx.z, 1 - fx.life / (fx.max || 0.6));
       } else if (fx.kind === 'hit' && cam.gore) {
         if (combatArt && combatArt.hit(g, fx, xy(fx.x, fx.z), scale)) continue;
         const ep = xy(fx.x, fx.z),
@@ -1289,14 +1307,7 @@ function createFx(b, look, climate) {
     }
     if (holes) {
       holes.dust = holes.dust.filter(d => b.time - d.t < HOLE_DUST);
-      for (const du of holes.dust) {
-        const hp = xy(du.x, du.z),
-          hpr = (b.time - du.t) / HOLE_DUST;
-        g.fillStyle = 'rgba(150,128,90,' + (0.45 * (1 - hpr)).toFixed(3) + ')';
-        g.beginPath();
-        g.arc(hp[0], hp[1], Math.max(3, (0.6 + hpr * 1.2) * scale), 0, Math.PI * 2);
-        g.fill();
-      }
+      for (const du of holes.dust) dustPuff(du.x, du.z, (b.time - du.t) / HOLE_DUST);
     }
     for (const gr of b.grenades) {
       if (gr.kind === 'satchel') continue; // drawSatchels
