@@ -3,8 +3,7 @@ const fs = require('node:fs');
 const { decode } = require('./webp-sheet.cjs');
 const readback = require('./pixel-readback.cjs');
 
-async function pixels(file, width, height) {
-  const source = decode(file);
+async function pixels(file, width, height, source = decode(file)) {
   if (source) {
     if (source.width !== width || source.height !== height) throw Error('Unexpected size for ' + file);
     const data = source.rgba;
@@ -74,4 +73,31 @@ function fineTaps(size, cell) {
   return taps;
 }
 
-module.exports = { pixels, straight, filter, taps, fineTaps };
+// Reduce the whole premultiplied sheet in place. Frame boundaries must
+// be integral at every level. Keep the truncation after each step.
+function reduceSheet(pixels, width, height, scale) {
+  if (
+    pixels.length !== width * height * 4 ||
+    !Number.isInteger(width * scale) ||
+    !Number.isInteger(height * scale) ||
+    !(scale > 0 && scale <= 1 && Number.isInteger(Math.log2(scale)))
+  )
+    throw Error('Invalid grid reduction');
+  for (let level = 1; level > scale; level /= 2) {
+    let dst = 0;
+    for (let y = 0; y < height; y += 2) {
+      for (let x = 0; x < width; x += 2) {
+        const a = (y * width + x) * 4,
+          b = a + width * 4;
+        for (let k = 0; k < 4; k++)
+          pixels[dst++] = (pixels[a + k] + pixels[a + k + 4] + pixels[b + k] + pixels[b + k + 4]) >> 2;
+      }
+    }
+    pixels = pixels.subarray(0, dst);
+    width /= 2;
+    height /= 2;
+  }
+  return pixels;
+}
+
+module.exports = { pixels, straight, reduceSheet, filter, taps, fineTaps };

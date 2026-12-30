@@ -195,30 +195,26 @@ function catalogue() {
   return entries;
 }
 
-async function sheet(entry, write, compact) {
-  const { createCanvas, loadImage } = raster();
+async function sheet(entry, write, compact, source) {
+  const { pixels, straight, reduceSheet } = require('./sheet-filter.cjs');
+  const { png } = require('../terrain-bake/png.js');
   const { role, id, name, clip: c, fps } = entry;
   const file = path.join(root, 'sprites', role, c.file);
-  const image = await loadImage(fs.readFileSync(file));
   const original = c.framePx,
     base = 'sprites/' + id;
-  if (
-    image.width !== Math.max(...c.rects.map(r => r[0])) + original ||
-    image.height !== Math.max(...c.rects.map(r => r[1])) + original
-  )
-    throw Error('Sheet dimensions disagree with atlas: ' + file);
+  const width = Math.max(...c.rects.map(r => r[0])) + original,
+    height = Math.max(...c.rects.map(r => r[1])) + original;
+  const rgba = await pixels(file, width, height, source);
   // Scale by a power of two to keep frame boundaries integral. The
   // source clip metadata (muzzle, offsets and stride) stays in source units.
   let divisor = 1;
-  while (compact && Math.max(image.width, image.height) / divisor > 1024) divisor *= 2;
+  while (compact && Math.max(width, height) / divisor > 1024) divisor *= 2;
   const n = original / divisor;
   if (!Number.isInteger(n)) throw Error('Cannot downsample ' + id);
   entry.exportFramePx = n;
   entry.exportPxPerMetre = entry.pxPerMetre / divisor;
-  const canvas = createCanvas(image.width / divisor, image.height / divisor);
-  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-  write(base + '.png', canvas.toBuffer('image/png'));
-  canvas.width = canvas.height = 1;
+  const reduced = reduceSheet(rgba, width, height, 1 / divisor);
+  write(base + '.png', png(width / divisor, height / divisor, straight(reduced), 4, { level: 5 }));
   write(
     base + '.tilesource',
     `image: "/${base}.png"
@@ -245,6 +241,24 @@ textures { sampler: "texture_sampler" texture: "/${base}.tilesource" }
 playback_rate: ${entry.playbackRate}
 `
   );
+}
+
+// For a complete catalogue, use the live packer's streaming decoder
+// once per role. Small selections only open the requested sheets.
+async function formationSheets(selected, write, compact, all) {
+  if (!all) {
+    for (const entry of selected) await sheet(entry, write, compact);
+    return;
+  }
+  const { decoded } = require('./role-pixels.cjs');
+  for (const role of roles) {
+    const entries = selected.filter(e => e.role === role);
+    const clips = entries.map(e => e.clip);
+    let i = 0;
+    for await (const { image } of decoded(path.join(root, 'sprites', role), clips)) {
+      await sheet(entries[i++], write, compact, image);
+    }
+  }
 }
 
 async function convert({
@@ -346,7 +360,7 @@ async function convert({
       write('data/page-paint.js', fs.readFileSync(path.join(__dirname, 'page-paint.js')));
       selected = packed.sheets;
     } else {
-      for (const e of selected) await sheet(e, write, compact);
+      await formationSheets(selected, write, compact, clips === 'all');
       write('data/clips.json', JSON.stringify(selected));
     }
     require('./project.cjs')(write, world, selected, live);

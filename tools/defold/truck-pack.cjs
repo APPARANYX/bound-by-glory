@@ -43,21 +43,8 @@ function encode({ width, height, pixels }, scale) {
     const alpha = pixels[i + 3];
     if (alpha !== 255) for (let k = i; k < i + 3; k++) pixels[k] = Math.round((pixels[k] * alpha) / 255);
   }
-  for (let level = 1; level > scale; level /= 2) {
-    let dst = 0;
-    for (let y = 0; y < height; y += 2) {
-      for (let x = 0; x < width; x += 2) {
-        const a = (y * width + x) * 4,
-          b = a + width * 4;
-        for (let k = 0; k < 4; k++)
-          pixels[dst++] = (pixels[a + k] + pixels[a + k + 4] + pixels[b + k] + pixels[b + k + 4]) >> 2;
-      }
-    }
-    pixels = pixels.subarray(0, dst);
-    width /= 2;
-    height /= 2;
-  }
-  return png(width, height, readback({ rgba: pixels }, { premultiplied: true }), 4, {
+  const small = require('./sheet-filter.cjs').reduceSheet(pixels, width, height, scale);
+  return png(width * scale, height * scale, readback({ rgba: small }, { premultiplied: true }), 4, {
     adaptive: true,
     level: 8
   });
