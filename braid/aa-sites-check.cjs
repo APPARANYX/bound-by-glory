@@ -171,8 +171,8 @@ for (let i = 0; i <= 101; i++) {
   const rec = packet.fx.u.find(r => r[0] === 0);
   for (const [row, c] of phases[stage].entries()) {
     const p = 1 + row * 48;
-    assert(Math.abs(rec[p + 2] - (1360 + 84 * c) / 1744) < 0.0006);
-    assert(Math.abs(rec[p + 3] - (1 - (4 + 84 * row) / 1744)) < 0.0006);
+    assert(Math.abs(rec[p + 2] - (((row % 2) * 4 + c) * 152) / 1744) < 0.0006);
+    assert(Math.abs(rec[p + 3] - (1 - (1744 + 152 * Math.floor(row / 2)) / 2048)) < 0.0006);
   }
   frames++;
 }
@@ -181,12 +181,18 @@ console.log('Defold bundle sent all four expected stage sequences.');
 fxAtlas()
   .then(async bytes => {
     const { createCanvas, loadImage } = require('../tools/defold/node_modules/@napi-rs/canvas');
-    const g = createCanvas(1744, 1744).getContext('2d');
-    g.drawImage(await loadImage(bytes), 0, 0);
+    const g = createCanvas(1744, 2048).getContext('2d');
+    const atlas = await loadImage(bytes);
+    assert.deepEqual([atlas.width, atlas.height], [1744, 2048]);
+    g.drawImage(atlas, 0, 0);
+    const source = createCanvas(608, 608).getContext('2d');
+    source.drawImage(await loadImage(require.resolve('./sprites/terrain/aa-sites.webp')), 0, 0);
     const cells = new Set();
     for (let i = 0; i < 16; i++) {
-      const pixels = g.getImageData(1360 + 84 * (i % 4), 4 + 84 * Math.floor(i / 4), 84, 84).data;
-      assert(pixels[3] < 10 && pixels[(42 * 84 + 42) * 4 + 3] > 200);
+      const pixels = g.getImageData(152 * (i % 8), 1744 + 152 * Math.floor(i / 8), 152, 152).data;
+      assert(pixels[3] < 10 && pixels[(76 * 152 + 76) * 4 + 3] > 200);
+      const original = source.getImageData(152 * (i % 4), 152 * Math.floor(i / 4), 152, 152).data;
+      assert.deepEqual(pixels, original, 'frame ' + i + ' survives packing in order');
       cells.add(Buffer.from(pixels).toString('base64'));
     }
     assert.equal(cells.size, 16);

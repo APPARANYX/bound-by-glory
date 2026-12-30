@@ -18,9 +18,9 @@ local STREAMS = {
     {name = hash("texcoord0"), type = buffer.VALUE_TYPE_FLOAT32, count = 2},
     {name = hash("rgba"), type = buffer.VALUE_TYPE_FLOAT32, count = 4}
 }
--- fx.js FX_ATLAS: 1744 square; its white block's middle (x 1384, y 512 from the top; loaded bottom-up).
-local ATLAS = 1744
-local WU, WV = 1384 / ATLAS, 1 - 512 / ATLAS
+-- fx.js FX_ATLAS: 1744 x 2048; its white block's middle (x 1384, y 512 from the top; loaded bottom-up).
+local ATLAS_W, ATLAS_H = 1744, 2048
+local WU, WV = 1384 / ATLAS_W, 1 - 512 / ATLAS_H
 
 local meshes, texture = {}, nil
 -- The Lab's sprite sheets the scenery draws (fx.js record 3; key: name, or name|grade|args), each made by the
@@ -1515,7 +1515,7 @@ local GRADES = {
 local function haze_uv(mist)
     -- Half a texel in from its edges, so the filter never reaches its neighbours (a seam where two meet).
     local y = mist and 0 or 160
-    return {1024.5 / ATLAS, 1 - (y + .5) / ATLAS, 1343.5 / ATLAS, 1 - (y + 159.5) / ATLAS}
+    return {1024.5 / ATLAS_W, 1 - (y + .5) / ATLAS_H, 1343.5 / ATLAS_W, 1 - (y + 159.5) / ATLAS_H}
 end
 
 local function ratio()

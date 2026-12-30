@@ -240,11 +240,11 @@ async function pack(write, world, all, scale = 0.5) {
   return { sheets, atlases };
 }
 
-/* The fx atlas (fx.js FX_ATLAS, 1744 square): combat-art.js's decals (1024 square) top left, terrain-art.js's
+/* The fx atlas (fx.js FX_ATLAS, 1744 x 2048): combat-art.js's decals (1024 square) top left, terrain-art.js's
    damage fragments (720 square) under them and beside those the same regraded for winter by climate.js's own
    seasonalProps (as terrain-art.js does in the Ardennes), climate.js's hazes (its atmosphere's own, for mist
    and for its other weathers: 320 x 160 each, top right), hand grenades and their shadows, frag bursts,
-   debris and the white sample for flat colour. */
+   debris, two rows of AA sprites and the white sample for flat colour. */
 async function fxAtlas() {
   const vm = require('node:vm');
   const climate = local('../../braid/climate.js');

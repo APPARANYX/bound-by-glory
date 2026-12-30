@@ -46,7 +46,7 @@ const plain = vm.runInNewContext(script)(start),
   keep = vm.runInNewContext(script)(start);
 plain(JSON.stringify({ peek: true }));
 keep(JSON.stringify({ peek: true }));
-const WHITE = [1384 / 1744, 1 - 512 / 1744];
+const WHITE = [1384 / 1744, 1 - 512 / 2048];
 function verts(list) {
   const out = [];
   for (const r of list)

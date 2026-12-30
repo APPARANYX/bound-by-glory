@@ -19,11 +19,11 @@ function sampler({ width, height, rgba }) {
 async function check(bytes) {
   const { width, height, rgba } = read(bytes);
   assert.equal(width, 1744);
-  assert.equal(height, 1744);
-  // Decoded R4p control, including the alpha gutters and every filtered cell.
+  assert.equal(height, 2048);
+  // Decoded sheet includes both AA bands, the alpha gutters and every filtered cell.
   assert.equal(
     createHash('sha256').update(rgba).digest('hex'),
-    '002d94b896de0d2478859837260fb6c204418b5b4cdaa9665d548d5749635773'
+    'ca673c9fa4d1debefe5bd81de73a544ced8c99bf60b4e2e40866a1233c2d67ee'
   );
   const at = sampler({ width, height, rgba: require('./pixel-readback.cjs')({ rgba }) });
   const source = await require('./sheet-filter.cjs').straightSheet(
@@ -59,7 +59,7 @@ async function check(bytes) {
     }
     assert.ok(covered > 0.8 * solid, 'shadow covers the silhouette');
   }
-  console.log('Effects sheet matched all 3,041,536 pixels');
+  console.log('Effects sheet matched all 3,571,712 pixels');
 }
 
 module.exports = check;
