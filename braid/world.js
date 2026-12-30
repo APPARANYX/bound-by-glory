@@ -148,7 +148,15 @@
         SPACE = 4.5, // m: soft personal space, about the interval soldiers keep
         WALL_MARGIN = 0.65; // m: a body's centre never comes closer than this to a solid
 
-      var rt = new Braid.Runtime({ seed: seed, capacity: 256, config: opts.config });
+      // Multiplayer has a fixed roster, up to two forces of 25 eight-man squads.
+      // Include the 50 squad records and both headquarters.
+      var multiplayer = opts.multiplayer === true;
+      var rt = new Braid.Runtime({
+        seed: seed,
+        capacity: multiplayer ? 2 * (1 + 25 * (1 + 8)) : 256,
+        multiplayer: multiplayer,
+        config: opts.config
+      });
       /* Off flags, both on by default. care:false restores the old casualty
        model (20 hp or less is dead, no bleeding, no medics); estimate:false
        turns off the running estimate (soldiers and squads checking whether
@@ -173,7 +181,7 @@
          objectives held feed, and forward posts a holding squad's sergeant builds,
          that the enemy can destroy (see reinforceStep). Off here by default, so
          headless judges and audits are unchanged; on in the Lab (?respawn=0 off). */
-        RESPAWN = !!opts.respawn,
+        RESPAWN = !multiplayer && !!opts.respawn,
         /* trenchSpots (Ivan 2026-12-21, Kit #905 7863400740: 5 of 6 stuck men in the trench battle
          were fresh arrivals): cover in a trench every 2.5 m along it, near him, not at four fixed
          places on it. A fresh squad dropping into a long trench at first contact ran ~25 m along it
@@ -211,7 +219,7 @@
         MEDIC_RANGE_M = opts.medicRangeM > 0 ? +opts.medicRangeM : 50,
         /* ballistics:false (Lab ?ballistics=0): the player's round flies a flat 200 m, as before. On (Ivan
          2026-12-18, #905 7850593428): it falls along his weapon's curve (Weapons.groundHit, Ivan's level-bore
-         table) from his bore height, at the elevation he set (rt.playerElev, the wheel, +-45 deg), and stops
+         table) from his bore height, at the elevation he set (it.elev, the wheel, +-45 deg), and stops
          where it meets the ground. Only the played man's round: the AI's fire is unchanged. */
         BALLISTICS = opts.ballistics !== false,
         /* trueFlight (Ivan 2026-12-21, #1080 follow-up; Lab ?trueFlight=0 off, createBattle off by default):
@@ -2330,7 +2338,7 @@
       /* Machine guns in sandbagged nests (nests.js; opts.nests false: none), for whoever comes by. The soldier's own
          action (tactics/soldier 'man-gun') goes to one; his rounds from it are his fire like any other (fireBody). */
       var atGun = function (b) {
-        return b.idx === rt.player ? !!b.wantsGun : rt.actionName[b.idx] === 'man-gun';
+        return rt.isPlayed(b.idx) ? !!b.wantsGun : rt.actionName[b.idx] === 'man-gun';
       };
       var nests = nestPlaces.length
         ? Nests.create({
@@ -2409,7 +2417,7 @@
                 return bodies[id] || null;
               },
               played: function (m) {
-                return m.idx === rt.player;
+                return rt.isPlayed(m.idx);
               },
               squadIdx: function (m) {
                 return rt.idOf(m.squad);
@@ -2438,7 +2446,7 @@
               board: function (m, id, seat) {
                 m.aboard = id;
                 m.seat = seat;
-                m.wantsRide = m.idx === rt.player ? m.wantsRide : null;
+                m.wantsRide = rt.isPlayed(m.idx) ? m.wantsRide : null;
                 m.nav = m.rs = null;
               },
               carry: function (m, x, z, heading, moving) {
@@ -2647,7 +2655,7 @@
       function startToss(b, at) {
         if (!SATCHEL || !b.satchels || b.toss) return;
         var d = dist(b.x, b.z, at.x, at.z),
-          direct = b.idx === rt.player;
+          direct = rt.isPlayed(b.idx);
         if (at.place) {
           if (CHARGES && d <= PLACE_M)
             b.toss = { at: time, low: true, x: at.x, z: at.z, direct: direct, gone: false, place: true };
@@ -2836,7 +2844,7 @@
       }
       // He begins (or, the player's man, keeps on): want: {x, z, fire}.
       function lobbing(b, it, want) {
-        var direct = b.idx === rt.player,
+        var direct = rt.isPlayed(b.idx),
           lob = b.lob;
         if (lob && lob.fired == null) {
           // He is called to something else, or the player puts it away: he takes it off again.
@@ -3057,13 +3065,15 @@
             var d = dist(b.x, b.z, o.x, o.z);
             if (o.side === b.side) {
               if (d < 45) {
-                var oi = rt.intent(o.idx);
+                // Intent.action is the current action name. In a dense room, avoid
+                // rebuilding the full combat intent for every nearby pair.
+                var action = multiplayer ? rt.actionName[o.idx] : rt.intent(o.idx).action;
                 friends.push({
                   id: o.id,
                   x: o.x,
                   z: o.z,
                   heard: d < 20,
-                  withdrawing: oi.action === 'fallback'
+                  withdrawing: action === 'fallback'
                 });
               }
               continue;
@@ -4392,7 +4402,7 @@
       // The cosine of a man's half focus cone: 0.38 (~68 degrees); the player's man 80 degrees (playerCone).
       var PLAYER_CONE_COS = Math.cos((80 * Math.PI) / 180);
       function focusCos(b) {
-        return rt.flags.playerCone && b.idx === rt.player ? PLAYER_CONE_COS : 0.38;
+        return rt.flags.playerCone && rt.isPlayed(b.idx) ? PLAYER_CONE_COS : 0.38;
       }
       /* The player's round (it.fire 3), after the main game's playerFireRay:
        no target lock and none of the AI's fire rules (facing, a clear lane,
@@ -4430,7 +4440,7 @@
           ux = Math.sin(ang),
           uz = Math.cos(ang),
           eye = terrain.eye(b.x, b.z, b.stance),
-          elev = BALLISTICS ? clamp(rt.playerElev || 0, -Math.PI / 4, Math.PI / 4) : 0,
+          elev = BALLISTICS ? clamp(it.elev || 0, -Math.PI / 4, Math.PI / 4) : 0,
           model = BALLISTICS
             ? (b.sidearm && b.sidearm.w && b.sidearm.w.model) ||
               (b.weapon && b.weapon.model) ||
@@ -6686,7 +6696,7 @@
           }
           if (SATCHEL) {
             // Whoever is played has a charge to try, the medic aside.
-            if (b.idx === rt.player && b.satchels === undefined && b.role !== ROLE.medic) b.satchels = 1;
+            if (it.direct && b.satchels === undefined && b.role !== ROLE.medic) b.satchels = 1;
             if (it.satchel) {
               rt.satchelIntents[b.idx] = null;
               startToss(b, it.satchel);
@@ -6697,10 +6707,9 @@
           }
           if (RIFLE_GRENADES) {
             // Any rifleman who is played has one to try (the other roles carry no rifle, or have no picture of it).
-            if (b.idx === rt.player && b.rifleGrenades === undefined && b.role === ROLE.rifleman)
-              b.rifleGrenades = 1;
+            if (it.direct && b.rifleGrenades === undefined && b.role === ROLE.rifleman) b.rifleGrenades = 1;
             if (it.rifleGrenade || b.lob) lobbing(b, it, it.rifleGrenade);
-            if (it.rifleGrenade && b.idx !== rt.player) rt.rifleGrenadeIntents[b.idx] = null;
+            if (it.rifleGrenade && !it.direct) rt.rifleGrenadeIntents[b.idx] = null;
           }
           if (nests && (b.gun || atGun(b)))
             nests.before(
@@ -6708,7 +6717,7 @@
               it,
               !atGun(b) || b.toss || b.lob
                 ? null
-                : b.idx === rt.player
+                : it.direct
                   ? b.wantsGun
                   : b.gunAsk && { id: b.gunAsk.id, role: b.gunAsk.role },
               dt
@@ -6747,7 +6756,7 @@
           /* playerGait: the gait the played man asked for, for the renderer (presentation reads it; the AI never
            does). Out of breath a sprint is the stumbling jog the speed above already gives: 'blown'. */
           b.gait =
-            b.idx === rt.player && it.move && b.moving
+            it.direct && it.move && b.moving
               ? it.mode === 'dash'
                 ? b.stamina == null || b.stamina > 0.02
                   ? 'sprint'
@@ -6759,7 +6768,7 @@
                     : 'run'
               : null;
           // playerGait: whether the played man is steadying his aim (LT / right mouse), for the renderer.
-          b.steady = b.idx === rt.player ? !!it.steady : null;
+          b.steady = it.direct ? !!it.steady : null;
           dripBlood(b);
           fireBody(b, it, dt);
           if (b.gun) nests.after(b, dt);
