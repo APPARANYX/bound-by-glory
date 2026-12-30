@@ -4,6 +4,18 @@ const assert = require('node:assert/strict');
 const read = require('./read-png.cjs');
 const { pack } = require('./live.cjs');
 
+// The formation export reduces whole grids. The two adjoining cells
+// must stay independent even after two in-place reductions.
+const { reduceSheet } = require('./sheet-filter.cjs');
+const grid = Buffer.from(
+  Array.from({ length: 8 * 4 * 4 }, (_, i) => (i % 4 === 3 ? 255 : (i * 17 + 3 * i * i) % 256))
+);
+assert.throws(() => reduceSheet(grid, 8, 4, 0.75), /Invalid grid/);
+assert.throws(() => reduceSheet(grid, 4, 4, 0.5), /Invalid grid/);
+assert.throws(() => reduceSheet(grid, 8, 4, 0.125), /Invalid grid/);
+assert.equal(reduceSheet(grid, 8, 4, 1), grid);
+assert.deepEqual([...reduceSheet(grid, 8, 4, 0.25)], [126, 134, 116, 255, 78, 134, 132, 255]);
+
 // Synthetic control rendered by the locked reader. Repack three columns as
 // two, covering fractional taps, long scanlines and full-size edge reads.
 const { rolePixels } = require('./role-pixels.cjs');

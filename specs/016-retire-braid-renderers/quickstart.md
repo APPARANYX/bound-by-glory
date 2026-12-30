@@ -275,3 +275,7 @@ Run `node braid/renderer-check.cjs --project "$project"` on the assembled projec
 ### R6j · Worker handoff failures
 
 Run `node tools/defold/paint-handoff-test.cjs` and `node tools/defold/paint-worker-test.cjs` for Port and with `SCENARIO=ardennes`. Verify startup fallback, exactly one replay for each terrain edit, one retry per outstanding ID, no stale URLs on reset and equal final pictures with and without the worker.
+
+### R4r · Formation sheets without drawing
+
+Run `node tools/defold/test.cjs` and `node tools/defold/role-pixels-test.cjs`. Compare `--clips all --pixels 1024` both with and without `--compact` using fresh non-live output directories against the preceding export. Require identical decoded sheets, clips.json, per-clip resources and frame edges at all supported divisors. Python with Pillow can decode the grids without the native module. The comparison terrain still needs its painter.
