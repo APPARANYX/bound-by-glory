@@ -34,7 +34,9 @@ function resize() {
   W = map.clientWidth;
   H = map.clientHeight;
   dpr = clamp(window.devicePixelRatio || 1, 1, 2);
-  if (!W || !H) return;
+  // A hidden iframe has no projection. Discard partial drags before a
+  // queued pointer event can write invalid coordinates to the draft.
+  if (!W || !H) return cancelPointer();
   map.width = Math.round(W * dpr);
   map.height = Math.round(H * dpr);
   if (!loaded) return;
@@ -56,6 +58,7 @@ function pos(x, y) {
   return { x: q(p.x), z: q(p.z) };
 }
 function constrain() {
+  if (!W || !H) return;
   cam.zoom = clamp(cam.zoom, 1, Math.max(12, 30 / baseScale()));
   for (const [k, n] of [
     ['x', W],
@@ -66,6 +69,7 @@ function constrain() {
   }
 }
 function zoom(f, x = W / 2, y = H / 2) {
+  if (!W || !H) return;
   const anchor = at(x, y);
   cam.zoom *= f;
   constrain();
@@ -107,26 +111,24 @@ function label(s, x, y, font = 'bold 12px Arial, sans-serif', ink = '#fbf5da', b
 }
 function draw() {
   frame = 0;
-  if (!W || !H || !loaded) return;
-  const s = scale(),
-    n = mission.size * s,
-    [left, top] = xy(0, mission.size);
+  if (!loaded) return;
+  const plan = missionViewPlan(W, H, mission.size, cam, grid);
+  if (!plan) return;
+  const { s, n, left, top, mirrors, gridOffsets, metres } = plan;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = '#202923';
   g.fillRect(0, 0, W, H);
   // A muted margin keeps the playable edge legible at Fit and on wide screens.
-  if (n < W - 1 || n < H - 1) {
+  if (mirrors.length) {
     g.save();
     g.globalAlpha = 0.17;
-    for (const a of [-1, 0, 1])
-      for (const b of [-1, 0, 1]) {
-        if (!a && !b) continue;
-        g.save();
-        g.translate(left + (a > 0 ? n * 2 : 0), top + (b > 0 ? n * 2 : 0));
-        g.scale(a ? -1 : 1, b ? -1 : 1);
-        g.drawImage(backing, 0, 0, n, n);
-        g.restore();
-      }
+    for (const [x, y, sx, sy] of mirrors) {
+      g.save();
+      g.translate(x, y);
+      g.scale(sx, sy);
+      g.drawImage(backing, 0, 0, n, n);
+      g.restore();
+    }
     g.globalAlpha = 0.06;
     g.strokeStyle = '#f2f1d4';
     g.lineWidth = 1;
@@ -143,8 +145,7 @@ function draw() {
     g.save();
     g.strokeStyle = '#fff8c745';
     g.lineWidth = 0.85;
-    const d = (s > 9 ? 10 : 50) * s;
-    for (let i = d; i < n - 0.1; i += d) {
+    for (const i of gridOffsets) {
       line(left + i, top, left + i, top + n);
       line(left, top + i, left + n, top + i);
     }
@@ -187,7 +188,6 @@ function draw() {
     }
   }
   if (tool === 'orders' && mission.version === 2) ordersUI.draw();
-  const metres = [100, 50, 25, 10, 5, 2, 1].find(n => n * s < Math.min(120, W * 0.28)) || 1;
   if ($('scale').dataset.m != metres) {
     $('scale').dataset.m = metres;
     $('scale').innerHTML = '<span>' + metres + ' m</span>';
@@ -405,7 +405,7 @@ function cancelPointer() {
   redraw();
 }
 function down(e) {
-  if (!loaded || dialog.open) return;
+  if (!W || !H || !loaded || dialog.open) return;
   if ($$('aside.open').length && mobile()) {
     closeSides();
     return;
@@ -447,6 +447,7 @@ function down(e) {
   redraw();
 }
 function motion(e) {
+  if (!W || !H) return;
   const [x, y] = local(e),
     raw = at(x, y),
     p = pos(x, y);

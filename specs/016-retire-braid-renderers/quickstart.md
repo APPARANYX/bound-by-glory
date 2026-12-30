@@ -247,3 +247,7 @@ Build Meeting seed 7 through the installed fieldworks and road checks on both he
 ### R7j · Moving marker geometry
 
 Run the grenade-art, fx-pack and fx-mesh tests in tools/defold. In a matched Defold replay compare the projected sprites, ground indicators, shadows and smoke, including the transition to stationary artwork. Toggle grenadeArt=0 for the simple markers. Preserve visibility, scale limits and packed geometry.
+
+### R7k · Mission viewport recovery
+
+Run mission/editor-test.cjs, visual-test.cjs, orders-test.cjs and terrain-plan-test.cjs under tools/defold. In a matched Defold Mission Builder session zoom a starter, toggle the grid, hide the iframe during resize and send zoom while hidden. Reopen, verify markers and ruler, edit a road, undo, save, export, import, play and return. Check that a gesture interrupted by hiding the map never commits a partial edit.
