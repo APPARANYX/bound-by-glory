@@ -243,3 +243,7 @@ Build the live Meeting seed 7 project through fieldworks/breakable.cjs. Check wa
 ### R5e · Retained stamps
 
 Build Meeting seed 7 through the installed fieldworks and road checks on both heads. Compare breakables.png byte for byte. Verify transparent gutters, low rubble and both standing and collapsed obstacles. In Defold inspect them with contact shadows enabled and disabled. The tiled fallback must still work.
+
+### R7j · Moving marker geometry
+
+Run the grenade-art, fx-pack and fx-mesh tests in tools/defold. In a matched Defold replay compare the projected sprites, ground indicators, shadows and smoke, including the transition to stationary artwork. Toggle grenadeArt=0 for the simple markers. Preserve visibility, scale limits and packed geometry.
