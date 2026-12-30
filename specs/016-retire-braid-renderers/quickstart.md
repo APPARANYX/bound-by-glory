@@ -295,3 +295,7 @@ Run `node tools/defold/web-image-test.cjs`, `node tools/defold/render-recovery-t
 ### R4t · Shared sheet conversion
 
 Run `node tools/defold/webp-sheet-test.cjs CONTROL` with a complete control export. Repeat with `EXPECT_NATIVE=1` on Node-only hosts. Run `node tools/defold/truck-pixels-test.cjs CONTROL_DIR` using the three saved truck controls. Require identical decoded output and manifests. Verify that a missing Python decoder keeps working through the existing fallback.
+
+### R7n · One portrait work surface
+
+Run `node tools/defold/field-page-test.cjs` and `node tools/defold/portrait-pixels-test.cjs CONTROL` with the preceding field-face.js and field-whiskers.js in CONTROL. Match every pixel at 512, 112 and 320, including repeated size changes, delayed display reads and persisted gallery choices. Check browser self-copy behavior before acceptance.

@@ -940,7 +940,14 @@ async function checkFaces() {
   gallery(expected, saved);
   gallery(expected, cleanFace({ ...saved, head: 1, beard: 3 }));
   gallery(proof, saved);
-  assert.equal(surfaces, 2, 'share one scaling surface across thumbnail edits');
+  assert.equal(surfaces, 1, 'thumbnail edits must not allocate a scaling surface');
+  const small = createCanvas(112, 112);
+  gallery(small, saved);
+  const unedited = small.toBuffer('image/png');
+  gallery(createCanvas(320, 320), saved);
+  gallery(small, saved);
+  assert.ok(unedited.equals(small.toBuffer('image/png')), 'successive sizes must use the full print');
+  assert.equal(surfaces, 1, 'one work surface across sizes');
   assert.ok(edited.equals(region(0, 0, 512, 512)), 'thumbnail edit changed restored portrait');
   newPrint()(proof, saved);
   assert.ok(edited.equals(region(0, 0, 512, 512)), 'saved hairstyle changed after reload');

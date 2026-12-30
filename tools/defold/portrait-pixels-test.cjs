@@ -61,7 +61,7 @@ async function run(dir) {
         }
       }
     }
-    assert.equal(pads, size === 512 ? 1 : 2);
+    assert.equal(pads, 1);
     console.log(count, 'portrait frames matched through size', size);
   }
 }
