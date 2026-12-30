@@ -112,13 +112,25 @@ async function paint(battle, pixels, view) {
   return image.toBuffer('image/png');
 }
 
+async function wholeSheet(file) {
+  const converted = require('./webp-sheet.cjs')(file);
+  if (converted) return converted;
+  // Keep older Node-only build hosts usable until WebP support is universal.
+  const { createCanvas, loadImage } = raster();
+  const image = await loadImage(fs.readFileSync(file));
+  const canvas = createCanvas(image.width, image.height);
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  const bytes = canvas.toBuffer('image/png');
+  canvas.width = canvas.height = 1;
+  return { width: image.width, height: image.height, bytes };
+}
+
 /* The pictures the game's painter can load (terrain-art.js's and climate.js's Normandy sheets: any
    scenario, season or weather may want any of them), as PNGs the game decodes and hands to its Canvas 2D
    when the painter first asks for one (live mode paints the ground in the game, as the Lab does), and as
    the Lab's own files for the HTML5 build, whose browser canvas loads them from the page. Returns their
    names. */
 async function terrainSheets(write) {
-  const { createCanvas, loadImage } = raster();
   const files = new Set();
   for (const source of ['terrain-art.js', 'climate.js', 'woodland.js', 'street-life.js']) {
     const text = read(source);
@@ -129,12 +141,9 @@ async function terrainSheets(write) {
   for (const name of [...files].sort()) {
     const file = 'sprites/terrain/' + name + '.webp';
     if (!fs.existsSync(path.join(root, file))) throw Error('Missing terrain sheet ' + file);
-    const image = await loadImage(fs.readFileSync(path.join(root, file))),
-      canvas = createCanvas(image.width, image.height);
-    canvas.getContext('2d').drawImage(image, 0, 0);
-    write('data/terrain/' + name + '.png', canvas.toBuffer('image/png'));
+    const image = await wholeSheet(path.join(root, file));
+    write('data/terrain/' + name + '.png', image.bytes);
     write('bundle/web/' + file, fs.readFileSync(path.join(root, file)));
-    canvas.width = canvas.height = 1;
     names[name] = [image.width, image.height];
   }
   return names;
@@ -314,17 +323,14 @@ async function convert({
     if (live) {
       world.terrainSheets = await terrainSheets(write);
       write('data/world.json', JSON.stringify(world));
-      const { createCanvas, loadImage } = raster();
       const runtime = require('./live.cjs');
       const packed = await runtime.pack(write, world, all, spriteScale);
       runtime.install(write, tmp, world, quickjs, packed);
       write('data/fx.png', await runtime.fxAtlas());
       // Export optional textures separately; the native client uploads only on opt-in.
       for (const name of ['aircraft', 'bomb', 'jumpers', 'parachutes']) {
-        const art = await loadImage(fs.readFileSync(path.join(root, 'sprites/air', name + '.webp')));
-        const atlas = createCanvas(art.width, art.height);
-        atlas.getContext('2d').drawImage(art, 0, 0);
-        write('data/air-' + name + '.png', atlas.toBuffer('image/png'));
+        const art = await wholeSheet(path.join(root, 'sprites/air', name + '.webp'));
+        write('data/air-' + name + '.png', art.bytes);
       }
       write('data/sun.png', daylightTile());
       await require('./tank-pack.cjs').pack(write, spriteScale);
