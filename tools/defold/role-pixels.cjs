@@ -214,4 +214,4 @@ function rolePixels({ width, rgba }, rects, crop, cell, cols) {
   }
   return { width: w, height: h, rgba: readback({ rgba: out }, { premultiplied: true }) };
 }
-module.exports = { decoded, rolePixels };
+module.exports = { decoded, rolePixels, taps };

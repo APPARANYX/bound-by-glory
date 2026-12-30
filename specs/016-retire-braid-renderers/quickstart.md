@@ -203,3 +203,7 @@ Compare against an R8b live export made with `--sprite-scale 0.25`. Run `node to
 ### R4p · Weather textures
 
 Run `node tools/defold/haze-pixels-test.cjs` without the native dependency, then the full effects artwork, render recovery and live comparisons. Compare all decoded channels in data/fx.png to R4o, including the 320 by 160 mist and storm rectangles and the 720 by 720 winter region. In Defold match paused and moving weather, check the wrap seam and bright flash, then inspect damaged scenery in Ardennes. The local reference still draws the same shared cloud samples.
+
+### R4q · Full effects sheet
+
+Run `node tools/defold/fx-pixels-test.cjs` on a Pillow WebP host. Repeat with Python removed from PATH and `EXPECT_NATIVE=1`. Require the complete R4p decoded hash, including winter damage, the white sample, transparent gutters and the 96 and 144 pixel cells. Run grenade-art-test.cjs and the live export. Compare fixed Defold captures of each region at low and high zoom, plus the alpha fringe over light and dark ground. If the artwork changes intentionally, compare matching old and new packers on those sources before replacing the control.
