@@ -149,6 +149,8 @@ function M.reset(map_size, units_per_metre, mesh)
 end
 
 local function ask(q)
+    -- Identical keys and material revisions can recur immediately after a map switch.
+    q.battle = battle_gen
     local raw = json.encode(q)
     if braid_sim then braid_sim.paint(raw)
     else
@@ -211,11 +213,8 @@ local function key(layer, L, tx, tz) return layer .. ":" .. L .. ":" .. tx .. ":
 local function arrived(header, pixels)
     local h = json.decode(header)
     local q = h.q
-    if not q then return end
-    if q.battle then
-        if q.battle ~= battle_gen then return end
-        overview.loading_base = false
-    end
+    if not q or q.battle ~= battle_gen then return end
+    if surface and q.overview and q.layer == "ground" then overview.loading_base = false end
     local roof = q.roof and q.roof + 1 -- a house's roof (1-based here)
     if q.n and sent then sent[q.n] = nil end -- back from the painter, whatever it holds
     -- Forget the request (asked again on a later update), if it is still the one wanted.
@@ -229,7 +228,6 @@ local function arrived(header, pixels)
     end
     -- A sprite sheet for the effects' scenery (fx.lua): to its owner, or asked again later.
     if q.art then
-        if q.art_gen ~= battle_gen then return end
         if h.error then print("BRAID art failed: " .. tostring(h.error)) end
         if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
         if M.art then M.art(q.art, not h.error and not h.wait and pixels or nil, h.size) end
@@ -332,7 +330,7 @@ local function arrived(header, pixels)
 end
 
 -- A sprite sheet (fx.lua's art: name, grade, args) from the painter; M.art(art, pixels, size) when done.
-function M.ask_art(a) ask({art = a, art_gen = battle_gen}) end
+function M.ask_art(a) ask({art = a}) end
 -- The map of the crops (crops.lua); M.crops(crops, pixels, error) when done.
 function M.ask_crops(c) ask({crops = c}) end
 -- A water material (water.lua); M.water(water, pixels, error) when done.
@@ -675,7 +673,7 @@ function M.update(quad, dev)
         local layer = table.remove(overview.queue, 1)
         if surface and layer == "ground" then
             overview.loading_base = true
-            ask({overview = 2048 / size, px = 2048, cut = M.cut, layer = layer, battle = battle_gen})
+            ask({overview = 2048 / size, px = 2048, cut = M.cut, layer = layer})
         else
             ask({overview = overview.scale, px = overview.px, cut = M.cut, layer = layer, gen = overview.gen})
         end

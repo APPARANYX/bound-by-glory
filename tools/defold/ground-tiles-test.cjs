@@ -321,4 +321,36 @@ for (const mesh of [true, false]) {
   );
   assert.equal(+g.value('RECEIVED'), 1, 'only current battle accepts the sheet');
 }
+// A previous map can finish after the same keys are requested on a new map.
+// A late overview must not advance the new material revision or enable stale layers.
+for (const mesh of [false, true]) {
+  const g = game({});
+  g.run(`
+    local surface = ${mesh ? '{upload=function() end}' : 'nil'}
+    local function request()
+      G.ask_crops({key="same"})
+      G.ask_water({key="same"})
+    end
+    crops, water = 0, 0
+    G.crops = function() crops = crops + 1 end
+    G.water = function() water = water + 1 end
+    G.reset(500, 2.048, surface)
+    request()
+    G.update(nil, 1)
+    REV = 7
+    DELIVER()
+    G.reset(1000, 1.024, surface)
+    request()
+    REV = 0
+    G.update(nil, 1)
+  `, 'old replies after reset');
+  assert.equal(+g.value('crops'), 0, 'old crop texture leaked across reset');
+  assert.equal(+g.value('water'), 0, 'old water texture leaked across reset');
+  assert.equal(+g.value('G.rev'), 0, 'old overview advanced the new material revision');
+  assert.deepEqual(g.shown(), [], 'old terrain visible after reset');
+  for (let n = 0; n < 8; n++) g.update(0, 0, 500, 1);
+  assert.equal(+g.value('crops'), 1);
+  assert.equal(+g.value('water'), 1);
+  assert.equal(g.value('tostring(G.ready)'), 'true');
+}
 console.log('ground-tiles-test passed');
