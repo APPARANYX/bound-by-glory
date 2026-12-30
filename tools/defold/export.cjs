@@ -26,7 +26,10 @@ function labOptions(search = '') {
 }
 
 function daylightTile() {
-  return daylight(raster().createCanvas).makeDaylight().toBuffer('image/png');
+  const { png } = require('../terrain-bake/png.js');
+  const readback = require('./pixel-readback.cjs');
+  const { size, rgba } = daylight().daylightPixels();
+  return png(size, size, readback({ rgba }), 4);
 }
 
 /* climate.js's choices (lab.html's climate panel: life, film, season, light, weather, water; detail is the

@@ -9,13 +9,10 @@
      White, its alpha the cloud's density, soft-thresholded so it has gaps
      and thick banks rather than an even haze. */
   var fogTile = null;
-  function cloudTile() {
-    if (fogTile) return fogTile;
-    var N = 128,
-      c = createCanvas(N, N);
-    var g = c.getContext('2d'),
-      img = g.createImageData(N, N),
-      seed = 9137;
+  var N = 128,
+    size = 512;
+  function fillCloud(data) {
+    var seed = 9137;
     function rnd() {
       seed = (seed * 16807) % 2147483647;
       return seed / 2147483647;
@@ -53,33 +50,26 @@
         v /= sum;
         var dens = Math.max(0, Math.min(1, (v - 0.3) / 0.45)),
           q = (y * N + x) * 4;
-        img.data[q] = 168;
-        img.data[q + 1] = 172;
-        img.data[q + 2] = 176;
-        img.data[q + 3] = Math.round(255 * dens * dens * (3 - 2 * dens));
+        data[q] = 168;
+        data[q + 1] = 172;
+        data[q + 2] = 176;
+        data[q + 3] = Math.round(255 * dens * dens * (3 - 2 * dens));
       }
+  }
+  function cloudTile() {
+    if (fogTile) return fogTile;
+    var c = createCanvas(N, N);
+    var g = c.getContext('2d');
+    var img = g.createImageData(N, N);
+    fillCloud(img.data);
     g.putImageData(img, 0, 0);
     return (fogTile = c);
   }
-  // Bake the existing seamless cloud noise into a single repeating light map.
-  // The alpha curve passes through clear air between warm sun and cool shade.
-  function makeDaylight() {
-    var size = 512,
-      tile = createCanvas(size, size);
-    var g = tile.getContext('2d'),
-      noise = cloudTile();
-    g.globalCompositeOperation = 'lighter';
-    // Integer repeats keep opposite edges continuous. Offset each octave.
-    [1, 4, 8].forEach(function (repeat, i) {
-      var span = size / repeat,
-        offset = i * 13;
-      g.globalAlpha = [0.24, 0.56, 0.2][i];
-      for (var y = -1; y < repeat; y++)
-        for (var x = -1; x < repeat; x++)
-          g.drawImage(noise, x * span + offset, y * span + offset, span, span);
-    });
-    var image = g.getImageData(0, 0, size, size),
-      data = image.data;
+  // Integer repeats keep opposite edges continuous. Offset each octave.
+  var layers = [1, 4, 8].map(function (repeat, i) {
+    return { repeat, span: size / repeat, offset: i * 13, opacity: [0.24, 0.56, 0.2][i] };
+  });
+  function tint(data) {
     for (var k = 0; k < data.length; k += 4) {
       var density = Math.max(-1, Math.min(1, (data[k + 3] / 255 - 0.45) * 2.25));
       var shade = density > 0;
@@ -88,8 +78,54 @@
       data[k + 2] = shade ? 40 : 145;
       data[k + 3] = Math.round(Math.abs(density) * (shade ? 98 : 32));
     }
+  }
+  // Bake the existing seamless cloud noise into a single repeating light map.
+  // The alpha curve passes through clear air between warm sun and cool shade.
+  function makeDaylight() {
+    var tile = createCanvas(size, size);
+    var g = tile.getContext('2d'),
+      noise = cloudTile();
+    g.globalCompositeOperation = 'lighter';
+    layers.forEach(function ({ repeat, span, offset, opacity }) {
+      g.globalAlpha = opacity;
+      for (var y = -1; y < repeat; y++)
+        for (var x = -1; x < repeat; x++)
+          g.drawImage(noise, x * span + offset, y * span + offset, span, span);
+    });
+    var image = g.getImageData(0, 0, size, size);
+    tint(image.data);
     g.putImageData(image, 0, 0);
     return tile;
   }
-  return { cloudTile, makeDaylight };
+  // Export only needs the alpha of each octave before tinting. Keep the
+  // reference surface above for the local Lab's own sampling behavior.
+  function daylightPixels() {
+    const cloud = new Uint8ClampedArray(N * N * 4);
+    fillCloud(cloud);
+    const data = new Uint8ClampedArray(size * size * 4);
+    for (const { span, offset, opacity } of layers) {
+      const weight = Math.round(opacity * 255);
+      // Filter within each repeat, clamping taps at the source edges.
+      const taps = Array.from({ length: size }, (_, i) => {
+        const p = ((((i + span - offset) % span) + 0.5) * N) / span - 0.5;
+        const j = Math.floor(p);
+        return [Math.max(0, j), Math.min(N - 1, j + 1), p - j];
+      });
+      const alpha = (x, y) => cloud[4 * (y * N + x) + 3];
+      for (let y = 0; y < size; y++) {
+        const [v, w, dy] = taps[y];
+        for (let x = 0; x < size; x++) {
+          const [s, t, dx] = taps[x];
+          const top = alpha(s, v) * (1 - dx) + alpha(t, v) * dx;
+          const bottom = alpha(s, w) * (1 - dx) + alpha(t, w) * dx;
+          const sample = Math.round(top * (1 - dy) + bottom * dy);
+          // The reference adds the rounded 8-bit contribution, saturating at 255.
+          data[4 * (y * size + x) + 3] += (sample * weight + 255) >> 8;
+        }
+      }
+    }
+    tint(data);
+    return { size, rgba: data };
+  }
+  return { cloudTile, makeDaylight, daylightPixels };
 });
