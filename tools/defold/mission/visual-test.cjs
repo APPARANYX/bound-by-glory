@@ -4,7 +4,7 @@ const editor = require('./editor-test.cjs'),
   vm = require('node:vm'),
   assert = require('node:assert/strict');
 async function check() {
-  const { nodes, click, place, prop, result, engine, navigator, scenario } = await editor(
+  const { nodes, click, place, prop, property, result, engine, navigator, scenario } = await editor(
     null,
     false,
     null,
@@ -136,6 +136,25 @@ async function check() {
   }
   place('select', 283, 263);
   assert.match(nodes.details.innerHTML, /NEST/);
+  assert.match(nodes.details.innerHTML, /Auto-fill/);
+  property('autoFill', 1);
+  const filled = await read();
+  assert.equal(filled.objects.filter(o => o.type === 'nest' && o.autoFill).length, 1);
+  assert.equal(engine.compile(filled).nests.filter(n => n.autoFill).length, 1);
+  click('undo');
+  assert.deepEqual(await read(), demo);
+  assert.match(nodes.deploy.innerHTML, /data-tool="nest"/);
+  place('nest', 389, 80);
+  property('side', 1);
+  property('autoFill', 1);
+  const added = (await read()).objects.at(-1);
+  assert.equal(added.type, 'nest');
+  assert.equal(added.side, 1);
+  assert.equal(added.autoFill, true);
+  property('autoFill', 0);
+  assert.equal((await read()).objects.at(-1).autoFill, false);
+  await nodes.upload.onchange({ target: { files: [file] } });
+  click('fit');
   place('erase', 283, 263);
   assert.equal((await read()).objects.filter(o => o.type === 'nest').length, 1);
   click('undo');

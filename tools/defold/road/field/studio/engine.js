@@ -86,7 +86,8 @@
       if (type === 'nest') {
         if (++guns > 24) throw new Error('Use at most 24 machine-gun nests.');
         item.angle = read('angle', 0, -360, 360);
-        item.side = read('side', 0, 0, 1, true);
+        item.side = number(o.side, 0, 0, 1, id + ' side', true);
+        if (o.autoFill !== undefined) item.autoFill = choice(o.autoFill, [false, true], id + ' auto-fill');
       }
       if (type === 'house' && o.skin === 'pillbox') item.skin = 'pillbox';
       if (
@@ -190,7 +191,7 @@
       const { type, x, z, w, x2, z2 } = o;
       switch (type) {
         case 'nest':
-          nests.push({ x, z, a: (o.angle * Math.PI) / 180, side: o.side });
+          nests.push({ x, z, a: (o.angle * Math.PI) / 180, side: o.side, autoFill: o.autoFill === true });
           break;
         case 'objective':
           objectives.push({ ...o, id: letters[objectives.length] });

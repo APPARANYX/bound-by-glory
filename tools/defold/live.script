@@ -372,7 +372,10 @@ local function reset(self, options)
     -- Troop trucks (?trucks=0 to 4 a side, or the battle menu's TRUCKS; 2 a side unless asked otherwise): they fetch
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
-    if options.road or options.mission then opts.armor, opts.trucks = nil, nil end
+    if options.road or options.mission then
+        opts.armor, opts.trucks = nil, nil
+        opts.nestAutoFill = s.flag("nestAutoFill", true)
+    end
     if options.road == 1 then
         opts.beachPollen = s.flag("beachPollen", false)
         opts.higgins = s.flag("higgins", true)

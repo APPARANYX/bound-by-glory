@@ -73,6 +73,7 @@ const DEFAULT_ON = [
   'laneGrace',
   'medicEdge',
   'medicSteps',
+  'nestAutoFill',
   'nests',
   'objectiveSight', // whose an objective is, told by whoever sees it later
   'overviewLazy', // after impacts the overview is repainted only while it is what shows
