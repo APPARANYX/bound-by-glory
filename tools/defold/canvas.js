@@ -471,11 +471,21 @@ function createCanvasHost(cv) {
     }
     set src(url) {
       this.__src = url = String(url);
+      // Only the latest assignment owns pixels and an onload callback.
+      // A repeated URL also supersedes a queued completion for that URL.
+      const request = (this.__request = {});
+      waiting.delete(this);
+      loading.delete(this);
+      this.__id = 0;
+      this.complete = false;
+      this.width = this.height = this.naturalWidth = this.naturalHeight = 0;
       if (!/^sprites\/terrain\//.test(url)) {
         // Any other picture (atlas.js's men): loaded, as far as the bundle cares; the game draws it.
         this.width = this.height = this.naturalWidth = this.naturalHeight = 1;
         this.complete = true;
-        Promise.resolve().then(() => this.onload && this.onload());
+        Promise.resolve().then(() => {
+          if (this.__request === request && this.onload) this.onload();
+        });
         return;
       }
       this.__name = url
@@ -483,19 +493,22 @@ function createCanvasHost(cv) {
         .split('/')
         .pop()
         .replace(/\.\w+$/, '');
-      loading++;
-      if (!this.__take()) waiting.push(this);
+      loading.add(this);
+      if (!this.__take()) waiting.set(this, request);
     }
     // Takes the game's sheet if it is there; onload as the browser does, after the script that set src.
     __take(now) {
       const found = cv.image(this.__name);
       if (!found) return false;
+      waiting.delete(this);
+      const request = this.__request;
       this.__id = found[0];
       this.width = this.naturalWidth = found[1];
       this.height = this.naturalHeight = found[2];
       this.complete = true;
       const done = () => {
-        loading--;
+        if (this.__request !== request) return;
+        loading.delete(this);
         if (this.onload) this.onload();
       };
       if (now) done();
@@ -504,8 +517,8 @@ function createCanvasHost(cv) {
     }
   }
 
-  let loading = 0; // terrain pictures whose onload has not run yet
-  let waiting = []; // ... of which the game has not given the sheet yet
+  const loading = new Set(); // terrain pictures whose onload has not run yet
+  const waiting = new Map(); // ... of which the game has not given the sheet yet
   const document = {
     createElement(tag) {
       if (String(tag).toLowerCase() === 'canvas') return new Canvas();
@@ -523,24 +536,15 @@ function createCanvasHost(cv) {
         c.release();
       }
     },
-    ready: () => loading === 0,
-    needs: () => [...new Set(waiting.map(i => i.__name))],
+    ready: () => loading.size === 0,
+    needs: () => [...new Set(Array.from(waiting.keys(), i => i.__name))],
     // Before a paint (not inside a script that set src): the sheets given since load now.
     poll() {
-      // A load callback may request more sheets. Keep those for the
-      // next poll, after the unresolved members of this batch.
-      if (!waiting.length) return;
-      const batch = waiting;
-      waiting = [];
-      const pending = [];
-      let i = 0;
-      try {
-        while (i < batch.length) {
-          const image = batch[i++];
-          if (!image.__take(true)) pending.push(image);
-        }
-      } finally {
-        waiting = pending.concat(batch.slice(i), waiting);
+      // Snapshot the request identities. A callback can replace a later
+      // entry or throw, leaving all other requests available for next poll.
+      if (!waiting.size) return;
+      for (const [image, request] of Array.from(waiting)) {
+        if (waiting.get(image) === request) image.__take(true);
       }
     }
   };

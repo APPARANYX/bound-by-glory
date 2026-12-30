@@ -45,10 +45,10 @@ module.exports = function check(web, desktop) {
   // Resolve two dependent requests on consecutive polls. The callback
   // queues a new sheet while an earlier request is still outstanding.
   const sheets = new Map();
-  const factory = vm.runInNewContext(
+  const source =
     require('node:fs').readFileSync(require('node:path').join(__dirname, 'canvas.js'), 'utf8') +
-      '\ncreateCanvasHost'
-  );
+    '\ncreateCanvasHost';
+  const factory = vm.runInNewContext(source);
   const pending = factory({
     ...bridge,
     image: key => sheets.get(key),
@@ -77,6 +77,56 @@ module.exports = function check(web, desktop) {
   pending.poll();
   assert.deepEqual(loaded, ['first', 'late', 'next']);
   assert.equal(pending.ready(), true);
+  // Reassignment cancels both queued and already resolved requests.
+  // Flush callbacks explicitly so duplicate completion cannot hide after exit.
+  const callbacks = [];
+  const makeHost = vm.runInNewContext(source, {
+    Promise: { resolve: () => ({ then: fn => callbacks.push(fn) }) }
+  });
+  const swap = makeHost({ image: name => sheets.get(name) });
+  const pic = new swap.Image();
+  const ids = [];
+  pic.onload = () => ids.push(pic.__id);
+  const path = name => 'sprites/terrain/' + name + '.webp';
+  pic.src = path('discard');
+  pic.src = path('replacement');
+  sheets.set('replacement', [7, 29, 18]);
+  swap.poll();
+  assert.deepEqual(ids, [7]);
+  assert.equal(swap.ready(), true);
+  pic.src = path('first');
+  pic.src = 'actor.png';
+  pic.src = path('missing');
+  assert.equal(pic.complete, false);
+  assert.deepEqual([pic.__id, pic.naturalWidth, pic.naturalHeight], [0, 0, 0]);
+  callbacks.splice(0).forEach(fn => fn());
+  assert.deepEqual(ids, [7]);
+  assert.equal(swap.ready(), false);
+  // Replace a later entry while polling. Its new callback belongs to
+  // the next batch, even if its pixels arrive before this poll ends.
+  const later = new swap.Image();
+  later.onload = () => ids.push(later.__id);
+  later.src = path('later');
+  pic.onload = () => {
+    later.src = path('last');
+    sheets.set('last', [9, 19, 10]);
+  };
+  sheets.set('missing', [8, 12, 10]);
+  swap.poll();
+  assert.deepEqual(ids, [7]);
+  assert.deepEqual([...swap.needs()], ['last']);
+  swap.poll();
+  assert.deepEqual(ids, [7, 9]);
+  later.src = path('first');
+  later.src = path('first');
+  callbacks.splice(0).forEach(fn => fn());
+  assert.deepEqual(ids, [7, 9, 1]);
+  later.src = path('cancel');
+  later.src = 'actor.png';
+  assert.equal(swap.ready(), true);
+  assert.deepEqual([...swap.needs()], []);
+  callbacks.splice(0).forEach(fn => fn());
+  assert.deepEqual(ids, [7, 9, 1, 0]);
   const failed = pending.document.createElement('canvas');
   assert.throws(() => pending.output(failed), /output unavailable/);
   assert.equal(failed.__id, 0);
