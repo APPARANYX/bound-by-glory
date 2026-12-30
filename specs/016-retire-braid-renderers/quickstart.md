@@ -91,3 +91,7 @@ Use Python 3 with Pillow and WebP support from the KTX2 toolchain. With a comple
 ## R4j crop bounds
 
 Run `node tools/defold/clip-bounds-test.cjs "$control"` with Python 3 and Pillow WebP enabled against a full R4i export. Check the reported clip/frame counts, centred crop and source texels per cell. Compare every packed sheet, `sheets.json` and `ahead.json` against the same control with the native dependencies installed. Check the Node-only fallback separately. The alpha scan runs one role ahead of the resampler. Retain the current native resampler until filtered colors also match.
+
+## R5a retained terrain checks
+
+The web assembly calls `node tools/defold/fieldworks/defaults-test.cjs "$project"` after installing the memory pass. The test now runs the installed world module with the exported Meeting 7 stamps. Inspect layer order, projected stamp centres, UV orientation, texture reuse and reset. Run `node tools/defold/ground-tiles-test.cjs` for actual request counts and transitions. Before removing any fallback, Kit compares the same fixed camera paths at 1, 8, 16 and 32 pixels per metre with worldMesh enabled and disabled. The offline buffer checks cannot verify final compositing.
