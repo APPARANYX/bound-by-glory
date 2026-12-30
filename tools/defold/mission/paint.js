@@ -363,102 +363,32 @@
     rect(g, x, -y - 0.22, w, 0.22, '#271914c9');
   }
 
-  // On a persistent terrain canvas, clip to the changed objects and their
-  // cast shadows. Comparing the unchanged prefix/suffix handles insertions,
-  // undo and reordering without object IDs or a second full-size bitmap.
   const scenes = new WeakMap();
-  function bounds(o, size) {
-    const { x, z, x2 = x, z2 = z, w = 0, h = 0, r = 0 } = o;
-    const pad = h ? Math.hypot(w, h) * 0.5 + 12 : r ? r * 2.6 + 2 : w * 1.5 + 6;
-    return [
-      Math.min(x, x2) - pad,
-      size - Math.max(z, z2) - pad,
-      Math.max(x, x2) + pad,
-      size - Math.min(z, z2) + pad
-    ];
-  }
-  function changedArea(prev, items, size) {
-    if (!prev) return [0, 0, size, size];
-    let i = 0,
-      n = items.length,
-      b = prev.length;
-    while (i < n && i < b && items[i].key === prev[i].key) i++;
-    while (n > i && b > i && items[n - 1].key === prev[b - 1].key) {
-      n--;
-      b--;
-    }
-    if (i === n && i === b) return null;
-    let l = size,
-      t = size,
-      r = 0,
-      d = 0;
-    for (const { box } of [...items.slice(i, n), ...prev.slice(i, b)]) {
-      l = Math.min(l, box[0]);
-      t = Math.min(t, box[1]);
-      r = Math.max(r, box[2]);
-      d = Math.max(d, box[3]);
-    }
-    return [l, t, r, d];
-  }
-
-  // Use the same device-pixel tile boundaries for every paint, so clipping
-  // antialiased lines never depends on the order of edits. No tile bitmaps.
   window.paintTerrain = function paintTerrain(g, m, art, incremental = false) {
-    const objects = m.objects.filter(o => !['objective', 'us', 'ge'].includes(o.type));
     const { width, height } = g.canvas;
-    if (!width || !height) {
-      scenes.delete(g);
+    const saved = incremental && scenes.get(g);
+    scenes.delete(g);
+    if (!width || !height) return;
+    const matrix = g.getTransform();
+    const plan = missionTerrainPlan(m, width, height, matrix, saved && saved.art === art && saved.state);
+    if (!plan.tiles) {
+      paintRegion(g, m, art, plan.objects, plan.tides);
       return;
     }
-    const matrix = g.getTransform(),
-      scale = matrix.a;
-    const { size, seed } = m;
-    if (
-      scale <= 0 ||
-      Math.abs(width - size * scale) > 1 ||
-      matrix.d !== scale ||
-      matrix.b ||
-      matrix.c ||
-      matrix.e ||
-      matrix.f
-    ) {
-      scenes.delete(g);
-      paintRegion(g, m, art, objects);
-      return;
+    for (const { x, y, step, objects } of plan.tiles) {
+      g.save();
+      g.resetTransform();
+      const p = new Path2D();
+      p.rect(x, y, step, step);
+      g.clip(p);
+      g.setTransform(matrix);
+      paintRegion(g, m, art, objects, plan.tides);
+      g.restore();
     }
-    const key = [size, seed, width, height, scale].join('/');
-    const prior = incremental && scenes.get(g);
-    const items = objects.map(o => ({ key: JSON.stringify(o), box: bounds(o, size) }));
-    const dirty = changedArea(prior && prior.key === key && prior.items, items, size);
-    if (!dirty) return;
-    const step = Math.ceil(width / Math.max(1, Math.round(width / 510)));
-    for (let y = 0; y < height; y += step)
-      for (let x = 0; x < width; x += step) {
-        const x1 = x / scale,
-          y1 = y / scale,
-          x2 = (x + step) / scale,
-          y2 = (y + step) / scale;
-        const intersects = ([l, t, r, b]) => l < x2 && t < y2 && r > x1 && b > y1;
-        if (!intersects(dirty)) continue;
-        g.save();
-        g.resetTransform();
-        const p = new Path2D();
-        p.rect(x, y, step, step);
-        g.clip(p);
-        g.setTransform(matrix);
-        paintRegion(
-          g,
-          m,
-          art,
-          objects.filter((_, i) => intersects(items[i].box))
-        );
-        g.restore();
-      }
-    if (incremental) scenes.set(g, { key, items });
-    else scenes.delete(g);
+    if (incremental) scenes.set(g, { art, state: plan.state });
   };
 
-  function paintRegion(g, m, art, objects) {
+  function paintRegion(g, m, art, objects, tides = []) {
     const t = materials(art);
     const village = art['normandy-village'];
     g.save();
@@ -466,7 +396,6 @@
     g.imageSmoothingQuality = 'low';
     meadow(g, m, t);
     // Render the imported shoreline from its authored segments in editor coordinates.
-    const tides = m.objects.filter(o => o.skin === 'tide').sort((a, b) => a.x - b.x);
     if (tides.length) {
       g.save();
       g.fillStyle = '#c9b58bcd';
