@@ -171,3 +171,7 @@ Run `node tools/defold/live-test.cjs` for no-DOM load sequences, duplicate suppr
 ### R6e · Wind sprites
 
 In a disposable R6d checkout, save the generated script immediately after the bundle call in tools/defold/fx-breeze-test.cjs for each SCENARIO of meeting, ardennes, port and urban-village. On the candidate run `SCENARIO=meeting BREEZE_CONTROL=/tmp/meeting.js node tools/defold/fx-breeze-test.cjs`, updating both values for each case. Require matching serialized frames and compare retained sprite and leaf motion to the direct path. Reassemble fieldworks, breakable mesh, memory and campaign. Run the worker test on the installed factory. Inspect M1 canopy alignment, ordinary hedges and winter regional art in Defold, including a reset and the mesh rollback.
+
+### R7e · Effect discs
+
+With the R6e tools/defold/fx.js saved outside the tree, run `FX_CONTROL=/tmp/fx.js node tools/defold/fx-pack-test.cjs` and `node tools/defold/fx-mesh-test.cjs`. Require unchanged packet order, alpha, minimum dust size, ring width and packed geometry. In matched Defold captures inspect dust, smoke and circular flashes at low and high zoom, including transitions across layers and pause.
