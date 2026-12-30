@@ -4,6 +4,8 @@ const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict');
 const { createCanvas } = require('@napi-rs/canvas');
+const { png } = require('../../terrain-bake/png.js');
+const readPng = require('../read-png.cjs');
 const { terrainPainter } = require('../export.cjs');
 const root = process.argv[2];
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
@@ -22,8 +24,9 @@ async function atlas() {
     'function foliageShadow(g, name, x, y, size) { return;'
   );
   const art = await terrainPainter(source);
-  const canvas = createCanvas(2048, 2048),
-    g = canvas.getContext('2d');
+  const size = 2048;
+  const pixels = Buffer.alloc(size * size * 4);
+  const cells = [];
   function put(x, y, w, h, scale, f, index) {
     const features = Array.from({ length: index }, () => ({
       type: 'breach',
@@ -45,11 +48,19 @@ async function atlas() {
       w,
       h
     );
-    assert(
-      ctx.getImageData(0, 0, w, h).data.some((v, k) => k % 4 === 3 && v > 0),
-      f.type
-    );
-    g.drawImage(tmp, x, y);
+    // These stamps never overlap. Preserve the painter's PNG alpha rounding,
+    // then place rows without a second drawing surface or sampling the gutters.
+    assert(x >= 0 && y >= 0 && x + w <= size && y + h <= size, 'Stamp outside atlas');
+    for (const cell of cells)
+      assert(x >= cell.right || y >= cell.bottom || x + w <= cell.x || y + h <= cell.y, 'Stamp overlap');
+    cells.push({ x, y, right: x + w, bottom: y + h });
+    const stamp = readPng(tmp.toBuffer('image/png'));
+    assert(stamp && stamp.width === w && stamp.height === h, 'Invalid stamp');
+    assert(stamp.rgba.some((v, k) => k % 4 === 3 && v > 0), f.type);
+    for (let row = 0; row < h; row++) {
+      const start = row * w * 4;
+      stamp.rgba.copy(pixels, ((y + row) * size + x) * 4, start, start + w * 4);
+    }
   }
   for (let row = 0; row < 3; row++)
     for (let col = 0; col < 5; col++) {
@@ -72,7 +83,9 @@ async function atlas() {
   put(1410, 1830, 240, 100, 100, { type: 'sill', hw: 1.2, hd: 0.5, h: 0.95 }, 0);
   put(2, 1940, 1400, 100, 100, { type: 'cwall', hw: 7, hd: 0.5, h: 1 }, 1);
 
-  write('breakables.png', canvas.toBuffer('image/png'));
+  const packed = png(size, size, pixels, 4, { average: true });
+  assert(readPng(packed).rgba.equals(pixels), 'Breakable atlas did not round trip');
+  write('breakables.png', packed);
 }
 
 // Sent once and on structural revisions only. A breach keeps its old feature
