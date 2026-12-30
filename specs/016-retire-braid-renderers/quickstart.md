@@ -231,3 +231,7 @@ Run `node tools/defold/fx-overlay-test.cjs` with FX_CONTROL pointing to R7g fx.j
 ### R7i · Campaign scene timing
 
 Run `node tools/defold/field-page-test.cjs` and `node tools/defold/road/rules-test.cjs`. In the Defold title menu watch each of the six openings and endings. Check the caption changes at 4.35 and 3.5 seconds respectively. Toggle reduced motion during the first flash. The moving layers should clear, the title and images should return to normal opacity and the clock should continue. Toggle back, pause and resume, skip to deployment, then return to Quick Play. Compare with the control using unchanged motion preferences. Retain the existing overlay display pending engine migration.
+
+### R9f · Check both lazy menu entries
+
+Run `node braid/renderer-check.cjs --project "$project"` after the final live export. On a disposable copy move the linked road bundle out of the project. Require rejection. Restore it, change one byte and require rejection again. The original must pass inventory and report remaining drawing dependencies. Keep the strict retirement gate red while they are present. No extra visual run is needed for this audit change.
