@@ -277,6 +277,7 @@ const noRaster = new Set([
   'tools/defold/road/movie.js',
   'tools/defold/half-sheet.cjs',
   'tools/defold/mission/terrain-plan.js',
+  'tools/defold/mission/view-plan.js',
   'tools/defold/webp-sheet.cjs',
   'tools/defold/pixel-readback.cjs',
   'tools/defold/tanks-test.cjs',

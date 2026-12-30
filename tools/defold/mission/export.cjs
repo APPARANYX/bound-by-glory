@@ -21,6 +21,7 @@ module.exports = function missionBuilder(write) {
     read('templates.js'),
     "(() => { 'use strict';",
     read('editor.js'),
+    read('view-plan.js'),
     read('viewport.js'),
     'const crossingsExample=' + JSON.stringify(require('./crossings.json')) + ';',
     read('orders-ui.js'),

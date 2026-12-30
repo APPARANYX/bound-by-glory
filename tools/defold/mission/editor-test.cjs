@@ -112,6 +112,9 @@ async function editor(pending = null, blocked = false, menu, web) {
     navigator: {},
     addEventListener() {},
     ResizeObserver: class {
+      constructor(callback) {
+        result.resize = callback;
+      }
       observe() {}
     },
     Image: class extends Image {
@@ -218,6 +221,23 @@ async function check() {
   click('play');
   assert.match(nodes.modal.innerHTML, /CHECK THE MAP/);
   click('dismiss');
+  // A hidden iframe can shrink to zero while a zoom action is queued.
+  // Reopening it must restore a usable projection and unchanged map hits.
+  const initial = nodes.map.toBuffer('image/png');
+  for (const [width, height] of [
+    [0, 400],
+    [480, 0],
+    [0, 0]
+  ]) {
+    nodes.map.clientWidth = width;
+    nodes.map.clientHeight = height;
+    result.resize();
+    click('in');
+    nodes.map.clientWidth = 480;
+    nodes.map.clientHeight = 400;
+    result.resize();
+    assert(initial.equals(nodes.map.toBuffer('image/png')), 'map changed while hidden');
+  }
   place('road', 140, 200, 350, 200);
   place('us', 240, 320);
   place('ge', 240, 80);
