@@ -59,3 +59,7 @@ node smoke-test.cjs
 ```
 
 Compare the recorded positions, counts, layer order and opacity with the same checks on R4a. The tests use the actual climate script. Seasonal image loads remain pending during these synchronous samples. Check the six climate menu fields in the exported world. Restore the packages before running the remaining art checks.
+
+## R4c screenshot pixels
+
+With Node 22 and no packages, run `node tools/defold/screen-pixels-test.cjs`. Compare identical opaque capture pairs on both revisions with `node tools/defold/screen-parity.cjs diff a.png b.png --out mark.png`. Require identical exit status, metrics, bounds and decoded marks. Non-interlaced RGB8 and opaque RGBA8 take the direct path. Retain the locked reader for other formats, embedded ICC profiles and translucent screenshots until premultiplication rounding matches. Browser captures remain with Kit.
