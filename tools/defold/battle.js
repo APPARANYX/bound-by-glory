@@ -1139,6 +1139,7 @@ function startBattle(options) {
     if (q.art) return artSheet(q.art, wait);
     if (q.water) return waterMaterial(q.water, wait);
     if (!Art || Art.regionPending || !__host.ready()) return wait();
+    if (q.crops && q.crops.runs) return JSON.stringify({ cropRuns: Art.cropRuns(T, q.crops.px) });
     const c = document.createElement('canvas');
     if (q.crops) {
       // Where the moving stalks grow (crops.lua), a px a metre.

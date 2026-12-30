@@ -1216,6 +1216,21 @@
   /* Where drawCrops grows its stalks, for the game's own (tools/defold crops.lua): one px a metre on g, z up
      from the canvas's foot (px high). Red: grain; green: the tall grass round it; nothing elsewhere. */
   function cropMask(g, terrain, px) {
+    cropRows(terrain, function (x, z, width, kind) {
+      g.fillStyle = kind === 2 ? '#ff0000' : '#00ff00';
+      g.fillRect(x, px - 1 - z, width, 1);
+    });
+  }
+  // The Defold texture starts at the bottom. Each pair is a pixel offset
+  // and a signed run length (positive for grain, negative for grass).
+  function cropRuns(terrain, px) {
+    const runs = [];
+    cropRows(terrain, function (x, z, width, kind) {
+      runs.push(z * px + x, kind === 2 ? width : -width);
+    });
+    return runs;
+  }
+  function cropRows(terrain, visit) {
     if (!atlas || !wheat || terrain.scenery) return;
     var T = terrain;
     fields(T.features, T.roads || [], 0, 0, T.size - 1, T.size - 1, function (f) {
@@ -1226,10 +1241,7 @@
           if (u < 129 && f.x + u < T.size && !blocked[v * 130 + u])
             kind = u >= f.left && u < f.right && v >= f.bottom && v < f.top ? 2 : 1;
           if (kind === was) continue;
-          if (was) {
-            g.fillStyle = was === 2 ? '#ff0000' : '#00ff00';
-            g.fillRect(f.x + from, px - 1 - (f.z + v), u - from, 1);
-          }
+          if (was) visit(f.x + from, f.z + v, u - from, was);
           from = u;
           was = kind;
         }
@@ -2713,6 +2725,7 @@
     buildingTops,
     plainRoof,
     cropMask: cropMask,
+    cropRuns,
     get regionPending() {
       return regionPending;
     },

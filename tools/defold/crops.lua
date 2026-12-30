@@ -18,7 +18,7 @@ local FAR = vmath.vector4(-1e4, -1e4, -1e4, -1e4)
 local OCC = 8 -- metres a cell of the coarse map of where anything grows
 local AGAIN = 2 -- seconds between asking for the map again as the ground changes
 
-local on, dust
+local on, dust, direct
 local meshes, gaps, chaff
 local size, px, texture, occupied, asked, ask_at, revision, gen = nil, nil, nil, nil, false, 0, nil, 0
 local enabled = {}
@@ -38,6 +38,8 @@ end
 
 function M.init(stalk_urls, gap_url, chaff_url)
     on, dust = s.flag("cropMove", true), s.flag("fieldDust", true)
+    -- Exercise the new web path independently until paired visual and timing checks are complete.
+    direct = html5 ~= nil and s.flag("cropRuns", false)
     meshes, gaps, chaff = stalk_urls, gap_url, chaff_url
     ground.crops = M.arrived
     hide()
@@ -51,10 +53,43 @@ function M.reset(map_size, grows)
     hide()
 end
 
-function M.arrived(q, pixels, failed)
+-- Each terrain plot spans at most 128 consecutive pixels per row. Build three
+-- constant runs once, then use native copies instead of a Lua loop per pixel.
+local strips
+local function mask(side, runs)
+    local stream = {{name = hash("rgba"), type = buffer.VALUE_TYPE_UINT8, count = 4}}
+    if not strips then
+        strips = buffer.create(128 * 3, stream)
+        local data = buffer.get_stream(strips, "rgba")
+        for i = 0, 383 do
+            local k = i * 4
+            data[k+1], data[k+2] = i >= 256 and 255 or 0, i >= 128 and i < 256 and 255 or 0
+            data[k+3], data[k+4] = 0, i >= 128 and 255 or 0
+        end
+    end
+    local pixels = buffer.create(side * side, stream)
+    -- Fill the first strip, then double the initialized prefix using disjoint ranges.
+    buffer.copy_buffer(pixels, 0, strips, 0, 128)
+    local n = 128
+    while n < side * side do
+        local length = math.min(n, side * side - n)
+        buffer.copy_buffer(pixels, n, pixels, 0, length)
+        n = n + length
+    end
+    for i = 1, #runs, 2 do
+        local at, width = runs[i], runs[i+1]
+        local length = math.abs(width)
+        assert(length <= 128 and at >= 0 and at + length <= side * side and at % side + length <= side)
+        buffer.copy_buffer(pixels, at, strips, width > 0 and 256 or 128, length)
+    end
+    return pixels
+end
+
+function M.arrived(q, pixels, failed, runs)
     if q.gen ~= gen then return end
     asked = false
     if failed then size = nil hide() return end
+    if runs then pixels = mask(q.px, runs) end
     if not pixels then revision, ask_at = nil, socket.gettime() + .5 return end
     local info = {type = graphics.TEXTURE_TYPE_2D, width = q.px, height = q.px, format = graphics.TEXTURE_FORMAT_RGBA}
     if not texture or px ~= q.px then
@@ -64,7 +99,8 @@ function M.arrived(q, pixels, failed)
         go.set(gaps, "texture0", texture)
         go.set(chaff, "texture0", texture)
     else resource.set_texture(texture, info, pixels) end
-    local data = buffer.get_stream(pixels, pcall(buffer.get_stream, pixels, "data") and "data" or "rgba")
+    local channel = not runs and pcall(buffer.get_stream, pixels, "data") and "data" or "rgba"
+    local data = buffer.get_stream(pixels, channel)
     occupied = {}
     for z = 0, size - 1, 2 do
         for x = 0, size - 1, 2 do
@@ -97,7 +133,7 @@ function M.frame(now, v, css, dev, men, rev)
     if not size then return end
     if not asked and rev ~= revision and socket.gettime() >= ask_at then
         asked, revision, ask_at = true, rev, socket.gettime() + AGAIN
-        ground.ask_crops({px = math.max(256, 2 ^ math.ceil(math.log(size) / math.log(2) - 1e-9)), gen = gen})
+        ground.ask_crops({px = math.max(256, 2 ^ math.ceil(math.log(size) / math.log(2) - 1e-9)), gen = gen, runs = direct or nil})
     end
     if not occupied or css < MIN_PPM then return hide() end
 
