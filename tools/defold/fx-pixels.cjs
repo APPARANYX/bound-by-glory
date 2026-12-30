@@ -77,5 +77,15 @@ module.exports = async function atlas(settings) {
       filter(halfCell(bursts, 30 + i), 128, taps(0, x, 128, 96, true), taps(0, y, 128, 96, false))
     );
   }
+  // Reuse the empty former AA slot above the hand sheet and the tail beside the new AA rows.
+  const crew = require('./read-png.cjs')(
+    require('node:fs').readFileSync(require.resolve('./crew-art/crew.png'))
+  );
+  if (!crew || crew.width !== 528 || crew.height !== 640) throw Error('Invalid crew sheet');
+  for (let y = 0; y < 336; y++) {
+    const start = y * crew.width * 4;
+    place(1360, 4 + y, 336, crew.rgba.subarray(start, start + 336 * 4));
+  }
+  place(1216, 1744, crew.width, crew.rgba.subarray(336 * crew.width * 4));
   return png(width, height, out, 4, { adaptive: true, level: 6 });
 };
