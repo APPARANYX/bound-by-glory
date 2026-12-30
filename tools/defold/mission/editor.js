@@ -56,11 +56,12 @@ function icon(k) {
 function badge(k) {
   return (
     '<span class="badge ' +
-    (k === 'objective' ? 'neutral' : k) +
+    (k === 'objective' || k === 'nest' ? 'neutral' : k) +
     '"><svg viewBox="0 0 28 24"><path fill="currentColor" d="' +
     {
       us: 'M14 1l3.1 7.5 8.2.6-6.3 5.4 2 8.1-7-4.4-7 4.4 2-8.1-6.3-5.4 8.2-.6Z',
       ge: 'M9 2H19L17 9l7-2V17l-7-2 2 7H9l2-7-7 2V7l7 2Z',
+      nest: 'M5 21V3H9L19 15V3H23V21H19L9 9V21Z',
       objective: 'M4 2H6V22H4ZM8 3Q12 1 16 3T25 3V15Q21 17 16 15T8 15Z'
     }[k] +
     '"/></svg></span>'
@@ -88,6 +89,7 @@ const letters = 'ABCDEF',
   };
 const lineTypes = ['road', 'wall', 'trench', 'hedge'],
   placements = ['objective', 'us', 'ge'],
+  deployTools = [...placements, 'nest'],
   terrainTypes = ['tree', 'field', 'road', 'house', 'hedge', 'wall', 'trench', 'foxhole', 'crater'];
 const defaults = {
   tree: { r: 5.7 },
@@ -99,6 +101,7 @@ const defaults = {
   road: { w: 8 },
   crater: { r: 4.5 },
   foxhole: { r: 2 },
+  nest: { side: 0, angle: 0, autoFill: false },
   objective: { r: 25, priority: 1, initial: 'neutral', name: '' },
   us: {},
   ge: {}
@@ -110,7 +113,7 @@ const intro = {
   trench: 'Drag to dig a trench. Soldiers can move and take cover inside.',
   house: 'Place a building with two entrances. Rotate it before or after placing.',
   field: 'A crop texture for open ground. Soldiers can walk through it.',
-  nest: 'Imported map position. Drag the marker to move it.',
+  nest: 'Auto-fill sends the nearest available teammate to an empty position, even across the map. Off leaves it to nearby volunteers.',
   tree: 'Tap to place a tree or drag to paint a line of trees. The trunk blocks movement.',
   crater: 'A shallow depression that provides cover.',
   foxhole: 'A small fighting position for one soldier.',
@@ -248,7 +251,7 @@ function removeAt(i) {
 }
 function addObjects(add, stay = false) {
   const arr = mission.objects.concat(add);
-  const select = !stay || add[0].type === 'objective';
+  const select = !stay || add[0].type === 'objective' || add[0].type === 'nest';
   const ok = commit(
     { ...mission, objects: arr },
     {
@@ -280,7 +283,7 @@ function hintFor(k) {
       erase: 'Click or drag to remove objects  ·  Esc to select',
       pan: 'Drag the map  ·  Scroll or pinch to zoom  ·  F to fit',
       tree: 'Click or drag to plant trees  ·  Esc to select'
-    }[k] || 'Click to place  ·  R rotates houses and fields  ·  Esc to select'
+    }[k] || 'Click to place  ·  R rotates houses, fields and nests  ·  Esc to select'
   );
 }
 function refresh(repaint = false) {
@@ -300,7 +303,7 @@ function refresh(repaint = false) {
   }
   document.querySelector('[data-do="undo"]').disabled = !undo.length;
   document.querySelector('[data-do="redo"]').disabled = !redo.length;
-  for (const k of placements) $('num-' + k).textContent = objects(k).length;
+  for (const k of deployTools) $('num-' + k).textContent = objects(k).length;
   map.style.cursor = tool === 'select' ? 'default' : tool === 'pan' ? 'grab' : 'crosshair';
   details();
   if (repaint) paint();
@@ -457,6 +460,17 @@ function details() {
       ' soldiers per squad. The formation faces the nearest objective.</p>';
   } else {
     form += titleLine(current ? 'Properties' : 'Tool settings') + '<div class="form">';
+    if (k === 'nest')
+      form +=
+        select('Side', 'side', o.side, [
+          [0, 'United States'],
+          [1, 'Germany']
+        ]) +
+        select('Auto-fill', 'autoFill', Number(!!o.autoFill), [
+          [0, 'Off'],
+          [1, 'On']
+        ]) +
+        input('Rotation (degrees)', 'angle', o.angle, -360, 360, 0.1);
     if (k === 'objective')
       form +=
         '<label>Name<input data-prop="name" type="text" maxlength="40" value="' +
@@ -535,9 +549,12 @@ function property(target) {
     details();
     return;
   }
-  const val = ['initial', 'victory', 'name', 'roof', 'crop'].includes(k)
-    ? target.value
-    : Number(target.value);
+  const val =
+    k === 'autoFill'
+      ? target.value === '1'
+      : ['initial', 'victory', 'name', 'roof', 'crop'].includes(k)
+        ? target.value
+        : Number(target.value);
   if (sel === -1 && defaults[tool]) {
     defaults[tool][k] = val;
     redraw();

@@ -320,7 +320,7 @@ async function boot() {
         '</button>'
     )
     .join('');
-  $('deploy').innerHTML = placements
+  $('deploy').innerHTML = deployTools
     .map(
       k =>
         '<button data-tool="' +
