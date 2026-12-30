@@ -1425,19 +1425,23 @@
     }
     g.restore();
   }
-  function district(g, xy, view, map, time = 0) {
-    if (!map.scenery) return;
-    cutting = !!view.cut;
+  // The simulation-side effects host needs the sheets without a tile or any drawing calls.
+  function prepareDistrict(scenery) {
+    if (!scenery) return;
     prepare();
-    if (map.scenery.city || map.scenery.urban) prepareBlocks();
-    if (map.scenery.urban || map.scenery.port || map.scenery.city) {
+    if (scenery.city || scenery.urban) prepareBlocks();
+    if (scenery.urban || scenery.port || scenery.city) {
       prepareGardens();
       prepareSigns();
     }
-    if (map.scenery.urban) {
-      preparePort();
-      prepareCars();
-    }
+    if (scenery.urban || scenery.port) preparePort();
+    if (scenery.urban) prepareCars();
+    if (scenery.city) prepareRoute(false, true);
+  }
+  function district(g, xy, view, map, time = 0) {
+    if (!map.scenery) return;
+    cutting = !!view.cut;
+    prepareDistrict(map.scenery);
     const s = view.ppm,
       [ox, oy] = xy(0, 0);
     const left = view.x0,
@@ -1458,11 +1462,9 @@
           if (!reduced) rainRing(g, x, -z, 0.39, (time * 1.9 + phase) % 1);
         });
       }
-      preparePort();
       moorings(g, map, reduced ? 0 : time);
     }
     if (map.scenery.city) {
-      prepareRoute(false, true);
       const pavement = s >= 4 ? cobbles(g) : '#827e75';
       function paving(x, z, w, h) {
         if (x + w < left || x > right || z + h < bottom || z > top) return;
@@ -2251,6 +2253,7 @@
     course,
     atmosphere,
     prepareHaze, // Defold packs the same two weather textures into its effects atlas.
+    prepareDistrict,
     district,
     moving,
     // A water material (0 water, 1 sand, 2 snow, 4 grass, 9 waves, 10 river bed, 11 foam), once its sheet is in.

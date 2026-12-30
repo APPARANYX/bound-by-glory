@@ -782,20 +782,8 @@ function createFx(b, look, climate) {
     climate && climate.enabled && climate.options.life === 'on' && typeof BraidStreetLife === 'function'
       ? BraidStreetLife(climate)
       : null;
-  /* climate.js loads its town sheets (gardens, signs, port) as lab.js first draws a district; here that draw
-     is the painter's, so the same call once on a canvas that draws nothing, for street life's benches. */
-  if (climate && climate.enabled && b.terrain.scenery)
-    try {
-      climate.district(
-        NOTHING,
-        (x, z) => [x, -z],
-        { x0: 0, z1: 0, w: 1, h: 1, ppm: 1, dpr: 1 },
-        b.terrain,
-        0
-      );
-    } catch (e) {
-      // Only its loads matter.
-    }
+  // Request the same sheets as the tile painter for benches and other street scenery.
+  if (climate && climate.enabled && b.terrain.scenery) climate.prepareDistrict(b.terrain.scenery);
   // terrain-art.js's damage fragments (normandy-damage.webp, 720 square; regraded in winter).
   // The destruction kit's debris and grenade bursts (live.cjs fxAtlas).
   const debrisArt = new (fxImage([1448, 1032], 576))();
