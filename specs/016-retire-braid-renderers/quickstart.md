@@ -227,3 +227,7 @@ Run `node tools/defold/paint-worker-test.cjs` on Port and with SCENARIO=ardennes
 ### R7h · Marker overlays
 
 Run `node tools/defold/fx-overlay-test.cjs` with FX_CONTROL pointing to R7g fx.js. Check the 384 complete overlay pairs, both pack settings, player and map, with gore on and off. Run the pack and mesh checks. In matched Defold views follow a moving marker through to its stationary frame, watching for drifting shadows, incorrect color, misplaced rings, lingering smoke and visibility changes. Verify the original fallback circles when the detailed art path is absent.
+
+### R7i · Campaign scene timing
+
+Run `node tools/defold/field-page-test.cjs` and `node tools/defold/road/rules-test.cjs`. In the Defold title menu watch each of the six openings and endings. Check the caption changes at 4.35 and 3.5 seconds respectively. Toggle reduced motion during the first flash. The moving layers should clear, the title and images should return to normal opacity and the clock should continue. Toggle back, pause and resume, skip to deployment, then return to Quick Play. Compare with the control using unchanged motion preferences. Retain the existing overlay display pending engine migration.

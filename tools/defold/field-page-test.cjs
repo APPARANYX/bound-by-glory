@@ -364,6 +364,60 @@ function campaignTest() {
   );
 }
 campaignTest();
+
+// Start with reduced motion, enable the moving overlay and switch back
+// during a flash. A still scene should never need a drawing surface.
+{
+  saved.clear();
+  const { host, click, load, fields, advance } = campaignClient('?menus=1');
+  const media = { matches: true };
+  host.window.matchMedia = () => media;
+  click('campaign');
+  const track = load();
+  click('rd-choose', {}, 0);
+  click('rd-watch');
+  track.onended();
+  track.onplaying();
+  assert(!fields.has('.fx'));
+  const calls = [];
+  const paint = {
+    clearRect() {
+      calls.push('clear');
+    },
+    beginPath() {},
+    arc() {
+      calls.push('dot');
+    },
+    fill() {},
+    fillRect() {
+      calls.push('flash');
+    }
+  };
+  fields.set('.fx', {
+    getContext() {
+      return paint;
+    }
+  });
+  media.matches = false;
+  track.currentTime = 2.53;
+  advance(16);
+  assert.deepEqual(calls, ['clear', ...Array(76).fill('dot'), 'flash']);
+  assert.match(fields.get('.cut0').style.transform, /scale/);
+  media.matches = true;
+  track.currentTime = 4.35;
+  advance(16);
+  assert.equal(calls.length, 79);
+  assert.equal(calls.at(-1), 'clear');
+  assert.equal(fields.get('.cut1').style.opacity, '1');
+  for (const key of ['.cut0', '.cut1']) assert.equal(fields.get(key).style.transform, '');
+  for (const key of ['.still', '.intertitle']) assert.equal(fields.get(key).style.opacity, '');
+  advance(16);
+  assert.equal(calls.length, 79);
+  media.matches = false;
+  advance(16);
+  assert.equal(calls.length, 156);
+  console.log('Campaign motion switch clears the last overlay, preserves captions and resumes');
+}
 function narratorTest() {
   saved.clear();
   const key = 'bbg.briefing.voices.v1';
