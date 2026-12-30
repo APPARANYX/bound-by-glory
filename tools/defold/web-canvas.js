@@ -9,47 +9,59 @@ function workerCanvasHost(base) {
   let loading = 0;
   function WorkerImage() {
     const img = new OffscreenCanvas(1, 1);
-    let src = '';
+    let src = '',
+      generation = 0;
     img.complete = true;
     img.naturalWidth = img.naturalHeight = 0;
     Object.defineProperty(img, 'src', {
       get: () => src,
       set(url) {
         src = String(url);
+        const current = ++generation;
+        if (!img.complete) loading--;
         if (!/^sprites\/terrain\//.test(src)) {
+          img.complete = true;
           img.naturalWidth = img.naturalHeight = 1;
-          Promise.resolve().then(() => img.onload && img.onload());
+          Promise.resolve().then(() => current === generation && img.onload && img.onload());
           return;
         }
         loading++;
         img.complete = false;
-        self
-          .fetch(new URL(src, base))
-          .then(r => {
-            if (!r.ok) throw new Error(src + ' ' + r.status);
-            return r.blob();
-          })
-          .then(b => self.createImageBitmap(b))
-          .then(bitmap => {
-            img.width = img.naturalWidth = bitmap.width;
-            img.height = img.naturalHeight = bitmap.height;
-            img.getContext('2d').drawImage(bitmap, 0, 0);
-            bitmap.close();
-            return true;
-          })
-          .catch(e => {
-            console.warn('BRAID no terrain sheet ' + src + ': ' + e.message);
-            return false;
-          })
-          .then(ok => {
-            img.complete = true;
+        // Only the current request can publish pixels or signal readiness.
+        // A decode already in flight still owns its bitmap until close().
+        async function decode(file) {
+          let ok = false;
+          try {
+            const response = await self.fetch(new URL(file, base));
+            if (!response.ok) throw new Error(file + ' ' + response.status);
+            const bytes = await response.blob();
+            if (current !== generation) return;
+            const bitmap = await self.createImageBitmap(bytes);
             try {
-              const then = ok ? img.onload : img.onerror;
-              if (then) then.call(img);
+              if (current !== generation) return;
+              img.width = bitmap.width;
+              img.height = bitmap.height;
+              img.getContext('2d').drawImage(bitmap, 0, 0);
+              img.naturalWidth = bitmap.width;
+              img.naturalHeight = bitmap.height;
+              ok = true;
             } finally {
-              loading--;
+              bitmap.close();
             }
-          });
+          } catch (e) {
+            if (current !== generation) return;
+            img.naturalWidth = img.naturalHeight = 0;
+            console.warn('BRAID no terrain sheet ' + file + ': ' + e.message);
+          }
+          img.complete = true;
+          try {
+            const then = ok ? img.onload : img.onerror;
+            if (then) then.call(img);
+          } finally {
+            loading--;
+          }
+        }
+        decode(src);
       }
     });
     return img;
@@ -77,21 +89,46 @@ function webCanvasHost(base) {
   const real = Object.getOwnPropertyDescriptor(self.HTMLImageElement.prototype, 'src');
   function WebImage() {
     const img = new self.Image();
+    let pending = null,
+      generation = 0,
+      stub = false;
     Object.defineProperty(img, 'src', {
       configurable: true,
       get: () => real.get.call(img),
       set(url) {
         url = String(url);
+        const current = ++generation;
+        if (pending) pending();
         if (/^sprites\/terrain\//.test(url)) {
+          if (stub) {
+            for (const k of ['naturalWidth', 'naturalHeight', 'width', 'height', 'complete']) delete img[k];
+            stub = false;
+          }
           loading++;
-          img.addEventListener('load', () => loading--, { once: true });
-          img.addEventListener('error', () => loading--, { once: true });
-          return real.set.call(img, url);
+          // Retire both listeners on either outcome, before an onload
+          // callback can assign the next picture.
+          function done() {
+            if (pending !== done) return;
+            pending = null;
+            loading--;
+            img.removeEventListener?.('load', done, true);
+            img.removeEventListener?.('error', done, true);
+          }
+          pending = done;
+          img.addEventListener('load', done, true);
+          img.addEventListener('error', done, true);
+          try {
+            return real.set.call(img, url);
+          } catch (e) {
+            done();
+            throw e;
+          }
         }
+        stub = true;
         for (const k of ['naturalWidth', 'naturalHeight', 'width', 'height'])
           Object.defineProperty(img, k, { value: 1, configurable: true });
         Object.defineProperty(img, 'complete', { value: true, configurable: true });
-        Promise.resolve().then(() => img.onload && img.onload());
+        Promise.resolve().then(() => current === generation && img.onload && img.onload());
       }
     });
     return img;
