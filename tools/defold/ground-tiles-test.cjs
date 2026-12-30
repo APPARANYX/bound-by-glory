@@ -401,4 +401,32 @@ for (const flags of [{}, { tileRelease: '0' }]) {
   }
   assert.equal(+gameHost.value('count'), flags.tileRelease === '0' ? 0 : 11, 'old crop mask leaked on resize');
 }
+// The desktop queue may return a header alone. Exercise the installed
+// callback through ground.update, including a genuinely empty crop mask.
+{
+  const host = game({ cropRuns: '1' });
+  host.run(
+    `
+    local pending = {}
+    function braid_sim.paint(raw)
+        local q=json.decode(raw)
+        if q.crops then
+            local rows=q.crops.gen==1 and {0,128,256,-128} or {}
+            pending[#pending+1]=json.encode({q=q,cropRuns=rows})
+        end
+    end
+    function braid_sim.painted() return table.remove(pending,1) end
+    replies=0
+    G.crops=function(q,pixels,err,rows)
+        replies=replies+1
+        assert(not pixels and not err and q.gen==replies and rows)
+        if replies==1 then assert(#rows==4 and rows[4]==-128) else assert(#rows==0) end
+    end
+    for i=1,2 do G.ask_crops({px=256,gen=i,runs=true}) end
+    `,
+    'desktop row headers'
+  );
+  host.update(40, 40, 100, 8);
+  assert.equal(+host.value('replies'), 2);
+}
 console.log('ground-tiles-test passed');

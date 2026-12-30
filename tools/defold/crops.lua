@@ -38,8 +38,8 @@ end
 
 function M.init(stalk_urls, gap_url, chaff_url)
     on, dust = s.flag("cropMove", true), s.flag("fieldDust", true)
-    -- Exercise the new web path independently until paired visual and timing checks are complete.
-    direct = html5 ~= nil and s.flag("cropRuns", false)
+    -- Exercise the new path independently until paired visual and timing checks are complete.
+    direct = s.flag("cropRuns", false)
     meshes, gaps, chaff = stalk_urls, gap_url, chaff_url
     ground.crops = M.arrived
     hide()

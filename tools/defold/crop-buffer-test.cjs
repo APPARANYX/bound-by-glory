@@ -57,6 +57,12 @@ end
 ask()
 ground.crops(request,nil,nil,{})
 assert(result[8]==0 and result[1040]==0)
+html5=nil
+crops.init({1},2,3)
+ask()
+assert(request.runs)
+ground.crops(request,nil,nil,{0,128,256,-128})
+assert(result[1]==255 and result[512]==255 and result[516]==0 and result[1026]==255)
 direct=false
 crops.init({1},2,3)
 ask()

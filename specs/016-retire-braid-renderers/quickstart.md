@@ -191,3 +191,7 @@ Run crops-test.cjs and ground-tiles-test.cjs in tools/defold. Require byte-ident
 ### R6g · Crop texture lifetime
 
 Run `node tools/defold/ground-tiles-test.cjs` and `node tools/defold/crop-buffer-test.cjs`. Alternate two field maps with different mask sizes. Re-enter the same size, then reset while a mask is in flight. Confirm all stalk, gap and chaff samplers move together and the replaced resources disappear after three ground updates, with no growth over repeated cycles. Check both mask paths. Use `tileRelease=0` only as the no-release diagnostic.
+
+### R8b · Desktop crop replies
+
+Run `node tools/defold/ground-tiles-test.cjs`, `node tools/defold/crop-buffer-test.cjs` and the performance guards. With the pinned QuickJS tree, build the desktop game. Pass `--config=braid.cropRuns=1` and repeat R6f and R6g locally against `--config=braid.cropRuns=0`. Verify header-only replies on empty and populated fields after a normal tile, including a stale reply across reset. Check that tile pixels are never read for row replies and regular tile and waiting replies still work. Hardware validation is required before changing the default.
