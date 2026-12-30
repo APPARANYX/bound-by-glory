@@ -15,15 +15,7 @@ function swap(s, a, b) {
   return s.replace(a, () => b);
 }
 async function atlas() {
-  let source = fs.readFileSync(path.join(__dirname, '../../../braid/terrain-art.js'), 'utf8');
-  source = swap(source, 'if (GROUND) paintGround();', ''); // Transparent stamps, including low rubble.
-  source = swap(source, 'function rectShadow(f) {', 'function rectShadow(f) { return;');
-  source = swap(
-    source,
-    'function foliageShadow(g, name, x, y, size) {',
-    'function foliageShadow(g, name, x, y, size) { return;'
-  );
-  const art = await terrainPainter(source);
+  const art = await terrainPainter();
   const size = 2048;
   const pixels = Buffer.alloc(size * size * 4);
   const cells = [];
@@ -46,7 +38,8 @@ async function atlas() {
       features,
       [],
       w,
-      h
+      h,
+      'stamp'
     );
     // These stamps never overlap. Preserve the painter's PNG alpha rounding,
     // then place rows without a second drawing surface or sampling the gutters.
@@ -56,7 +49,10 @@ async function atlas() {
     cells.push({ x, y, right: x + w, bottom: y + h });
     const stamp = readPng(tmp.toBuffer('image/png'));
     assert(stamp && stamp.width === w && stamp.height === h, 'Invalid stamp');
-    assert(stamp.rgba.some((v, k) => k % 4 === 3 && v > 0), f.type);
+    assert(
+      stamp.rgba.some((v, k) => k % 4 === 3 && v > 0),
+      f.type
+    );
     for (let row = 0; row < h; row++) {
       const start = row * w * 4;
       stamp.rgba.copy(pixels, ((y + row) * size + x) * 4, start, start + w * 4);

@@ -1497,7 +1497,10 @@
   }
   function paintRegion(g, xy, scale, region, features, roads, w, h, layer, scenery) {
     roads = roads || [];
-    var GROUND = layer !== 'over',
+    // The retained atlas needs low rubble and upright pieces together,
+    // with their ground and moving shadows supplied separately by Defold.
+    var stampOnly = layer === 'stamp',
+      GROUND = layer !== 'over',
       OVER = layer !== 'ground';
     const { reseed, rnd } = terrainRandom();
     function oval(x, y, rx, ry, fill, rot) {
@@ -1566,7 +1569,7 @@
     }
     var lanes = roads[0] && roads[0].lanes;
     if (lanes) laneArt();
-    if (GROUND) paintGround();
+    if (GROUND && !stampOnly) paintGround();
     function paintGround() {
       g.fillStyle = '#555d3c';
       g.fillRect(0, 0, w, h);
@@ -2062,7 +2065,8 @@
       if (atlas && f.type === 'hedge') {
         var crown = chooseCrown(f, rnd),
           reach = r * 1.09;
-        foliageShadow(g, crown, p[0] - reach + cast[0] * scale, p[1] - reach + cast[1] * scale, reach * 2);
+        if (!stampOnly)
+          foliageShadow(g, crown, p[0] - reach + cast[0] * scale, p[1] - reach + cast[1] * scale, reach * 2);
         stamp(g, crown, p[0] - reach, p[1] - reach, reach * 2, reach * 2);
         continue;
       }
@@ -2076,7 +2080,7 @@
         var isPit = f.type === 'foxhole',
           radius = f.type === 'wall' ? r * 1.1 : pitRadius(r);
         // A standing pile (1 m and more) casts its shadow as the procedural one did.
-        if (f.type === 'wall' && (f.h || 1) >= 1) {
+        if (!stampOnly && f.type === 'wall' && (f.h || 1) >= 1) {
           var fall = Math.min(2, f.h) * scale;
           foliageShadow(
             g,
@@ -2243,20 +2247,28 @@
     // all their shadows first, as one path filled once (where two shadows
     // overlap the ground is no darker), then the walls themselves.
     if (!OVER) return;
-    g.beginPath();
-    for (const item of roundProps) roundShadow(item);
-    for (var m0 = 0; m0 < features.length; m0++) {
-      var fs = features[m0];
-      if (fs.type === 'breach' || fs.hw == null || fs.type === 'floor' || fs.kind === 'nest' || !overlaps(fs))
-        continue;
-      if (atlas && fs.type === 'hedgerow' && fs.hd > 0) {
-        reseed(m0 * 7919 + 13);
-        drawHedge(fs, true);
-      } else if ((fs.skin == null && !fs.parked && !fs.bench) || !propShadow(g, fs, xy(fs.x, fs.z), scale))
-        rectShadow(fs);
+    if (!stampOnly) {
+      g.beginPath();
+      for (const item of roundProps) roundShadow(item);
+      for (var m0 = 0; m0 < features.length; m0++) {
+        var fs = features[m0];
+        if (
+          fs.type === 'breach' ||
+          fs.hw == null ||
+          fs.type === 'floor' ||
+          fs.kind === 'nest' ||
+          !overlaps(fs)
+        )
+          continue;
+        if (atlas && fs.type === 'hedgerow' && fs.hd > 0) {
+          reseed(m0 * 7919 + 13);
+          drawHedge(fs, true);
+        } else if ((fs.skin == null && !fs.parked && !fs.bench) || !propShadow(g, fs, xy(fs.x, fs.z), scale))
+          rectShadow(fs);
+      }
+      g.fillStyle = 'rgba(14,20,12,.34)';
+      g.fill('nonzero');
     }
-    g.fillStyle = 'rgba(14,20,12,.34)';
-    g.fill('nonzero');
     for (const item of roundProps) {
       const [x, y] = xy(item.x, item.z),
         radius = item.r * scale;
