@@ -42,3 +42,4 @@ module.exports = function hazePixels(climate) {
   });
   return readback({ rgba }, { premultiplied: true });
 };
+module.exports.dither = dither;

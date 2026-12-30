@@ -69,24 +69,7 @@ async function* decoded(dir, clips) {
   }
 }
 
-// The reference filter uses four fractional bits. Invert the float32 crop
-// transform in destination space before advancing along each scanline.
-const f = Math.fround;
-function taps(src, dest, crop, cell, horizontal) {
-  const scale = f(cell / crop),
-    step = f(1 / scale);
-  const offset = f(-f(dest - f(src * scale)) * step);
-  const at = i => f(f((dest + i + 0.5) * step) + offset) - 0.5;
-  const result = new Int32Array(cell);
-  for (let i = 0; i < cell; i++) {
-    // The original horizontal filter starts a new 127-pixel span with
-    // a fresh float32 origin. Vertical positions are mapped row by row.
-    const first = i - (i % 127);
-    const p = horizontal ? at(first) + (i - first) * step : at(i);
-    result[i] = Math.floor(p * 16);
-  }
-  return result;
-}
+const { taps, fineTaps } = require('./sheet-filter.cjs');
 
 // Filter a frame crop in isolation. Adjacent atlas cells and discarded
 // borders never contribute to the quarter-size mip.
@@ -120,13 +103,6 @@ function mip({ width, rgba }, x, y, crop) {
 // width is twice the output width minus one texel, the reference uses
 // 16-bit fractional positions in the local frame. The other reductions
 // keep the four-bit atlas taps. Preserve both intermediate roundings.
-function fineTaps(size, cell) {
-  const step = f(1 / f(cell / size));
-  const taps = new Int32Array(cell);
-  for (let i = 0; i < cell; i++) taps[i] = Math.floor(f(f((i + 0.5) * step) * 65536 + 0.5)) - 32768;
-  return taps;
-}
-
 function horizontal(a, b, dx) {
   return (Math.round((a * (65536 - dx) + b * dx) / 256) + 1) >> 1;
 }
@@ -214,4 +190,4 @@ function rolePixels({ width, rgba }, rects, crop, cell, cols) {
   }
   return { width: w, height: h, rgba: readback({ rgba: out }, { premultiplied: true }) };
 }
-module.exports = { decoded, rolePixels, taps };
+module.exports = { decoded, rolePixels };

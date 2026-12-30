@@ -73,6 +73,10 @@ async function test() {
     }
     console.log('Checked', frames, 'exported animation cells');
     parity(read('weapons.lua'));
+    const { execFileSync } = require('node:child_process');
+    const overlay = path.join(dir, 'overlay');
+    execFileSync(process.execPath, [require.resolve('./fieldworks/build.cjs'), overlay, '--overlay', '--retained-only']);
+    execFileSync(process.execPath, [require.resolve('./fieldworks/atlas-test.cjs'), overlay], { stdio: 'inherit' });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
