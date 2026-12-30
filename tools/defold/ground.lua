@@ -211,7 +211,7 @@ local function key(layer, L, tx, tz) return layer .. ":" .. L .. ":" .. tx .. ":
 
 -- A finished tile or overview from the painter (header: braid_ext's JSON; pixels: buffer or nil).
 local function arrived(header, pixels)
-    local h = json.decode(header)
+    local h = type(header) == "table" and header or json.decode(header)
     local q = h.q
     if not q or q.battle ~= battle_gen then return end
     if surface and q.overview and q.layer == "ground" then overview.loading_base = false end
@@ -237,7 +237,7 @@ local function arrived(header, pixels)
     if q.crops then
         if h.error then print("BRAID crops failed: " .. tostring(h.error)) end
         if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
-        if M.crops then M.crops(q.crops, not h.error and not h.wait and pixels or nil, h.error) end
+        if M.crops then M.crops(q.crops, not h.error and not h.wait and pixels or nil, h.error, h.cropRuns) end
         return
     end
     -- A water material (water.lua): the same.
@@ -580,7 +580,8 @@ fetch_blobs = function()
         local w = blob_wait[id]
         blob_wait[id] = nil
         if w and m[3] then w.rev = m[3] end
-        if w and m[4] then arrived(json.encode({wait = m[4], q = w.q}))
+        if w and m[4] and m[4].cropRuns then arrived({cropRuns = m[4].cropRuns, q = w.q})
+        elseif w and m[4] then arrived({wait = m[4], q = w.q})
         elseif w and url == "" then browser_png(w.q, w.rev, nil)
         elseif w and not wanted_still(w.q) then
             html5.run("URL.revokeObjectURL(" .. json.encode(url) .. ")")
@@ -646,7 +647,8 @@ function M.update(quad, dev)
         M.browser_done = nil
         for _, d in ipairs(list) do
             local r = json.decode(d.out ~= "" and d.out or "{}")
-            if r.need then arrived(json.encode({wait = r, q = d.q}))
+            if r.cropRuns then arrived({cropRuns = r.cropRuns, q = d.q})
+            elseif r.need then arrived({wait = r, q = d.q})
             elseif r.blob then blob_wait[r.blob] = {q = d.q, rev = r.rev}
             elseif not r.url then arrived(json.encode({q = d.q}))
             elseif not wanted_still(d.q) then arrived(json.encode({q = d.q}))

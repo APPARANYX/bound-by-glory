@@ -183,3 +183,7 @@ Save a control PNG with `COMBAT_SAMPLE=/tmp/marks-before.png node braid/combat-a
 ### R9e · Camera and source boundary
 
 Run `node braid/camera-check.cjs` in a disposable tree without braid/lab.html or braid/lab.js and with the image package on NODE_PATH. Compare CAMERA_SAMPLE PNGs against R9d using the same LIFE_INPUT. Restore the pages, run `node braid/renderer-check.cjs --inventory`, then add a temporary fixture that reads the Lab entry script and require rejection. The migration guard itself reads both pages and checks the camera pass between blur and feedback. Only the two local pages may link the entries in the scanned source set. This guard does not certify removal of runtime drawing hosts.
+
+### R6f · Direct crop masks
+
+Run crops-test.cjs and ground-tiles-test.cjs in tools/defold. Require byte-identical grain, grass and blank pixels, matching bottom-up rows and no late upload after a reset. Run paint-worker-test.cjs separately with SCENARIO set to meeting, port and ardennes for direct and worker replies, including empty fields. In Defold HTML5 compare `cropRuns=1` with `cropRuns=0` in Meeting and Trench at seed 7, including field edges, a ground revision, crop movement on and off, reset, worker and page. Inspect occupied cells, texture orientation, chaff, frame time and upload cost. The default stays on the previous path until device checks.

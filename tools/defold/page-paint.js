@@ -72,7 +72,7 @@
   worker.onmessage = e => {
     const { id, out, png } = e.data;
     flying.delete(id);
-    if (out.need) made.push([id, '', 0, out]);
+    if (out.need || out.cropRuns) made.push([id, '', 0, out]);
     else made.push([id, png ? URL.createObjectURL(png) : '', out.rev || 0]);
   };
   worker.onerror = e => {

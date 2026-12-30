@@ -317,6 +317,20 @@ async function play(mode, how = {}, factory = candidate) {
     at = [house[0], house[1]];
   await view(...at, 40, 16);
   const start = shown();
+  // The opt-in crop path returns compact rows through the same request queue,
+  // without any encoded PNG or blob URL. Test both loaded and empty masks.
+  let cropRows;
+  if (factory === candidate && !how.calm && !how.broken && !how.bare) {
+    run(`G.crops=function(q,p,err,rows)
+      assert(not p and not err and rows and q.gen==41)
+      CROP_ROWS = rows
+    end
+    G.ask_crops({px=${Math.max(256, 2 ** Math.ceil(Math.log2(setup.size)))}, gen=41, runs=true})`);
+    await view(...at, 40, 16);
+    cropRows = get('CROP_ROWS');
+    if (scenario === 'meeting') assert(cropRows.length > 0);
+    else assert(cropRows);
+  }
   // The house's walls hit until they break, just as closer tiles of it have been asked for.
   const hits = [];
   for (let n = 0; n < 4; n++)
@@ -345,7 +359,7 @@ async function play(mode, how = {}, factory = candidate) {
     got = get('GOT');
   const leftovers = [...web.urls.keys()].length;
   begin(); // the next battle's painter: the last one's worker stops
-  return { where, start, end, got, stats: web.stats, leftovers };
+  return { where, start, end, got, cropRows, stats: web.stats, leftovers };
 }
 
 (async () => {
@@ -358,6 +372,7 @@ async function play(mode, how = {}, factory = candidate) {
     assert.deepEqual(page.got, control.got);
     console.log('Paired painter matched', page.start.length, 'before and', page.end.length, 'after damage');
   }
+  assert.deepEqual(worker.cropRows, page.cropRows);
   assert.equal(page.where, 'page');
   assert.equal(worker.where, 'worker');
   assert.ok(page.start.length > 20, 'tiles, overview and roofs: ' + page.start.length);

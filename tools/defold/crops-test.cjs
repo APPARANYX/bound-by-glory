@@ -50,6 +50,19 @@ function mask(Art, T) {
     g = c.getContext('2d');
   Art.cropMask(g, T, px(T));
   const data = g.getImageData(0, 0, px(T), px(T)).data;
+  const runs = Art.cropRuns(T, px(T));
+  const raw = Buffer.alloc(data.length);
+  for (let i = 0; i < runs.length; i += 2) {
+    const at = runs[i],
+      count = runs[i + 1];
+    assert(Math.abs(count) <= 128 && count !== 0);
+    for (let j = 0; j < Math.abs(count); j++) {
+      const dst = 4 * ((px(T) - 1 - Math.floor(at / px(T))) * px(T) + (at % px(T)) + j);
+      raw[dst + (count > 0 ? 0 : 1)] = 255;
+      raw[dst + 3] = 255;
+    }
+  }
+  assert(raw.equals(Buffer.from(data)), 'Crop rows must cover exactly the source mask');
   // Rows from the bottom, as the game's texture.
   return (x, z) => {
     const i = ((px(T) - 1 - Math.floor(z)) * px(T) + Math.floor(x)) * 4;
@@ -102,6 +115,7 @@ function stalks(Art, T, time) {
     fs.writeFileSync(process.env.OUT, c.toBuffer('image/png'));
     return;
   }
+  require('./crop-buffer-test.cjs');
   for (const scenario of ['meeting', 'trench']) {
     const { Art, T } = await lab(scenario),
       at = mask(Art, T),
