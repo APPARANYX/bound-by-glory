@@ -115,3 +115,7 @@ Run `node tools/defold/daylight-test.cjs` without native packages. Compare decod
 ### R4l · Campaign actor sheets
 
 With Pillow WebP support, run `node tools/defold/half-sheet-test.cjs "$control"` on a complete R4k project. Compare all four sheets including transparent padding and the final incomplete row. Run `node tools/defold/road/field/crew-test.cjs` with and without Python on PATH to exercise both paths. Verify frame selection, orientation and stable pivots in the Defold campaign. The stock actor resampler remains separate.
+
+### R4m · Stock animation sheets
+
+Run `node tools/defold/role-pixels-test.cjs` for fixed crop, pivot and long scanline checks. With the existing Pillow WebP decoder and no native package, pass an R4l live export directory as the first argument for a complete half-size comparison. Repeat with an original-size control and a second argument of `1`. Require all sheet dimensions and decoded channels to match and both manifest files to be identical. Run with Python absent and `EXPECT_NATIVE=1` for the existing Node path. Quarter-size still uses the native mip filter. Report build time separately from comparison time. Check matched Defold actor captures including transitions and zoom, with both ASTC and fallback.

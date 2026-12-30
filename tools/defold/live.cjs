@@ -141,7 +141,8 @@ function artGrades(text) {
 const raster = () => require('@napi-rs/canvas');
 const roleBooks = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic']; // world role ids 0..4
 
-const { bounds, cropSize } = require('./clip-bounds.cjs');
+const { cropSize } = require('./clip-bounds.cjs');
+const { decoded, rolePixels } = require('./role-pixels.cjs');
 
 // Node-only hosts use the original alpha scan until their WebP decoder is available.
 function legacyBounds(image, clip) {
@@ -166,76 +167,83 @@ function legacyBounds(image, clip) {
   });
 }
 
+function legacySheet(image, rects, size, crop, cell, cols) {
+  const rows = Math.ceil(rects.length / cols);
+  const out = raster().createCanvas(cols * cell, rows * cell),
+    o = out.getContext('2d');
+  o.imageSmoothingQuality = 'high';
+  rects.forEach(([x, y], k) =>
+    o.drawImage(
+      image,
+      x + (size - crop) / 2,
+      y + (size - crop) / 2,
+      crop,
+      crop,
+      (k % cols) * cell,
+      Math.floor(k / cols) * cell,
+      cell,
+      cell
+    )
+  );
+  const bytes = out.toBuffer('image/png');
+  out.width = out.height = 1;
+  return bytes;
+}
+
 /* Every clip of every baked role, as the Lab's atlas.js draws them (it picks the clip and frame in the
    bundle). Each sheet is cropped to the square its frames reach about their centre (the pivot the Lab
    rotates on), scaled by `scale` (0.5: the Lab's own half-size .m sheets) and written as a PNG the game
    loads when a man first needs it, as the Lab loads its sheets. */
 async function pack(write, world, all, scale = 0.5) {
-  const { createCanvas, loadImage } = raster();
+  const encode = require('../terrain-bake/png.js').png;
   const sheets = [],
     atlases = {};
-  // Overlap the next alpha scan with packing this role. Keep one scan in flight
-  // and report its failure in role order, even when it finishes early.
-  const directory = book => path.join(__dirname, '../../braid/sprites', book);
-  const scan = book => bounds(directory(book)).catch(error => error);
-  let next = scan(roleBooks[0]);
-  for (const [index, book] of roleBooks.entries()) {
-    const dir = directory(book);
+  for (const book of roleBooks) {
+    const dir = path.join(__dirname, '../../braid/sprites', book);
     const atlas = JSON.parse(fs.readFileSync(path.join(dir, 'atlas.json'), 'utf8'));
     if (atlas.schema !== 'braid-sprite-atlas/1' || atlas.role !== book)
       throw Error('Unsupported atlas ' + book);
     atlases[book] = atlas;
-    const measured = await next;
-    if (measured instanceof Error) throw measured;
-    if (index + 1 < roleBooks.length) next = scan(roleBooks[index + 1]);
-    for (const side of ['us', 'ge'])
-      for (const [name, c] of Object.entries(atlas.factions[side].clips)) {
-        if (!/^(us|ge)\/[\w-]+\.webp$/.test(c.file) || c.frames !== c.rects.length)
-          throw Error('Bad clip ' + c.file);
-        const image = await loadImage(fs.readFileSync(path.join(dir, c.file)));
-        const P = c.framePx;
-        for (const [x, y, w, h] of c.rects)
-          if (w !== P || h !== P || x < 0 || y < 0 || x + w > image.width || y + h > image.height)
-            throw Error('Bad frame ' + c.file);
-        const boxes = measured ? measured[c.file] : legacyBounds(image, c);
-        if (boxes.length !== c.frames) throw Error('Missing crop measurements for ' + c.file);
-        const crop = cropSize(P, boxes),
-          cell = Math.max(2, 2 * Math.ceil((crop * scale) / 2)),
-          cols = Math.ceil(Math.sqrt(c.frames)),
-          rows = Math.ceil(c.frames / cols);
-        const out = createCanvas(cols * cell, rows * cell),
-          o = out.getContext('2d');
-        o.imageSmoothingQuality = 'high';
-        c.rects.forEach(([x, y], k) =>
-          o.drawImage(
-            image,
-            x + (P - crop) / 2,
-            y + (P - crop) / 2,
-            crop,
-            crop,
-            (k % cols) * cell,
-            Math.floor(k / cols) * cell,
-            cell,
-            cell
-          )
-        );
-        const png = 'sheets/' + book + '/' + c.file.replace(/\.webp$/, '.png');
-        write('data/' + png, out.toBuffer('image/png'));
-        // texel: source px per texel; the Lab's own frame is P source px across.
-        sheets.push({
-          book,
-          file: c.file,
-          png: '/data/' + png,
-          frames: c.frames,
-          cell,
-          cols,
-          texel: crop / cell,
-          px: atlas.pxPerMetre,
-          name,
-          side
-        });
-        out.width = out.height = 1;
+    const clips = ['us', 'ge'].flatMap(side =>
+      Object.entries(atlas.factions[side].clips).map(([name, clip]) => ({ ...clip, name, side }))
+    );
+    for (const c of clips)
+      if (!/^(us|ge)\/[\w-]+\.webp$/.test(c.file) || c.frames !== c.rects.length)
+        throw Error('Bad clip ' + c.file);
+    // Quarter-size requires another mip level, with different filtering.
+    const inputs = scale === 0.25 ? clips.map(clip => ({ clip })) : decoded(dir, clips);
+    for await (const { clip: c, boxes: measured, image: source } of inputs) {
+      const image = source || (await raster().loadImage(fs.readFileSync(path.join(dir, c.file))));
+      const P = c.framePx;
+      for (const [x, y, w, h] of c.rects)
+        if (w !== P || h !== P || x < 0 || y < 0 || x + w > image.width || y + h > image.height)
+          throw Error('Bad frame ' + c.file);
+      const boxes = measured || legacyBounds(image, c);
+      if (boxes.length !== c.frames) throw Error('Missing crop measurements for ' + c.file);
+      const crop = cropSize(P, boxes),
+        cell = Math.max(2, 2 * Math.ceil((crop * scale) / 2)),
+        cols = Math.ceil(Math.sqrt(c.frames));
+      const png = 'sheets/' + book + '/' + c.file.replace(/\.webp$/, '.png');
+      if (source) {
+        const { width, height, rgba } = rolePixels(image, c.rects, crop, cell, cols);
+        write('data/' + png, encode(width, height, rgba, 4, { level: 5 }));
+      } else {
+        write('data/' + png, legacySheet(image, c.rects, P, crop, cell, cols));
       }
+      // texel: source px per texel; the Lab's own frame is P source px across.
+      sheets.push({
+        book,
+        file: c.file,
+        png: '/data/' + png,
+        frames: c.frames,
+        cell,
+        cols,
+        texel: crop / cell,
+        px: atlas.pxPerMetre,
+        name: c.name,
+        side: c.side
+      });
+    }
   }
   // Campaign poses follow the complete stock list so the preload table and
   // every shared animation keep their existing indices, including KTX2.
