@@ -6,6 +6,7 @@ const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
 const buffers = [];
 const env = vm.createContext({
+  URLSearchParams,
   location: { search: '' }, // the lab's flags (view75, adsOut, lbAhead) at their defaults
   document: {
     createElement: () => {
@@ -16,8 +17,9 @@ const env = vm.createContext({
   }
 });
 vm.runInContext(read('camera'), env);
-const lab = read('lab');
-const start = lab.indexOf('function playerCamera(');
+vm.runInContext(read('camera-view'), env);
+const camera = search => env.BraidCameraView(search, require('./presentation.js'));
+const projection = camera('');
 const battle = Object.freeze({
   dt: 0.1,
   rt: { player: 0, ext: ['a'] },
@@ -25,16 +27,9 @@ const battle = Object.freeze({
 });
 const viewer = Object.freeze({ m: battle.bodies.a, face: 0.4 });
 const state = { a: battle, view: 'A', playerView: {} };
-Object.assign(env, { state, BraidPresentation: require('./presentation.js'), PLAYER_CAM: true, MAX_PPM: 20 });
-vm.runInContext(
-  'var ' +
-    lab.slice(lab.indexOf('FPS_ANCHOR ='), lab.indexOf('// playerCone')) +
-    ' unused=0;' +
-    lab.slice(start, lab.indexOf('/* Does he see', start)),
-  env
-);
-assert.ok(lab.indexOf('lens.paint(') > lab.indexOf('if (CONE_BLUR) drawBlindSoft()'));
-assert.ok(lab.indexOf('lens.paint(') < lab.indexOf('if (HIT_FEEL) drawFeel()'));
+const project = () => projection.project(battle, state, env.VW, env.VH, 20);
+assert.equal(projection.project(battle, { ...state, view: 'B' }, 640, 480, 20), null);
+assert.equal(camera('?view75=0').ahead[2], 90);
 const capture = g => Buffer.from(g.canvas.data());
 function frame(lens, t, view = viewer, aim = false, scene = battle, w = 400, h = 240, shade = 95) {
   const g = createCanvas(w, h).getContext('2d');
@@ -53,31 +48,19 @@ function frame(lens, t, view = viewer, aim = false, scene = battle, w = 400, h =
   return capture(g);
 }
 // Exercise the actual selector and draw gate without the rest of the Lab DOM.
-const lensStart = lab.indexOf('var lensMode =');
-const lensEnd = lab.indexOf('function unbobbed(', lensStart);
-assert.ok(lensStart >= 0 && lensEnd > lensStart, 'Lab camera controls');
 function modes(search) {
   const control = {};
-  let calls = 0;
-  const scope = vm.createContext({
-    el: () => control,
-    location: { search },
-    URLSearchParams,
-    scenery: null,
-    BraidCamera: () => ({ paint: () => calls++, reset: () => {} }),
-    b: battle,
-    sceneryTime: 0,
-    state,
-    ctx: null
-  });
-  vm.runInContext(lab.slice(lensStart, lensEnd), scope);
-  const gate = lab.slice(lab.indexOf('if (lens && lensMode'), lab.indexOf('if (HIT_FEEL) drawFeel()'));
+  const cam = camera(search);
+  let calls = 0,
+    resets = 0;
+  const lens = { paint: () => calls++, reset: () => resets++ };
+  cam.bind(control, lens, () => resets++);
   return {
     control,
+    resets: () => resets,
     draw(view) {
-      scope.fps = view;
       const before = calls;
-      vm.runInContext(gate, scope);
+      cam.paint(control, lens, null, battle, view, 0, state.playerView);
       return calls > before;
     }
   };
@@ -91,6 +74,7 @@ assert.ok(!modes('?bodycam=0').draw(viewer));
 assert.ok(modes('?bodycam=all').draw(null));
 auto.control.value = 'off';
 auto.control.onchange();
+assert.equal(auto.resets(), 2);
 assert.ok(!auto.draw(viewer));
 async function run() {
   const lens = env.BraidCamera();
@@ -134,14 +118,18 @@ async function run() {
         state.ahead = ahead;
         state.playerView.long = aim;
         state.playerView.close = steady === 'lb';
-        const view = env.playerCamera(battle);
+        const view = project();
         assert.equal(view.ax, w / 2);
         assert.equal(view.ay, h * 0.8);
-        const want = steady === 'lb' ? 35 : steady === 'lt' ? Math.round(90 / 0.72) : [75, 90, 130][ahead - 2];
-        assert.ok(Math.abs(view.ay / view.ppm - want) < 1e-6, steady + ' ' + ahead + ': ' + view.ay / view.ppm);
+        const want =
+          steady === 'lb' ? 35 : steady === 'lt' ? Math.round(90 / 0.72) : [75, 90, 130][ahead - 2];
+        assert.ok(
+          Math.abs(view.ay / view.ppm - want) < 1e-6,
+          steady + ' ' + ahead + ': ' + view.ay / view.ppm
+        );
         const before = JSON.stringify(view);
         frame(lens, 2, view, aim, battle, w, h);
-        assert.equal(JSON.stringify(env.playerCamera(battle)), before);
+        assert.equal(JSON.stringify(project()), before);
       }
   }
   console.log(
