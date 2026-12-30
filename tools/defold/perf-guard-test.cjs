@@ -16,7 +16,7 @@ const { parse, FIELDS } = require('./perf-summary.cjs');
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 
 // 1. ---------------------------------------------------------------------------------------------------------
-const DEFAULT_OFF = ['beachPollen', 'cropRuns', 'leanActors', 'menu', 'perf', 'play', 'sheetStart', 'trimTiles'];
+const DEFAULT_OFF = ['beachPollen', 'crewArt', 'cropRuns', 'leanActors', 'menu', 'perf', 'play', 'sheetStart', 'trimTiles'];
 const DEFAULT_ON = [
   'actorCache',
   'adapterClean',
@@ -141,6 +141,7 @@ const OPTIONS = [
   'armor',
   'breakableMesh', // #1190: preview over-layer coverage, only with worldMesh=1
   'coneSkip',
+  'crewDemo', // Observer gallery selection, absent in normal play.
   // #1116: ?dustLag=1, diagnostics only (off by default): the GPU dust a tick behind, for paused parity with ?dustGpu=0.
   'dustLag',
   'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)

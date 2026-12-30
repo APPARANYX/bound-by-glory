@@ -53,8 +53,10 @@ function fxColor(css) {
 // An atlas rectangle is two triangles in the target Defold mesh.
 // Keep the same corner order, quantization and adjacent record batching
 // for direct sprites and the remaining recorded artwork.
-function fxQuad(list, scale, pack, alpha, origin, sx, sy, w, h, points) {
-  const round = v => Math.round(v * 1000) / 1000;
+function fxQuad(list, scale, pack, alpha, origin, sx, sy, w, h, points, tint) {
+  // The tiny crew frames need sub-texel UVs. Retain the original precision for every other record.
+  const precision = tint ? 100000 : 1000;
+  const round = v => Math.round(v * precision) / precision;
   const u0 = round((origin[0] + sx) / FX_ATLAS.w),
     u1 = round((origin[0] + sx + w) / FX_ATLAS.w);
   const v0 = round(1 - (origin[1] + sy) / FX_ATLAS.h),
@@ -75,9 +77,9 @@ function fxQuad(list, scale, pack, alpha, origin, sx, sy, w, h, points) {
       Math.round((-y / scale) * 100) / 100,
       i === 1 || i === 2 ? u1 : u0,
       i < 2 ? v0 : v1,
-      1,
-      1,
-      1,
+      tint ? tint[0] : 1,
+      tint ? tint[1] : 1,
+      tint ? tint[2] : 1,
       opacity
     );
   }
@@ -1542,6 +1544,20 @@ function createFx(b, look, climate) {
     if (b.aaSites)
       for (const site of b.aaSites()) {
         if (offView(site.x, site.z, 6) || (fps && !fpsSees(site.x, site.z, 'prone'))) continue;
+        if (view.crewArt && site.stage === 0) {
+          // The four AA rows alternate appearances within each of the two live sides.
+          drawCrew(
+            g.lists.u,
+            scale,
+            xy(site.x, site.z),
+            b.time + site.row,
+            site.angle,
+            site.row < 2 ? 1 : 0,
+            [1, 3, 2, 0][site.row],
+            false
+          );
+          continue;
+        }
         stamp(
           g.lists.u,
           FX_ATLAS.sites,
@@ -1559,6 +1575,9 @@ function createFx(b, look, climate) {
     drawPools();
     g.layer = 'e';
     if (b.terrain.damage) wreckage(b.terrain.damage, b.time, false, null);
+    if (!fps && view.crewDemo) {
+      drawCrewGallery(g.lists.w, scale, xy, offView, b.terrain.size / 2, b.time, view.crewDemo);
+    }
     // The crowns moving in the wind over the 'over' layer (terrain-art.js breeze).
     const Art = globalThis.BraidTerrainArt;
     if (traces && climate && !climate.still && Art && Art.breeze) {

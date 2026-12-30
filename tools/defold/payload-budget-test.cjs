@@ -57,6 +57,8 @@ const VIEW = {
   keepSame: true,
   turnBeam: true,
   grenadeArt: true,
+  crewArt: undefined, // Omit both opt-in fields from JSON, like the default Lua view.
+  crewDemo: undefined,
   gore: true,
   airGpu: true, // #1104: the game asks for its chimneys' smoke on the GPU (live.script fx_view)
   dustGpu: true // and the desert's dust (fx/dust.vp)
