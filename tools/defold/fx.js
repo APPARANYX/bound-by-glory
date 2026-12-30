@@ -83,6 +83,26 @@ function fxQuad(list, scale, pack, alpha, origin, sx, sy, w, h, points) {
   }
 }
 
+// Flat quads use the solid atlas texel. Packed frames leave its UV to fx.lua.
+function fxSolidQuad(list, scale, pack, color, opacity, points) {
+  const type = pack ? 4 : 0;
+  let record = list[list.length - 1];
+  if (!record || record[0] !== type) list.push((record = [type]));
+  const a = Math.round(opacity * 1000) / 1000;
+  for (const i of [0, 1, 2, 0, 2, 3]) {
+    const [x, y] = points[i];
+    record.push(Math.round((x / scale) * 100) / 100, Math.round((-y / scale) * 100) / 100);
+    if (!pack) record.push(FX_ATLAS.white[0] / FX_ATLAS.w, 1 - FX_ATLAS.white[1] / FX_ATLAS.h);
+    record.push(color[0], color[1], color[2], a);
+  }
+}
+
+function fxRgb(css) {
+  return fxColor(css)
+    .slice(0, 3)
+    .map(c => Math.round(c * 1000) / 1000);
+}
+
 // Defold ring command in world metres, independent of the path recorder.
 function fxRing(x, z, radius, width, color, alpha) {
   const round = v => Math.round(v * 1000) / 1000;
@@ -822,7 +842,7 @@ function createFx(b, look, climate) {
     'cloth_ge'
   ];
   const handArt = new (fxImage(FX_ATLAS.grenades, 640))();
-  const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
+  const fragments = winter ? FX_ATLAS.winter : FX_ATLAS.damage;
   const HOLE_DUST = 0.6,
     TRUE_TRACER_MAX = 3.5;
   let g, scale, cam, fps;
@@ -934,30 +954,36 @@ function createFx(b, look, climate) {
     for (const r of mem.stale) if (r.downed && r.alive) drawPool(r, r.seenT);
     g.globalAlpha = 1;
   }
-  // terrain-art.js wreckage, paintScar and fragment, on the atlas's damage sheet.
-  function fragment(k, x, y, size) {
-    g.drawImage(
-      fragments,
-      (k % 3) * 240,
-      Math.floor(k / 3) * 240,
-      240,
-      240,
-      x - size / 2,
-      y - size / 2,
-      size,
-      size
-    );
+  // Damage cells have local metre offsets. Preserve successive rotations,
+  // including their rounding at half-centimetre vertex boundaries.
+  function fragment(list, k, x, y, c, s, offset, size, alpha) {
+    const left = offset - size / 2,
+      top = -size / 2;
+    const point = (u, v) => [c * u - s * v + x, s * u + c * v + y];
+    fxQuad(list, scale, cam.pack, alpha, fragments, (k % 3) * 240, Math.floor(k / 3) * 240, 240, 240, [
+      point(left, top),
+      point(left + size, top),
+      point(left + size, top + size),
+      point(left, top + size)
+    ]);
   }
-  function paintScar(m) {
-    g.rotate(-m.a);
-    g.globalAlpha = wet ? 0.76 : 0.94;
-    fragment(m.art, 0, 0, m.size);
-    if (m.broken)
-      for (let j = 0; j < 5; j++) {
-        g.rotate(2.4);
-        fragment(m.art, 0.32 * m.size + j * 0.21, 0, 0.3 + 0.1 * j);
-      }
+  function paintScar(m, x, y) {
+    let c = scale * Math.cos(-m.a),
+      s = scale * Math.sin(-m.a);
+    const alpha = wet ? 0.76 : 0.94;
+    fragment(g.lists.e, m.art, x, y, c, s, 0, m.size, alpha);
+    if (!m.broken) return;
+    const cos = Math.cos(2.4),
+      sin = Math.sin(2.4);
+    for (let j = 0; j < 5; j++) {
+      [c, s] = [c * cos - s * sin, s * cos + c * sin];
+      fragment(g.lists.e, m.art, x, y, c, s, 0.32 * m.size + j * 0.21, 0.3 + 0.1 * j, alpha);
+    }
   }
+  const plumeLight = fxRgb('#b5a58c'),
+    plumeDark = fxRgb('#5b544b'),
+    plumeEdge = fxRgb('#645f56'),
+    spark = fxRgb('#ffc16e');
   function wreckage(state, time, air, visible) {
     const s = scale;
     if (air && s < 3) return;
@@ -967,10 +993,7 @@ function createFx(b, look, climate) {
       if (age < 0 || offView(m.x, m.z, 12)) continue;
       if (air && (age > 9 || (visible && !visible(m.x, m.z, 'crouch')))) continue;
       const [x, y] = xy(m.x, m.z);
-      g.save();
-      g.translate(x, y);
-      g.scale(s, s);
-      if (!air) paintScar(m);
+      if (!air) paintScar(m, x, y);
       else {
         const wind = storm ? 1.25 : 0.46;
         for (let j = 0; j < 10; j++) {
@@ -979,33 +1002,50 @@ function createFx(b, look, climate) {
           const dx = Math.cos(a) * t * (1.4 + j * 0.34),
             dy = Math.sin(a) * t * 2.8;
           if (t < 1) {
-            g.save();
-            g.translate(dx, dy - 4 * t * (1 - t));
-            g.rotate(a + t * 6);
-            g.globalAlpha = 1;
-            fragment(j % 2 ? 0 : 3, 0, 0, 0.52);
-            g.restore();
+            const turn = a + t * 6;
+            fragment(
+              g.lists.w,
+              j % 2 ? 0 : 3,
+              x + dx * s,
+              y + (dy - 4 * t * (1 - t)) * s,
+              s * Math.cos(turn),
+              s * Math.sin(turn),
+              0,
+              0.52,
+              1
+            );
           }
           const radius = 0.8 + age * 0.46;
           const px = dx * 0.52 + age * wind,
             py = dy * 0.5 - age * 0.42;
-          const plume = g.createRadialGradient(px, py, 0, px, py, radius);
-          plume.addColorStop(0, age < 1 ? '#b5a58c' : '#5b544b');
-          plume.addColorStop(1, '#645f5600');
-          g.fillStyle = plume;
-          g.globalAlpha = (wet ? 0.13 : 0.26) * (1 - age / 9);
-          // A fillRect with a radial gradient that ends clear: the disc it lights.
-          g.beginPath();
-          g.arc(px, py, radius, 0, Math.PI * 2);
-          g.fill();
+          const r = Math.round(((radius * s) / s) * 1000) / 1000;
+          const opacity = (wet ? 0.13 : 0.26) * (1 - age / 9);
+          g.lists.w.push([
+            1,
+            Math.round(((px * s + x) / s) * 100) / 100,
+            Math.round((-(py * s + y) / s) * 100) / 100,
+            r,
+            r,
+            0,
+            0,
+            ...(age < 1 ? plumeLight : plumeDark),
+            Math.round(opacity * 1000) / 1000,
+            r,
+            ...plumeEdge,
+            0
+          ]);
           if (!wet && age < 2) {
-            g.globalAlpha = 0.8 * (1 - age / 2);
-            g.fillStyle = '#ffc16e';
-            g.fillRect(px, py - age * (j % 3), 0.045, 0.09);
+            const top = py - age * (j % 3);
+            const point = (u, v) => [u * s + x, v * s + y];
+            fxSolidQuad(g.lists.w, s, cam.pack, spark, 0.8 * (1 - age / 2), [
+              point(px, top),
+              point(px + 0.045, top),
+              point(px + 0.045, top + 0.09),
+              point(px, top + 0.09)
+            ]);
           }
         }
       }
-      g.restore();
     }
   }
   // lab.js: each objective's ring, in his view the owner his chain of command last heard of.

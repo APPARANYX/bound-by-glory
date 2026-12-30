@@ -215,3 +215,7 @@ From tools/defold run `node fieldworks/build.cjs /tmp/works --overlay` at R4q. A
 ### R7f · Direct effects quads
 
 Run `node tools/defold/fx-quad-test.cjs` with FX_CONTROL set to a saved R5c fx.js, then run fx-pack-test.cjs, fx-mesh-test.cjs and grenade-art-test.cjs. Check all 240 frames with both packet layouts. In paired Defold captures compare first and last site cells, debris at an oblique angle, burst progression and fading at two zoom levels. Require unchanged layer order, placement, tint and UV edges. Other effects still use recording.
+
+### R7g · Damage layers
+
+Run `node tools/defold/fx-wreckage-test.cjs` with FX_CONTROL set to R7f fx.js. Check the complete ground and air layers at low zoom and the threshold of three pixels per metre, both layouts, clear skies, rain and a winter storm, including hidden bursts. Run the pack and mesh checks. Compare the same broken scenery in Defold at impact, during the plume and after nine seconds. Verify stationary scars, winter grade, spark suppression in rain and the player visibility boundary.
