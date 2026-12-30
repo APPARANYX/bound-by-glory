@@ -233,6 +233,10 @@ void PaintWork(void*) {
             JS_FreeValue(painter.context, msg);
         } else if (out.find("\"need\"") != std::string::npos)
             p.header = "{\"wait\":" + out + ",\"q\":" + in + "}";  // its pictures not all there: ask again
+        else if (out.find("{\"cropRuns\":") == 0)
+            // battle.js returns one compact JSON object. Forward its rows without
+            // reading the preceding tile's canvas or allocating a pixel payload.
+            p.header = "{\"q\":" + in + "," + out.substr(1);
         else if (out.find("\"w\"") == std::string::npos)
             p.header = "{\"q\":" + in + "}";  // impacts only: nothing painted
         else {
