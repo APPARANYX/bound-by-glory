@@ -1,4 +1,4 @@
-// Hand-thrown grenades in the Lab and the Defold FX recorder. world.js owns every clock and position.
+// Hand-thrown grenades in the Lab and the Defold mesh. world.js owns every clock and position.
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -15,36 +15,50 @@
     image.src = 'sprites/grenades/hand.webp?v=1';
     return image;
   }
-  function stamp(ctx, sheet, sx, sy, x, y, angle, pivot, length, alpha) {
-    const s = length / 148;
-    const width = cell - 2 * gutter;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.globalAlpha *= alpha;
-    ctx.drawImage(sheet, sx, sy, width, cell, (-width * s) / 2, -pivot * s, width * s, cell * s);
-    ctx.restore();
-  }
-
-  function draw(ctx, sheet, gr, x, y, scale) {
+  // Both views consume the same ordered display data. The model owns
+  // position, height and time. No drawing host is needed to resolve a pose.
+  function plan(textured, gr, x, y, scale) {
+    const parts = [];
+    function stamp(sx, sy, x, y, angle, pivot, length, alpha) {
+      const s = length / 148,
+        width = cell - 2 * gutter;
+      parts.push({
+        type: 'sprite',
+        sx,
+        sy,
+        width,
+        height: cell,
+        x,
+        y,
+        angle,
+        alpha,
+        left: (-width * s) / 2,
+        top: -pivot * s,
+        w: width * s,
+        h: cell * s
+      });
+    }
     const h = gr.h || 0,
       smoke = gr.kind === 'smoke';
     if (gr.landed && !smoke) {
       // The existing danger ring belongs to the ground, independent of the sprite.
       const left = Math.max(0, gr.fuse - gr.t),
         pulse = 0.5 + 0.5 * Math.sin(gr.t * (8 + (4.5 - left) * 4));
-      ctx.strokeStyle = 'rgba(235,70,40,' + (0.35 + pulse * 0.5).toFixed(2) + ')';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(x, y, Math.max(5, (3 + left * 1.6) * scale * 0.5), 0, Math.PI * 2);
-      ctx.stroke();
+      parts.push({
+        type: 'ring',
+        x,
+        y,
+        radius: Math.max(5, (3 + left * 1.6) * scale * 0.5),
+        width: 1.5,
+        color: 'rgba(235,70,40,' + (0.35 + pulse * 0.5).toFixed(2) + ')'
+      });
     }
 
     const lift = h * scale * 0.55;
     const near = 1 + h * 0.04;
     const r = Math.max(2.2, 0.35 * scale) * near;
     const shadow = Math.max(0.12, 0.38 - h * 0.03);
-    if (sheet && gr.kind !== 'satchel' && (gr.side === 0 || gr.side === 1)) {
+    if (textured && gr.kind !== 'satchel' && (gr.side === 0 || gr.side === 1)) {
       // Minimum readable lengths in the map view. Spin the stick about its heavier head.
       // Freeze the pose exactly at contact, even if this frame missed the end of flight.
       const stick = gr.side === 1;
@@ -59,8 +73,8 @@
       const sx = ((smoke ? 2 : 0) + gr.side) * cell + gutter;
       const pivot = stick ? 47 : 80;
       const d = length * 0.05;
-      stamp(ctx, sheet, sx, cell, x + d + h * scale * 0.12, y + d, angle, pivot, length, shadow);
-      stamp(ctx, sheet, sx, 0, x, y - lift, angle, pivot, length * near, 1);
+      stamp(sx, cell, x + d + h * scale * 0.12, y + d, angle, pivot, length, shadow);
+      stamp(sx, 0, x, y - lift, angle, pivot, length * near, 1);
       if (smoke && gr.landed) {
         // Local wisps only. The world owns the smoke screen and its visibility.
         // The puff occupies a 40 px gap between the two upper blast-grenade pictures.
@@ -72,42 +86,91 @@
           if (t < 0) continue;
           const p = t % 1;
           const size = (0.16 + 0.9 * p) * unit;
-          ctx.save();
-          ctx.translate(
-            x + Math.sin(angle) * origin + unit * (p * 0.34 + 0.05 * Math.sin(8 * p + i)),
-            y - Math.cos(angle) * origin - unit * p * 0.68
-          );
-          ctx.rotate(i * 2.3 + p * 0.83);
-          ctx.globalAlpha *= 0.84 * Math.sin(Math.PI * Math.sqrt(p));
-          ctx.drawImage(sheet, 140, 60, 40, 40, -size / 2, -size / 2, size, size);
-          ctx.restore();
+          parts.push({
+            type: 'sprite',
+            sx: 140,
+            sy: 60,
+            width: 40,
+            height: 40,
+            x: x + Math.sin(angle) * origin + unit * (p * 0.34 + 0.05 * Math.sin(8 * p + i)),
+            y: y - Math.cos(angle) * origin - unit * p * 0.68,
+            angle: i * 2.3 + p * 0.83,
+            alpha: 0.84 * Math.sin(Math.PI * Math.sqrt(p)),
+            left: -size / 2,
+            top: -size / 2,
+            w: size,
+            h: size
+          });
         }
       }
-      return;
+      return parts;
     }
     // Original markers while the sheet loads or when ?grenadeArt=0.
-    ctx.fillStyle = 'rgba(0,0,0,' + shadow.toFixed(2) + ')';
-    ctx.beginPath();
-    ctx.ellipse(x + h * 0.4 * scale * 0.3, y, r * 1.1, r * 0.7, 0, 0, Math.PI * 2);
-    ctx.fill();
+    parts.push({
+      type: 'oval',
+      x: x + h * 0.4 * scale * 0.3,
+      y,
+      rx: r * 1.1,
+      ry: r * 0.7,
+      color: 'rgba(0,0,0,' + shadow.toFixed(2) + ')'
+    });
     if (smoke) {
-      ctx.fillStyle = '#9aa096';
-      ctx.fillRect(x - r * 0.7, y - lift - r, r * 1.4, r * 2);
-      ctx.fillStyle = '#e4e6de';
-      ctx.fillRect(x - r * 0.7, y - lift - r * 0.2, r * 1.4, r * 0.4);
-    } else {
-      ctx.fillStyle = '#332f26';
-      ctx.beginPath();
-      ctx.arc(x, y - lift, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
+      parts.push({
+        type: 'box',
+        x: x - r * 0.7,
+        y: y - lift - r,
+        w: r * 1.4,
+        h: r * 2,
+        color: '#9aa096'
+      });
+      parts.push({
+        type: 'box',
+        x: x - r * 0.7,
+        y: y - lift - r * 0.2,
+        w: r * 1.4,
+        h: r * 0.4,
+        color: '#e4e6de'
+      });
+    } else parts.push({ type: 'disc', x, y: y - lift, radius: r, color: '#332f26' });
     if (smoke && gr.landed) {
       const hiss = (gr.t * 7) % 1;
-      ctx.fillStyle = 'rgba(230,232,224,' + (0.5 * (1 - hiss)).toFixed(2) + ')';
-      ctx.beginPath();
-      ctx.arc(x + hiss * r * 3, y - hiss * r * 4, r * (1 + hiss * 2), 0, Math.PI * 2);
-      ctx.fill();
+      parts.push({
+        type: 'disc',
+        x: x + hiss * r * 3,
+        y: y - hiss * r * 4,
+        radius: r * (1 + hiss * 2),
+        color: 'rgba(230,232,224,' + (0.5 * (1 - hiss)).toFixed(2) + ')'
+      });
+    }
+    return parts;
+  }
+
+  function draw(ctx, sheet, gr, x, y, scale) {
+    for (const p of plan(!!sheet, gr, x, y, scale)) {
+      if (p.type === 'sprite') {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+        ctx.globalAlpha *= p.alpha;
+        ctx.drawImage(sheet, p.sx, p.sy, p.width, p.height, p.left, p.top, p.w, p.h);
+        ctx.restore();
+      } else if (p.type === 'ring') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.width;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = p.color;
+        if (p.type === 'box') ctx.fillRect(p.x, p.y, p.w, p.h);
+        else {
+          ctx.beginPath();
+          if (p.type === 'oval') ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
+          else ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
-  return { draw, load };
+  return { draw, load, plan };
 });

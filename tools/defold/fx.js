@@ -841,7 +841,6 @@ function createFx(b, look, climate) {
     'cloth_us',
     'cloth_ge'
   ];
-  const handArt = new (fxImage(FX_ATLAS.grenades, 640))();
   const fragments = winter ? FX_ATLAS.winter : FX_ATLAS.damage;
   const HOLE_DUST = 0.6,
     TRUE_TRACER_MAX = 3.5;
@@ -1240,14 +1239,14 @@ function createFx(b, look, climate) {
   }
   // The effects layer uses untransformed screen circles. Preserve the two-decimal
   // metre coordinates, three-decimal radius and CSS opacity from the old paths.
-  function puff(px, py, radius, rgb, alpha, layer = g.lists.e) {
+  function puff(px, py, radius, rgb, alpha, layer = g.lists.e, vertical = radius) {
     const r = Math.round((radius / scale) * 1000) / 1000;
     layer.push([
       1,
       Math.round((px / scale) * 100) / 100,
       Math.round((-py / scale) * 100) / 100,
       r,
-      r,
+      Math.round((vertical / scale) * 1000) / 1000,
       0,
       0,
       ...rgb,
@@ -1342,7 +1341,42 @@ function createFx(b, look, climate) {
       if (gr.kind === 'satchel') continue; // drawSatchels
       if (fps && gr.from !== fps.id && !fpsSees(gr.x, gr.z, 'prone') && !fpsNoticed(gr)) continue;
       const gp = xy(gr.x, gr.z);
-      globalThis.BraidGrenadeArt.draw(g, cam.grenadeArt ? handArt : null, gr, gp[0], gp[1], scale);
+      for (const part of globalThis.BraidGrenadeArt.plan(cam.grenadeArt, gr, gp[0], gp[1], scale))
+        handMarker(part);
+    }
+  }
+  function handMarker(p) {
+    const list = g.lists.e;
+    if (p.type === 'sprite') {
+      const c = Math.cos(p.angle),
+        s = Math.sin(p.angle),
+        right = p.left + p.w,
+        bottom = p.top + p.h;
+      const point = (u, v) => [c * u - s * v + p.x, s * u + c * v + p.y];
+      fxQuad(list, scale, cam.pack, p.alpha, FX_ATLAS.grenades, p.sx, p.sy, p.width, p.height, [
+        point(p.left, p.top),
+        point(right, p.top),
+        point(right, bottom),
+        point(p.left, bottom)
+      ]);
+      return;
+    }
+    const color = fxColor(p.color);
+    if (p.type === 'ring') {
+      list.push(fxRing(p.x / scale, -p.y / scale, p.radius / scale, p.width / scale, color, 1));
+      return;
+    }
+    const rgb = color.slice(0, 3).map(c => Math.round(c * 1000) / 1000);
+    if (p.type === 'box') {
+      const { x, y, w, h } = p;
+      fxSolidQuad(list, scale, cam.pack, rgb, color[3], [
+        [x, y],
+        [x + w, y],
+        [x + w, y + h],
+        [x, y + h]
+      ]);
+    } else {
+      puff(p.x, p.y, p.radius ?? p.rx, rgb, color[3], list, p.radius ?? p.ry);
     }
   }
   const bagColors = [
