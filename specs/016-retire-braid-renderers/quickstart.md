@@ -107,3 +107,7 @@ Save the R6a control's `tools/defold/fx.js` outside the candidate checkout. Run 
 ## R7b chart layout
 
 Run `node tools/defold/field-chart-test.cjs` without packages. Save R7a's field-chart.js outside the checkout, then run `CHART_CONTROL=/absolute/path/to/field-chart.js node tools/defold/field-page-test.cjs` with the locked packages. The two map sizes each cover empty and overlapping markers. Require identical chart bytes and selection regions. Verify touch selection after zoom and return to the field menu with Kit. The chart painter remains in use.
+
+### R4k · Daylight
+
+Run `node tools/defold/daylight-test.cjs` without native packages. Compare decoded data/sun.png from a live export to the R7b control. Require all 512 × 512 RGBA pixels including low-alpha edges, all three octave offsets and repeat seams. With the locked packages run `NODE_PATH="$PWD/tools/defold/node_modules" node braid/terrain-atlas-check.cjs` for the retained reference. Kit checks the Defold map and player light at matching ticks, including winter, with compressed textures enabled and disabled.
