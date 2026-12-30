@@ -47,3 +47,15 @@ test "$(find "$out" -name '*.png' | wc -l)" -eq 21
 ```
 
 Check the seven fog moments on each map. In a separate checkout with the locked packages installed, run `node tools/defold/test.cjs`. Compare decoded RGBA values for fog, screenshot differences and the transparent 2 × 2 placeholder with the R3 control. Check that screenshot counts, thresholds and bounds match. The screenshot reader and full art export still need the native package. Keep the final KTX2 assembly checks above.
+
+## R4b climate checks
+
+In a disposable checkout, install the locked dependencies in `tools/defold`. Move its `node_modules/@napi-rs` directory outside module resolution for the test, clear `NODE_PATH`, and verify that `require.resolve('@napi-rs/canvas')` fails. Keep Fengari for Lua checks. From `tools/defold` run the following.
+
+```sh
+node dust-spec-test.cjs
+node pollen-spec-test.cjs
+node smoke-test.cjs
+```
+
+Compare the recorded positions, counts, layer order and opacity with the same checks on R4a. The tests use the actual climate script. Seasonal image loads remain pending during these synchronous samples. Check the six climate menu fields in the exported world. Restore the packages before running the remaining art checks.

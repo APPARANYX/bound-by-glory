@@ -14,27 +14,12 @@
 //     its hedge, and the window's margin is 10 m.
 //  5. The hedge list does not change in a battle, and its descriptor is small and once.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
-const { createCanvas } = require('@napi-rs/canvas');
+const lab = require('./climate-air-fixture.cjs');
 const { createBattle } = require('../../braid/world.js');
 const P = require('./pollen-model.cjs');
 
-// ---- the Lab's climate.js, its air drawn on a canvas that records what it fills ----------------------------------
-function lab(query, { reduced = false } = {}) {
-  const env = vm.createContext({
-    URLSearchParams,
-    location: { search: '?terrainArt=normandy&' + query },
-    matchMedia: q => ({ matches: reduced && q.includes('reduced-motion') }),
-    document: { createElement: () => createCanvas(1, 1) },
-    Image: function () {
-      return createCanvas(1, 1);
-    }
-  });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../braid/climate.js'), 'utf8'), env);
-  return env.BraidClimate;
-}
+// ---- the Lab's climate.js, its air commands recorded without rasterizing ----------------------------------
 // What air fills, in metres (z up), by kind: pollen (the two solid pollen colours), ray (linear gradient triangles),
 // glint (radial gradient squares of the sun's glint), other (smoke, embers, fountain, dust: not this model's).
 function recorded(climate, map, t, ppm = 10) {
