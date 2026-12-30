@@ -1,0 +1,22 @@
+# Renderer retirement tasks
+
+Astra owns presentation and tooling throughout. Dependencies are local to this list. See [validation](quickstart.md) for the commands and [the plan](plan.md) for each boundary.
+
+## First milestone
+
+- [ ] T001 [US1] Record the baseline in specs/016-retire-braid-renderers and inventory direct source dependencies in braid/renderer-check.cjs (R0). Owner: Astra. Depends: none. FR-001
+- [X] T002 [US1] Keep the Lab out of .github/workflows/deploy-50webs-preview.yml and preview.php (R1). Owner: hosting. Depends: none. FR-002. Inherited from #1301, mirrored on main in #1302.
+- [ ] T003 [US1] [EV] Exercise current and regressed staging, launcher and Defold inputs in braid/renderer-check.cjs. Owner: Astra. Depends: T001, T002. FR-001, FR-002
+- [ ] T004 [US2] [EV] Detect host reads and compare clean and instrumented starts in tools/defold/live-test.cjs. Owner: Astra. Depends: T003. FR-003
+- [ ] T005 [US2] Isolate the generated factory in tools/defold/live.cjs (R2a). Owner: Astra. Depends: T004. FR-003
+- [ ] T006 [US2] Retire braid/gl-layer.js, its library, tools, UI and dedicated checks together while preserving local review and shared code (R2b). Owner: Astra. Depends: T005. FR-004
+- [ ] T007 [US2] [EV] Check asset loading, roof release and live equivalence, then compare local Lab and Defold views per quickstart.md. Owner: Astra offline, Kit visual. Depends: T006. FR-003, FR-004
+
+## Remaining Canvas and Lab migration
+
+- [ ] T008 [US3] Extract shared settings and helpers from braid/lab.js and compare all options in tools/defold/export.cjs and live.cjs (R3). Owner: Astra. Depends: T007. FR-005
+- [ ] T009 [US3] Replace image processing and fixtures in tools/defold including package and lockfile (R4). Owner: Astra. Depends: T008. FR-006
+- [ ] T010 [US3] Validate retained coverage in tools/defold/fieldworks then replace remaining terrain paths in ground.lua, battle.js and page-paint.js (R5, R6). Owner: Astra. Depends: T009. FR-007
+- [ ] T011 [US3] Replace tools/defold/fx.js recording and field, road and mission UI drawing in separate changes (R7). Owner: Astra. Depends: T010. FR-007
+- [ ] T012 [US3] Remove unused tools/defold/canvas* hosts, native sources and vendor code, then obsolete braid/lab* consumers and checks (R8, R9). Owner: Astra. Depends: T011. FR-008
+- [ ] T013 [US3] [EV] Apply quickstart.md to each affected slice and record comparisons, rollback reference, clean desktop and web builds and final dependency audit. Owner: Astra offline, Kit visual. Depends: T008 through T012 for final acceptance. FR-005, FR-006, FR-007, FR-008, FR-009
