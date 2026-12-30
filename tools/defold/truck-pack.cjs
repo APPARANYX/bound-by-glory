@@ -12,22 +12,8 @@ const dir = path.resolve(__dirname, '../../braid/sprites/trucks');
 
 async function sourcePixels() {
   const file = path.join(dir, 'trucks.webp');
-  const raw = require('./webp-sheet.cjs').decode(file);
-  if (raw) {
-    const bytes = readback(raw, { webp: true });
-    return {
-      width: raw.width,
-      height: raw.height,
-      pixels: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.length)
-    };
-  }
-  // Preserve the locked decoder on hosts without Pillow WebP.
-  const { createCanvas, loadImage } = require('@napi-rs/canvas');
-  const image = await loadImage(fs.readFileSync(file));
-  const { width, height } = image;
-  const g = createCanvas(width, height).getContext('2d');
-  g.drawImage(image, 0, 0);
-  return { width, height, pixels: g.getImageData(0, 0, width, height).data };
+  const { width, height, rgba } = await require('./sheet-filter.cjs').straightSheet(file);
+  return { width, height, pixels: new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length) };
 }
 
 // Wear and dust are authored in straight RGBA. Store once, then truncate

@@ -3,6 +3,20 @@ const fs = require('node:fs');
 const { decode } = require('./webp-sheet.cjs');
 const readback = require('./pixel-readback.cjs');
 
+// Exact-size sheets and truck weathering take straight RGBA. Undo
+// premultiplication exactly once, including on Node-only hosts.
+async function straightSheet(file) {
+  const image = decode(file) || (await nativePixels(file));
+  const rgba = image.premultiplied ? straight(image.rgba) : readback(image, { webp: true });
+  return { width: image.width, height: image.height, rgba };
+}
+
+async function wholeSheet(file) {
+  const { width, height, rgba } = await straightSheet(file);
+  const { png } = require('../terrain-bake/png.js');
+  return { width, height, bytes: png(width, height, rgba, 4, { average: true }) };
+}
+
 async function pixels(file, width, height, source = decode(file)) {
   if (source) {
     if (source.width !== width || source.height !== height) throw Error('Unexpected size for ' + file);
@@ -109,6 +123,8 @@ function reduceSheet(pixels, width, height, scale) {
 
 module.exports = {
   nativePixels,
+  straightSheet,
+  wholeSheet,
   pixels,
   straight,
   reduceSheet,
