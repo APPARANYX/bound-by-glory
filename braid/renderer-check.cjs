@@ -181,6 +181,11 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
   assert(files.has('atlas.js') && files.has('world.js'), page + ' lost its shared scripts');
   if (page === 'braid/lab.html') {
     assert(read(page).includes('value="twin-valleys"'), 'Missing Twin Valleys option');
+    const entry = read('braid/lab.js');
+    const blur = entry.indexOf('if (CONE_BLUR) drawBlindSoft()');
+    const lens = entry.indexOf('cameraView.paint(');
+    const hud = entry.indexOf('if (HIT_FEEL) drawFeel()');
+    assert(blur >= 0 && blur < lens && lens < hud, 'Camera pass must follow blur and precede feedback');
     const order = [...files];
     const globals = {};
     for (const [file, key] of [
@@ -191,6 +196,7 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
       ['roof-view.js', 'BraidRoofView'],
       ['pose-cache.js', 'BraidPoseCache'],
       ['ground-marks.js', 'BraidGroundMarks'],
+      ['camera-view.js', 'BraidCameraView'],
       ['squad-symbols.js', 'BraidSquadSymbols']
     ]) {
       assert(
@@ -249,7 +255,7 @@ for (const file of [...sources('braid'), ...sources('tools/defold')].sort()) {
   const text = read(file);
   assert(!pixi.test(text) && !pixi.test(file), file + ' references the PixiJS renderer');
   if (group(file) !== 'test') assert(!signals['host-hook'].test(text), file + ' reads the Lab renderer');
-  if (file.startsWith('tools/defold/'))
+  if (file !== 'braid/index.html' && file !== 'braid/lab.html')
     assert(!signals['lab-source'].test(text), file + ' depends on the Lab entry point');
   const kinds = Object.keys(signals).filter(kind => signals[kind].test(text));
   if (noRaster.has(file))

@@ -179,3 +179,7 @@ With the R6e tools/defold/fx.js saved outside the tree, run `FX_CONTROL=/tmp/fx.
 ### R9d · Ground marks
 
 Save a control PNG with `COMBAT_SAMPLE=/tmp/marks-before.png node braid/combat-art-check.cjs` and the locked image dependency on NODE_PATH. In a disposable candidate checkout, remove both Lab entry files and run the same command with a new output filename. Require byte equality. Run render-recovery-test.cjs and live-test.cjs from tools/defold. Compare the ground layer with the optional marks off, on and unspecified, unloaded and loaded artwork, faded marks and paused frames. Require unchanged visibility and timing in Defold.
+
+### R9e · Camera and source boundary
+
+Run `node braid/camera-check.cjs` in a disposable tree without braid/lab.html or braid/lab.js and with the image package on NODE_PATH. Compare CAMERA_SAMPLE PNGs against R9d using the same LIFE_INPUT. Restore the pages, run `node braid/renderer-check.cjs --inventory`, then add a temporary fixture that reads the Lab entry script and require rejection. The migration guard itself reads both pages and checks the camera pass between blur and feedback. Only the two local pages may link the entries in the scanned source set. This guard does not certify removal of runtime drawing hosts.
