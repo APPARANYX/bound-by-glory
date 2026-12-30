@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 require('./fx-quad-test.cjs');
 require('./fx-wreckage-test.cjs');
+require('./fx-overlay-test.cjs');
 const vm = require('node:vm');
 const { bundle, roleBooks } = require('./live.cjs');
 const exported = require('./export.cjs');

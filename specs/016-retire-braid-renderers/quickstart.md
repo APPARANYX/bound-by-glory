@@ -223,3 +223,7 @@ Run `node tools/defold/fx-wreckage-test.cjs` with FX_CONTROL set to R7f fx.js. C
 ### R6h · Map resets during PNG encoding
 
 Run `node tools/defold/paint-worker-test.cjs` on Port and with SCENARIO=ardennes. Check normal page mode, worker recovery, unavailable worker APIs and a denied worker constructor. Leave one image ready and one encoding across a reset. Neither may leave a live blob URL. Compare the same tile, roof, crop and water pictures before and after damage. In Defold repeat with paintWorker=0, defaults and webBlob=0. Change maps during startup and zoom while tiles are arriving. Inspect outstanding URLs, worker count, texture memory and old tiles after reset. Do not count URLs owned by unrelated page elements.
+
+### R7h · Marker overlays
+
+Run `node tools/defold/fx-overlay-test.cjs` with FX_CONTROL pointing to R7g fx.js. Check the 384 complete overlay pairs, both pack settings, player and map, with gore on and off. Run the pack and mesh checks. In matched Defold views follow a moving marker through to its stationary frame, watching for drifting shadows, incorrect color, misplaced rings, lingering smoke and visibility changes. Verify the original fallback circles when the detailed art path is absent.

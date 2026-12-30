@@ -1240,9 +1240,9 @@ function createFx(b, look, climate) {
   }
   // The effects layer uses untransformed screen circles. Preserve the two-decimal
   // metre coordinates, three-decimal radius and CSS opacity from the old paths.
-  function puff(px, py, radius, rgb, alpha) {
+  function puff(px, py, radius, rgb, alpha, layer = g.lists.e) {
     const r = Math.round((radius / scale) * 1000) / 1000;
-    g.lists.e.push([
+    layer.push([
       1,
       Math.round((px / scale) * 100) / 100,
       Math.round((-py / scale) * 100) / 100,
@@ -1254,6 +1254,7 @@ function createFx(b, look, climate) {
       Number(alpha.toFixed(3))
     ]);
   }
+  const hitColor = fxRgb('#961212');
   const smokeColor = [220, 220, 210].map(c => Math.round((c / 255) * 1000) / 1000);
   const dustColor = [150, 128, 90].map(c => Math.round((c / 255) * 1000) / 1000);
   const flashColor = [255, 150, 60].map(c => Math.round((c / 255) * 1000) / 1000);
@@ -1323,15 +1324,13 @@ function createFx(b, look, climate) {
           sy = -Math.cos(ang),
           reach = Math.max(6, 1.2 * scale) * (0.4 + pr),
           big = fx.part === 'head' || fx.part === 'torso';
-        g.fillStyle = 'rgba(150,18,18,' + (0.75 * (1 - pr)).toFixed(3) + ')';
+        const opacity = 0.75 * (1 - pr);
         for (let dp = 0; dp < (big ? 7 : 4); dp++) {
           const spread = ((dp * 0.618) % 1) - 0.5,
             along = reach * (0.35 + ((dp * 0.37) % 0.65)),
             px = ep[0] + sx * along - sy * spread * reach * 0.6,
             py = ep[1] + sy * along + sx * spread * reach * 0.6;
-          g.beginPath();
-          g.arc(px, py, Math.max(1, (big ? 0.16 : 0.11) * scale), 0, Math.PI * 2);
-          g.fill();
+          puff(px, py, Math.max(1, (big ? 0.16 : 0.11) * scale), hitColor, opacity);
         }
       }
     }
@@ -1346,6 +1345,15 @@ function createFx(b, look, climate) {
       globalThis.BraidGrenadeArt.draw(g, cam.grenadeArt ? handArt : null, gr, gp[0], gp[1], scale);
     }
   }
+  const bagColors = [
+    [fxRgb('#b8a067'), fxRgb('#3f3520')],
+    [fxRgb('#9aa088'), fxRgb('#2c3024')],
+    [fxRgb('#d3b788'), fxRgb('#827650')]
+  ];
+  const bagEdge = fxRgb('#17150f'),
+    bagShadow = [0, 0, 0],
+    bagSmoke = fxRgb('#e1e1d7'),
+    bagRing = fxColor('#eb4628');
   /* The satchel charges (world.js), over men and tanks, as one may lie on a tank's deck: the bag tumbling through
      the air, then lying with its fuse smoking, ringed red as a grenade is. */
   function drawSatchels() {
@@ -1357,56 +1365,48 @@ function createFx(b, look, climate) {
         // (one set down: as big as in his hands, atlas.js 'satchel-place')
         half = Math.max(3, (gr.placed ? 0.28 : 0.4) * scale),
         turn = (gr.placed ? gr.a : Math.min(gr.t, gr.flight) * 5) + (gr.on ? gr.on.heading - gr.lie[2] : 0),
-        box = (x, y, l, w, from, to) => {
-          const c = Math.cos(turn),
-            s = Math.sin(turn);
-          g.beginPath();
-          [
-            [from * l, -w],
-            [to * l, -w],
-            [to * l, w],
-            [from * l, w]
-          ].forEach(([u, v], i) => g[i ? 'lineTo' : 'moveTo'](x + u * c - v * s, y + u * s + v * c));
-          g.closePath();
-          g.fill();
-        };
+        c = Math.cos(turn),
+        s = Math.sin(turn);
+      const box = (color, x, y, l, w, from, to, alpha = 1) => {
+        const point = (u, v) => [x + u * c - v * s, y + u * s + v * c];
+        fxSolidQuad(g.lists.s, scale, cam.pack, color, alpha, [
+          point(from * l, -w),
+          point(to * l, -w),
+          point(to * l, w),
+          point(from * l, w)
+        ]);
+      };
       if (gr.landed) {
         const left = Math.max(0, gr.fuse - gr.t);
-        g.strokeStyle =
-          'rgba(235,70,40,' + (0.6 + 0.35 * Math.sin(gr.t * (8 + (5 - left) * 4))).toFixed(2) + ')';
-        g.lineWidth = 1.5;
-        g.beginPath();
-        g.arc(p[0], p[1], Math.max(7, (1 + left * 0.5) * scale), 0, Math.PI * 2);
-        g.stroke();
-      }
-      g.fillStyle = 'rgba(0,0,0,0.35)';
-      box(p[0] + lift * 0.3 + half * 0.2, p[1] + half * 0.2, half, half * 0.72, -1, 1);
-      // A dark edge, so that it stands out on camouflage and grass alike. One set down is the bag of his picture.
-      const rim = gr.placed ? 1.08 : 1.18,
-        [cloth, strap] = gr.placed
-          ? ['#d3b788', '#827650']
-          : gr.side === 0
-            ? ['#b8a067', '#3f3520']
-            : ['#9aa088', '#2c3024'];
-      g.fillStyle = '#17150f';
-      box(p[0], p[1] - lift, half * rim, half * (rim - 0.28), -1, 1);
-      g.fillStyle = cloth;
-      box(p[0], p[1] - lift, half, half * 0.72, -1, 1);
-      g.fillStyle = strap;
-      box(p[0], p[1] - lift, half, half * 0.72, -0.55, gr.placed ? -0.43 : -0.35);
-      box(p[0], p[1] - lift, half, half * 0.72, gr.placed ? 0.43 : 0.35, 0.55);
-      for (let k = 0; k < 3; k++) {
-        const puff = (gr.t * 1.6 + k / 3) % 1;
-        g.fillStyle = 'rgba(225,225,215,' + (0.8 * (1 - puff)).toFixed(2) + ')';
-        g.beginPath();
-        g.arc(
-          p[0] + puff * half * 2.2,
-          p[1] - lift - half - puff * half * 2,
-          half * (0.2 + puff * 0.5),
-          0,
-          Math.PI * 2
+        const opacity = Number((0.6 + 0.35 * Math.sin(gr.t * (8 + (5 - left) * 4))).toFixed(2));
+        g.lists.s.push(
+          fxRing(
+            p[0] / scale,
+            -p[1] / scale,
+            Math.max(7, (1 + left * 0.5) * scale) / scale,
+            1.5 / scale,
+            bagRing,
+            opacity
+          )
         );
-        g.fill();
+      }
+      box(bagShadow, p[0] + lift * 0.3 + half * 0.2, p[1] + half * 0.2, half, half * 0.72, -1, 1, 0.35);
+      const rim = gr.placed ? 1.08 : 1.18,
+        [cloth, strap] = bagColors[gr.placed ? 2 : gr.side === 0 ? 0 : 1];
+      box(bagEdge, p[0], p[1] - lift, half * rim, half * (rim - 0.28), -1, 1);
+      box(cloth, p[0], p[1] - lift, half, half * 0.72, -1, 1);
+      box(strap, p[0], p[1] - lift, half, half * 0.72, -0.55, gr.placed ? -0.43 : -0.35);
+      box(strap, p[0], p[1] - lift, half, half * 0.72, gr.placed ? 0.43 : 0.35, 0.55);
+      for (let k = 0; k < 3; k++) {
+        const phase = (gr.t * 1.6 + k / 3) % 1;
+        puff(
+          p[0] + phase * half * 2.2,
+          p[1] - lift - half - phase * half * 2,
+          half * (0.2 + phase * 0.5),
+          bagSmoke,
+          Number((0.8 * (1 - phase)).toFixed(2)),
+          g.lists.s
+        );
       }
     }
   }
