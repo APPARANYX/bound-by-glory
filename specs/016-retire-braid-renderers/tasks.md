@@ -4,9 +4,9 @@ Astra owns presentation and tooling throughout. Dependencies are local to this l
 
 ## First milestone
 
-- [ ] T001 [US1] Record the baseline in specs/016-retire-braid-renderers and inventory direct source dependencies in braid/renderer-check.cjs (R0). Owner: Astra. Depends: none. FR-001
+- [X] T001 [US1] Record the baseline in specs/016-retire-braid-renderers and inventory direct source dependencies in braid/renderer-check.cjs (R0). Owner: Astra. Depends: none. FR-001. Implemented in 2c75f185eaea5f1b2601f3ff59a5a0d6228d7f9d.
 - [X] T002 [US1] Keep the Lab out of .github/workflows/deploy-50webs-preview.yml and preview.php (R1). Owner: hosting. Depends: none. FR-002. Inherited from #1301, mirrored on main in #1302.
-- [ ] T003 [US1] [EV] Exercise current and regressed staging, launcher and Defold inputs in braid/renderer-check.cjs. Owner: Astra. Depends: T001, T002. FR-001, FR-002
+- [X] T003 [US1] [EV] Exercise current and regressed staging, launcher and Defold inputs in braid/renderer-check.cjs. Owner: Astra. Depends: T001, T002. FR-001, FR-002. Implemented in 2c75f185eaea5f1b2601f3ff59a5a0d6228d7f9d.
 - [ ] T004 [US2] [EV] Detect host reads and compare clean and instrumented starts in tools/defold/live-test.cjs. Owner: Astra. Depends: T003. FR-003
 - [ ] T005 [US2] Isolate the generated factory in tools/defold/live.cjs (R2a). Owner: Astra. Depends: T004. FR-003
 - [ ] T006 [US2] Retire braid/gl-layer.js, its library, tools, UI and dedicated checks together while preserving local review and shared code (R2b). Owner: Astra. Depends: T005. FR-004
