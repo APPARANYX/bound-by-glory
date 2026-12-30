@@ -60,6 +60,8 @@ def replace(path, before, after):
 
 
 def install(root):
+    from verify import inputs, verify
+    expected = inputs(root)
     data = root / 'data'
     sheets = json.loads((data / 'sheets.json').read_text())
     paths = [s['png'] for s in sheets]
@@ -78,6 +80,7 @@ def install(root):
     with tempfile.TemporaryDirectory() as tmp:
         index = {p: encode(root / p[1:], Path(tmp)) for p in dict.fromkeys(paths)}
     (data / 'ktx-index.json').write_text(json.dumps(index, separators=(',', ':')))
+    verify(root, expected)
     ahead = json.loads((data / 'ahead.json').read_text())
     for group, items in [('ahead', {paths[i-1] for i in ahead}), ('all', index)]:
         raw = sum(index[p][0] * index[p][1] * 4 for p in items)
