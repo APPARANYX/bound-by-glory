@@ -219,3 +219,7 @@ Run `node tools/defold/fx-quad-test.cjs` with FX_CONTROL set to a saved R5c fx.j
 ### R7g · Damage layers
 
 Run `node tools/defold/fx-wreckage-test.cjs` with FX_CONTROL set to R7f fx.js. Check the complete ground and air layers at low zoom and the threshold of three pixels per metre, both layouts, clear skies, rain and a winter storm, including hidden bursts. Run the pack and mesh checks. Compare the same broken scenery in Defold at impact, during the plume and after nine seconds. Verify stationary scars, winter grade, spark suppression in rain and the player visibility boundary.
+
+### R6h · Map resets during PNG encoding
+
+Run `node tools/defold/paint-worker-test.cjs` on Port and with SCENARIO=ardennes. Check normal page mode, worker recovery, unavailable worker APIs and a denied worker constructor. Leave one image ready and one encoding across a reset. Neither may leave a live blob URL. Compare the same tile, roof, crop and water pictures before and after damage. In Defold repeat with paintWorker=0, defaults and webBlob=0. Change maps during startup and zoom while tiles are arriving. Inspect outstanding URLs, worker count, texture memory and old tiles after reset. Do not count URLs owned by unrelated page elements.
