@@ -10,13 +10,6 @@ const vm = require('node:vm');
 const World = require('./world.js');
 
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
-const lab = read('lab.js');
-const cut = (from, to) => {
-  const a = lab.indexOf(from),
-    b = lab.indexOf(to, a);
-  assert.ok(a >= 0 && b > a, `lab.js no longer has ${from}`);
-  return lab.slice(a, b);
-};
 
 // Every option of the generals on: the brief then carries his barrage, his waves, his ledger and his missions.
 const GENERALS = Object.fromEntries(
@@ -43,12 +36,7 @@ function run(label, options, seconds) {
   worker.onmessage({ data: { cmd: 'init', scripts: [], opts } });
   assert.ok(battle, 'the worker made no battle');
 
-  const page = vm.createContext({});
-  vm.runInContext(
-    cut('function briefOf(', 'function renderBrief(') +
-      cut('function setArr(', "// The worker's battle A, this"),
-    page
-  );
+  const page = vm.runInNewContext(read('worker-view.js') + '\nBraidWorkerView');
   const copy = World.createBattle(opts),
     hqs = [...battle.rt.plans.keys()].filter(hq => battle.rt.plans[hq]),
     first = hqs.map(hq => page.briefOf(copy, hq).rev);

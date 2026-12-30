@@ -133,3 +133,7 @@ Run `node tools/defold/live-test.cjs`. In the control checkout save a plain fact
 Run `node braid/renderer-check.cjs --project "$project"` on the assembled live HTML5 project before engine compilation. Repeat with `--desktop` on a QuickJS export. This standalone mode reads the output tree without requiring a Lab checkout. It rejects missing inputs, staged Lab entry points, renderer loaders, foreign hooks, Node imaging imports and native adapters in web-only builds. It lists surviving 2D and recording dependencies by output path. A zero exit with findings is a migration inventory only.
 
 At closeout add `--require-retired` for each output. That mode must fail on the current painters. Also inspect the built packages and locks, run the source inventory, start both clean builds and obtain hardware evidence. Direct text signals cannot prove runtime behavior or inspect compiled binaries.
+
+### R9b · Worker display checks
+
+Save R9a's braid/lab.js outside the checkout. Run `VIEW_CONTROL=/absolute/path/to/control.js node braid/worker-view-check.cjs`. Require both tabs, markup and read state to match for all three scenarios with and without a brief. In a disposable copy without the Lab entry points run the worker-events, sim-worker, strongpoint-courses, opportunity and air-recon checks from braid/. These use the same display helpers as the reference page without slicing its source. Recheck the intact page script order with the renderer check. No change to the Defold runtime, worker protocol or simulation.

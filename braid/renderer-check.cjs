@@ -179,6 +179,7 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
       ['battle-setup.js', 'BraidSetup'],
       ['daylight.js', 'BraidDaylight'],
       ['player-view.js', 'BraidPlayerView'],
+      ['worker-view.js', 'BraidWorkerView'],
       ['squad-symbols.js', 'BraidSquadSymbols']
     ]) {
       assert(
@@ -188,6 +189,8 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
       vm.runInNewContext(read('braid/' + file), globals, { filename: file });
       assert(globals[key], file + ' missing ' + key);
     }
+    for (const name of ['simApply', 'briefOf', 'renderBrief'])
+      assert.equal(typeof globals.BraidWorkerView[name], 'function');
     assert.equal(typeof globals.BraidDaylight, 'function');
     assert.equal(typeof globals.BraidPlayerView.createMemory, 'function');
     assert.equal(typeof globals.BraidPlayerView.scanFeedback, 'function');

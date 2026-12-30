@@ -192,18 +192,8 @@ const worker = vm.createContext({
 worker.self = worker;
 vm.runInContext(fs.readFileSync(require.resolve('./sim-worker.js'), 'utf8'), worker);
 worker.onmessage({ data: { cmd: 'init', opts: costOn } });
-const lab = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
-function cut(a, b) {
-  const start = lab.indexOf(a),
-    end = lab.indexOf(b, start);
-  assert.ok(start >= 0 && end > start);
-  return lab.slice(start, end);
-}
-const page = vm.createContext({});
-vm.runInContext(
-  cut('function briefOf(', 'function renderBrief(') +
-    cut('function setArr(', "// The worker's battle A, this"),
-  page
+const page = vm.runInNewContext(
+  fs.readFileSync(require.resolve('./worker-view.js'), 'utf8') + '\nBraidWorkerView'
 );
 const mirror = world.createBattle(costOn);
 for (let step = 1; step <= 400; step++) {

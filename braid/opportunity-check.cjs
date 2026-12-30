@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { episode, outcomes, summarize, estimate } = require('./opportunity-outcomes.cjs');
 const { createBattle } = require('./world.js');
-const source = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
+const { renderBrief } = require('./worker-view.js');
 const { battleOptions } = require('./battle-setup.js');
 function options(scenario, mode) {
   const keys = ['Evidence', 'Courses', 'Links', 'Comparison', 'Shelter', 'Costs'];
@@ -233,18 +233,17 @@ const ui = {
   el: id => (fields[id] ??= { classList: { toggle() {}, contains: () => true } }),
   row: () => ''
 };
-vm.runInNewContext(source.slice(source.indexOf('var briefSide ='), source.indexOf('function objectiveText(')), ui);
+const briefSeen = [0, 0];
+const show = (b, side) => renderBrief(b, side, briefSeen, ui.el, ui.row);
 for (const side of [0, 1]) {
-  ui.briefSide = side;
-  ui.renderBrief(observeOn);
+  show(observeOn, side);
   assert.match(fields.brief.innerHTML, /Opportunity review/);
-  ui.renderBrief(omitted);
+  show(omitted, side);
   assert.doesNotMatch(fields.brief.innerHTML, /Opportunity review/);
 }
 const displayed = structuredClone(observeOn.tactics.brief(observeOn.rt, hq));
 displayed.courseChoice.opportunity = good;
-ui.briefSide = 0;
-ui.renderBrief({ rt: observeOn.rt, __briefs: { [hq]: displayed } });
+show({ rt: observeOn.rt, __briefs: { [hq]: displayed } }, 0);
 assert.match(fields.brief.innerHTML, /30 points at \+20s vs direct \+40s/);
 console.log('Lab brief shows the controlled timing difference and hides the review when disabled.');
 

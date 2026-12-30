@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { createBattle } = require('./world.js');
-const source = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
+const { renderBrief } = require('./worker-view.js');
 const { battleOptions } = require('./battle-setup.js');
 function options(scenario, mode) {
   const keys = ['Evidence', 'Courses', 'Links', 'Comparison', 'Shelter', 'Costs'];
@@ -130,14 +130,11 @@ read().owner = 'us';
 assert.deepEqual(read(), expected);
 const fields = {};
 const ui = { el: id => (fields[id] ??= { classList: { toggle() {}, contains: () => true } }), row: () => '' };
-vm.runInNewContext(
-  source.slice(source.indexOf('var briefSide ='), source.indexOf('function objectiveText(')),
-  ui
-);
-ui.renderBrief(b);
+const briefSeen = [0, 0];
+const show = (b, side) => renderBrief(b, side, briefSeen, ui.el, ui.row);
+show(b, 0);
 assert.match(fields.brief.innerHTML, /Air recon.*B at .*flag neutral.*activity unknown.*92%/);
-ui.briefSide = 1;
-ui.renderBrief(b);
+show(b, 1);
 assert.doesNotMatch(fields.brief.innerHTML, /Air recon/);
 console.log('Demand, authorization, pending support, charge, frozen report, fog and both Lab briefs passed.');
 
