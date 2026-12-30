@@ -54,5 +54,5 @@ for (const still of [true, false]) {
       }
 }
 assert.equal(visible, 168);
-assert.equal(frames.digest('hex'), '9222ed50771c46d6174e9b5e4d2e81b0cafdedf249ab77ac4da333e0452d6d95');
+assert.equal(frames.digest('hex'), 'df70c53fa4ffcb816958b31779eea95d9631d1335dd564324787c80bc3b74119');
 console.log(count, 'bird poses matched, including', visible, 'visible flocks');

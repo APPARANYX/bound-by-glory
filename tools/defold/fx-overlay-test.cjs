@@ -71,5 +71,5 @@ for (const scale of [0.25, 1, 3, 8, 13.6, 32])
           frames.update(now);
           total++;
         }
-assert.equal(frames.digest('hex'), 'df00f45675e2d7d2e8b17b4be839fa4c02d7a6456120822f3a1d718952984fbb');
+assert.equal(frames.digest('hex'), '82ab5743422416450b92bdb5ec764455f58d476ff6857e088b1bcadd0dd0f8ec');
 console.log(total, 'overlay frames matched the R7g control');

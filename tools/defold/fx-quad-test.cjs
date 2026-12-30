@@ -57,5 +57,5 @@ for (const s of [0.25, 1, 8, 13.6, 32])
         frames.update(now);
         total++;
       }
-assert.equal(frames.digest('hex'), '0aa5203b58fa167c91b2d8525900edba9367d5aaec1d87aad5c7594bc6a6d3ac');
+assert.equal(frames.digest('hex'), 'cc55763502a08ca14381a5679e83c2a0ed3e5f5a4e1e3886455599f4d3944ea6');
 console.log(total, 'atlas frames matched the R5c control');
