@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { loadImage, createCanvas } = require('@napi-rs/canvas');
+const readPng = require('../../read-png.cjs');
 const { bundle, roleBooks } = require('../../live.cjs');
 const exported = require('../../export.cjs');
 const crew = require('./crew.cjs');
@@ -22,14 +22,12 @@ async function checkPack() {
   assert.equal(files.size, 4);
   let count = 0;
   for (const sheet of crew.sheets) {
-    const img = await loadImage(files.get(sheet.png));
+    const img = readPng(files.get(sheet.png));
     const { cell, frames, cols } = sheet;
     assert.equal(img.width, cell * cols);
     assert.equal(img.height, cell * Math.ceil(frames / cols));
     assert.equal(sheet.texel * cell, poses.h);
-    const g = createCanvas(img.width, img.height).getContext('2d');
-    g.drawImage(img, 0, 0);
-    const rgba = g.getImageData(0, 0, img.width, img.height).data;
+    const { rgba } = img;
     const pad = (poses.h - poses.w) / (2 * sheet.texel);
     for (let k = 0; k < frames; k++) {
       let pixels = 0;
@@ -46,7 +44,6 @@ async function checkPack() {
       assert(pixels > 100, 'Empty mounted frame');
       count++;
     }
-    g.canvas.width = g.canvas.height = 1;
   }
   console.log('Mounted crew export passed for', count, 'unique cells in', files.size, 'sheets');
 }

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { loadImage, createCanvas } = require('@napi-rs/canvas');
+const readPng = require('./read-png.cjs');
 const { convert, catalogue, scenarios } = require('./export.cjs');
 const { createBattle } = require('../../braid/world.js');
 const { compile } = require('./weapons.cjs');
@@ -34,13 +34,13 @@ async function test() {
       source.bodyList().map((m) => [m.id, m.role, m.side, m.x, m.z, m.heading])
     );
     assert.equal((read('main.collection').match(/children: "man/g) || []).length, 80);
-    assert.equal((await loadImage(path.join(out, 'terrain.png'))).width, 1024);
+    assert.equal(readPng(fs.readFileSync(path.join(out, 'terrain.png'))).width, 1024);
     const clips = JSON.parse(read('data/clips.json'));
     assert.equal(clips.length, 30);
-    const ctx = createCanvas(128, 128).getContext('2d');
+    let frames = 0;
     for (const e of clips) {
       const base = 'sprites/' + e.id;
-      const image = await loadImage(path.join(out, base + '.png'));
+      const image = readPng(fs.readFileSync(path.join(out, base + '.png')));
       assert.ok(image.width <= 1024 && image.height <= 1024);
       const tile = read(base + '.tilesource');
       assert.ok(tile.includes('end_tile: ' + e.clip.frames));
@@ -48,15 +48,27 @@ async function test() {
       const rate = Number(read(base + '.sprite').match(/playback_rate: (.+)/)[1]);
       assert.ok(Math.abs(e.clip.frames / (e.fps * rate) - e.clip.duration) < 1e-8);
       for (const [x, y] of e.clip.rects) {
-        ctx.clearRect(0, 0, 128, 128);
+        // Check the exact exported cell. A neighbouring frame must not bleed into an empty one.
         const n = e.exportFramePx;
-        ctx.drawImage(image, (x * n) / e.clip.framePx, (y * n) / e.clip.framePx, n, n, 0, 0, 128, 128);
-        assert.ok(
-          ctx.getImageData(0, 0, 128, 128).data.some((a, i) => i % 4 === 3 && a > 0),
-          e.id
-        );
+        const left = (x * n) / e.clip.framePx;
+        const top = (y * n) / e.clip.framePx;
+        assert.ok([left, top, n].every(Number.isInteger) && n > 0, e.id);
+        assert.ok(left >= 0 && top >= 0 && left + n <= image.width && top + n <= image.height, e.id);
+        let visible = false;
+        for (let row = top; !visible && row < top + n; row++) {
+          const start = 4 * (row * image.width + left) + 3;
+          for (let i = start; i < start + 4 * n; i += 4) {
+            if (image.rgba[i]) {
+              visible = true;
+              break;
+            }
+          }
+        }
+        assert.ok(visible, e.id + ' empty frame at ' + left + ',' + top);
+        frames++;
       }
     }
+    console.log('Checked', frames, 'exported animation cells');
     parity(read('weapons.lua'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
