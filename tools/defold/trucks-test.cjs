@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
 const { bundle } = require('./live.cjs');
 const exported = require('./export.cjs');
-const { pack } = require('./truck-pack.cjs');
+const { pack, sourcePixels } = require('./truck-pack.cjs');
 const tankPack = require('./tank-pack.cjs');
 
 const options = more => ({
@@ -39,16 +39,8 @@ const literal = v =>
 
 // Weathering must preserve the alpha cutout of every truck and leave all 240 rider images alone.
 async function checkSurface() {
-  const { createCanvas, loadImage } = require('@napi-rs/canvas');
-  const dir = path.join(__dirname, '../../braid/sprites/trucks');
-  const src = await loadImage(fs.readFileSync(path.join(dir, 'trucks.webp')));
-  const ctx = createCanvas(src.width, src.height).getContext('2d');
-  const read = image => {
-    ctx.clearRect(0, 0, src.width, src.height);
-    ctx.drawImage(image, 0, 0);
-    return ctx.getImageData(0, 0, src.width, src.height).data;
-  };
-  const original = read(src);
+  const src = await sourcePixels();
+  const original = src.pixels;
   let png;
   const { frames } = await pack((f, d) => {
     if (f === 'data/trucks.png') png = d;
