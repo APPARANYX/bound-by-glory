@@ -67,3 +67,7 @@ With Node 22 and no packages, run `node tools/defold/screen-pixels-test.cjs`. Co
 ## R4d exported frames
 
 Run `node tools/defold/test.cjs` and `node tools/defold/road/field/crew-test.cjs` with locked packages. Check compact sprite frame bounds and alpha, terrain width, crew padding and pose selection against R4c. The tests read PNG samples directly. Production packers still need the native library to produce the sheets.
+
+## R4e breakables atlas
+
+Follow the web assembly through `fieldworks/world.cjs` on Meeting 7. Run the control and candidate `fieldworks/breakable.cjs` on separate copies of that project. Require matching 2048×2048 decoded RGBA, including transparent gutters, and compare PNG sizes. Check contact shadows, mesh damage and reset on Meeting and Bocage. Finish the memory and default checks before the KTX2 steps above. The stamp painter still needs the native package.
