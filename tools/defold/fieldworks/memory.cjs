@@ -11,14 +11,27 @@ function insert(file, anchor, after) {
     text.replace(anchor, () => after)
   );
 }
-insert('actors.lua', 'return M\n', 'function M.memory() return bytes, budget end\nreturn M\n');
+insert(
+  'actors.lua',
+  'return M\n',
+  `function M.memory() return bytes, budget end
+function M.payload()
+    local n = 0
+    for _, c in pairs(cache) do n = n + c.payload end
+    return n
+end
+return M
+`
+);
 insert(
   'ground.lua',
   'return M\n',
   `function M.memory()
-    local count = 0
-    if tiles then for _ in pairs(tiles) do count = count + 1 end end
-    return count, DIAG.keep or (mobile and 64 or 112)
+    local count, payload = 0, 0
+    if tiles then for _, t in pairs(tiles) do
+        count, payload = count + 1, payload + t.w * t.h * 4
+    end end
+    return count, DIAG.keep or (mobile and 64 or 112), payload
 end
 return M
 `
@@ -36,9 +49,9 @@ insert(
     if self.memoryAt and socket.gettime() >= self.memoryAt then
         self.memoryAt = socket.gettime()+1
         local bytes, budget = actors.memory()
-        local count, limit = ground.memory()
-        html5.run(("window.braidMemory && window.braidMemory(%d,%d,%d,%d,%d);void 0"):format(
-            bytes,budget,count,limit,math.floor(collectgarbage("count"))))
+        local count, limit, tileBytes = ground.memory()
+        html5.run(("window.braidMemory && window.braidMemory(%d,%d,%d,%d,%d,%d,%d);void 0"):format(
+            bytes,budget,count,limit,math.floor(collectgarbage("count")),actors.payload(),tileBytes))
     end`
 );
 const script = fs.readFileSync(path.join(__dirname, 'memory.js'), 'utf8');

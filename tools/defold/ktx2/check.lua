@@ -44,6 +44,7 @@ local function check(enabled, supported, raw, expect, fault)
     assert(binds["soil#meshtexture1"]==37 and binds["caps#meshtexture0"]==37)
     local tex, img = mod.create("/test.texturec", name)
     assert(tex == expect and img.width == 6 and img.height == 5)
+    assert(img.payload == (expect == 157 and 64 or nil))
     mod.report()
     assert(report:find(expect == 157 and "1 packed / 4 PNG" or "0 packed / 5 PNG", 1, true))
 end

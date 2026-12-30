@@ -29,6 +29,8 @@ function M.init(view_root, man_factory, flash_factory, mobile)
     root, factory_url, flash_url = view_root, man_factory, flash_factory
     cache_transforms = s.flag("actorCache", true)
     smooth_poses = s.flag("smoothPoses", true)
+    -- ?leanActors=1 stops speculative mobile loads at half the budget. Visible poses load on demand.
+    AHEAD_SHARE = mobile and s.flag("leanActors", false) and .50 or .75
     budget = (mobile and 160 or 400) * 1024 * 1024
     local list = s.flag("sheetAhead", true) and sys.load_resource("/data/ahead.json")
     ahead, ahead_at = list and json.decode(list) or nil, 1
@@ -78,6 +80,7 @@ function M.sheet(id)
         animations = {{id = "f", width = P, height = P, frame_start = 1, frame_end = e.frames + 1,
             fps = 0, playback = go.PLAYBACK_NONE}}})
     c = {atlas = atlas, path = path, bytes = img.width * img.height * 4, used = frame_no, frames = e.frames}
+    c.payload = img.payload or c.bytes
     cache[id] = c
     bytes = bytes + c.bytes
     trim()

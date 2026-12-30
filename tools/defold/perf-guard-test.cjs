@@ -16,7 +16,7 @@ const { parse, FIELDS } = require('./perf-summary.cjs');
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 
 // 1. ---------------------------------------------------------------------------------------------------------
-const DEFAULT_OFF = ['beachPollen', 'crewArt', 'cropRuns', 'menu', 'perf', 'play', 'sheetStart'];
+const DEFAULT_OFF = ['beachPollen', 'crewArt', 'cropRuns', 'leanActors', 'menu', 'perf', 'play', 'sheetStart', 'trimTiles'];
 const DEFAULT_ON = [
   'actorCache',
   'adapterClean',
