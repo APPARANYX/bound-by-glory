@@ -7,10 +7,11 @@ const vm = require('node:vm');
 const start = vm.runInNewContext;
 const script =
   '(' + fs.readFileSync(path.join(__dirname, 'page-paint.js'), 'utf8').trim().replace(/;$/, '') + ')("{}")';
-for (const failure of ['probe', 'init', 'request', 'decode', 'url', 'reset']) {
+for (const failure of ['probe', 'init', 'request', 'decode', 'encode', 'url', 'reset']) {
   const replay = [],
     urls = new Set();
   let worker,
+    serial = 0,
     live = 0;
   const window = {
     __braid_factory: () => ({
@@ -29,8 +30,9 @@ for (const failure of ['probe', 'init', 'request', 'decode', 'url', 'reset']) {
     URL: {
       createObjectURL(blob) {
         if (blob.picture && failure === 'url') throw Error('image URL unavailable');
-        urls.add(blob);
-        return blob;
+        const url = 'blob:fixture-' + ++serial;
+        urls.add(url);
+        return url;
       },
       revokeObjectURL: url => urls.delete(url)
     },
@@ -69,6 +71,7 @@ for (const failure of ['probe', 'init', 'request', 'decode', 'url', 'reset']) {
   const first = JSON.parse(paint.paint('{"layer":"over","overview":2}'));
   const second = JSON.parse(paint.paint(JSON.stringify(update)));
   if (failure === 'decode') worker.onmessageerror();
+  if (failure === 'encode') worker.onmessage({ data: { id: first.blob, out: { blob: 1 }, png: null } });
   if (failure === 'url' || failure === 'reset') {
     const message = { data: { id: first.blob, out: { rev: 3 }, png: { picture: true } } };
     worker.onmessage(message);
@@ -92,4 +95,4 @@ for (const failure of ['probe', 'init', 'request', 'decode', 'url', 'reset']) {
   assert.deepEqual(replay[1], { layer: 'over' });
   assert.equal(urls.size, 0);
 }
-console.log('Worker handoff passed probe, init, send, message decode, URL and reset failures');
+console.log('Worker handoff passed probe, init, send, message decode, encoding, URL and reset failures');

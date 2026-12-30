@@ -303,3 +303,7 @@ Run `node tools/defold/field-page-test.cjs` and `node tools/defold/portrait-pixe
 ### R4u · Final KTX2 metadata and recovery
 
 Run `python3 tools/defold/ktx2/check.py lua5.1` and verify final packed output against its PNG inputs. On a disposable local Defold build test missing or broken ktx-index.json and an incorrectly oriented container. Require PNG fallback and intact dimensions. On a valid build check real ASTC uploads, then `ktx2=0` and unsupported hardware. Metadata fixtures do not demonstrate compressed image fidelity.
+
+### R6l · Recover a failed terrain encode
+
+Run `node tools/defold/paint-handoff-test.cjs` and `node tools/defold/render-recovery-test.cjs`. Fail the middle URL of three ready layers and reject a worker encode separately. Require one reply per ID, release each successful URL once and compare the retry with the same page using `webBlob=0`.
