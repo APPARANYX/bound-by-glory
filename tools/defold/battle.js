@@ -15,15 +15,15 @@ function startBattle(options) {
     lastSections = null,
     cleanPacket = false;
   const indexOf = new Map(units.map((u, i) => [u, i + 1]));
-  /* lab.js fogMemory (live.cjs labMemory: the Lab's own functions): the played man's memory this tick (mem,
+  /* The played man's memory this tick (mem,
      null in the map view) and what he remembers but cannot see now (memList: the dead and the men down where
      he saw them lie, and the old pictures where one was dragged from, the last `stale` of them). */
-  const memory = createMemory((m, x, z, st) => sees(m, x, z, st)),
+  const memory = BraidPlayerView.createMemory(sees, (x, z) => [x, z], BraidFog),
     MEM = memory.numbers;
   let mem = null,
     memList = [],
     stale = 0;
-  /* lab.js hitFeel (live.cjs labFeel: the Lab's own feelScan): what each step's rounds did to the played man,
+  /* What each step's effects did to the played man,
      for the game to shake, grey and mark his view (view.script, fx/composite.fp). */
   const feel = createFeel();
   // lab.js drawElevDial: the elevation last shown, and when it changed (battle time).
@@ -1599,4 +1599,29 @@ function startBattle(options) {
   tick.paint = paint;
   tick.blobs = blobs;
   return tick;
+}
+
+// Accumulate feedback between render packets. Defold owns the presentation clock.
+function createFeel() {
+  const feel = { b: null, seen: new WeakSet(), hitAt: null, marks: [] };
+  const clock = { now: () => 0 };
+  let who = -1,
+    kicks = [];
+  const kick = (shake, grey) => kicks.push([shake, grey]);
+  return {
+    scan(b) {
+      if (b.rt.player !== who) {
+        who = b.rt.player;
+        feel.b = null;
+      }
+      BraidPlayerView.scanFeedback(b, feel, kick, clock);
+    },
+    take() {
+      const m = feel.marks.map(mark => [mark.dx, mark.dz]);
+      const k = kicks;
+      feel.marks = [];
+      kicks = [];
+      return k.length || m.length ? { k, m } : null;
+    }
+  };
 }

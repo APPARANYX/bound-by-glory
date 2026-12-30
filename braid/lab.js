@@ -168,43 +168,36 @@
        the men, as before. */
     SMOKE_OVER = !/[?&]smokeOver=(0|false|off)(&|$)/i.test(location.search),
     OWN_IN_SMOKE = 0.55,
-    NEAR_MISS = 3, // m (world.js: an enemy within 3 m of a round's path is pinned)
     // beliefWarp: enemies he believes in but cannot see show as the warp, not a red ring and "?".
     BELIEF_WARP = !/[?&]beliefWarp=(0|false|off)(&|$)/i.test(location.search),
-    MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
-    IDENT_HOLD = 2, // s: an enemy back in sight within this long is still made out
-    MEM_RECHECK = 0.25, // s: how often a remembered body's spot is looked at again
-    FIRE_SHOWS = 1, // s: a man who fired this lately is made out as if moving (Kit 7680575934)
-    MEM_MARKS = 900, // marks he remembers after the world has dropped them: the world's own cap (world.js MAX_MARKS)
     memo = null; // this man's memory (fogMemo)
+  const { roundNear, NEAR_MISS } = BraidPlayerView;
+  const viewMemory = BraidPlayerView.createMemory(
+    (player, x, z, stance) => fpsSees(x, z, stance),
+    xy,
+    typeof BraidFog === 'undefined' ? undefined : BraidFog
+  );
+  const { remember, recall, recallStale, madeOut, spottingHz, flutter } = viewMemory;
+  const {
+    MEM_ALPHA,
+    MEM_MARKS,
+    MEM_RECHECK,
+    SPOT_RINGS,
+    SPOT_BULGE,
+    SPOT_RIPPLE,
+    BLAST_T,
+    BLAST_BEND,
+    BLAST_BAND,
+    BELIEF_LIFE,
+    GHOST_LIFE,
+    GHOST_ALPHA,
+    BELIEF_HZ,
+    BELIEF_W,
+    WARP_MAX
+  } = viewMemory.numbers;
   function fogMemo(b) {
-    var who = fps ? fps.m.id : null;
     if (!fps || !FOG_MEMORY) return null;
-    if (!memo || memo.b !== b || memo.who !== who || b.time < memo.t)
-      memo = {
-        b: b,
-        who: who,
-        t: b.time,
-        bodies: Object.create(null), // id -> what he last saw of a man dead or down
-        stale: [], // where he saw a man lie who has since been seen elsewhere (dragged, up)
-        dropped: [], // marks he remembers that the world has dropped, oldest first (MEM_MARKS)
-        marks: new Map(), // mark -> when he last saw it (seenT), whether it is still in the world
-        ident: Object.create(null), // enemy id -> how far he has made him out (0 to 1)
-        rate: Object.create(null), // enemy id -> how fast he is making him out (fog.js rate)
-        flutter: Object.create(null), // enemy id -> the spotting flutter's phase
-        flutterAt: Object.create(null), // enemy id -> where this flutter was dropped (it does not follow him)
-        tr: null, // battle time as last drawn (between ticks)
-        dtr: 0,
-        seenAt: Object.create(null), // enemy id -> when he last had him in sight
-        last: Object.create(null), // enemy id -> how he last saw him on his feet, once made out
-        checkAt: Object.create(null), // id -> when his remembered spot is next looked at
-        inSight: Object.create(null), // enemy id -> the last frame he was on his screen
-        frame: 0,
-        dt: 0
-      };
-    memo.dt = Math.max(0, b.time - memo.t);
-    memo.t = b.time;
-    memo.frame++;
+    memo = viewMemory.tick(b, fps.m);
     return memo;
   }
   function fitPpm() {
@@ -1282,36 +1275,6 @@
     return false;
   }
 
-  /* iconSpread: push overlapping icon boxes apart, half each, along the axis that frees them soonest.
-     Box: the 54 x 32 frame plus its dot above (about 44 units tall), scaled to SQUAD_ICON_PX, 4 px apart. */
-  function spreadIcons(pts) {
-    var W = SQUAD_ICON_PX + 4,
-      H = (SQUAD_ICON_PX * 44) / 54 + 4;
-    for (var pass = 0; pass < 12; pass++) {
-      var moved = false;
-      for (var i = 0; i < pts.length; i++)
-        for (var j = i + 1; j < pts.length; j++) {
-          var A = pts[i].p,
-            B = pts[j].p,
-            dx = B[0] - A[0],
-            dy = B[1] - A[1],
-            ox = W - Math.abs(dx),
-            oy = H - Math.abs(dy);
-          if (ox <= 0 || oy <= 0) continue;
-          moved = true;
-          if (ox < oy) {
-            var sx = (dx > 0 || (dx === 0 && j > i) ? 1 : -1) * (ox * 0.5 + 0.25);
-            A[0] -= sx;
-            B[0] += sx;
-          } else {
-            var sy = (dy > 0 || (dy === 0 && j > i) ? 1 : -1) * (oy * 0.5 + 0.25);
-            A[1] -= sy;
-            B[1] += sy;
-          }
-        }
-      if (!moved) break;
-    }
-  }
   // squadIcons: one tactical symbol per squad with men still fighting, at their centre.
   function drawSquadIcons(b) {
     var a = Math.max(0, Math.min(1, (SQUAD_ICON_FADE - scale) / (SQUAD_ICON_FADE - SQUAD_ICON_FULL)));
@@ -1335,7 +1298,7 @@
       var s = sq[keys[q]];
       pts.push({ s: s, p: xy(s.x / s.n, s.z / s.n) });
     }
-    if (ICON_SPREAD) spreadIcons(pts);
+    if (ICON_SPREAD) BraidSquadSymbols.spreadIcons(pts, SQUAD_ICON_PX);
     for (var r = 0; r < pts.length; r++) {
       var pp = pts[r].p;
       if (
@@ -2496,142 +2459,6 @@
   function fpsKnowsQuiet(o) {
     return Math.hypot(o.x - fps.m.x, o.z - fps.m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
   }
-  /* fogMemory: a man on his screen now goes into his memory. Dead or
-     down: as he lies (place, state, when). An enemy on his feet: how far
-     he has made him out (built while he stays in sight, by how solid the
-     sighting is; back to nothing if he was out of sight longer than
-     IDENT_HOLD) and, once made out, how he looked (the "last seen" figure
-     once he is lost), kept every MEM_RECHECK. */
-  function remember(b, mem, who) {
-    if (who === fps.m) return;
-    if (!who.alive || who.downed) {
-      var r = mem.bodies[who.id];
-      if (
-        !r ||
-        r.x !== who.x ||
-        r.z !== who.z ||
-        r.alive !== who.alive ||
-        r.downed !== who.downed ||
-        r.stabilized !== who.stabilized
-      ) {
-        if (r) leaveStale(mem, r, who);
-        r = mem.bodies[who.id] = Object.assign({}, who);
-      }
-      r.inSight = true;
-      r.seenT = b.time;
-      return;
-    }
-    if (mem.bodies[who.id]) {
-      leaveStale(mem, mem.bodies[who.id], who); // on his feet again
-      delete mem.bodies[who.id];
-    }
-    if (who.side === fps.m.side) return;
-    var id = who.id,
-      m = fps.m;
-    if (mem.inSight[id] !== mem.frame - 1) {
-      if (!(b.time - mem.seenAt[id] <= IDENT_HOLD)) {
-        mem.ident[id] = typeof BraidFog !== 'undefined' ? 0 : 1; // no fog.js: as before, at once
-        mem.flutter[id] = Math.PI / 2; // the first flutter comes the moment he is spotted, where he is
-        mem.flutterAt[id] = { x: who.x, z: who.z };
-        delete mem.last[id];
-      }
-    } else if (mem.ident[id] < 1) {
-      // Kit 7680575934: a man firing gives himself away as a moving one does (flash, tracers):
-      // the still rate (activity) is lifted; how deep in sight range he is stays the world's rule.
-      var fired = b.rt ? b.rt.f.lastFiredAt[who.idx] : 0,
-        shows = who.moving || (fired > 0 && b.time - fired <= FIRE_SHOWS),
-        q = BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving),
-        act = BraidFog.activity(who.stance, shows);
-      mem.rate[id] = BraidFog.rate(q, act);
-      mem.ident[id] = BraidFog.identify(mem.ident[id], mem.dt, q, act);
-    }
-    mem.inSight[id] = mem.frame;
-    mem.seenAt[id] = b.time;
-    if (mem.ident[id] < 1) return;
-    var l = mem.last[id];
-    if (!l || b.time - l.seenT >= MEM_RECHECK) {
-      l = mem.last[who.id] = Object.assign({}, who);
-      l.seenT = b.time;
-    }
-  }
-  /* fogMemory: memory, not truth (Kit 7680245029). A man he remembers
-     lying at a spot he cannot see now, seen again somewhere else (dragged
-     off, or up and away): the old picture stays where it was until he
-     looks at that spot again. Seen moving from a spot he can still see,
-     nothing is left behind. STALE_MOVE: more than a man's width. */
-  var STALE_MOVE = 0.5;
-  function leaveStale(mem, r, who) {
-    if (Math.hypot(r.x - who.x, r.z - who.z) <= STALE_MOVE || fpsSees(r.x, r.z, 'prone')) return;
-    r.inSight = false;
-    mem.stale.push(r);
-  }
-  function recallStale(b, mem, memList) {
-    for (var k = mem.stale.length - 1; k >= 0; k--) {
-      var r = mem.stale[k];
-      if (!(r.checkAt > b.time)) {
-        r.checkAt = b.time + MEM_RECHECK;
-        if (fpsSees(r.x, r.z, 'prone')) {
-          mem.stale.splice(k, 1);
-          continue;
-        }
-      }
-      r.p = xy(r.x, r.z);
-      memList.push(r);
-    }
-  }
-  /* fogMemory: a man dead or down he saw but cannot see now: drawn as he
-     last saw him, until he looks at that spot again and the man is not
-     there (dragged off), when the memory goes. */
-  function recall(b, mem, who, memList) {
-    var r = mem.bodies[who.id];
-    if (!r) return;
-    r.inSight = false;
-    if (!(mem.checkAt[who.id] > b.time)) {
-      mem.checkAt[who.id] = b.time + MEM_RECHECK;
-      if (fpsSees(r.x, r.z, 'prone')) {
-        delete mem.bodies[who.id];
-        return;
-      }
-    }
-    r.p = xy(r.x, r.z);
-    memList.push(r);
-  }
-  /* fogMemory: how much of an enemy on his screen shows, 0 to 1: his
-     making-out eased in (smoothstep), 1 for everyone else. */
-  function madeOut(mem, who) {
-    if (!mem || who === fps.m || who.side === fps.m.side || who.downed) return 1;
-    var k = mem.ident[who.id];
-    if (k == null || k >= 1) return 1;
-    return k * k * (3 - 2 * k);
-  }
-  /* fogMemory: "something moved there" (Ivan, 2026-12-13: a warp of the
-     ground around him, not a constant thing; a flutter for a moment that
-     quickens the closer and plainer he is, until he starts to fade in).
-     Brief flutters, one per cycle of a phase that runs FLUTTER_MIN times a
-     second, more as he is easier to make out (fog.js rate: near, in the
-     open, moving) and as he is being made out. Each flutter is dropped
-     where he is as it starts and stays there (Ivan: not a tracker): a
-     moving man leaves a trail of them, not one that follows him. The same
-     phase runs on once he is lost (drawBeliefWarps), so one man never has
-     two flutters at once. hz: flutters a second; (x, z): where the next one
-     is dropped. 0 to 1 this frame. */
-  var FLUTTER_MIN = 0.8,
-    FLUTTER_SEEN = 2.5,
-    FLUTTER_MADE = 3,
-    FLUTTER_PEAK = 6; // the higher, the shorter each flutter within its cycle
-  function spottingHz(mem, id) {
-    return FLUTTER_MIN + FLUTTER_SEEN * (mem.rate[id] || 0) + FLUTTER_MADE * (mem.ident[id] || 0);
-  }
-  function flutter(mem, id, x, z, hz) {
-    var ph = (mem.flutter[id] || 0) + 2 * Math.PI * hz * mem.dtr;
-    if (ph >= 2 * Math.PI || !mem.flutterAt[id]) {
-      ph %= 2 * Math.PI;
-      mem.flutterAt[id] = { x: x, z: z }; // a new flutter: dropped here, and it stays here
-    }
-    mem.flutter[id] = ph;
-    var sn = Math.sin(ph);
-    return sn > 0 ? Math.pow(sn, FLUTTER_PEAK) : 0;
-  }
   /* The warp: the ground about him (2.2 m, at least 14 px) seen as through
      a lens, bulged at the middle and rippling while it flutters. No outline
      (Ivan, 2026-12-13: just the warp), no colour of his side, no shape of
@@ -2639,10 +2466,7 @@
      from the rim in, each magnified more than the one outside it (SPOT_BULGE
      at the middle). w: how much is still not made out (1 - made); fl: the
      flutter now. t: battle time as drawn. */
-  var spotCanvas = null,
-    SPOT_RINGS = 12,
-    SPOT_BULGE = 1.1,
-    SPOT_RIPPLE = 0.18;
+  var spotCanvas = null;
   function drawSpotted(t, pose, w, fl) {
     var a = w * fl;
     if (a < 0.02) return;
@@ -2685,10 +2509,7 @@
      just inside the front is pushed out over it. The front runs from a
      third of the burst radius to 1.6 of it in BLAST_T, the bend dying as
      it goes. */
-  var BLAST_T = 0.45,
-    BLAST_RINGS = 10,
-    BLAST_BEND = 0.3,
-    BLAST_BAND = 0.35,
+  var BLAST_RINGS = 10,
     blastCanvas = null;
   /* hitFeel: what each tick's rounds did to his man, read from the
      world's own effects after every step (a shot's effect lives one tick).
@@ -2708,44 +2529,8 @@
     feel.shake *= Math.exp(-dt / 0.09);
     feel.grey *= Math.exp(-dt / 0.22);
   }
-  // A round's line, from the rifle to where it ended, passes within r m of man m.
-  function roundNear(fx, m, r) {
-    var lx = fx.tx - fx.x,
-      lz = fx.tz - fx.z,
-      L2 = lx * lx + lz * lz || 1e-9,
-      u = Math.max(0, Math.min(1, ((m.x - fx.x) * lx + (m.z - fx.z) * lz) / L2)),
-      qx = fx.x + lx * u - m.x,
-      qz = fx.z + lz * u - m.z;
-    return qx * qx + qz * qz <= r * r;
-  }
   function feelScan(b) {
-    if (!PLAYER_CAM || b !== state.a || b.rt.player < 0) return;
-    var m = b.bodies[b.rt.ext[b.rt.player]];
-    if (!m || !m.alive) return;
-    if (feel.b !== b) {
-      feel.b = b;
-      feel.seen = new WeakSet();
-      feel.hitAt = m.hitAt;
-      feel.marks = [];
-    }
-    var hit = m.hitAt != null && m.hitAt !== feel.hitAt,
-      near = false;
-    feel.hitAt = m.hitAt;
-    for (var e = 0; e < b.effects.length; e++) {
-      var fx = b.effects[e];
-      if (feel.seen.has(fx)) continue;
-      feel.seen.add(fx);
-      if (fx.kind === 'shot' && fx.side !== m.side) {
-        // The round's line, from his rifle to where it ended: how close to him.
-        if (roundNear(fx, m, NEAR_MISS)) near = true;
-      } else if (hit && fx.kind === 'hit' && Math.hypot(fx.x - m.x, fx.z - m.z) < 0.5) {
-        // fx.ang points from the shooter to him: the marker points back up it.
-        feel.marks.push({ dx: -Math.sin(fx.ang), dz: -Math.cos(fx.ang), at: performance.now() / 1000 });
-        if (feel.marks.length > 8) feel.marks.shift();
-      }
-    }
-    if (hit) feelKick(0.9, 0.85);
-    else if (near) feelKick(0.4, 0.45);
+    if (PLAYER_CAM && b === state.a) BraidPlayerView.scanFeedback(b, feel, feelKick, performance);
   }
   var MARK_LIFE = 1.2; // s a hit marker shows
   function drawFeel() {
@@ -3626,12 +3411,6 @@
      per man (flutter): a man in sight this frame flutters only as spotted.
      At most WARP_MAX flutters a frame on his screen, the plainest first
      (reviewer 7680868737: each is a canvas copy and 12 clipped draws). */
-  var BELIEF_LIFE = 30,
-    GHOST_LIFE = 15,
-    GHOST_ALPHA = 0.45,
-    BELIEF_HZ = { seen: 0.6, other: 0.4 },
-    BELIEF_W = { seen: 0.7, other: 0.45 },
-    WARP_MAX = 6;
   function drawBeliefWarps(b, m, list) {
     var warps = [];
     for (var k = 0; k < list.length; k++) {

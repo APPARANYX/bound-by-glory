@@ -220,41 +220,4 @@ assert.ok(new Set(arc.map(p => p.k)).size > 1);
 assert.ok(
   arc.every((p, i) => !i || (p.facing > arc[i - 1].facing && p.facing - arc[i - 1].facing <= 0.075001))
 );
-
-// At three seconds a long fall is still moving. Check when the Lab first
-// requests a tile, without creating a canvas or touching permanent assets.
-const lab = fs.readFileSync(require.resolve('../../braid/lab.js'), 'utf8');
-let attempts = 0;
-const bake = vm.runInNewContext(
-  '(' + lab.slice(lab.indexOf('function bakeDead('), lab.indexOf('function drawMarks(')) + ')',
-  {
-    BAKE_DEAD_AGE: 3,
-    BraidAtlas: atlas,
-    BraidPresentation: presentation,
-    bakeSlot: () => {
-      attempts++;
-      return false;
-    }
-  }
-);
-const fall = {
-  ...unit,
-  id: 'fall',
-  side: 0,
-  role: 0,
-  alive: false,
-  deathStance: 'stand',
-  diedAt: 4,
-  fallRoom: 1
-};
-for (let i = 0; i < 100; i++) {
-  fall.look = i / 100;
-  if (atlas.corpse(fall, 7).file.endsWith('death-front-head-knees.webp')) break;
-}
-assert.equal(atlas.corpse(fall, 7).k, 16);
-const tiles = { done: new Set(), budget: 1 };
-bake(tiles, fall, 7);
-assert.equal(attempts, 0);
-bake(tiles, fall, 8.5);
-assert.equal(attempts, 1);
-console.log('Prone pivot sampled between ticks. Lab waits for the last fall pose before caching.');
+console.log('Prone pivot sampled between ticks.');

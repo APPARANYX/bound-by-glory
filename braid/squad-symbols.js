@@ -115,5 +115,35 @@
     }
     ctx.restore();
   }
-  return { draw: draw, ids: Object.keys(SYMBOLS), color: COLOR };
+  /* iconSpread: push overlapping icon boxes apart, half each, along the axis that frees them soonest.
+     Box: the 54 x 32 frame plus its dot above (about 44 units tall), scaled to SQUAD_ICON_PX, 4 px apart. */
+  function spreadIcons(pts, SQUAD_ICON_PX) {
+    var W = SQUAD_ICON_PX + 4,
+      H = (SQUAD_ICON_PX * 44) / 54 + 4;
+    for (var pass = 0; pass < 12; pass++) {
+      var moved = false;
+      for (var i = 0; i < pts.length; i++)
+        for (var j = i + 1; j < pts.length; j++) {
+          var A = pts[i].p,
+            B = pts[j].p,
+            dx = B[0] - A[0],
+            dy = B[1] - A[1],
+            ox = W - Math.abs(dx),
+            oy = H - Math.abs(dy);
+          if (ox <= 0 || oy <= 0) continue;
+          moved = true;
+          if (ox < oy) {
+            var sx = (dx > 0 || (dx === 0 && j > i) ? 1 : -1) * (ox * 0.5 + 0.25);
+            A[0] -= sx;
+            B[0] += sx;
+          } else {
+            var sy = (dy > 0 || (dy === 0 && j > i) ? 1 : -1) * (oy * 0.5 + 0.25);
+            A[1] -= sy;
+            B[1] += sy;
+          }
+        }
+      if (!moved) break;
+    }
+  }
+  return { spreadIcons, draw: draw, ids: Object.keys(SYMBOLS), color: COLOR };
 });
