@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const { createCanvas } = require('@napi-rs/canvas');
+require('./field-chart-test.cjs')(createCanvas);
 const build = {};
 const bundle = require('./road/export.cjs')((path, data) => (build[path] = data));
 const fragment = require('./field-page.cjs')(bundle);

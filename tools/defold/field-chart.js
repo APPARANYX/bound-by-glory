@@ -32,19 +32,57 @@ function printStock(g) {
   g.fillRect(0, 0, 1024, 1024);
 }
 
-// North-up overlay. The only source is the field-menu snapshot. All returned
-// hit regions are in chart pixels, independently of the CSS display width.
-function fieldChart(canvas, snapshot, selectedGroupId) {
-  const { size, chart, objectives, side, contacts, groups, hq, posts, vehicles } = snapshot;
-  canvas.width = canvas.height = 1024;
-  const g = canvas.getContext('2d'),
-    hits = [],
-    reserved = [];
+// Selection and layout depend on the snapshot alone. Preserve insertion order
+// for collision resolution and for the leader lines below the counters.
+function fieldChartLayout({ size, objectives, contacts, groups, hq, posts, vehicles }) {
   const edge = 40,
     span = 1024 - 2 * edge,
     scale = span / size;
   const X = x => edge + x * scale,
     Y = z => edge + span - z * scale;
+  const hits = [],
+    leaders = [];
+  const reserved = [[925, 112, 50]]; // compass
+  for (const o of objectives) reserved.push([X(o.x), Y(o.z), 36]);
+  for (const t of contacts) reserved.push([X(t.x), Y(t.z), 24]);
+  // Keep nearby counters legible. A displaced counter has a leader to its fix.
+  function place(at, r) {
+    const a = X(at[0]),
+      b = Y(at[1]);
+    for (let n = 0; n <= 18; n++) {
+      for (let i = 0; i < (n ? 16 : 1); i++) {
+        const x = a + n * 18 * Math.cos((i * Math.PI) / 8);
+        const y = b + n * 18 * Math.sin((i * Math.PI) / 8);
+        if (
+          Math.min(x, y, 1024 - x, 1024 - y) < edge + r ||
+          reserved.some(([u, v, s]) => Math.hypot(x - u, y - v) < r + s + 4)
+        )
+          continue;
+        if (n) leaders.push([a, b, x, y]);
+        reserved.push([x, y, r]);
+        return [x, y];
+      }
+    }
+    return [a, b];
+  }
+  groups.forEach(group => {
+    if (!group.at) return;
+    const [x, y] = place(group.at, 34);
+    hits.push({ id: group.id, x, y, r: 36 });
+  });
+  const headquarters = hq && place(hq, 29);
+  const flags = posts.map(p => place(p, 17)),
+    motors = vehicles.map(v => place(v, 16));
+  return { edge, span, scale, X, Y, hits, leaders, headquarters, flags, motors };
+}
+
+// North-up overlay. The only source is the field-menu snapshot. All returned
+// hit regions are in chart pixels, independently of the CSS display width.
+function fieldChart(canvas, snapshot, selectedGroupId) {
+  const { chart, objectives, side, contacts, groups, hq, posts, vehicles } = snapshot;
+  canvas.width = canvas.height = 1024;
+  const g = canvas.getContext('2d');
+  const { edge, span, scale, X, Y, hits, leaders, headquarters, flags, motors } = fieldChartLayout(snapshot);
   const ink = '#373024',
     paper = '#fff3cf',
     blue = '#174e76',
@@ -244,7 +282,6 @@ function fieldChart(canvas, snapshot, selectedGroupId) {
   circle(0, 0, 4, paper);
   label('N', 0, -68, 26, ink);
   g.restore();
-  reserved.push([925, 112, 50]);
   const metres = [1, 5, 10, 25, 50, 100, 200, 500].filter(v => v * scale <= 200).pop() || 1;
   const length = metres * scale;
   g.fillStyle = ink;
@@ -275,7 +312,6 @@ function fieldChart(canvas, snapshot, selectedGroupId) {
     path(corners, paper, 7);
     path(corners, color, 2);
     label(o.id, x, y, 35, paper);
-    reserved.push([x, y, 36]);
   }
   for (const t of contacts) {
     const x = X(t.x),
@@ -287,40 +323,12 @@ function fieldChart(canvas, snapshot, selectedGroupId) {
     g.setLineDash([]);
     if (direct) circle(x, y, 13, red);
     else label('?', x, y, 32, red);
-    reserved.push([x, y, 24]);
   }
 
-  // Keep nearby counters legible. A displaced counter has a leader to its fix.
-  function place(at, r) {
-    const a = X(at[0]),
-      b = Y(at[1]);
-    for (let n = 0; n <= 18; n++) {
-      for (let i = 0; i < (n ? 16 : 1); i++) {
-        const x = a + n * 18 * Math.cos((i * Math.PI) / 8);
-        const y = b + n * 18 * Math.sin((i * Math.PI) / 8);
-        if (
-          Math.min(x, y, 1024 - x, 1024 - y) < edge + r ||
-          reserved.some(([u, v, s]) => Math.hypot(x - u, y - v) < r + s + 4)
-        )
-          continue;
-        if (n) {
-          line(a, b, x, y, blue, 2);
-          circle(a, b, 4, blue);
-        }
-        reserved.push([x, y, r]);
-        return [x, y];
-      }
-    }
-    return [a, b];
+  for (const [a, b, x, y] of leaders) {
+    line(a, b, x, y, blue, 2);
+    circle(a, b, 4, blue);
   }
-  groups.forEach((group, i) => {
-    if (!group.at) return;
-    const [x, y] = place(group.at, 34);
-    hits.push({ id: group.id, x, y, r: 36 });
-  });
-  const headquarters = hq && place(hq, 29);
-  const flags = posts.map(p => place(p, 17)),
-    motors = vehicles.map(v => place(v, 16));
   for (const { id, x, y } of hits) {
     const active = id === selectedGroupId;
     const i = groups.findIndex(group => group.id === id);

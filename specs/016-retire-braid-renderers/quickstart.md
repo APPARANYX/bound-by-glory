@@ -103,3 +103,7 @@ Run `node tools/defold/ground-tiles-test.cjs` and the paint worker test above on
 ## R7a direct effects records
 
 Save the R6a control's `tools/defold/fx.js` outside the candidate checkout. Run `FX_CONTROL=/absolute/path/to/control-fx.js node tools/defold/fx-pack-test.cjs` to compare complete serialized frames and isolated smoke records at five scales. Run `node tools/defold/fx-mesh-test.cjs` for the actual Lua mesh output. Kit compares objective rings and smoke over actors at matching moments, including zoom changes. Other paths still use the recorder.
+
+## R7b chart layout
+
+Run `node tools/defold/field-chart-test.cjs` without packages. Save R7a's field-chart.js outside the checkout, then run `CHART_CONTROL=/absolute/path/to/field-chart.js node tools/defold/field-page-test.cjs` with the locked packages. The two map sizes each cover empty and overlapping markers. Require identical chart bytes and selection regions. Verify touch selection after zoom and return to the field menu with Kit. The chart painter remains in use.
