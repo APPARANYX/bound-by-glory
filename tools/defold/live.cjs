@@ -137,7 +137,8 @@ function artGrades(text) {
   return text;
 }
 
-const { createCanvas, loadImage } = require('@napi-rs/canvas');
+// The battle factory and offline simulation checks need no native raster library.
+const raster = () => require('@napi-rs/canvas');
 const roleBooks = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic']; // world role ids 0..4
 
 /* Every clip of every baked role, as the Lab's atlas.js draws them (it picks the clip and frame in the
@@ -145,6 +146,7 @@ const roleBooks = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic']; // world
    rotates on), scaled by `scale` (0.5: the Lab's own half-size .m sheets) and written as a PNG the game
    loads when a man first needs it, as the Lab loads its sheets. */
 async function pack(write, world, all, scale = 0.5) {
+  const { createCanvas, loadImage } = raster();
   const sheets = [],
     atlases = {};
   for (const book of roleBooks) {
@@ -244,6 +246,7 @@ async function pack(write, world, all, scale = 0.5) {
    and for its other weathers: 320 x 160 each, top right), hand grenades and their shadows, frag bursts,
    debris and the white sample for flat colour. */
 async function fxAtlas() {
+  const { createCanvas, loadImage } = raster();
   const vm = require('node:vm');
   const root = path.join(__dirname, '../../braid');
   const decals = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/combat-decals.webp')));
@@ -364,6 +367,7 @@ function install(write, tmp, world, q, packed) {
       'output_format: TYPE_DISTANCE_FIELD\nextra_characters: "\u2665\u25c9\u00b7\u00b0"\n'
   );
   // The muzzle flash (atlas.js flash: a #ffe6a1 spike 0.14 m wide at the muzzle, 0.42 m long), tip up.
+  const { createCanvas } = raster();
   const flash = createCanvas(8, 32),
     g = flash.getContext('2d');
   g.fillStyle = '#ffe6a1';
@@ -373,7 +377,8 @@ function install(write, tmp, world, q, packed) {
   g.lineTo(8, 32);
   g.fill();
   write('flash.png', flash.toBuffer('image/png'));
-  write('blank.png', createCanvas(2, 2).toBuffer('image/png'));
+  const { png } = require('../terrain-bake/png.js');
+  write('blank.png', png(2, 2, Buffer.alloc(2 * 2 * 4), 4));
   if (q) require('./quickjs.cjs').install(write, tmp, q);
 }
 module.exports = {

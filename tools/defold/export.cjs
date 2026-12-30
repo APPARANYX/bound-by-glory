@@ -3,9 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { parseArgs } = require('node:util');
-const { createCanvas, loadImage, Image } = require('@napi-rs/canvas');
+// Reading the catalogue and defaults should not load native imaging or the Lua compiler.
+const raster = () => require('@napi-rs/canvas');
 const daylight = require('../../braid/daylight.js');
-const { compile } = require('./weapons.cjs');
 const { createBattle } = require('../../braid/world.js');
 const weapons = require('../../braid/weapons.js');
 const root = path.resolve(__dirname, '../../braid');
@@ -26,12 +26,13 @@ function labOptions(search = '') {
 }
 
 function daylightTile() {
-  return daylight(createCanvas).makeDaylight().toBuffer('image/png');
+  return daylight(raster().createCanvas).makeDaylight().toBuffer('image/png');
 }
 
 /* climate.js's choices (lab.html's climate panel: life, film, season, light, weather, water; detail is the
    device's), for the game's battle menu. */
 function climateChoices() {
+  const { createCanvas } = raster();
   const page = {
     document: { createElement: () => createCanvas(1, 1) },
     location: { search: '' },
@@ -56,6 +57,7 @@ function scenarios() {
 }
 
 async function terrainPainter(source = read('terrain-art.js')) {
+  const { createCanvas, Image } = raster();
   // Run the same painter with local Canvas and Image adapters. Await all six
   // sheets before painting to avoid baking browser loading placeholders.
   const pending = [];
@@ -92,6 +94,7 @@ async function terrainPainter(source = read('terrain-art.js')) {
 }
 
 async function paint(battle, pixels, view) {
+  const { createCanvas } = raster();
   const art = await terrainPainter();
   const { size } = battle;
   const { x0, z1, ppm, height } = view || { x0: 0, z1: size, ppm: pixels / size, height: pixels };
@@ -117,6 +120,7 @@ async function paint(battle, pixels, view) {
    the Lab's own files for the HTML5 build, whose browser canvas loads them from the page. Returns their
    names. */
 async function terrainSheets(write) {
+  const { createCanvas, loadImage } = raster();
   const files = new Set();
   for (const source of ['terrain-art.js', 'climate.js', 'woodland.js', 'street-life.js']) {
     const text = read(source);
@@ -182,6 +186,7 @@ function catalogue() {
 }
 
 async function sheet(entry, write, compact) {
+  const { createCanvas, loadImage } = raster();
   const { role, id, name, clip: c, fps } = entry;
   const file = path.join(root, 'sprites', role, c.file);
   const image = await loadImage(fs.readFileSync(file));
@@ -303,6 +308,7 @@ async function convert({
   };
   try {
     for (const dir of ['sprites', 'data']) fs.mkdirSync(path.join(tmp, dir));
+    const { compile } = require('./weapons.cjs');
     write('weapons.lua', compile());
     write('data/world.json', JSON.stringify(world));
     write('data/weapons.json', JSON.stringify(weapons));
@@ -310,6 +316,7 @@ async function convert({
     if (live) {
       world.terrainSheets = await terrainSheets(write);
       write('data/world.json', JSON.stringify(world));
+      const { createCanvas, loadImage } = raster();
       const runtime = require('./live.cjs');
       const packed = await runtime.pack(write, world, all, spriteScale);
       runtime.install(write, tmp, world, quickjs, packed);
