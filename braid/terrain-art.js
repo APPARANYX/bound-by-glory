@@ -724,6 +724,49 @@
     }
     g.drawImage(silhouettes[name], x, y, size, size);
   }
+  const stripOverlap = 0.02;
+  function pitRadius(r) {
+    return r * 1.36;
+  }
+  function trenchLayout(length, radius, scale) {
+    const span = 2 * (radius + 2.3 * scale);
+    return { span, repeats: Math.max(1, Math.round(length / (span * 1.7))) };
+  }
+  // Supply Defold with the same atlas frames and strip layout as the tile path.
+  // Keep the order and indices of the painter's features intact for grain and seeded props.
+  function staticStamp(f) {
+    return (
+      !f.hw && f.regional == null && (f.type === 'foxhole' || f.type === 'crater' || f.type === 'trench')
+    );
+  }
+  function worldStamps(features, custom) {
+    const list = [];
+    const { pit, crater, trench: strip } = frames;
+    for (const f of features) {
+      if (!staticStamp(f)) continue;
+      const { x, z, x2, z2 } = f;
+      if (f.type !== 'trench') {
+        const d = 2 * pitRadius(f.r || f.w);
+        list.push([x, z, d, d, 0, ...(f.type === 'foxhole' ? pit : crater)]);
+      } else if (!custom) {
+        const len = Math.hypot(x2 - x, z2 - z);
+        const { span, repeats: n } = trenchLayout(len, f.r || f.w, 1);
+        list.push([x, z, span, span, 0, ...crater], [x2, z2, span, span, 0, ...crater]);
+        for (let i = 0; i < n; i++) {
+          const t = (i + 0.5) / n;
+          list.push([
+            x + t * (x2 - x),
+            z + t * (z2 - z),
+            (i % 2 ? -1 : 1) * (len / n + stripOverlap),
+            span,
+            Math.atan2(z2 - z, x2 - x),
+            ...strip
+          ]);
+        }
+      }
+    }
+    return list;
+  }
   function stamp(g, name, x, y, w, h) {
     var a = frames[name];
     g.drawImage(atlas, a[0], a[1], a[2], a[3], x, y, w, h);
@@ -1882,7 +1925,7 @@
       ) {
         if (debris && f.type === 'wall' && scale >= 4) scatter(p, r);
         var isPit = f.type === 'foxhole',
-          radius = f.type === 'wall' ? r * 1.1 : r * 1.36;
+          radius = f.type === 'wall' ? r * 1.1 : pitRadius(r);
         // A standing pile (1 m and more) casts its shadow as the procedural one did.
         if (f.type === 'wall' && (f.h || 1) >= 1) {
           var fall = Math.min(2, f.h) * scale;
@@ -1914,9 +1957,8 @@
         if (atlas && len > 0) {
           // Fit complete repeats between the original endpoints. Mirror alternate
           // strips to join matching texels even on diagonal segments.
-          var span = 2 * (r + 2.3 * scale),
-            repeats = Math.max(1, Math.round(len / (span * 1.7))),
-            pitch = len / repeats;
+          var { span, repeats } = trenchLayout(len, r, scale);
+          var pitch = len / repeats;
           stamp(g, 'crater', p[0] - span / 2, p[1] - span / 2, span, span);
           stamp(g, 'crater', q[0] - span / 2, q[1] - span / 2, span, span);
           g.save();
@@ -1926,7 +1968,7 @@
             g.save();
             g.translate((strip + (strip % 2)) * pitch, 0);
             if (strip % 2) g.scale(-1, 1);
-            stamp(g, 'trench', 0, -span / 2, pitch + 0.02 * scale, span);
+            stamp(g, 'trench', 0, -span / 2, pitch + stripOverlap * scale, span);
             g.restore();
           }
           g.restore();
@@ -2534,6 +2576,7 @@
     crownRest: crownRest,
     crownSway: crownSway,
     drawCrops: drawCrops,
+    worldStamps: worldStamps,
     cropMask: cropMask,
     get regionPending() {
       return regionPending;
