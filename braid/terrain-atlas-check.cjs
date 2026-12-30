@@ -222,7 +222,10 @@ async function test() {
   assert.deepEqual(scene(false), village);
   if (process.env.VILLAGE_SAMPLE) fs.writeFileSync(process.env.VILLAGE_SAMPLE, village);
   // Render the Lab's lighting over the same static village for every sample.
-  const lighting = lab.slice(lab.indexOf('var fogTile ='), lab.indexOf('var FOG_LAYERS ='));
+  const lightStart = lab.indexOf('const { cloudTile, makeDaylight } = BraidDaylight(');
+  const lightEnd = lab.indexOf('var FOG_LAYERS =', lightStart);
+  assert.ok(lightStart >= 0 && lightEnd > lightStart, 'Missing Lab daylight adapter');
+  const lighting = lab.slice(lightStart, lightEnd);
   const base = await loadImage(village);
   function lit(search) {
     const state = vm.createContext({
@@ -230,6 +233,7 @@ async function test() {
       xy,
       scale: 16,
       MAP: 64,
+      BraidDaylight: require('./daylight.js'),
       location: { search },
       document: { createElement: () => createCanvas(1, 1) }
     });
