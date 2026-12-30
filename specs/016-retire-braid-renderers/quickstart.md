@@ -323,3 +323,7 @@ Run `node braid/renderer-check.cjs --project "$out"` on a live project. In separ
 ### R6m · Pack web water levels
 
 Run `node tools/defold/render-recovery-test.cjs` and the Port and Ardennes paint-worker tests. Compare all ten levels from both 256 and 512 px sources. Inspect water edges, foam and small-scale shimmer on page and worker after map resets.
+
+### R4v · Check retained texture slots
+
+Run `python3 tools/defold/ktx2/check.py lua5.1` and verify.py with --inputs on the fully assembled project. Reverse the two textures in a disposable soil.mesh. Packing must fail before modifying the meshes. After a normal pack run verify.py again without --inputs and compare both ASTC and forced PNG on hardware.
