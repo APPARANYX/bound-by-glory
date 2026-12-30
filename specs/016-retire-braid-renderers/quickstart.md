@@ -307,3 +307,7 @@ Run `python3 tools/defold/ktx2/check.py lua5.1` and verify final packed output a
 ### R6l · Recover a failed terrain encode
 
 Run `node tools/defold/paint-handoff-test.cjs` and `node tools/defold/render-recovery-test.cjs`. Fail the middle URL of three ready layers and reject a worker encode separately. Require one reply per ID, release each successful URL once and compare the retry with the same page using `webBlob=0`.
+
+### R8d · Replace a pending desktop sheet
+
+Run `node tools/defold/live-test.cjs` and exercise desktop sheet reassignment before delivery, before a deferred callback and inside a load callback. Only the last sheet may signal completion. Ensure a switch to a game-owned sprite releases the previous surface reference and pending demand.
