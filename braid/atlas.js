@@ -146,12 +146,11 @@
     if (!c) return null;
     var key = bk.name + '/' + fac + '/' + name,
       im = images[key];
-    // glLost (Kit on #1078): once the WebGL context is gone the KTX2 stand-ins cannot be drawn; the WebP is fetched.
-    if (im && im.__glSheet && GL && !GL.useSheets()) im = images[key] = null;
-    if (!im) {
+    // Replace only a failed stand-in (or all of them on context loss).
+    // Keep a pending or decoded WebP in the same slot across frames.
+    if (!im || (im.__glSheet && !GL.useSheets(im))) {
       var url = bk.base + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
-      if (GL && GL.useSheets()) {
-        // ?webgl=1: the sheet's KTX2 is loaded by gl-layer.js; the WebP is never fetched.
+      if (!im && GL && GL.useSheets()) {
         var sw = 0,
           sh = 0;
         c.rects.forEach(function (r) {

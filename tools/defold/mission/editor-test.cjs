@@ -182,7 +182,16 @@ async function editor(pending = null, blocked = false, menu, web) {
         validity: { valid: true }
       }
     });
-  return { nodes, click, place, prop, result, engine: context.MissionEngine };
+  return {
+    nodes,
+    click,
+    place,
+    prop,
+    result,
+    engine: context.MissionEngine,
+    scenario: context.ScenarioOrders,
+    navigator: context.navigator
+  };
 }
 
 async function check() {

@@ -11,8 +11,8 @@
  * again (every Canvas2D draw call marks its canvas changed). Effects that read the finished scene (cone blur,
  * fog shade, dug-in, spotted shimmer, blast warp) get it from Pixi (snapshot) at the resolution they use.
  *
- * Memory (Ivan 2026-12-17, the page reset on iPhone when play started): the baked men load as KTX2 only (their
- * WebP is never fetched or decoded under ?webgl=1), half-size on coarse pointers unless webglHalf=0, the
+ * Memory (Ivan 2026-12-17, the page reset on iPhone when play started): the baked men prefer KTX2 (their
+ * WebP loads only if compression is disabled or fails), half-size on coarse pointers unless webglHalf=0, the
  * ground tiles' canvases are emptied once on the GPU and their textures freed when the tile cache drops them,
  * and Pixi's own texture GC is off (it would re-upload from an emptied canvas).
  *
@@ -331,7 +331,7 @@
         e.retryAt = epoch + KTX_RETRY * Math.pow(3, e.tries - 1);
         stats.ktx2.pending--;
         stats.ktx2.failed++;
-        // Say which file (the GPU test's report lists these): the WebP is drawn instead, or nothing for a stand-in.
+        // The atlas can now replace this stand-in with its original WebP.
         console.warn('BraidGL: KTX2 sheet failed: ' + kurl);
       }
     );
@@ -2298,9 +2298,10 @@
       var L = layers[name];
       return L && L.rt ? app.renderer.extract.canvas({ target: L.entry().tex }) : null;
     },
-    // Under ?webgl=1 the baked sheets come as KTX2 only: atlas.js asks for a stand-in instead of an Image.
-    useSheets: function () {
-      return ON && KTX && !failed;
+    // Atlas stand-ins stay compressed unless this specific URL has failed.
+    useSheets: function (im) {
+      var entry = im && ktx[im.src];
+      return ON && KTX && !failed && (!entry || entry.state !== 'failed');
     },
     // True once a stand-in's KTX2 has loaded (and starts its load).
     ready: function (im) {

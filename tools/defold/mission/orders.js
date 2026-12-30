@@ -74,12 +74,6 @@
       p = raw.plan;
     if (!p || typeof p !== 'object' || Array.isArray(p)) error('Missing scenario plan.');
     m.version = 2;
-    const taken = new Set(raw.objects.map(o => o.uid));
-    let next = 1;
-    m.objects.forEach((o, i) => {
-      while (taken.has('u' + next)) next++;
-      o.uid = id(raw.objects[i].uid ?? 'u' + next++);
-    });
     const pt = o => ({ x: num(o.x, m.size), z: num(o.z, m.size) });
     const rule = r => ({
       respawn: flag(r?.respawn),
@@ -150,6 +144,33 @@
         when: conditions(o)
       }))
     };
+    // Incomplete drafts may still refer to a deleted object. Reserve its ID
+    // until those references are repaired, even across save and re-import.
+    const taken = new Set(raw.objects.map(o => o.uid));
+    const plan = m.plan;
+    for (const k of plan.general) taken.add(k);
+    for (const a of [
+      ...plan.vehicles,
+      ...plan.groups,
+      ...plan.zones,
+      ...plan.jobs,
+      ...plan.orders,
+      ...plan.music
+    ]) {
+      taken.add(a.id);
+      if (a.target) taken.add(a.target);
+      for (const k of a.members || a.targets || []) taken.add(k);
+      for (const point of a.points || []) if (point.id) taken.add(point.id);
+      for (const c of a.when || []) {
+        taken.add(c.unit);
+        taken.add(c.ref);
+      }
+    }
+    let next = 1;
+    m.objects.forEach((o, i) => {
+      while (taken.has('u' + next)) next++;
+      o.uid = id(raw.objects[i].uid ?? 'u' + next++);
+    });
     return m;
   }
   function units(m) {
@@ -209,6 +230,14 @@
     }
     return { enter, allowed, locks };
   }
+  // Both the editor and the running field use the same effective queue.
+  function ordersFor(p, key) {
+    if (p.general.includes(key)) return [];
+    const personal = p.orders.filter(o => o.target === key);
+    if (personal.length) return personal;
+    const groups = new Set(p.groups.filter(g => g.members.includes(key)).map(g => g.id));
+    return p.orders.filter(o => groups.has(o.target));
+  }
   function build(m) {
     const p = m.plan,
       all = units(m),
@@ -216,12 +245,7 @@
     const members = k => groups.get(k) || [k];
     const states = new Map();
     for (const u of all) {
-      const personal = p.orders.filter(o => o.target === u.id);
-      const orders = p.general.includes(u.id)
-        ? []
-        : personal.length
-          ? personal
-          : p.orders.filter(o => members(o.target).includes(u.id));
+      const orders = ordersFor(p, u.id);
       const zones = p.zones.filter(z => z.targets.some(t => members(t).includes(u.id)));
       const bounds = fence(zones);
       bounds.enter(u.x, u.z);
@@ -271,7 +295,8 @@
       if (c.event === 'group')
         return members(c.ref).every(k => {
           const t = states.get(k);
-          return t.at && t.orders.length && t.index === t.orders.length;
+          // The cursor advances only while present. Finishing is a permanent event.
+          return t.orders.length && t.index === t.orders.length;
         });
       if (c.event === 'previous')
         return [...states.values()]
@@ -393,7 +418,8 @@
       { states, members } = script;
     const ids = new Set(),
       refs = new Map(),
-      links = new Map();
+      links = new Map(),
+      reachable = new Map([...states.values()].map(s => [s, 0]));
     const register = (k, t) => {
       if (ids.has(k)) error('Duplicate ID ' + k);
       ids.add(k);
@@ -451,8 +477,7 @@
       )
         error('Check waypoint count for ' + o.name);
       if (o.mode === 'wait' && !o.when.length && !o.delay) error('Set a trigger for ' + o.name);
-      const deps = dependencies(o, side);
-      links.set(o.id, o.logic === 'any' && o.when.length > 1 ? [] : deps);
+      links.set(o, dependencies(o, side));
     }
     for (const cue of p.music) {
       if (cue.side === 'both' && cue.when.some(c => !['start', 'time', 'capture', 'loss'].includes(c.event)))
@@ -488,40 +513,49 @@
           )
             error('Inactive or foreign order in ' + o.name);
           if (c.event === 'previous' && op.mode === 'loop') error('Continuous patrol never completes.');
-          deps.push(op.id);
+          const assigned = c.event === 'reach' ? [states.get(c.unit)] : running;
+          deps.push(() => assigned.every(s => reachable.get(s) > s.orders.indexOf(op)));
+          continue;
         }
         if (c.event === 'group') {
           if (sideOf(c.ref) !== side) error('Use only friendly group events.');
           for (const k of members(c.ref)) {
             const last = states.get(k).orders.at(-1);
             if (!last || last.mode === 'loop') error('Group needs a final destination.');
-            deps.push(last.id);
           }
+          const group = members(c.ref).map(k => states.get(k));
+          deps.push(() => group.every(s => reachable.get(s) === s.orders.length));
+          continue;
         }
         if (
           type === 'job' &&
           (side !== 'us' || (c.event === 'removed' && p.jobs.find(j => j.id === c.ref).marker))
         )
           error('Choose an allied work site or removable obstacle.');
+        // Time, reports and other external events do not require an order to run.
+        deps.push(() => true);
       }
       return deps;
     }
     for (const s of states.values())
-      s.orders.forEach((o, i, a) => {
-        if (i) links.get(o.id).push(a[i - 1].id);
-        if (i < a.length - 1 && o.mode === 'loop') error('Put continuous patrol last.');
-      });
-    const visited = new Set(),
-      pending = new Set();
-    function visit(k) {
-      if (pending.has(k)) error('Circular trigger at ' + k);
-      if (visited.has(k)) return;
-      pending.add(k);
-      links.get(k).forEach(visit);
-      pending.delete(k);
-      visited.add(k);
-    }
-    links.forEach((_, k) => visit(k));
+      if (s.orders.slice(0, -1).some(o => o.mode === 'loop')) error('Put continuous patrol last.');
+    // Propagate reachable queue prefixes. Each executor must finish its own
+    // previous leg, even when just one of several triggers can release it.
+    let changed;
+    do {
+      changed = false;
+      for (const [s, start] of reachable) {
+        let i = start;
+        while (i < s.orders.length) {
+          const o = s.orders[i],
+            deps = links.get(o);
+          if (deps.length && !deps[o.logic === 'all' ? 'every' : 'some'](ready => ready())) break;
+          reachable.set(s, ++i);
+          changed = true;
+        }
+      }
+    } while (changed);
+    for (const [s, i] of reachable) if (i < s.orders.length) error('Circular trigger at ' + s.orders[i].id);
     const terrain = root.BraidTerrain.create(map);
     const vehicles = p.vehicles.length
       ? root.BraidArmor.create({
@@ -612,6 +646,7 @@
   root.ScenarioOrders = {
     upgrade,
     units,
+    ordersFor,
     build,
     inside,
     fence,

@@ -504,6 +504,7 @@ const ordersUI = (() => {
     const p = data(),
       o = current(),
       units = us(),
+      queues = new Map(units.map(u => [u, S.ordersFor(p, u.id)])),
       paths = new Map();
     const drag = gesture?.mode === 'scenario' && gesture.preview ? gesture : null;
     const pt = a => {
@@ -565,8 +566,8 @@ const ordersUI = (() => {
       if (z === o) z.points.forEach((a, i) => dot(a, i + 1, i === index ? '#fff' : c));
     }
     for (const a of p.orders) {
-      const group = p.groups.find(t => t.id === a.target),
-        who = units.filter(t => (group ? group.members.includes(t.id) : t.id === a.target));
+      const who = units.filter(u => queues.get(u).includes(a));
+      if (!who.length) continue;
       const c = color(a.target),
         chosen = a === o;
       if (chosen) {
@@ -588,13 +589,12 @@ const ordersUI = (() => {
           }
       }
       g.globalAlpha = chosen ? 1 : a.target === active ? 0.9 : 0.64;
-      let points = a.points;
-      if (a.mode === 'home' && who.length) points = [who[0]];
-      if (!points.length) continue;
+      const points = a.points;
+      if (!points.length && a.mode !== 'home') continue;
       for (const u of who) {
         const start = paths.get(u.id) || u;
-        arrow(start, points[0], c, chosen);
-        paths.set(u.id, points.at(-1));
+        arrow(start, points[0] || u, c, chosen);
+        paths.set(u.id, points.at(-1) || u);
       }
       for (let i = 1; i < points.length; i++) arrow(points[i - 1], points[i], c, chosen);
       if (a.mode === 'loop') arrow(points.at(-1), points[0], c, chosen);

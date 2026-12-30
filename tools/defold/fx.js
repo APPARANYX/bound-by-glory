@@ -771,10 +771,8 @@ function createFx(b, look, climate) {
   const siteArt = b.aaSites && new (fxImage(FX_ATLAS.sites, 336))();
   const fragArt = new (fxImage([1024, 720], 576))();
   const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
-  const NEAR_MISS = 3,
-    HOLE_DUST = 0.6,
-    TRUE_TRACER_MAX = 3.5,
-    TRACER_TRUE_PPM = 11 / 2.6;
+  const HOLE_DUST = 0.6,
+    TRUE_TRACER_MAX = 3.5;
   let g, scale, cam, fps;
   const xy = (x, z) => [x * scale, -z * scale];
   function toScreen(x, z) {
@@ -824,6 +822,7 @@ function createFx(b, look, climate) {
       g.fill();
       return;
     }
+    if (!cam.gore) return;
     if (combatArt && combatArt.mark(g, m, p, scale, age)) return;
     const fresh = Math.max(0, 1 - age / 60);
     g.fillStyle = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
@@ -924,6 +923,7 @@ function createFx(b, look, climate) {
     g.fill();
   }
   function drawPools() {
+    if (!cam.gore) return;
     const all = b.bodyList(null, true);
     if (combatArt) combatArt.drag(g, b, all, xy, scale, fps, fps ? fpsSees : null);
     for (const dn of all) {
@@ -1236,7 +1236,7 @@ function createFx(b, look, climate) {
         g.beginPath();
         g.arc(dp0[0], dp0[1], Math.max(3, (0.6 + dpr * 1.2) * scale), 0, Math.PI * 2);
         g.fill();
-      } else if (fx.kind === 'hit') {
+      } else if (fx.kind === 'hit' && cam.gore) {
         if (combatArt && combatArt.hit(g, fx, xy(fx.x, fx.z), scale)) continue;
         const ep = xy(fx.x, fx.z),
           pr = 1 - fx.life / (fx.max || 0.3),
@@ -1433,7 +1433,7 @@ function createFx(b, look, climate) {
     const Art = globalThis.BraidTerrainArt;
     if (traces && climate && !climate.still && Art && Art.breeze) {
       knowCrowns(Art);
-      if (cam.keepCrowns && Art.crownRest) keptCrowns(Art);
+      if (crownsKnown && cam.keepCrowns && Art.crownRest) keptCrowns(Art);
       else Art.breeze(g, xy, labView(), b.terrain, b.time);
     }
     objectives(labels);
@@ -1616,12 +1616,11 @@ function createFx(b, look, climate) {
   let crownsKnown = false;
   function knowCrowns(Art) {
     if (crownsKnown) return;
-    crownsKnown = true;
     const T = b.terrain;
     try {
       const all = { x0: 0, x1: T.size, z0: 0, z1: T.size };
       Art.paintRegion(
-        nothing,
+        NOTHING,
         (x, z) => [x, T.size - z],
         1,
         all,
@@ -1632,8 +1631,9 @@ function createFx(b, look, climate) {
         'over',
         T.scenery
       );
+      crownsKnown = true;
     } catch (e) {
-      // Only the picks matter: a drawing step that wants a real canvas ends the pass early.
+      // Keep drawing directly until a complete pass has chosen the crowns.
     }
   }
   /* The footprints the game keeps (battle.js view.keepTraces; ?fxTraces=0 off): a footprint or grass mark

@@ -90,14 +90,6 @@ local BREEZE_STREAMS = {
     {name = hash("leaf"), type = buffer.VALUE_TYPE_FLOAT32, count = 4}
 }
 
-function M.reset()
-    flying, puffs, marks, labels = {}, {}, {}, {}
-    traces, traces_dirty, last = {}, true, {}
-    crowns, crowns_dirty = {}, true
-    woods, woods_dirty, bends = {}, true, {}
-    beam = nil
-end
-
 -- A mesh's vertices from a flat list (x, y local px; u, v; r, g, b, a), at least one empty triangle.
 -- Each mesh keeps its buffer (grown when a list outgrows it, the rest of it empty triangles) and an empty
 -- list after an empty one is not uploaded again; ?fxReuse=0 (braid.fxReuse=0): a new buffer every upload.
@@ -141,6 +133,20 @@ local function upload(url, v)
     k.n = n
     resource.set_buffer(go.get(url, "vertices"), buf)
     perf.count("upload")
+end
+
+function M.reset()
+    if last.boat then upload(meshes.boat, {}) end
+    -- The new painter has no outstanding requests. Keep uploaded textures and
+    -- retry each unfinished sheet in its own slot on first use.
+    for _, slot in pairs(art) do
+        if not slot.ready then slot.failed = true end
+    end
+    flying, puffs, marks, labels = {}, {}, {}, {}
+    traces, traces_dirty, last = {}, true, {}
+    crowns, crowns_dirty = {}, true
+    woods, woods_dirty, bends = {}, true, {}
+    beam = nil
 end
 
 local function push(v, x, y, u, w, r, g, b, a)

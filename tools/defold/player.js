@@ -12,7 +12,6 @@ function createPlayer(b) {
     PRONE_ROLL = true,
     ELEV_WHEEL = true,
     PAD_ELEV = true,
-    STEADY_SWAP = true,
     RISE_RATE = 1.5,
     RISE = { crouch: 1.1 / 1.5 / RISE_RATE, prone: (1.8 / 1.35 + 1.1 / 1.5) / RISE_RATE },
     ROLL = {
