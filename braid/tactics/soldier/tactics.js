@@ -2362,7 +2362,7 @@
       min: 2,
       when: function (c) {
         var A = c.rt.adapter,
-          tk = c.task;
+          tk = c.task || (A.nestAssignment && A.nestAssignment(c.rt.ext[c.i]));
         c._gun =
           A.gunFor &&
           tk &&

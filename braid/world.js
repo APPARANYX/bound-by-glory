@@ -2335,6 +2335,19 @@
       var nests = nestPlaces.length
         ? Nests.create({
             places: nestPlaces,
+            autoFill: opts.nestAutoFill !== false,
+            roster: order,
+            available: function (b, destination) {
+              return (
+                b.idx !== rt.player &&
+                rt.i.alive[b.idx] &&
+                b.hp >= 60 &&
+                !b.aboard &&
+                !b.dragging &&
+                !opts.missionMap?.landing?.has(b) &&
+                (!b.sectorBounds || b.sectorBounds.allowed(destination.x, destination.z))
+              );
+            },
             // On a tripod it holds a tighter group than on a bipod.
             weapon: function (side) {
               var g = Weapons.issue(side, ROLE.gunner);
@@ -2356,6 +2369,7 @@
             }
           })
         : null;
+      if (nests) rt.adapter.nestAssignment = nests.assignment;
       if (nests)
         rt.adapter.gunFor = function (id, x, z, foe) {
           var b = bodies[id];

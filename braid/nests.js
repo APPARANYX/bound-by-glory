@@ -90,6 +90,7 @@
       z: p.z,
       a: p.a,
       side: p.side, // whose make
+      autoFill: p.autoFill === true && w.autoFill !== false,
       heading: p.a,
       weapon: w.weapon(p.side),
       belt: 0,
@@ -116,6 +117,7 @@
       return d > 3 && d < 115 && abs(wrap(atan2(x - g.x, z - g.z) - g.a)) < ARC + slack;
     }
     function seat(g, b, role) {
+      if (role === 'gunner') release(g);
       g.men[role] = b.id;
       const own = b.gun
         ? b.gun.own
@@ -156,27 +158,107 @@
       }
     }
 
+    // A reservation is a movement destination, never occupancy. Retain it through
+    // interruptions, but offer the seat again immediately if its claimant is lost.
+    const posts = guns.filter(g => g.autoFill);
+    const assigned = new Map();
+    for (const g of posts) g.destination = at(g, g.a, PLACE.gunner);
+    function assignment(id) {
+      const post = assigned.get(id);
+      if (post) return post.destination;
+      // An occupied post remains a valid local task between squad orders.
+      const b = w.body(id);
+      const g = b && gunOf(b);
+      return g && g.side === b.side && g.men.gunner === id ? g.destination : null;
+    }
+    function available(b, g) {
+      return (
+        b &&
+        b.side === g.side &&
+        b.alive &&
+        !b.downed &&
+        b.role !== w.medic &&
+        (!b.gun || b.gun.id === g.id) &&
+        w.available(b, g.destination)
+      );
+    }
+    function release(g) {
+      if (!g.relief) return;
+      assigned.delete(g.relief);
+      g.relief = null;
+    }
+    function assign() {
+      // First release invalid claims for all posts, then allocate in stable map
+      // and roster order. One actor cannot be sent to two vacancies.
+      for (const g of posts) {
+        if (!g.relief) continue;
+        const helper = g.men.assistant && w.body(g.men.assistant);
+        if (
+          g.men.gunner ||
+          !usable(g) ||
+          !available(w.body(g.relief), g) ||
+          (helper && helper.id !== g.relief && (helper.side !== g.side || available(helper, g)))
+        )
+          release(g);
+      }
+      for (const g of posts) {
+        if (g.relief || g.men.gunner || !usable(g)) continue;
+        const helper = g.men.assistant && w.body(g.men.assistant);
+        if (helper && helper.side !== g.side) continue;
+        let pick = available(helper, g) ? helper : null;
+        if (!pick) {
+          const seat = g.destination;
+          let best = Infinity;
+          for (const id of w.roster) {
+            const b = w.body(id);
+            if (assigned.has(id) || !available(b, g)) continue;
+            const d = hypot(b.x - seat.x, b.z - seat.z);
+            if (d < best) {
+              best = d;
+              pick = b;
+            }
+          }
+        }
+        if (pick) {
+          g.relief = pick.id;
+          assigned.set(pick.id, g);
+        }
+      }
+    }
+
     /* The gun he should be at, asked by his own action (tactics/soldier 'man-gun'): {x, z: his place, role, seated,
        heading, covers}, or null. to: where his squad sends him; foe: the enemy he believes in, or null.
        Two men on their way to one place: the first asked has it (bid). */
     function gunFor(b, to, foe) {
       const t = w.time();
       const mine = gunOf(b);
-      if (!mine && t < (b.gunWait || 0)) return null;
+      const claim = assigned.get(b.id);
+      if (!mine && !claim && t < (b.gunWait || 0)) return null;
       let best = null;
-      for (const g of mine ? [mine] : guns) {
-        if (!usable(g) || hypot(to.x - g.x, to.z - g.z) > TASK_M) continue;
+      for (const g of mine ? [mine] : claim ? [claim] : guns) {
+        const filling = g.autoFill && g.side === b.side && (claim === g || g.men.gunner === b.id);
+        if (!usable(g) || (!filling && hypot(to.x - g.x, to.z - g.z) > TASK_M)) continue;
         // Turned the wrong way for the ground his squad is sent to, and for the enemy he knows of.
         const foeIn = foe && covers(g, foe.x, foe.z);
-        if (foe && !foeIn && (foe.d < 45 || !covers(g, to.x, to.z, 0.35))) continue;
-        if (!foe && !covers(g, to.x, to.z, 0.35)) continue;
+        if (!filling && foe && !foeIn && (foe.d < 45 || !covers(g, to.x, to.z, 0.35))) continue;
+        if (!filling && !foe && !covers(g, to.x, to.z, 0.35)) continue;
         if (foe && foe.d < CLOSE) continue;
         const d = hypot(b.x - g.x, b.z - g.z);
-        if (!mine && d > REACH) continue;
+        if (!mine && !filling && d > REACH) continue;
+        // A known opponent at the destination leaves the ordinary contact
+        // decisions in charge. Do not inspect enemies outside this actor's beliefs.
+        if (
+          filling &&
+          !g.men.gunner &&
+          foe &&
+          hypot(foe.x - g.destination.x, foe.z - g.destination.z) < CLOSE
+        )
+          continue;
         const bid = g.bid || (g.bid = {});
         const free = r => {
           const m = g.men[r] && w.body(g.men[r]);
           if (m && m !== b) return false;
+          if (r === 'gunner' && g.autoFill && b.side === g.side) return filling;
           const o = bid[r];
           return !(o && o.id !== b.id && t - o.t < 1.5 && w.going(o.id));
         };
@@ -312,12 +394,14 @@
        everyone else reads him (his gun's while he is at it). */
     function step() {
       for (const g of guns) sweep(g);
+      if (posts.length) assign();
     }
     // A burst by it: r m within which it is wrecked.
     function blast(x, z, r) {
       for (const g of guns) {
         if (g.wreck || hypot(x - g.x, z - g.z) > r) continue;
         g.wreck = true;
+        release(g);
         stats.wrecked++;
         for (const role in g.men) {
           const b = g.men[role] && w.body(g.men[role]);
@@ -328,7 +412,22 @@
     }
     // Who is at a gun: neither of two men at one is in the other's way.
     const pair = (a, b) => !!(a.gun && b.gun);
-    return { guns, stats, gunFor, near, before, settle, after, step, blast, leave, pair, manned, covers };
+    return {
+      guns,
+      stats,
+      assignment: posts.length ? assignment : null,
+      gunFor,
+      near,
+      before,
+      settle,
+      after,
+      step,
+      blast,
+      leave,
+      pair,
+      manned,
+      covers
+    };
   }
   return { create, features, at, PLACE, MUZZLE, M, ARC };
 });

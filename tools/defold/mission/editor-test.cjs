@@ -187,6 +187,8 @@ async function editor(pending = null, blocked = false, menu, web) {
     click,
     place,
     prop,
+    property: (prop, value) =>
+      events['details:change']({ target: { dataset: { prop }, value: String(value), type: 'select-one' } }),
     result,
     engine: context.MissionEngine,
     scenario: context.ScenarioOrders,
