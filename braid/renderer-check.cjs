@@ -180,6 +180,7 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
       ['daylight.js', 'BraidDaylight'],
       ['player-view.js', 'BraidPlayerView'],
       ['worker-view.js', 'BraidWorkerView'],
+      ['roof-view.js', 'BraidRoofView'],
       ['squad-symbols.js', 'BraidSquadSymbols']
     ]) {
       assert(

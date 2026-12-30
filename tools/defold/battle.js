@@ -1180,7 +1180,7 @@ function startBattle(options) {
     }
     const g = c.getContext('2d');
     if (q.layer === 'tops') {
-      tops(g, xy, L, region);
+      Art.buildingTops(g, xy, L, region, b);
       return finish(c);
     }
     Art.paintRegion(g, xy, L, region, T.features, T.roads, c.width, c.height, q.layer, T.scenery);
@@ -1329,111 +1329,11 @@ function startBattle(options) {
     return JSON.stringify(out);
   }
 
-  /* lab.js drawBuildingTops, drawn over the men and the fog shade: the parts that stay put (garden and
-     ruin walls' masonry, window sills, door lintels) as the game's 'tops' tiles, each roof on its own (the
-     game fades one while anyone is inside, as the Lab does). Ported from lab.js (rectPath, its fallbacks)
-     onto the tile's canvas: xy and L for the Lab's xy and scale. */
+  // Fixed wall, sill and lintel tiles use the shared building pass.
+  // Defold owns one texture and fade state per roof.
   const houses = b.terrain.features.filter(f => f.type === 'building'),
     houseIndex = new Map(houses.map((f, i) => [f, i]));
-  function tops(g, xy, L, region) {
-    const urban = b.terrain.scenery && b.terrain.scenery.urban,
-      Art = globalThis.BraidTerrainArt;
-    function rectPath(f, grow) {
-      const p = xy(f.x, f.z);
-      g.save();
-      g.translate(p[0], p[1]);
-      g.rotate(-(f.a || 0));
-      return { hw: (f.hw + (grow || 0)) * L, hd: (f.hd + (grow || 0)) * L };
-    }
-    const blds = [];
-    for (const f of b.terrain.features) {
-      if (L < 8 && urban && f.type !== 'building') continue;
-      if (f.hw != null) {
-        const reach = f.hw + f.hd + 2;
-        if (
-          f.x + reach < region.x0 ||
-          f.x - reach > region.x1 ||
-          f.z - reach > region.z1 ||
-          f.z + reach < region.z0
-        )
-          continue;
-      }
-      if (f.type === 'bwall') {
-        const r = rectPath(f);
-        if (Art.masonry(g, f, r.hw, r.hd)) {
-          g.restore();
-          continue;
-        }
-        g.fillStyle = '#6b5547';
-        g.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
-        g.fillStyle = '#b39f8a';
-        g.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 0.8);
-        g.strokeStyle = '#2b2018';
-        g.lineWidth = 1.5;
-        g.strokeRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
-        g.restore();
-      } else if (f.type === 'sill') {
-        const r = rectPath(f);
-        g.fillStyle = '#8f8572';
-        g.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
-        g.fillStyle = 'rgba(150,180,195,.8)';
-        g.fillRect(-r.hw + 1.5, -Math.max(0.6, r.hd * 0.22), r.hw * 2 - 3, Math.max(1.2, r.hd * 0.44));
-        g.strokeStyle = '#3b2c20';
-        g.lineWidth = 1.2;
-        g.strokeRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
-        g.restore();
-      } else if (f.type === 'building') blds.push(f);
-    }
-    for (const B of blds)
-      for (const d of B.doors || []) {
-        if (d.broken || d.breach) continue;
-        const l = rectPath({ x: d.x, z: d.z, hw: 1.7, hd: 0.55, a: B.a || 0 });
-        g.fillStyle = '#4b3826';
-        g.fillRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
-        g.strokeStyle = '#21160d';
-        g.lineWidth = 1;
-        g.strokeRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
-        g.restore();
-      }
-  }
-  // lab.js drawBuildingTops' roof when terrain-art has none for it: two pitches, tile courses, a ridge.
-  function plainRoof(g, B, hw, hd, scale) {
-    const shed = B.hw * B.hd < 50;
-    g.fillStyle = shed ? '#5d5c55' : '#7b4433';
-    g.fillRect(-hw, -hd, hw * 2, hd * 2);
-    const along = hw >= hd;
-    g.fillStyle = shed ? 'rgba(255,255,255,.07)' : 'rgba(255,220,190,.08)';
-    if (along) g.fillRect(-hw, -hd, hw * 2, hd);
-    else g.fillRect(-hw, -hd, hw, hd * 2);
-    g.strokeStyle = shed ? 'rgba(30,30,28,.45)' : 'rgba(60,25,18,.5)';
-    g.lineWidth = 1;
-    const step = Math.max(2.5, 0.8 * scale);
-    g.beginPath();
-    if (along)
-      for (let y = -hd + step; y < hd; y += step) {
-        g.moveTo(-hw, y);
-        g.lineTo(hw, y);
-      }
-    else
-      for (let x = -hw + step; x < hw; x += step) {
-        g.moveTo(x, -hd);
-        g.lineTo(x, hd);
-      }
-    g.stroke();
-    g.strokeStyle = shed ? '#3a3a35' : '#4a2419';
-    g.lineWidth = Math.max(1.5, 0.25 * scale);
-    g.beginPath();
-    if (along) {
-      g.moveTo(-hw, 0);
-      g.lineTo(hw, 0);
-    } else {
-      g.moveTo(0, -hd);
-      g.lineTo(0, hd);
-    }
-    g.stroke();
-    g.lineWidth = 1.5;
-    g.strokeRect(-hw, -hd, hw * 2, hd * 2);
-  }
+  const plainRoof = globalThis.BraidTerrainArt.plainRoof;
   function utf8Bytes(text) {
     let bytes = 0;
     for (let i = 0; i < text.length; i++) {

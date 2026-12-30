@@ -23,7 +23,9 @@ for (let i = 0; i < 9; i++)
 async function test() {
   const images = {};
   for (const name of [
-    'normandy-details', 'normandy-setts', 'terrain-normandy',
+    'normandy-details',
+    'normandy-setts',
+    'terrain-normandy',
     'normandy-regions',
     'normandy-grass',
     'normandy-earth',
@@ -189,7 +191,8 @@ async function test() {
   const lab = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
   const xy = (x, z) => [x * 16, (64 - z) * 16];
   const env = vm.createContext({ ctx, xy, scale: 16, BraidTerrainArt: art });
-  vm.runInContext(lab.slice(lab.indexOf('var roofAlpha ='), lab.indexOf('var shadowCanvas =')), env);
+  const drawTops = require('./roof-view.js');
+  const roofAlpha = new WeakMap();
   function scene(occupied, renderer = art) {
     renderer.paintRegion(
       ctx,
@@ -211,7 +214,7 @@ async function test() {
       1024,
       1024
     );
-    env.drawBuildingTops({ terrain }, occupied ? [{ body: lots[0] }] : []);
+    drawTops(ctx, xy, 16, env.BraidTerrainArt, roofAlpha, { terrain }, occupied ? [{ body: lots[0] }] : []);
     assert.equal(ctx.globalAlpha, 1);
     return pixels.toBuffer('image/png');
   }
@@ -290,10 +293,10 @@ async function test() {
   }
   const home = terrain.buildingAt(18, 46);
   assert.ok(!scene(true).equals(village));
-  assert.equal(env.roofAlpha.get(home).value, 0.925);
-  assert.equal(env.roofAlpha.get(terrain.buildingAt(54, 46)).value, 1);
+  assert.equal(roofAlpha.get(home).value, 0.925);
+  assert.equal(roofAlpha.get(terrain.buildingAt(54, 46)).value, 1);
   scene(false);
-  assert.ok(env.roofAlpha.get(home).value > 0.925);
+  assert.ok(roofAlpha.get(home).value > 0.925);
   // A camera straddling the wheat edge. Use the real sprite stride cycle.
   const spriteEnv = vm.createContext({ document: { createElement: () => createCanvas(1, 1) } });
   vm.runInContext(fs.readFileSync(require.resolve('./sprites.js'), 'utf8'), spriteEnv);
@@ -440,7 +443,8 @@ async function test() {
     ['summer', 'dusk', 'storm', 'ocean']
   ]) {
     for (const key of Object.keys(requested)) delete requested[key];
-    const search = '?terrainArt=normandy&season=' + season + '&light=' + light + '&weather=' + weather + '&water=' + water;
+    const search =
+      '?terrainArt=normandy&season=' + season + '&light=' + light + '&weather=' + weather + '&water=' + water;
     const renderer = setup(search);
     const climate = current;
     for (const file of Object.keys(requested)) requested[file]();
@@ -449,7 +453,8 @@ async function test() {
     const background = createCanvas(1024, 1024);
     background.getContext('2d').drawImage(pixels, 0, 0);
     seasons.add(background.toDataURL('image/jpeg', 0.4));
-    if (process.env.SCENERY_DIR) fs.writeFileSync(process.env.SCENERY_DIR + '/' + index + '.jpg', background.toBuffer('image/jpeg', 94));
+    if (process.env.SCENERY_DIR)
+      fs.writeFileSync(process.env.SCENERY_DIR + '/' + index + '.jpg', background.toBuffer('image/jpeg', 94));
     const edge = water === 'inland' ? 0 : 264;
     function frame(time) {
       ctx.clearRect(0, 0, 1024, 1024);
