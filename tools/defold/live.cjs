@@ -141,6 +141,31 @@ function artGrades(text) {
 const raster = () => require('@napi-rs/canvas');
 const roleBooks = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic']; // world role ids 0..4
 
+const { bounds, cropSize } = require('./clip-bounds.cjs');
+
+// Node-only hosts use the original alpha scan until their WebP decoder is available.
+function legacyBounds(image, clip) {
+  const canvas = raster().createCanvas(image.width, image.height);
+  const g = canvas.getContext('2d');
+  g.drawImage(image, 0, 0);
+  const data = g.getImageData(0, 0, image.width, image.height).data;
+  canvas.width = canvas.height = 1;
+  return clip.rects.map(([x, y, w, h]) => {
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (let j = 0; j < h; j++) {
+      const row = ((y + j) * image.width + x) * 4 + 3;
+      for (let i = 0; i < w; i++)
+        if (data[row + i * 4] > 4) {
+          if (i < x0) x0 = i;
+          if (i >= x1) x1 = i + 1;
+          if (j < y0) y0 = j;
+          y1 = j + 1;
+        }
+    }
+    return x1 ? [x0, y0, x1, y1] : null;
+  });
+}
+
 /* Every clip of every baked role, as the Lab's atlas.js draws them (it picks the clip and frame in the
    bundle). Each sheet is cropped to the square its frames reach about their centre (the pivot the Lab
    rotates on), scaled by `scale` (0.5: the Lab's own half-size .m sheets) and written as a PNG the game
@@ -149,45 +174,32 @@ async function pack(write, world, all, scale = 0.5) {
   const { createCanvas, loadImage } = raster();
   const sheets = [],
     atlases = {};
-  for (const book of roleBooks) {
-    const dir = path.join(__dirname, '../../braid/sprites', book);
+  // Overlap the next alpha scan with packing this role. Keep one scan in flight
+  // and report its failure in role order, even when it finishes early.
+  const directory = book => path.join(__dirname, '../../braid/sprites', book);
+  const scan = book => bounds(directory(book)).catch(error => error);
+  let next = scan(roleBooks[0]);
+  for (const [index, book] of roleBooks.entries()) {
+    const dir = directory(book);
     const atlas = JSON.parse(fs.readFileSync(path.join(dir, 'atlas.json'), 'utf8'));
     if (atlas.schema !== 'braid-sprite-atlas/1' || atlas.role !== book)
       throw Error('Unsupported atlas ' + book);
     atlases[book] = atlas;
+    const measured = await next;
+    if (measured instanceof Error) throw measured;
+    if (index + 1 < roleBooks.length) next = scan(roleBooks[index + 1]);
     for (const side of ['us', 'ge'])
       for (const [name, c] of Object.entries(atlas.factions[side].clips)) {
         if (!/^(us|ge)\/[\w-]+\.webp$/.test(c.file) || c.frames !== c.rects.length)
           throw Error('Bad clip ' + c.file);
         const image = await loadImage(fs.readFileSync(path.join(dir, c.file)));
-        const P = c.framePx,
-          canvas = createCanvas(image.width, image.height),
-          g = canvas.getContext('2d');
-        g.drawImage(image, 0, 0);
-        const data = g.getImageData(0, 0, image.width, image.height).data;
-        let reach = 0;
-        for (const [x, y, w, h] of c.rects) {
-          if (w !== P || h !== P || x + w > image.width || y + h > image.height)
+        const P = c.framePx;
+        for (const [x, y, w, h] of c.rects)
+          if (w !== P || h !== P || x < 0 || y < 0 || x + w > image.width || y + h > image.height)
             throw Error('Bad frame ' + c.file);
-          let i0 = P,
-            i1 = -1,
-            j0 = P,
-            j1 = -1;
-          for (let j = 0; j < P; j++) {
-            const row = ((y + j) * image.width + x) * 4 + 3;
-            for (let i = 0; i < P; i++)
-              if (data[row + i * 4] > 4) {
-                if (i < i0) i0 = i;
-                if (i > i1) i1 = i;
-                if (j < j0) j0 = j;
-                j1 = j;
-              }
-          }
-          if (i1 >= 0)
-            reach = Math.max(reach, P / 2 - i0 - 0.5, i1 + 0.5 - P / 2, P / 2 - j0 - 0.5, j1 + 0.5 - P / 2);
-        }
-        // Source px kept round the centre (even, a 2 px margin, never past the frame) and the cell they fill.
-        const crop = Math.min(P, 2 * Math.ceil(reach) + 4),
+        const boxes = measured ? measured[c.file] : legacyBounds(image, c);
+        if (boxes.length !== c.frames) throw Error('Missing crop measurements for ' + c.file);
+        const crop = cropSize(P, boxes),
           cell = Math.max(2, 2 * Math.ceil((crop * scale) / 2)),
           cols = Math.ceil(Math.sqrt(c.frames)),
           rows = Math.ceil(c.frames / cols);
@@ -222,7 +234,7 @@ async function pack(write, world, all, scale = 0.5) {
           name,
           side
         });
-        canvas.width = canvas.height = out.width = out.height = 1;
+        out.width = out.height = 1;
       }
   }
   // Campaign poses follow the complete stock list so the preload table and

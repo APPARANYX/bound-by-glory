@@ -87,3 +87,7 @@ Repeat the R4c comparison with transparent PNGs including hidden colors at zero 
 ## R4i full-size WebP conversion
 
 Use Python 3 with Pillow and WebP support from the KTX2 toolchain. With a complete R4h Meeting 7 export, run `node tools/defold/webp-sheet-test.cjs "$control"` to compare decoded terrain and air sheets. PNG and WebP use different premultiplication rounding. Compare the full export manifest, sheets, dimensions, all decoded channels and bundled WebP originals. Hosts without Python or Pillow WebP support retain the native loader. A failed decode must fail the build. Cropped animation sheets and the remaining painters still need native dependencies.
+
+## R4j crop bounds
+
+Run `node tools/defold/clip-bounds-test.cjs "$control"` with Python 3 and Pillow WebP enabled against a full R4i export. Check the reported clip/frame counts, centred crop and source texels per cell. Compare every packed sheet, `sheets.json` and `ahead.json` against the same control with the native dependencies installed. Check the Node-only fallback separately. The alpha scan runs one role ahead of the resampler. Retain the current native resampler until filtered colors also match.
