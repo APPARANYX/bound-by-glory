@@ -32,7 +32,7 @@ const sheetFile = url => {
 
 // A page (and its workers) with what the painter uses of a browser. broken: the worker's nth paint throws; bare: no
 // OffscreenCanvas. (calm, in play: nothing is being painted when the ground is hit.)
-function browser({ broken = 0, bare = false } = {}) {
+function browser({ broken = 0, bare = false, blocked = false } = {}) {
   const urls = new Map(),
     stats = { page: 0, worst: 0, workers: 0, live: 0, asked: 0, warnings: [] };
   let made = 0;
@@ -95,6 +95,7 @@ function browser({ broken = 0, bare = false } = {}) {
   const createImageBitmap = async b => Object.assign(await loadImage(b.data), { close() {} });
   class Worker {
     constructor(url) {
+      if (blocked) throw Error('Worker startup blocked');
       stats.workers++;
       stats.live++;
       this.on = true;
@@ -358,7 +359,21 @@ async function play(mode, how = {}, factory = candidate) {
   const end = shown(),
     got = get('GOT');
   const leftovers = [...web.urls.keys()].length;
+  // One ready picture and one whose encoding finishes after a reset.
+  // Neither should leave a URL alive without a game to collect it.
+  const unclaimed = factory === candidate && (mode === 'page' || how.broken || how.bare);
+  if (unclaimed) {
+    const request = () =>
+      JSON.parse(web.window.__paint.paint(JSON.stringify({ crops: { px: 128 }, blob: true })));
+    assert.ok(request().blob);
+    await turn();
+    assert.ok(request().blob);
+  }
   begin(); // the next battle's painter: the last one's worker stops
+  if (unclaimed) {
+    await turn();
+    assert.equal(web.urls.size, 0, 'unclaimed page pictures after reset');
+  }
   return { where, start, end, got, cropRows, stats: web.stats, leftovers };
 }
 
@@ -400,6 +415,10 @@ async function play(mode, how = {}, factory = candidate) {
   const bare = await play('worker', { bare: true });
   assert.equal(bare.where, 'page');
   assert.deepEqual(bare.end, page.end);
+  const blocked = browser({ blocked: true });
+  blocked.window.__braid_factory = () => {};
+  assert.equal(blocked.run('(' + read('page-paint.js').trim().replace(/;$/, '') + ')("{}")'), 'page');
+  assert.equal(blocked.urls.size, 0, 'failed worker constructor releases its source URL');
   const ms = s => `${Math.round(s.page)} ms in all, ${s.worst.toFixed(1)} at worst`;
   console.log(
     `paint-worker-test: ${scenario}: ${page.end.length} pictures alike; the page's time (Node's canvas): ` +

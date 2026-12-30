@@ -1122,7 +1122,11 @@ function startBattle(options) {
     blobCount = 0;
   const blobsMade = [];
   function blobs() {
-    return JSON.stringify(blobsMade.splice(0));
+    // Create each URL only at handoff to ground.lua. The previous battle
+    // may disappear with completed or still-encoding images in its queue.
+    return JSON.stringify(
+      blobsMade.splice(0).map(([id, blob]) => [id, blob ? URL.createObjectURL(blob) : ''])
+    );
   }
   function paint(json) {
     const q = JSON.parse(json),
@@ -1317,7 +1321,7 @@ function startBattle(options) {
     } else if (blobWanted && c.toBlob) {
       const id = ++blobCount;
       out.blob = id;
-      c.toBlob(b => blobsMade.push([id, b ? URL.createObjectURL(b) : '']), 'image/png');
+      c.toBlob(b => blobsMade.push([id, b]), 'image/png');
     } else if (c.convertToBlob) {
       // In a worker of the page's (page-paint.js): the PNG itself, for the page to make its URL.
       const id = ++blobCount;

@@ -36,17 +36,18 @@
       else self.postMessage({ id: d.id, out });
     };
   };
-  let worker;
+  let worker, url;
   try {
-    const url = URL.createObjectURL(
+    url = URL.createObjectURL(
       new Blob(['(' + serve.toString() + ')(' + window.__braid_factory.toString() + ');'], {
         type: 'text/javascript'
       })
     );
     worker = new Worker(url);
-    URL.revokeObjectURL(url);
   } catch (e) {
     return 'page';
+  } finally {
+    if (url) URL.revokeObjectURL(url);
   }
   const flying = new Set(),
     impacts = []; // for back()

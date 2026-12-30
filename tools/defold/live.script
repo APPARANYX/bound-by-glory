@@ -457,6 +457,7 @@ local function reset(self, options)
         local where = painter and html5.run(("(%s)(%s)"):format(painter:gsub("[;%s]+$", ""),
             json.encode(json.encode(paint_opts))))
         if where ~= "worker" then
+            if not painter then html5.run("if (window.__paint && window.__paint.stop) window.__paint.stop();void 0") end
             html5.run("window.__paint = window.__braid_factory(" .. json.encode(json.encode(paint_opts)) .. ");void 0")
         end
         print("BRAID ground painter: " .. (where == "worker" and "worker" or "page"))
