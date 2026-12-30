@@ -1,5 +1,6 @@
 """Verify the assembled Defold texture set, its PNG fallback and ASTC 4x4 layout."""
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -9,6 +10,31 @@ from PIL import Image
 # These are the consumers in ktx.lua and view.script, independent of the pack loop.
 FIXED = ('works.png', 'breakables.png', 'terrain/terrain-normandy.png',
          'terrain/normandy-grass.png', 'fx.png', 'sun.png')
+
+
+# The Lua bindings replace slot zero except on soil, where the game
+# updates the first texture and the grass belongs to the second.
+PLACEHOLDER = '/soil-placeholder.png'
+MESHES = {
+    'works': ['/works.png'],
+    'remnants': ['/breakables.png'],
+    'caps': ['/breakables.png'],
+    'pits': ['/data/terrain/terrain-normandy.png'],
+    'soil': [PLACEHOLDER, '/data/terrain/normandy-grass.png'],
+}
+
+
+def check_meshes(root, packed):
+    with Image.open(root / PLACEHOLDER[1:]) as im:
+        if (im.format != 'PNG' or im.size != (2, 2)
+                or im.convert('RGBA').getchannel('A').getextrema() != (0, 0)):
+            raise ValueError('Expected the transparent soil placeholder')
+    for mesh, slots in MESHES.items():
+        text = (root / (mesh + '.mesh')).read_text()
+        actual = re.findall(r'^\s*textures:\s*"([^"]+)"', text, re.MULTILINE)
+        expected = [PLACEHOLDER] * len(slots) if packed else slots
+        if actual != expected:
+            raise ValueError(f'Unexpected texture slots for {mesh}: {actual}')
 
 
 def inputs(root):
@@ -74,6 +100,8 @@ if __name__ == '__main__':
     project = Path(sys.argv[1])
     layout = inputs(project)
     if sys.argv[2:] == ['--inputs']:
+        check_meshes(project, packed=(project / 'data/ktx-index.json').is_file())
         print(len(layout), 'final PNG inputs checked')
     else:
+        check_meshes(project, packed=True)
         verify(project, layout)

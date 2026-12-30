@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from verify import inputs, verify
+from verify import check_meshes, inputs, verify
 from pack import Image, container, pixels, MAGIC
 
 pic = Image.new('RGBA', (1, 2))
@@ -82,3 +82,28 @@ with tempfile.TemporaryDirectory() as tmp:
     (data / 'ahead.json').write_text('[1]')
     image.save(root / sheet[1:])
     reject(lambda: inputs(root))
+
+# A path match alone misses swapped slots and retained full-size textures.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    blank = 'textures: "/soil-placeholder.png"\n'
+    grass = 'textures: "/data/terrain/normandy-grass.png"\n'
+    Image.new('RGBA', (2, 2)).save(root / 'soil-placeholder.png')
+    soil = root / 'soil.mesh'
+    soil.write_text(blank + grass)
+    others = {'works': 'works', 'pits': 'data/terrain/terrain-normandy',
+              'caps': 'breakables', 'remnants': 'breakables'}
+    for mesh, texture in others.items():
+        (root / (mesh + '.mesh')).write_text(f'textures: "/{texture}.png"\n')
+    check_meshes(root, packed=False)
+    for wrong in (grass + blank, grass, blank + grass + grass):
+        soil.write_text(wrong)
+        reject(lambda: check_meshes(root, packed=False))
+    for mesh in others:
+        (root / (mesh + '.mesh')).write_text(blank)
+    soil.write_text(blank + grass)
+    reject(lambda: check_meshes(root, packed=True))
+    soil.write_text(blank + blank)
+    check_meshes(root, packed=True)
+    Image.new('RGBA', (2, 2), 'white').save(root / 'soil-placeholder.png')
+    reject(lambda: check_meshes(root, packed=True))

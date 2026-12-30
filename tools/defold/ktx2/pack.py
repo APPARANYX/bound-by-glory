@@ -60,7 +60,8 @@ def replace(path, before, after):
 
 
 def install(root):
-    from verify import inputs, verify
+    from verify import check_meshes, inputs, verify
+    check_meshes(root, packed=False)
     expected = inputs(root)
     data = root / 'data'
     sheets = json.loads((data / 'sheets.json').read_text())
@@ -77,6 +78,7 @@ def install(root):
             replace(mesh, f'textures: "/{name}"', 'textures: "/soil-placeholder.png"')
         paths.append('/data/' + source.name if source.parent == root else '/' + name)
     paths += ['/data/fx.png', '/data/sun.png']
+    check_meshes(root, packed=True)
     with tempfile.TemporaryDirectory() as tmp:
         index = {p: encode(root / p[1:], Path(tmp)) for p in dict.fromkeys(paths)}
     (data / 'ktx-index.json').write_text(json.dumps(index, separators=(',', ':')))
