@@ -287,10 +287,11 @@ function fx(write, quote) {
   const fxMaterial = (name, tag, fp, wrap = 'CLAMP_TO_EDGE') =>
     `name: "${name}"\ntags: "${tag}"\nvertex_program: "/fx/fx.vp"\nfragment_program: "/fx/${fp}"\nvertex_space: VERTEX_SPACE_WORLD\nvertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\n` +
     `samplers { name: "atlas" wrap_u: WRAP_MODE_${wrap} wrap_v: WRAP_MODE_${wrap} filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n` +
-    (fp === 'fx.fp' || fp === 'wake.fp'
+    (fp === 'fx.fp' || fp === 'wake.fp' || fp === 'cloud.fp'
       ? 'samplers { name: "art" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n'
       : '');
   write('fx/fxtile.material', fxMaterial('fxtile', 'tile', 'fx.fp'));
+  write('fx/fxcloud.material', fxMaterial('fxcloud', 'tile', 'cloud.fp'));
   write('fx/fxboat.material', fxMaterial('fxboat', 'tile', 'wake.fp') + user('u_wake'));
   /* The swaying crowns (fx.lua keptCrowns): in the mesh's own space, moved by fx/breeze.vp at the battle
      time drawn (u_breeze: time, map px a metre). */
@@ -447,7 +448,7 @@ const FX_MESHES = [
   ['fxcd', 'fxcrop', 0.0652],
   ...[1, 2, 3, 4, 5, 6].map(k => ['fxc' + k, 'fxcrop', 0.0653]),
   ['fxp', 'fxtile', 0.065], // the earth a landing tracer throws up (per frame)
-  ['fxs', 'fxtile', 0.16], // smoke over the men
+  ['fxs', 'fxcloud', 0.16], // smoke over the men
   ['fxm', 'fxtile', 0.17], // the marks over the men (per frame)
   ['fxw', 'fxroof', 0.35], // over the tops: wall strikes, flying debris
   ['fxa', 'fxadd', 0], // added light, each tick

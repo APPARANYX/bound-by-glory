@@ -197,7 +197,7 @@ module.exports = function worker(src) {
         g.translate(x,y);
         g.scale(L,L);
         g.rotate(-site.a);
-        globalThis.BraidEngineerArt.draw(g,site);
+        if (!persistentScenery || site.skin!=='teeth' || site.done) globalThis.BraidEngineerArt.draw(g,site);
         g.restore();
         if (site.charge && !site.done) {
           const bag=site.charge;

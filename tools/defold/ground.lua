@@ -29,6 +29,9 @@ local houses, roofs, roof_state, inside, roof_asked -- the roofs (setup.houses; 
 local last_time
 local size, ppm -- the map's metres and the view's units a metre (live.script s.ppm)
 local tiles, asked, stamp
+local scenery
+local patches = {} -- cropped images borrowing an overview or cached texture
+local normal, edge_plan -- last unzoomed player view and its expanded perimeter
 local overview -- {scale, ground = tile, over = tile, dirty}
 -- The browser's PNGs on their way as blob: URLs (battle.js q.blob): id -> {q, rev, gen}; gen: the battle's.
 local blob_wait, battle_gen, fetch_blobs = {}, 0
@@ -85,7 +88,10 @@ local SENT_S = 10 -- s after which a request never answered stops counting
 
 local function drop(t, why)
     if DIAG.log and t.layer then print(("BRAID tile - %s:%s:%s:%s %s"):format(t.layer, t.L, t.tx, t.tz, why or "")) end
-    if t.id then go.delete(t.id) end
+    if t.id then
+        if t.shown then msg.post(msg.url(nil, t.id, "sprite"), "disable") end
+        go.delete(t.id)
+    end
     if DIAG.keep_textures then return end
     if t.atlas or t.tex then doomed[#doomed + 1] = {t.atlas, t.tex, 3} end
 end
@@ -134,6 +140,9 @@ end
 
 -- A new battle: the map's size (m), the view's units a metre; everything painted before goes.
 function M.reset(map_size, units_per_metre, mesh)
+    if scenery then scenery.reset(drop) end
+    for _, p in pairs(patches) do drop(p) end
+    patches = {}
     surface = mesh
     detail_layers = surface and {"over", "tops"} or LAYERS
     if tiles then for _, t in pairs(tiles) do drop(t) end end
@@ -144,6 +153,7 @@ function M.reset(map_size, units_per_metre, mesh)
     houses, roofs, roof_state, inside, roof_asked = {}, {}, {}, {}, {}
     size, ppm = map_size, units_per_metre
     tiles, asked, stamp = {}, {}, 0
+    normal, edge_plan = nil, nil
     sent, redo, ready = {}, {}, {}
     M.browser_done, M.rev = nil, 0
     blob_wait, battle_gen = {}, battle_gen + 1
@@ -173,16 +183,27 @@ end
 
 -- One sprite with its own texture: pixels (a buffer, rows from the bottom, premultiplied) w x h, placed
 -- over the square of the world from (x0, z0) span metres a side, at depth z.
-local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top)
+local function texture_info(w,h)
+    return {type = graphics.TEXTURE_TYPE_2D, width = w, height = h, format = graphics.TEXTURE_FORMAT_RGBA}
+end
+
+local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top, source)
     counter = counter + 1
     local path = "/braid_ground/" .. counter
-    local tex = resource.create_texture(path .. ".texturec", {
-        type = graphics.TEXTURE_TYPE_2D, width = w, height = h, format = graphics.TEXTURE_FORMAT_RGBA
-    }, pixels)
-    -- As actors.lua's sheets (rows from the bottom): uvs counted from the top.
+    local tex, u, v, right, bottom
+    if source then
+        -- Atlas coordinates start at the top, world z starts at the bottom.
+        -- Share pixels without transferring ownership of the source texture.
+        u = (x0-source.x0)*source.w/source.sx
+        v = (source.z0+source.sz-z0-span_z)*source.h/source.sz
+        right, bottom = u+span_x*source.w/source.sx, v+span_z*source.h/source.sz
+    else
+        tex = resource.create_texture(path .. ".texturec", texture_info(w,h), pixels)
+        u, v, right, bottom = 0, 0, w, h
+    end
     local atlas = resource.create_atlas(path .. ".texturesetc", {
-        texture = tex,
-        geometries = {{vertices = {0, h, 0, 0, w, 0, w, h}, uvs = {0, 0, 0, h, w, h, w, 0},
+        texture = tex or source.tex,
+        geometries = {{vertices = {0, h, 0, 0, w, 0, w, h}, uvs = {u, v, u, bottom, right, bottom, right, v},
             indices = {0, 1, 2, 0, 2, 3}, width = w, height = h, pivot_x = .5, pivot_y = .5}},
         animations = {{id = "f", width = w, height = h, frame_start = 1, frame_end = 2, fps = 0,
             playback = go.PLAYBACK_NONE}}
@@ -200,7 +221,8 @@ local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top)
     sprite.play_flipbook(url, "f")
     go.set_position(vmath.vector3((x0 + span_x / 2) * ppm - 512, (z0 + span_z / 2) * ppm - 512, z), id)
     go.set_scale(vmath.vector3(span_x * ppm / w, span_z * ppm / h, 1), id)
-    return {id = id, tex = tex, atlas = atlas, shown = true}
+    return {id = id, tex = tex, atlas = atlas, shown = true, source = source,
+        x0 = x0, z0 = z0, sx = span_x, sz = span_z, w = w, h = h}
 end
 
 -- A house's roof (setup.houses: x, z, turn, half sizes), turned and placed over it.
@@ -230,6 +252,12 @@ local function arrived(header, pixels)
             local k = key(q.layer, q.L, q.tx, q.tz)
             if asked[k] == q.n then asked[k], redo[k] = nil, nil end
         elseif q.overview then overview.dirty = true end
+    end
+    if q.scenery then
+        if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
+        counter = counter + 1
+        scenery.arrived(pixels, "/braid_ground/props" .. counter, texture_info, factory_url, root, ppm)
+        return
     end
     -- A sprite sheet for the effects' scenery (fx.lua): to its owner, or asked again later.
     if q.art then
@@ -316,17 +344,26 @@ local function arrived(header, pixels)
     end
     local k = key(q.layer, q.L, q.tx, q.tz)
     if asked[k] ~= q.n then return end -- dropped meanwhile (an impact, a new battle), or asked again since
-    if redo[k] == "discard" then return forget() end
+    -- Never replace a visible tile with an already obsolete reply.
+    if redo[k] == "discard" or (redo[k] and tiles[k]) then return forget() end
     asked[k] = nil
     local span = TILE / q.L
-    local t = make_sprite(pixels, w, hh, q.tx * span, q.tz * span, span, span, Z[q.layer], TOP[q.layer])
+    -- A repaint never needs a new game object. Keep the exact transform,
+    -- visibility, atlas and draw order, even on a frame with a camera turn.
+    local t = tiles[k]
+    if t and t.w == w and t.h == hh then
+        resource.set_texture(t.tex, texture_info(w,hh), pixels)
+        t.stale, t.old_work = nil, nil
+    else
+        if t then drop(t, "resized") end
+        t = make_sprite(pixels, w, hh, q.tx * span, q.tz * span, span, span, Z[q.layer], TOP[q.layer])
+    end
     t.layer, t.L, t.tx, t.tz, t.used, t.rev = q.layer, q.L, q.tx, q.tz, stamp, rev
     tint(t, TINTS[q.L])
     if DIAG.log then
         print(("BRAID tile + %s %dx%d rev %d at x %g..%g z %g..%g"):format(k, w, hh, rev, q.tx * span,
             (q.tx + 1) * span, q.tz * span, (q.tz + 1) * span))
     end
-    if tiles[k] then drop(tiles[k], "replaced") end
     tiles[k] = t
     -- Painted before an impact near it (QUEUE): shown, as it is newer than what was there, and asked for again.
     if redo[k] then t.stale, redo[k] = true, nil end
@@ -445,6 +482,13 @@ end
 -- state and damage), from the first frame on.
 function M.frame(f)
     if not houses then return end
+    if f.sceneryPages or f.sceneryGone then
+        if not scenery then
+            scenery = require("scenery")
+            scenery.reset(drop)
+        end
+        scenery.frame(f, drop)
+    end
     if f.setup then houses = f.setup.houses or {} end
     if f.inside then
         inside = {}
@@ -609,33 +653,142 @@ fetch_blobs = function()
     end
 end
 
--- Does cached tile t (of another level) cover ground of a missing wanted tile of its layer (holes)? A
--- coarser tile over clear layers ('over', 'tops') only where none of the view's own tiles of that layer
--- shows yet, or what they hold (shadows, walls) would show twice.
-local function stands_in(t, holes, wanted)
-    if t.old_work or not t.layer or not t.L then return false end
-    local s = TILE / t.L
-    local x0, z0 = t.tx * s, t.tz * s
-    local hit = false
+-- Transparent tiles must have a single owner even during a zoom. A full
+-- overview under detailed artwork doubles every translucent cast shadow.
+-- Fill each missing cell only, clipping the borrowed image at its edges.
+local function cover_holes(holes, L, standins, full_over)
     for _, h in ipairs(holes) do
-        if h[1] == t.layer and x0 < h[2] + h[4] and h[2] < x0 + s and z0 < h[3] + h[4] and h[3] < z0 + s then
-            hit = true
-            break
+        local layer, x, z, span = h[1], h[2], h[3], h[4]
+        if layer ~= "ground" and not (layer=="over" and full_over) then
+            local source = h.edge and tiles[h.edge]
+            if source and source.old_work then source = nil end
+            if not source and FALLBACK then
+                local level = L / 2
+                while level >= .25 do
+                    local t = tiles[key(layer,level,math.floor(x*level/TILE),math.floor(z*level/TILE))]
+                    if t and not t.old_work and not t.stale then
+                        source, t.used = t, stamp
+                        break
+                    end
+                    level = level / 2
+                end
+            end
+            if not source and not DIAG.hide_overview and not (layer=="over" and overview.work_pending) then
+                source = overview[layer]
+            end
+            -- When zooming out, prefer the four detailed children. Do not
+            -- show a parent behind them, even if one child was evicted.
+            local function fill(xx, zz, side)
+                if not source or xx >= size or zz >= size then return end
+                local k = key(layer,TILE/side,xx/side,zz/side)
+                local p = patches[k]
+                if not p or p.source ~= source then
+                    if p then drop(p) end
+                    local w = math.min(side, source.x0+source.sx-xx)
+                    local d = math.min(side, source.z0+source.sz-zz)
+                    if w<=0 or d<=0 then patches[k]=nil return end
+                    p = make_sprite(nil, TILE, TILE, xx, zz, w, d, Z[layer]-.001, TOP[layer], source)
+                    patches[k] = p
+                end
+                p.used = stamp
+            end
+            local half, some = span/2, false
+            if not h.edge and FALLBACK and L<64 then
+                for i=0,1 do for j=0,1 do
+                    local t = tiles[key(layer,L*2,math.floor(x/half)+i,math.floor(z/half)+j)]
+                    if t and not t.old_work and not t.stale then
+                        some, standins[t] = true, true
+                    end
+                end end
+            end
+            if some then
+                for i=0,1 do for j=0,1 do
+                    local t = tiles[key(layer,L*2,math.floor(x/half)+i,math.floor(z/half)+j)]
+                    if not standins[t] then fill(x+i*half,z+j*half,half) end
+                end end
+            else fill(x,z,span) end
         end
     end
-    if not hit or t.layer == "ground" then return hit end
-    for k in pairs(wanted) do
-        local o = tiles[k]
-        if o and o.layer == t.layer then
-            local os = TILE / o.L
-            local ox, oz = o.tx * os, o.tz * os
-            if x0 < ox + os and ox < x0 + s and z0 < oz + os and oz < z0 + s then return false end
+    for k,p in pairs(patches) do
+        if p.used ~= stamp then drop(p) patches[k] = nil end
+    end
+end
+
+local function ground_fallback(t,holes)
+    if t.layer ~= "ground" then return false end
+    local s = TILE / t.L
+    local x0, z0 = t.tx*s, t.tz*s
+    for _,h in ipairs(holes) do
+        if h[1]=="ground" and x0<h[2]+h[4] and h[2]<x0+s and z0<h[3]+h[4] and h[3]<z0+s then return true end
+    end
+    return false
+end
+
+-- A wide right-click view can exceed the cache at the player's original
+-- resolution. Budget the uncovered rim in groups of four half-resolution
+-- tiles. Merge distant siblings first, leaving the original sprites intact.
+-- These sources are only sampled through cover_holes, never shown whole.
+local function edges(holes, L, spare, cx, cz)
+    local plan = {holes=holes, spare=spare}
+    if spare <= 0 or L / 2 <= overview.scale then return plan end
+    local groups, list, count = {}, {}, 0
+    local side = TILE * 2 / L
+    for _, h in ipairs(holes) do
+        local x, z = math.floor(h[2] / side), math.floor(h[3] / side)
+        local gx, gz = math.floor(x / 2), math.floor(z / 2)
+        local k = key(h[1], L / 4, gx, gz)
+        local group = groups[k]
+        if not group then
+            local dx, dz = (2 * gx + 1) * side - cx, (2 * gz + 1) * side - cz
+            group = {layer=h[1], x=gx, z=gz, d=dx*dx+dz*dz, children={}, n=0, k=k}
+            groups[k], list[#list + 1] = group, group
         end
+        local slot = x % 2 + 2 * (z % 2)
+        if not group.children[slot] then
+            group.children[slot] = {x=x, z=z}
+            group.n, count = group.n + 1, count + 1
+        end
+        table.insert(group.children[slot], h)
+    end
+    if count > spare then
+        table.sort(list, function(a,b)
+            if a.d == b.d then return a.k < b.k end
+            return a.d < b.d
+        end)
+    end
+    for i, g in ipairs(list) do
+        if spare <= 0 then break end -- the overview still fills the outer edge
+        if g.n <= spare - (#list - i) or L / 4 <= overview.scale then
+            for _, child in pairs(g.children) do
+                if spare <= 0 then break end
+                local k = key(g.layer, L / 2, child.x, child.z)
+                plan[#plan+1] = {g.layer, L / 2, child.x, child.z, k}
+                for _,h in ipairs(child) do h.edge = k end
+                spare = spare - 1
+            end
+        else
+            plan[#plan+1] = {g.layer, L / 4, g.x, g.z, g.k}
+            for _,child in pairs(g.children) do
+                for _,h in ipairs(child) do h.edge = g.k end
+            end
+            spare = spare - 1
+        end
+    end
+    return plan
+end
+
+-- Keep edge choices stable during small camera movements. Reuse only
+-- coordinates and keys, so new pixels, impact revisions and evictions
+-- are always read from the live cache.
+local function same_edges(holes, spare)
+    if not edge_plan or edge_plan.spare ~= spare or #holes ~= #edge_plan.holes then return false end
+    for i,h in ipairs(holes) do
+        if h.k ~= edge_plan.holes[i].k then return false end
     end
     return true
 end
 
-function M.update(quad, dev)
+function M.update(quad, dev, steady)
     release_doomed()
     if not tiles then return end
     stamp = stamp + 1
@@ -695,13 +848,18 @@ function M.update(quad, dev)
         end
         if html5 then break end
     end
+    if scenery then scenery.request(ask) end
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
     local L = 2 ^ math.floor(math.log(math.max(.25, math.min(64, dev))) / math.log(2) + .5)
+    if steady == nil or not quad or dev <= overview.scale * 1.2 then normal, edge_plan = nil, nil end
+    local hold = steady and normal and surface and mesh_over and FALLBACK
+        and dev >= normal.dev * .5 and dev <= normal.dev * 2.25
+    if hold then L = normal.level end
     local max = DIAG.keep or (mobile and 64 or 112)
     local wanted = {}
     local holes = {} -- wanted tiles not there yet: {layer, x0, z0, span}
     local tops_missing = not (dev > overview.scale * 1.2 and quad)
-    local ground_missing, over_missing = tops_missing, tops_missing
+    local ground_missing = tops_missing
     if dev > overview.scale * 1.2 and quad then
         local span = TILE / L
         local n = math.ceil(size / span)
@@ -730,31 +888,49 @@ function M.update(quad, dev)
             end
             return true
         end
+        local rim = false
         while not fits() and L > .25 do
+            if hold then rim = true break end
             L, span = L / 2, span * 2
             n = math.ceil(size / span)
         end
-        local need = {}
+        if steady == false then normal = {level=L, dev=dev, wanted=wanted} end
+        local need, used = {}, 0
+        local function request(layer, level, tx, tz, edge, k)
+            k = k or key(layer,level,tx,tz)
+            local t = tiles[k]
+            wanted[k], used = edge and "edge" or true, used + 1
+            if t then t.used = stamp end
+            if (not t or t.stale) and not asked[k] then
+                local dx, dz = (tx + .5) * TILE / level - cx, (tz + .5) * TILE / level - cz
+                need[#need+1] = {k=k, layer=layer, L=level, tx=tx, tz=tz, d=dx*dx+dz*dz,
+                    old=t and not t.old_work or false}
+            end
+        end
         for tz = z0, z1 do
             for tx = x0, x1 do
                 if meets(quad, tx * span, tz * span, span) then
                     for _, layer in ipairs(detail_layers) do
                         local k = key(layer, L, tx, tz)
-                        wanted[k] = true
                         local t = tiles[k]
-                        if t then t.used = stamp
-                        elseif layer == "over" then over_missing = true
-                        elseif layer == "tops" then tops_missing = true
-                        elseif layer == "ground" then ground_missing = true end
-                        if (not t or t.stale) and not asked[k] then
-                            local dx, dz = (tx + .5) * span - cx, (tz + .5) * span - cz
-                            table.insert(need, {k = k, layer = layer, tx = tx, tz = tz, d = dx * dx + dz * dz,
-                                old = t and not t.old_work or false})
+                        -- A full cache can include offscreen tiles from old turns.
+                        -- Reserve the original view, not all 112 cache slots.
+                        if not rim or (t and normal.wanted[k]) then
+                            request(layer, L, tx, tz, false, k)
+                        else t = nil end
+                        if not t then
+                            if layer == "tops" then tops_missing = true
+                            elseif layer == "ground" then ground_missing = true end
+                            holes[#holes + 1] = {layer, tx * span, tz * span, span, k=k}
                         end
-                        if not t then holes[#holes + 1] = {layer, tx * span, tz * span, span} end
                     end
                 end
             end
+        end
+        if rim then
+            if not same_edges(holes, max - used) then edge_plan = edges(holes, L, max - used, cx, cz) end
+            holes = edge_plan.holes
+            for _,e in ipairs(edge_plan) do request(e[1],e[2],e[3],e[4],true,e[5]) end
         end
         if DIAG.log and stamp % 120 == 0 then
             local missing, stuck = {}, 0
@@ -770,7 +946,7 @@ function M.update(quad, dev)
             -- Each wanted tile there: shown?, where its game object is against where it should be.
             for k in pairs(wanted) do
                 local t = tiles[k]
-                if t then
+                if t and wanted[k] == true then
                     local s = TILE / t.L
                     local p, sc = go.get_position(t.id), go.get_scale(t.id)
                     local ex, ez = (t.tx * s + s / 2) * ppm - 512, (t.tz * s + s / 2) * ppm - 512
@@ -803,25 +979,24 @@ function M.update(quad, dev)
             if flying >= INFLIGHT then break end
             asks = asks + 1
             asked[q.k] = asks
-            if QUEUE then sent[asks] = {k = q.k, layer = q.layer, L = L, tx = q.tx, tz = q.tz, at = now} end
+            if QUEUE then sent[asks] = {k = q.k, layer = q.layer, L = q.L, tx = q.tx, tz = q.tz, at = now} end
             flying = flying + 1
-            ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
+            ask({layer = q.layer, L = q.L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
         end
     end
-    -- The overview's tops only while the view's own are not all there (tops tiles are mostly clear: both
-    -- would show).
-    -- A second, coarser silhouette shows through transparent detail (especially breaches).
-    -- Panning may expose a missing tile nowhere near the cleared lane. Do
-    -- not re-enable the pre-clear overview beneath the new transparent gap.
     local detail = quad and dev > overview.scale * 1.2
-    local show_over = over_missing and not (overview.work_pending and detail)
-    if (surface and mesh_over or overview.has_work) and overview.over and overview.over.shown ~= show_over then
-        msg.post(msg.url(nil, overview.over.id, "sprite"), show_over and "enable" or "disable")
-        overview.over.shown = show_over
-    end
-    if overview.tops and overview.tops.shown ~= tops_missing then
-        msg.post(msg.url(nil, overview.tops.id, "sprite"), tops_missing and "enable" or "disable")
-        overview.tops.shown = tops_missing
+    local standins = {}
+    -- Preserve the explicit non-mesh comparison path, which includes
+    -- artwork in the base overlay until a work event invalidates it.
+    local full_over = not (surface and mesh_over or overview.has_work) and not DIAG.hide_overview
+    cover_holes(holes, L, standins, full_over)
+    for _,layer in ipairs({"over","tops"}) do
+        local o = overview[layer]
+        local visible = not detail or (layer=="over" and full_over)
+        if o and o.shown ~= visible then
+            o.shown = visible
+            msg.post(msg.url(nil,o.id,"sprite"),o.shown and "enable" or "disable")
+        end
     end
     -- So the ground's over moving water: its coarse boats and piers would show round the tiles' own, through the
     -- hole left for the water.
@@ -831,25 +1006,23 @@ function M.update(quad, dev)
     end
     if DIAG.hide_overview then
         local show = tops_missing
-        for _, layer in ipairs({"ground", "over"}) do
-            local o = overview[layer]
-            if o and not o.mesh and o.shown ~= show then
-                msg.post(msg.url(nil, o.id, "sprite"), show and "enable" or "disable")
-                o.shown = show
-            end
+        local o = overview.ground
+        if o and not o.mesh and o.shown ~= show then
+            msg.post(msg.url(nil, o.id, "sprite"), show and "enable" or "disable")
+            o.shown = show
         end
     end
-    roofs_update(quad, dev)
+    roofs_update(quad, hold and normal.dev or dev)
     -- Only this level's tiles in view show (the Lab draws those only); the rest wait in the cache, except
     -- those standing in for one not there yet (FALLBACK).
     local count, list = 0, {}
     for k, t in pairs(tiles) do
         count = count + 1
         table.insert(list, t)
-        t.wanted = wanted[k] or false
-        local show = t.wanted
+        t.wanted = wanted[k] ~= nil
+        local show = wanted[k] == true
         local z = Z[t.layer]
-        if not show and FALLBACK and #holes > 0 and stands_in(t, holes, wanted) then
+        if not show and FALLBACK and #holes > 0 and (standins[t] or ground_fallback(t, holes)) then
             show = true
             t.used = stamp
             -- Under the view's own level, the finer of two stand-ins on top.

@@ -33,15 +33,19 @@ function json.decode(s) return assert(REQ[s], "decode of an unknown string") end
 OBJECTS, PAINT = {}, {}
 local n = 0
 factory = {create = function(url, p) n = n + 1 local id = "go" .. n OBJECTS[id] = {z = p.z, shown = true} return id end}
-go = {set_parent = function() end, set_rotation = function() end, set_scale = function() end,
+go = {set_parent = function() end, set_rotation = function() end, set_scale = function(v,id) OBJECTS[id].scale=v end,
     delete = function(id) OBJECTS[id] = nil end,
-    set_position = function(p, id) OBJECTS[id].z = p.z end,
+    set_position = function(p, id) OBJECTS[id].z = p.z OBJECTS[id].pos = p end,
     set = function(id, prop, v)
+        if prop == "image" then OBJECTS[id].width=v.width OBJECTS[id].height=v.height end
         if prop == "position.z" then OBJECTS[id].z = v end
     end, get_position = function() return {x = 0, y = 0} end, get_scale = function() return {x = 1} end}
 msg = {url = function(_, id) return id end, post = function(id, m) if OBJECTS[id] then OBJECTS[id].shown = m == "enable" end end}
 sprite = {play_flipbook = function() end}
-resource = {create_texture = function() return "tex" end, create_atlas = function() return "atlas" end, release = function() end}
+WRITES = 0
+resource = {create_texture = function(p) return p end, create_atlas = function(p,a) return a.geometries[1] end,
+    set_texture = function(tex, spec) assert(tex and spec.width==512) WRITES=WRITES+1 end,
+    release = function() end}
 -- The painter: every request answered on the next update, with its art's revision REV.
 REV = 0
 braid_sim = {paint = function(raw) PAINT[#PAINT + 1] = raw end}
@@ -60,7 +64,7 @@ function DELIVER()
         local q = REQ[raw]
         if q.overview then OVERVIEWS = OVERVIEWS + 1 end
         local header = "h" .. raw
-        REQ[header] = {q = q, size = {w = 512, h = 512, rev = REV}}
+        REQ[header] = {q = q, size = {w = q.px or 512, h = q.px or 512, rev = REV}}
         done[#done + 1] = header
         if q.L then
             n = n + 1
@@ -129,6 +133,165 @@ function game(flags) {
     return v;
   };
   return { run: call, update, shown, value };
+}
+
+// A late scenery reply must not restore a cleared row. Adjacent props
+// share their page but remain independent through zoom, LRU and damage.
+{
+  const g = game({ tileKeep: '12' });
+  g.run(`
+    package.preload.scenery = function()
+      ${fs.readFileSync(path.join(__dirname, 'scenery.lua'), 'utf8')}
+    end
+    G.reset(500,2.048,{upload=function() end})
+    local sheet={side=512,items={}}
+    for i=1,3 do
+        sheet.items[i]={i,100+i,212,2,1,0,i,16,128,80,(i-1)*132+2,2}
+    end
+    local released=0
+    resource.release=function(p)
+        if type(p)=="string" and p:find("/props") then released=released+1 end
+    end
+    local atlas=resource.create_atlas
+    local made=0
+    resource.create_atlas=function(p,a)
+        if p:find("/props") then
+            made=made+1
+            assert(#a.animations==2 and a.animations[2].frame_start==2)
+        end
+        return atlas(p,a)
+    end
+    G.frame({sceneryPages={sheet}})
+    G.update(nil,1)
+    G.frame({sceneryGone={2}})
+    DELIVER() G.update(nil,1)
+    local first,last,count=nil,nil,0
+    for id,o in pairs(OBJECTS) do
+        if o.z==.052 then
+            count=count+1
+            assert(o.scale.x==2.048/16)
+            if o.pos.x==101*2.048-512 then first=id end
+            if o.pos.x==103*2.048-512 then last=id end
+        end
+    end
+    assert(count==2 and first and last)
+    for i=1,24 do
+        DELIVER()
+        G.update({{92,202},{108,202},{108,218},{92,218}},i%2==1 and 8.45 or 13.75,i%2==1)
+        assert(OBJECTS[first].shown and OBJECTS[last].shown)
+    end
+    G.frame({sceneryGone={3}})
+    assert(not OBJECTS[last] and OBJECTS[first] and released==0 and made==1)
+    G.reset(500,2.048)
+    for i=1,4 do G.update(nil,1) end
+    assert(not OBJECTS[first] and released==1)
+  `, 'scenery');
+  console.log('Persistent props: late reply, zoom, independent retirement and shared page release passed');
+}
+
+// The Shingle: rotate through the two observed levels with one reply per frame.
+// Probe interior points in each transparent layer, not just total cache occupancy.
+{
+  const g = game({});
+  g.run(`
+    G.reset(500,2.048,{upload=function() end})
+    SLOW=1
+    function copies(x,z,top)
+      local n=0
+      for _,o in pairs(OBJECTS) do
+        if o.shown and (o.z > .1)==top and o.pos and
+          math.abs(x*2.048-512-o.pos.x)<(o.width or 512)*.5*o.scale.x and
+          math.abs(z*2.048-512-o.pos.y)<(o.height or 512)*.5*o.scale.y then n=n+1 end
+      end
+      return n
+    end
+  `, 'coverage');
+  for (let i=0;i<50;i++) g.update(320,128,90,13.75);
+  for(const dev of [8.25,13.75,8.25,13.75]) {
+    const side=dev<10?144:90;
+    for(let i=0;i<35;i++) {
+      g.update(365-side/2,173-side/2,side,dev);
+      g.run(`for x=330,401,17 do for z=142,208,17 do for _,top in ipairs({false,true}) do
+          local n=copies(x,z,top)
+          assert(n==1, 'coverage '..n..' at '..x..','..z)
+      end end end`, 'zoom '+dev+' frame '+i);
+    }
+  }
+  g.run('G.impacts({{365,173,1}})', 'impact');
+  for(let i=0;i<40;i++) g.update(320,128,90,13.75);
+  assert.ok(+g.value('WRITES')>0, 'same-key impact must refresh the existing texture');
+  console.log('Shingle: single coverage through four zoom changes and in-place impact refresh');
+}
+
+// Mission 1. Approximate the logged view bounds as rectangles, with no
+// movement or impacts so that all return traffic is due to zoom alone.
+{
+  const g = game({});
+  g.run(`
+    G.reset(500,2.048,{upload=function() end})
+    SLOW=1
+    function camera(wide)
+      DELIVER()
+      local x,z,r,b,d=122,93,219,344,13.75
+      if wide then x,z,r,b,d=114,14,271,423,8.45 end
+      G.update({{x,z},{r,z},{r,b},{x,b}},d,wide)
+    end
+    function checkZoom()
+      local count=0
+      for _,o in pairs(OBJECTS) do
+        if o.width==512 and (o.z==.05 or o.z==.25) then count=count+1 end
+      end
+      assert(count<=112, "cache overflow "..count)
+      for id,o in pairs(original) do
+        if OBJECTS[id]~=o or not o.shown then lost=true end
+      end
+      for _,x in ipairs({117,184,266}) do
+        for _,z in ipairs({19,215,416}) do
+          local under,above=0,0
+          for _,o in pairs(OBJECTS) do
+            if o.shown and o.pos and math.abs(x*2.048-512-o.pos.x)<o.width*.5*o.scale.x
+              and math.abs(z*2.048-512-o.pos.y)<o.height*.5*o.scale.y then
+              if o.z>.1 then above=above+1 else under=under+1 end
+            end
+          end
+          assert(under==1 and above==1, "coverage at "..x..","..z.." was "..under.."/"..above)
+        end
+      end
+    end
+    for i=1,90 do camera(false) end
+    original={}
+    for id,o in pairs(OBJECTS) do if o.shown then original[id]=o end end
+    initial=G.painted
+    for i=1,70 do camera(true) checkZoom() end
+    wide=G.painted
+    for i=1,90 do camera(false) end
+    back=G.painted
+    for i=1,2 do
+      for j=1,5 do camera(true) checkZoom() end
+      for j=1,5 do camera(false) end
+    end
+  `, 'Shingle right-click');
+  const [initial, wide, back, total] = ['initial','wide','back','G.painted'].map(k => +g.value(k));
+  console.log('Shingle zoom paints: initial',initial,'edges',wide-initial,'return',back-wide,'two repeats',total-back);
+  assert.equal(initial,72);
+  assert.equal(back,wide,'right-click release should reuse every original tile');
+  assert.equal(total,back,'repeated stationary zoom should need no new paints');
+  assert.equal(+g.value('lost and 1 or 0'),0,'original sprites must stay visible throughout');
+  assert.ok(wide>initial && wide<=112,'only paint new edges within the existing limit');
+  g.run(`
+    camera(true)
+    G.impacts({{184,215,1}})
+    for i=1,80 do camera(true) end
+    checkZoom()
+    assert(WRITES>0 and not lost, "a hit while zoomed must refresh in place")
+    camera(false)
+    local before=G.painted
+    for i=1,10 do
+      DELIVER()
+      G.update({{114,14},{271,14},{271,423},{114,423}},8.45)
+    end
+    assert(G.painted>before, "a map camera still selects its own level")
+  `, 'damage and map camera');
 }
 
 // A material can arrive with the first overview layer. Hold the other replies

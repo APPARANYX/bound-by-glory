@@ -173,6 +173,7 @@ graphics = {}
 SPRITES, TEXTURES = {}, {}
 local ids = 0
 resource = {create_texture = function(p, _, pixels) TEXTURES[p] = pixels return p end,
+    set_texture = function(p, _, pixels) assert(TEXTURES[p]) TEXTURES[p] = pixels end,
     create_atlas = function(p, a) return {tex = a.texture} end, release = function() end}
 factory = {create = function() ids = ids + 1 SPRITES[ids] = {} return ids end}
 sprite = {play_flipbook = function() end}
