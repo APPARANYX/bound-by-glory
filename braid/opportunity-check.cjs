@@ -5,23 +5,12 @@ const vm = require('node:vm');
 const { episode, outcomes, summarize, estimate } = require('./opportunity-outcomes.cjs');
 const { createBattle } = require('./world.js');
 const source = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
-const scenarios = vm.runInNewContext(source.match(/var SCENARIOS = [\s\S]*?\n  };/)[0] + '\nSCENARIOS');
+const { battleOptions } = require('./battle-setup.js');
 function options(scenario, mode) {
   const keys = ['Evidence', 'Courses', 'Links', 'Comparison', 'Shelter', 'Costs'];
   const flags = keys.map(k => 'strongpoint' + k + '=1');
   if (mode != null) flags.push('g5Opportunity=' + mode);
-  const page = {
-    location: { search: '?' + flags.join('&') },
-    PLAYER_CONE: true,
-    TRUE_FLIGHT: true,
-    DOCTRINES: { balanced: { doctrine: null } },
-    el: k => ({ value: k === 'doctrine' ? 'balanced' : k === 'scenario' ? scenario : '', checked: false }),
-    scenario: () => scenarios[scenario],
-    seed: () => 4,
-    BraidWorld: { createBattle: m => ({ opts: m }) }
-  };
-  const fn = source.match(/function makeBattle\(which, comparing\)[\s\S]*?\n  }/)[0];
-  return JSON.parse(JSON.stringify(vm.runInNewContext(fn + '\nmakeBattle("A").opts;', page)));
+  return battleOptions({ scenario, seed: 4, search: '?' + flags.join('&') });
 }
 function observe() {
   const b = createBattle(options('twin-valleys', 1));

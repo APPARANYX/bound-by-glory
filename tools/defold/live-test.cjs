@@ -5,9 +5,30 @@ const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const { bundle, roleBooks } = require('./live.cjs');
 const { createBattle } = require('../../braid/world.js');
-// The game's battle: the Lab's options (lab.js makeBattle) with destruction on, as export.cjs installs it.
+// The exported menu owns its force objects. Keep labels out of the serialized battle options.
+const { scenarios, labOptions } = require('./export.cjs');
+const setup = require('../../braid/battle-setup.js');
+const menu = scenarios();
+assert.deepEqual([...menu.keys()], Object.keys(setup.scenarios));
+for (const [id, force] of menu) {
+  const { label, squads, enemySquads, perSquad } = setup.scenarios[id];
+  assert.equal(force.label, label);
+  assert.deepEqual(JSON.parse(JSON.stringify(force)), { squads, enemySquads, perSquad });
+}
+menu.get('meeting').squads = -1;
+assert.equal(scenarios().get('meeting').squads, setup.scenarios.meeting.squads);
+assert.ok(setup.scenarios.meeting.squads > 0);
+for (const search of ['', '?general=off', '?general=g4b', '?supportPoints=0']) {
+  const { seed, scenario, squads, enemySquads, perSquad, ...defaults } = setup.battleOptions({
+    scenario: 'trench',
+    seed: 7,
+    search
+  });
+  assert.deepEqual(labOptions(search), defaults);
+}
+// The live export turns destruction on after applying the shared defaults.
 const opts = {
-  ...require('./export.cjs').labOptions(),
+  ...labOptions(),
   scenario: 'trench',
   seed: 7,
   squads: 2,

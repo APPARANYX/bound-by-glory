@@ -6,199 +6,7 @@
 (function () {
   'use strict';
 
-  var SCENARIOS = {
-    'urban-village': {
-      label: 'Village',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Detached rows and gardens. Change seed for new streets, landmarks and damage.'
-    },
-    'urban-town': {
-      label: 'Town',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Mixed blocks, workshops and a tram avenue. Change seed for new streets, landmarks and damage.'
-    },
-    'metropolitan': {
-      label: 'Metropolitan',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Diagonal boulevards, tram tracks and narrow passages. Change seed for new streets, landmarks and damage.'
-    },
-    ardennes: {
-      label: 'Ardennes',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Snowy spruce woods and scattered lodges. Select winter for deep snow. Change the seed to relocate landmarks.'
-    },
-    polders: {
-      label: 'Dutch polders',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Windmills along a straight canal with three bridges. Change the seed to relocate landmarks.'
-    },
-    tuscany: {
-      label: 'Tuscan village',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Terracotta roofs, olive groves and terraced hillsides. Change the seed to relocate landmarks.'
-    },
-    desert: {
-      label: 'North Africa',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Sandstone outcrops, date palms and adobe courtyards. Change the seed to relocate landmarks.'
-    },
-    port: {
-      label: 'Fishing port',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'A fishing village with two walkable piers, a lighthouse, church, apple orchard and vineyard. Try dusk or night.'
-    },
-    crossing: {
-      label: 'River crossing',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Cross on one of three timber bridges or wade anywhere along the slower shallows.'
-    },
-    landing: {
-      label: 'Beach landing',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Start in the surf and walk inland across wet sand. Dark offshore water is out of bounds.'
-    },
-    station: {
-      label: 'Railway town',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'A stationary train, stone streets, a fountain square and damaged houses. Go around the ends of the train.'
-    },
-    'twin-valleys': {
-      label: 'Twin Valleys',
-      squads: 8,
-      enemySquads: 8,
-      perSquad: 8,
-      note: '1.2 km square, 64 per side. Six villages (A–F) and two capturable bases (US and GE). Roads run directly to junction B or through the farms and junction E. Base labels show the starting side.'
-    },
-    countryside: {
-      label: 'Countryside',
-      squads: 5,
-      enemySquads: 5,
-      perSquad: 8,
-      note: 'A 1.2 km map generated from the seed: bocage fields, dirt roads, three villages on the road (A, B at the crossroads, C), copses and shell holes. 40 vs 40 start 700 m apart. Big enough that distance matters for sight and sound: turn sound on and zoom to listen from where you look.'
-    },
-    bocage: {
-      label: 'Bocage',
-      squads: 4,
-      enemySquads: 4,
-      perSquad: 8,
-      note: 'Small Norman fields shut in by hedge banks, one gate each, and a sunken lane up the middle. Men have gaps and firing slots; tanks do not. Best with tanks. Change the seed to move the gates.'
-    },
-    meeting: {
-      label: 'Meeting engagement',
-      squads: 5,
-      enemySquads: 5,
-      perSquad: 8,
-      note: 'Symmetric 40 vs 40. Both forces allocate objectives, approach, make contact and fight for three points. Use this to inspect the whole stack.'
-    },
-    defense: {
-      label: 'Deliberate attack vs prepared defense',
-      squads: 5,
-      enemySquads: 5,
-      perSquad: 8,
-      note: 'GE begins on the objectives and believes it owns them; US attacks from the south. Watch whether the attacker establishes a base of fire before bounding.'
-    },
-    trench: {
-      label: 'Trench line',
-      squads: 2,
-      enemySquads: 2,
-      perSquad: 8,
-      note: 'Both sides begin inside opposing trenches. Low walls, foxholes and craters sit between them. Watch grenade use, suppression and movement along the trench.'
-    },
-    village: {
-      label: 'Village assault',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'GE garrisons both farmhouses and the concrete-walled yard; three US squads attack from the south. Windows are sills you crouch behind and stand to fire over; doors are the only way in.'
-    },
-    strongpoint: {
-      label: 'Strongpoint assault',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Three GE squads hold the central trench and both flank positions; three US squads attack from the south. Grenades, suppression and cover are the point.'
-    },
-    cutoff: {
-      label: 'Cut-off man',
-      squads: 1,
-      enemySquads: 2,
-      perSquad: 8,
-      note: 'One US rifleman is placed beyond every link with a last rally point. He must discover isolation by unanswered callouts, then fall back cover to cover.'
-    },
-    'open-cover': {
-      label: 'Mixed cover / trench drill',
-      squads: 1,
-      enemySquads: 1,
-      perSquad: 8,
-      note: 'Two squads meet among hedges, low walls, trenches, foxholes and craters. Exposed-in-contact and sheltered-in-contact are sampled twice per simulated second.'
-    },
-    'command-delay': {
-      label: 'Command delay',
-      squads: 3,
-      enemySquads: 3,
-      perSquad: 8,
-      note: 'Radio takes 4.5 s and voice is slow. Compare order latency, stale tasks and whether squads keep fighting their last order.'
-    },
-    duel: {
-      label: 'Single-squad duel',
-      squads: 1,
-      enemySquads: 1,
-      perSquad: 4,
-      note: 'Four men per side. Useful for reading individual decisions without the rest of the battle in the way.'
-    }
-  };
-
-  var DOCTRINES = {
-    balanced: { label: 'balanced', doctrine: null },
-    cautious: {
-      label: 'cautious',
-      doctrine: {
-        caution: 0.78,
-        aggression: 0.32,
-        coverBase: 0.64,
-        coverUnderFire: 0.42,
-        boundBase: 0.7,
-        defendBase: 0.76,
-        advanceBase: 0.38,
-        withdrawStress: 0.74
-      }
-    },
-    aggressive: {
-      label: 'aggressive',
-      doctrine: {
-        caution: 0.26,
-        aggression: 0.84,
-        coverBase: 0.43,
-        coverUnderFire: 0.28,
-        boundBase: 0.98,
-        defendBase: 0.48,
-        advanceBase: 0.54,
-        withdrawStress: 0.9
-      }
-    }
-  };
+  const { scenarios: SCENARIOS, doctrines: DOCTRINES } = BraidSetup;
 
   var canvas = document.getElementById('view');
   var ctx = canvas.getContext('2d');
@@ -360,43 +168,36 @@
        the men, as before. */
     SMOKE_OVER = !/[?&]smokeOver=(0|false|off)(&|$)/i.test(location.search),
     OWN_IN_SMOKE = 0.55,
-    NEAR_MISS = 3, // m (world.js: an enemy within 3 m of a round's path is pinned)
     // beliefWarp: enemies he believes in but cannot see show as the warp, not a red ring and "?".
     BELIEF_WARP = !/[?&]beliefWarp=(0|false|off)(&|$)/i.test(location.search),
-    MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
-    IDENT_HOLD = 2, // s: an enemy back in sight within this long is still made out
-    MEM_RECHECK = 0.25, // s: how often a remembered body's spot is looked at again
-    FIRE_SHOWS = 1, // s: a man who fired this lately is made out as if moving (Kit 7680575934)
-    MEM_MARKS = 900, // marks he remembers after the world has dropped them: the world's own cap (world.js MAX_MARKS)
     memo = null; // this man's memory (fogMemo)
+  const { roundNear, NEAR_MISS } = BraidPlayerView;
+  const viewMemory = BraidPlayerView.createMemory(
+    (player, x, z, stance) => fpsSees(x, z, stance),
+    xy,
+    typeof BraidFog === 'undefined' ? undefined : BraidFog
+  );
+  const { remember, recall, recallStale, madeOut, spottingHz, flutter } = viewMemory;
+  const {
+    MEM_ALPHA,
+    MEM_MARKS,
+    MEM_RECHECK,
+    SPOT_RINGS,
+    SPOT_BULGE,
+    SPOT_RIPPLE,
+    BLAST_T,
+    BLAST_BEND,
+    BLAST_BAND,
+    BELIEF_LIFE,
+    GHOST_LIFE,
+    GHOST_ALPHA,
+    BELIEF_HZ,
+    BELIEF_W,
+    WARP_MAX
+  } = viewMemory.numbers;
   function fogMemo(b) {
-    var who = fps ? fps.m.id : null;
     if (!fps || !FOG_MEMORY) return null;
-    if (!memo || memo.b !== b || memo.who !== who || b.time < memo.t)
-      memo = {
-        b: b,
-        who: who,
-        t: b.time,
-        bodies: Object.create(null), // id -> what he last saw of a man dead or down
-        stale: [], // where he saw a man lie who has since been seen elsewhere (dragged, up)
-        dropped: [], // marks he remembers that the world has dropped, oldest first (MEM_MARKS)
-        marks: new Map(), // mark -> when he last saw it (seenT), whether it is still in the world
-        ident: Object.create(null), // enemy id -> how far he has made him out (0 to 1)
-        rate: Object.create(null), // enemy id -> how fast he is making him out (fog.js rate)
-        flutter: Object.create(null), // enemy id -> the spotting flutter's phase
-        flutterAt: Object.create(null), // enemy id -> where this flutter was dropped (it does not follow him)
-        tr: null, // battle time as last drawn (between ticks)
-        dtr: 0,
-        seenAt: Object.create(null), // enemy id -> when he last had him in sight
-        last: Object.create(null), // enemy id -> how he last saw him on his feet, once made out
-        checkAt: Object.create(null), // id -> when his remembered spot is next looked at
-        inSight: Object.create(null), // enemy id -> the last frame he was on his screen
-        frame: 0,
-        dt: 0
-      };
-    memo.dt = Math.max(0, b.time - memo.t);
-    memo.t = b.time;
-    memo.frame++;
+    memo = viewMemory.tick(b, fps.m);
     return memo;
   }
   function fitPpm() {
@@ -641,434 +442,17 @@
   }
 
   function makeBattle(which, comparing) {
-    var sc = scenario();
-    var doctrine = DOCTRINES[el('doctrine').value].doctrine;
-    var config = null,
-      flags = {
-        care: true,
-        estimate: true,
-        recover: true,
-        fewWindows: true,
-        indoors: true,
-        windowPosts: true,
-        finishOff: true,
-        medicNerve: true,
-        postsOnly: true,
-        variety: true,
-        medicKit: true,
-        selfAid: true,
-        patchUp: true,
-        medicSmoke: true,
-        medicRoute: true,
-        cornerWait: true,
-        pressOn: true,
-        breakDrop: true,
-        boundOnFire: true,
-        windowThrow: true,
-        wallGrenade: true,
-        intention: true,
-        downedClear: true,
-        arrivedHold: true,
-        dropNotBack: true,
-        roomEdge: true,
-        rushKneel: true,
-        medicOnWay: true,
-        contactClock: true,
-        isolatedDrop: true,
-        clearOfCasualty: true,
-        trackBack: true,
-        // ?trackBackAside=0 (or the token no-track-back-aside): trackBack sees only cover near his old place, as before.
-        trackBackAside: !/[?&]trackBackAside=(0|false|off)(&|$)/i.test(location.search),
-        settleSafe: true,
-        dragFollow: true,
-        casualtyKeep: true,
-        haulDone: true,
-        roomOne: true,
-        careCommit: true,
-        patchQuiet: true,
-        nadeWait: true,
-        towardHeld: true,
-        haulStraight: true,
-        boundPast: true,
-        hopTest: true,
-        haulClear: true,
-        boundLateral: true,
-        moveOwner: true,
-        routeShout: true,
-        goToGround: true,
-        // ?panic=0 (or the token no-panic): no panic under fire.
-        panic: !/[?&]panic=(0|false|off)(&|$)/i.test(location.search),
-        // ?cornerSqueeze=0 (or the token no-corner-squeeze): a man standing in a door or at a corner pushes passers back.
-        cornerSqueeze: !/[?&]cornerSqueeze=(0|false|off)(&|$)/i.test(location.search),
-        // ?playerCone=0: the player's man sees in the same ~136 degree cone as every soldier, not 160.
-        playerCone: PLAYER_CONE,
-        // ?stepPast=0 (or the token no-step-past): a clearer steps off a fallen friend on his own side.
-        stepPast: !/[?&]stepPast=(0|false|off)(&|$)/i.test(location.search),
-        // ?clearNerve=0 (or the token no-clear-nerve): a man who broke off a house goes straight back in.
-        clearNerve: !/[?&]clearNerve=(0|false|off)(&|$)/i.test(location.search),
-        // ?weapons=0: every man fires the old rifle (world.js weapons).
-        weapons: !/[?&]weapons=(0|false|off)(&|$)/i.test(location.search),
-        // ?medicProtect=0 (or the token no-medic-protect): the medic as before, unarmed and a target like anyone.
-        medicProtect: !/[?&]medicProtect=(0|false|off)(&|$)/i.test(location.search),
-        /* ?medicRange=0 (or the token no-medic-range): a protected medic stays protected however far he goes
-           from his side (world.js medicRange). On: out of range (50 m, back at 45 m) he is a combatant, and
-           the played medic sees the orange range edge (drawMedicRange). */
-        medicRange: !/[?&]medicRange=(0|false|off)(&|$)/i.test(location.search),
-        /* ?downedMedicSight=0 (or the token no-downed-medic-sight): a medic first seen lying wounded cannot be
-           made out, as before (world.js downedMedicSight, #1056). */
-        downedMedicSight: !/[?&]downedMedicSight=(0|false|off)(&|$)/i.test(location.search),
-        // ?ballistics=0: the played man's round flies a flat 200 m, as before (world.js ballistics).
-        ballistics: !/[?&]ballistics=(0|false|off)(&|$)/i.test(location.search),
-        // ?trueFlight=0: the played man's raised round stops at 2.5x his level range and hits at his target's middle.
-        trueFlight: TRUE_FLIGHT,
-        // ?burstStop=0 (or the token no-burst-stop): a burst keeps firing at the man it put down.
-        burstStop: !/[?&]burstStop=(0|false|off)(&|$)/i.test(location.search),
-        // ?breakReach=0 (or the token no-break-reach): a man on break crawls round a wall to cover behind it.
-        breakReach: !/[?&]breakReach=(0|false|off)(&|$)/i.test(location.search),
-        // ?sightReact=0 (or the token no-sight-react): a man fires at an enemy the tick he first sees him.
-        sightReact: !/[?&]sightReact=(0|false|off)(&|$)/i.test(location.search),
-        // ?sightFloor=0 (or the token no-sight-floor): a man seen before is made out in ~0.1 s, as before.
-        sightFloor: !/[?&]sightFloor=(0|false|off)(&|$)/i.test(location.search),
-        // ?observedAim=1 opts the Lab into the transport preview's observed correction.
-        observedAim: /[?&]observedAim=1(&|$)/.test(location.search),
-        // ?aiSpread=0: show the original centre line for every AI round.
-        aiSpread: !/[?&]aiSpread=(0|false|off)(&|$)/i.test(location.search),
-        // ?aimSettle=0 (or the token no-aim-settle): a man fires the tick he swings onto his aim.
-        aimSettle: !/[?&]aimSettle=(0|false|off)(&|$)/i.test(location.search),
-        // ?respawn=0 (or the token no-respawn): no reinforcements or forward posts; a side out of men loses.
-        respawn: !/[?&]respawn=(0|false|off)(&|$)/i.test(location.search),
-        // ?claimIndex=0 (or the token no-claim-index): every cover claim question scans the roster (same battle, slower).
-        claimIndex: !/[?&]claimIndex=(0|false|off)(&|$)/i.test(location.search),
-        // ?trenchSpots=0 (or the token no-trench-spots): trench cover only at four fixed places along it.
-        trenchSpots: !/[?&]trenchSpots=(0|false|off)(&|$)/i.test(location.search),
-        // ?wayBack=0 (or the token no-way-back): cover is "behind him" only along his task's straight line.
-        wayBack: !/[?&]wayBack=(0|false|off)(&|$)/i.test(location.search),
-        // ?stayHere=0 (or the token no-stay-here): "stay where you are" is the place he was when it was sent.
-        stayHere: !/[?&]stayHere=(0|false|off)(&|$)/i.test(location.search),
-        // ?scoutSearch=0 (or the token no-scout-search): a squad in a building sends its scout and one more man.
-        scoutSearch: !/[?&]scoutSearch=(0|false|off)(&|$)/i.test(location.search),
-        // ?scoutHold=0 (or the token no-scout-hold): a search that meets the enemy walks its searchers back.
-        scoutHold: !/[?&]scoutHold=(0|false|off)(&|$)/i.test(location.search),
-        // ?trenchAhead=0 (or the token no-trench-ahead): a man out of a trench may run back into it for cover.
-        trenchAhead: !/[?&]trenchAhead=(0|false|off)(&|$)/i.test(location.search),
-        // ?reacquire=0 (or the token no-reacquire): a break in sight under 1 s keeps the sighting (no wait).
-        reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
-        // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
-        popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search),
-        // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
-        // axis ledger through objectiveSight. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
-        evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(location.search),
-        ownForceReports: !/[?&](general|ownForceReports)=(0|false|off)(&|$)/i.test(location.search),
-        shiftTies: !/[?&](general|shiftTies)=(0|false|off)(&|$)/i.test(location.search),
-        etaSources: !/[?&](general|etaSources)=(0|false|off)(&|$)/i.test(location.search),
-        reportedPower: !/[?&](general|reportedPower)=(0|false|off)(&|$)/i.test(location.search),
-        singleAssault: !/[?&](general|singleAssault)=(0|false|off)(&|$)/i.test(location.search),
-        courseChoice: !/[?&](general|courseChoice)=(0|false|off)(&|$)/i.test(location.search),
-        reactionConfidence: !/[?&](general|reactionConfidence)=(0|false|off)(&|$)/i.test(location.search),
-        jointRendezvous: !/[?&](general|jointRendezvous)=(0|false|off)(&|$)/i.test(location.search),
-        boundedProbe: !/[?&](general|boundedProbe)=(0|false|off)(&|$)/i.test(location.search),
-        openingCommitment: !/[?&](general|openingCommitment)=(0|false|off)(&|$)/i.test(location.search),
-        measuredProximity: !/[?&](general|measuredProximity)=(0|false|off)(&|$)/i.test(location.search),
-        coordinatedAssault: !/[?&](general|coordinatedAssault)=(0|false|off)(&|$)/i.test(location.search),
-        haltedCourse: !/[?&](general|haltedCourse)=(0|false|off)(&|$)/i.test(location.search),
-        contactAssault: !/[?&](general|contactAssault)=(0|false|off)(&|$)/i.test(location.search),
-        resumedAssault: !/[?&](general|resumedAssault)=(0|false|off)(&|$)/i.test(location.search),
-        nextObjective: !/[?&](general|nextObjective)=(0|false|off)(&|$)/i.test(location.search),
-        clearObjective: !/[?&](general|clearObjective)=(0|false|off)(&|$)/i.test(location.search),
-        approachBarrage: !/[?&](general|approachBarrage)=(0|false|off)(&|$)/i.test(location.search),
-        freeMarch: !/[?&](general|freeMarch)=(0|false|off)(&|$)/i.test(location.search),
-        tankEffort: !/[?&](general|tankEffort)=(0|false|off)(&|$)/i.test(location.search),
-        freeObjective: !/[?&](general|freeObjective)=(0|false|off)(&|$)/i.test(location.search),
-        renewedAttack: !/[?&](general|renewedAttack)=(0|false|off)(&|$)/i.test(location.search),
-        objectiveSight: !/[?&](general|objectiveSight)=(0|false|off)(&|$)/i.test(location.search),
-        recoveryBarrage: !/[?&](general|recoveryBarrage)=(0|false|off)(&|$)/i.test(location.search),
-        assemblyIntel: !/[?&](general|assemblyIntel)=(0|false|off)(&|$)/i.test(location.search),
-        selectiveCommitment: !/[?&](general|selectiveCommitment)=(0|false|off)(&|$)/i.test(location.search),
-        mutualSupport: !/[?&](general|mutualSupport)=(0|false|off)(&|$)/i.test(location.search),
-        holderRelease: !/[?&](general|holderRelease)=(0|false|off)(&|$)/i.test(location.search),
-        footEta: !/[?&](general|footEta)=(0|false|off)(&|$)/i.test(location.search),
-        shiftAccess: !/[?&](general|shiftAccess)=(0|false|off)(&|$)/i.test(location.search),
-        footExposure: !/[?&](general|footExposure)=(0|false|off)(&|$)/i.test(location.search),
-        terrainIntel: !/[?&](general|terrainIntel)=(0|false|off)(&|$)/i.test(location.search),
-        routeCover: !/[?&](general|routeCover)=(0|false|off)(&|$)/i.test(location.search),
-        axisLedger: !/[?&](general|axisLedger)=(0|false|off)(&|$)/i.test(location.search),
-        // defendObserve/pullBackObserve: the generals' distress missions (G2a, G2b; #905), part of the stack above.
-        defendObserve: !/[?&](general|defendObserve)=(0|false|off)(&|$)/i.test(location.search),
-        pullBackObserve: !/[?&](general|pullBackObserve)=(0|false|off)(&|$)/i.test(location.search),
-        strongpointComparison: /[?&]strongpointComparison=(1|true|on)(&|$)/i.test(location.search),
-        strongpointCosts: /[?&]strongpointCosts=(1|true|on)(&|$)/i.test(location.search),
-        strongpointShelter: /[?&]strongpointShelter=(1|true|on)(&|$)/i.test(location.search),
-        strongpointLinks: /[?&]strongpointLinks=(1|true|on)(&|$)/i.test(location.search),
-        strongpointCourses: /[?&]strongpointCourses=(1|true|on)(&|$)/i.test(location.search),
-        strongpointEvidence: /[?&]strongpointEvidence=(1|true|on)(&|$)/i.test(location.search)
-      };
-    if (which === 'B') {
-      var v = el('variant').value;
-      if (v === 'cautious') doctrine = DOCTRINES.cautious.doctrine;
-      else if (v === 'aggressive') doctrine = DOCTRINES.aggressive.doctrine;
-      else if (v === 'slow-comms') config = { radioDelay: 4.5, voiceBase: 0.5, voicePerMetre: 0.03 };
-      else if (v === 'no-care') flags.care = false;
-      else if (v === 'no-estimate') flags.estimate = false;
-      else if (v === 'no-recover') flags.recover = false;
-      else if (v === 'all-windows') flags.fewWindows = false;
-      else if (v === 'outdoors') flags.indoors = false;
-      else if (v === 'no-window-posts') flags.windowPosts = false;
-      else if (v === 'no-finish-off') flags.finishOff = false;
-      else if (v === 'no-medic-nerve') flags.medicNerve = false;
-      else if (v === 'no-posts-only') flags.postsOnly = false;
-      else if (v === 'no-variety') flags.variety = false;
-      else if (v === 'no-medic-kit') flags.medicKit = false;
-      else if (v === 'no-self-aid') flags.selfAid = false;
-      else if (v === 'no-patch-up') flags.patchUp = false;
-      else if (v === 'no-medic-smoke') flags.medicSmoke = false;
-      else if (v === 'no-medic-route') flags.medicRoute = false;
-      else if (v === 'no-corner-wait') flags.cornerWait = false;
-      else if (v === 'no-press-on') flags.pressOn = false;
-      else if (v === 'no-break-drop') flags.breakDrop = false;
-      else if (v === 'no-bound-on-fire') flags.boundOnFire = false;
-      else if (v === 'no-window-throw') flags.windowThrow = false;
-      else if (v === 'no-wall-grenade') flags.wallGrenade = false;
-      else if (v === 'no-intention') flags.intention = false;
-      else if (v === 'axis-ledger') flags.axisLedger = true;
-      else if (v === 'defend-observe') {
-        flags.axisLedger = true;
-        flags.defendObserve = true;
-      } else if (v === 'pull-back-observe') {
-        flags.axisLedger = true;
-        flags.defendObserve = true;
-        flags.pullBackObserve = true;
-      } else if (v === 'no-downed-clear') flags.downedClear = false;
-      else if (v === 'no-arrived-hold') flags.arrivedHold = false;
-      else if (v === 'no-drop-not-back') flags.dropNotBack = false;
-      else if (v === 'no-room-edge') flags.roomEdge = false;
-      else if (v === 'no-rush-kneel') flags.rushKneel = false;
-      else if (v === 'no-medic-on-way') flags.medicOnWay = false;
-      else if (v === 'no-contact-clock') flags.contactClock = false;
-      else if (v === 'no-isolated-drop') flags.isolatedDrop = false;
-      else if (v === 'no-clear-of-casualty') flags.clearOfCasualty = false;
-      else if (v === 'no-track-back') flags.trackBack = false;
-      else if (v === 'no-track-back-aside') flags.trackBackAside = false;
-      else if (v === 'no-settle-safe') flags.settleSafe = false;
-      else if (v === 'no-drag-follow') flags.dragFollow = false;
-      else if (v === 'no-casualty-keep') flags.casualtyKeep = false;
-      else if (v === 'no-haul-done') flags.haulDone = false;
-      else if (v === 'no-room-one') flags.roomOne = false;
-      else if (v === 'no-care-commit') flags.careCommit = false;
-      else if (v === 'no-patch-quiet') flags.patchQuiet = false;
-      else if (v === 'no-nade-wait') flags.nadeWait = false;
-      else if (v === 'no-toward-held') flags.towardHeld = false;
-      else if (v === 'no-haul-straight') flags.haulStraight = false;
-      else if (v === 'no-bound-past') flags.boundPast = false;
-      else if (v === 'no-hop-test') flags.hopTest = false;
-      else if (v === 'no-haul-clear') flags.haulClear = false;
-      else if (v === 'no-bound-lateral') flags.boundLateral = false;
-      else if (v === 'no-move-owner') flags.moveOwner = false;
-      else if (v === 'no-route-shout') flags.routeShout = false;
-      else if (v === 'no-go-to-ground') flags.goToGround = false;
-      else if (v === 'no-panic') flags.panic = false;
-      else if (v === 'no-corner-squeeze') flags.cornerSqueeze = false;
-      else if (v === 'no-step-past') flags.stepPast = false;
-      else if (v === 'no-clear-nerve') flags.clearNerve = false;
-      else if (v === 'no-weapons') flags.weapons = false;
-      else if (v === 'no-burst-stop') flags.burstStop = false;
-      else if (v === 'no-medic-protect') flags.medicProtect = false;
-      else if (v === 'no-medic-range') flags.medicRange = false;
-      else if (v === 'no-downed-medic-sight') flags.downedMedicSight = false;
-      else if (v === 'no-break-reach') flags.breakReach = false;
-      else if (v === 'no-sight-react') flags.sightReact = false;
-      else if (v === 'no-sight-floor') flags.sightFloor = false;
-      else if (v === 'no-aim-settle') flags.aimSettle = false;
-      else if (v === 'no-respawn') flags.respawn = false;
-      else if (v === 'no-claim-index') flags.claimIndex = false;
-      else if (v === 'no-trench-spots') flags.trenchSpots = false;
-      else if (v === 'no-way-back') flags.wayBack = false;
-      else if (v === 'no-stay-here') flags.stayHere = false;
-      else if (v === 'no-scout-search') flags.scoutSearch = false;
-      else if (v === 'no-scout-hold') flags.scoutHold = false;
-      else if (v === 'no-trench-ahead') flags.trenchAhead = false;
-      else if (v === 'no-reacquire') flags.reacquire = false;
-      else if (v === 'no-pop-settle') flags.popSettle = false;
-      else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
-    }
-    var made = {
-      seed: seed(),
-      duration: 1200,
+    const made = BraidSetup.battleOptions({
       scenario: el('scenario').value,
-      squads: sc.squads,
-      enemySquads: sc.enemySquads,
-      perSquad: sc.perSquad,
-      doctrine: doctrine,
-      config: config,
-      care: flags.care,
-      estimate: flags.estimate,
-      recover: flags.recover,
-      fewWindows: flags.fewWindows,
-      indoors: flags.indoors,
-      windowPosts: flags.windowPosts,
-      finishOff: flags.finishOff,
-      medicNerve: flags.medicNerve,
-      postsOnly: flags.postsOnly,
-      variety: flags.variety,
-      medicKit: flags.medicKit,
-      selfAid: flags.selfAid,
-      patchUp: flags.patchUp,
-      medicSmoke: flags.medicSmoke,
-      medicProtect: flags.medicProtect,
-      medicRange: flags.medicRange,
-      downedMedicSight: flags.downedMedicSight,
-      ballistics: flags.ballistics,
-      trueFlight: flags.trueFlight,
-      medicRoute: flags.medicRoute,
-      cornerWait: flags.cornerWait,
-      pressOn: flags.pressOn,
-      breakDrop: flags.breakDrop,
-      boundOnFire: flags.boundOnFire,
-      windowThrow: flags.windowThrow,
-      wallGrenade: flags.wallGrenade,
-      intention: flags.intention,
-      evidenceAge: flags.evidenceAge,
-      ownForceReports: flags.ownForceReports,
-      shiftTies: flags.shiftTies,
-      etaSources: flags.etaSources,
-      reportedPower: flags.reportedPower,
-      singleAssault: flags.singleAssault,
-      courseChoice: flags.courseChoice,
-      reactionConfidence: flags.reactionConfidence,
-      jointRendezvous: flags.jointRendezvous,
-      holderRelease: flags.holderRelease,
-      mutualSupport: flags.mutualSupport,
-      selectiveCommitment: flags.selectiveCommitment,
-      assemblyIntel: flags.assemblyIntel,
-      boundedProbe: flags.boundedProbe,
-      openingCommitment: flags.openingCommitment,
-      measuredProximity: flags.measuredProximity,
-      coordinatedAssault: flags.coordinatedAssault,
-      haltedCourse: flags.haltedCourse,
-      contactAssault: flags.contactAssault,
-      resumedAssault: flags.resumedAssault,
-      nextObjective: flags.nextObjective,
-      clearObjective: flags.clearObjective,
-      approachBarrage: flags.approachBarrage,
-      freeMarch: flags.freeMarch,
-      tankEffort: flags.tankEffort,
-      freeObjective: flags.freeObjective,
-      renewedAttack: flags.renewedAttack,
-      objectiveSight: flags.objectiveSight,
-      strongpointEvidence: flags.strongpointEvidence,
-      strongpointCourses: flags.strongpointCourses,
-      strongpointLinks: flags.strongpointLinks,
-      strongpointComparison: flags.strongpointComparison,
-      strongpointShelter: flags.strongpointShelter,
-      strongpointCosts: flags.strongpointCosts,
-      recoveryBarrage: flags.recoveryBarrage,
-      footEta: flags.footEta,
-      shiftAccess: flags.shiftAccess,
-      footExposure: flags.footExposure,
-      terrainIntel: flags.terrainIntel,
-      routeCover: flags.routeCover,
-      axisLedger: flags.axisLedger,
-      defendObserve: flags.defendObserve,
-      pullBackObserve: flags.pullBackObserve,
-      downedClear: flags.downedClear,
-      arrivedHold: flags.arrivedHold,
-      dropNotBack: flags.dropNotBack,
-      roomEdge: flags.roomEdge,
-      rushKneel: flags.rushKneel,
-      medicOnWay: flags.medicOnWay,
-      contactClock: flags.contactClock,
-      isolatedDrop: flags.isolatedDrop,
-      clearOfCasualty: flags.clearOfCasualty,
-      trackBack: flags.trackBack,
-      trackBackAside: flags.trackBackAside,
-      settleSafe: flags.settleSafe,
-      dragFollow: flags.dragFollow,
-      casualtyKeep: flags.casualtyKeep,
-      haulDone: flags.haulDone,
-      roomOne: flags.roomOne,
-      careCommit: flags.careCommit,
-      patchQuiet: flags.patchQuiet,
-      nadeWait: flags.nadeWait,
-      towardHeld: flags.towardHeld,
-      haulStraight: flags.haulStraight,
-      boundPast: flags.boundPast,
-      hopTest: flags.hopTest,
-      haulClear: flags.haulClear,
-      boundLateral: flags.boundLateral,
-      moveOwner: flags.moveOwner,
-      routeShout: flags.routeShout,
-      goToGround: flags.goToGround,
-      panic: flags.panic,
-      cornerSqueeze: flags.cornerSqueeze,
-      playerCone: flags.playerCone,
-      stepPast: flags.stepPast,
-      clearNerve: flags.clearNerve,
-      weapons: flags.weapons,
-      burstStop: flags.burstStop,
-      breakReach: flags.breakReach,
-      sightReact: flags.sightReact,
-      sightFloor: flags.sightFloor,
-      observedAim: flags.observedAim,
-      aiSpread: flags.aiSpread,
-      aimSettle: flags.aimSettle,
-      respawn: flags.respawn,
-      claimIndex: flags.claimIndex,
-      trenchSpots: flags.trenchSpots,
-      wayBack: flags.wayBack,
-      stayHere: flags.stayHere,
-      scoutSearch: flags.scoutSearch,
-      scoutHold: flags.scoutHold,
-      trenchAhead: flags.trenchAhead,
-      reacquire: flags.reacquire,
-      popSettle: flags.popSettle
-    };
-    made.destruction = /[?&]destruction=1(&|$)/.test(location.search);
-    // Normal play offers all missions. An explicit selection isolates a preview or a subset of tools.
-    const airOff = key => new RegExp('[?&]' + key + '=(0|false|off)(&|$)', 'i').test(location.search);
-    const airOn = key => new RegExp('[?&]' + key + '=1(&|$)').test(location.search);
-    const scene = /[?&]supportScene=(T[123])(&|$)/.exec(location.search);
-    made.supportPoints = !airOff('supportPoints');
-    if (airOn('g5Opportunity')) made.g5Opportunity = true;
-    if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
-    const kinds = ['airBombing', 'airDrop', 'airStrafe'];
-    const selected = kinds.some(airOn);
-    made.airSupport = !airOff('airSupport');
-    for (const key of kinds) made[key] = made.airSupport && !airOff(key) && (!selected || airOn(key));
-    if (!made.respawn) made.airDrop = false;
-    made.airBattery = made.airStrafe && !airOff('airBattery');
-    if (selected && kinds.some(key => made[key]) && airOn('airDemo')) made.airDemo = true;
-    if (scene) {
-      made.supportScene = scene[1];
-      made.airBombing = scene[1] === 'T1' && made.airSupport && !airOff('airBombing');
-      made.airStrafe = scene[1] === 'T2' && made.airSupport && !airOff('airStrafe');
-      made.airDrop = false;
-      made.airBattery = made.airStrafe && !airOff('airBattery');
-      made.airDemo = true;
-    }
-    made.airGeneral =
-      made.airSupport &&
-      !made.airDemo &&
-      !airOff('airGeneral') &&
-      made.axisLedger &&
-      made.evidenceAge &&
-      made.ownForceReports &&
-      kinds.some(key => made[key]);
-    made.airBearing = made.airGeneral;
-    if (made.airGeneral && made.supportPoints && airOn('airResponse')) made.airResponse = true;
-    if (made.airGeneral && made.supportPoints && airOn('airRecon')) made.airRecon = true;
-    if (made.airSupport && made.airDrop && made.airDemo) {
-      const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
-      if (altitude && +altitude[1] >= 300 && +altitude[1] <= 1000) made.airDropAltitudeFt = +altitude[1];
-    }
-    // A/B comparisons stay autonomous, as does a camera-only Lab.
-    if (
-      !comparing &&
-      made.airSupport &&
-      made.airDrop &&
-      made.respawn &&
-      /[?&]airDropPlayer=1(&|$)/.test(location.search) &&
-      !NO_PLAYER
-    )
-      made.airDropPlayer = true;
+      seed: seed(),
+      search: location.search,
+      doctrineId: el('doctrine').value,
+      variant: which === 'B' ? el('variant').value : undefined,
+      comparing,
+      playerCone: PLAYER_CONE,
+      trueFlight: TRUE_FLIGHT,
+      noPlayer: NO_PLAYER
+    });
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
     return built;
@@ -1888,36 +1272,6 @@
     return false;
   }
 
-  /* iconSpread: push overlapping icon boxes apart, half each, along the axis that frees them soonest.
-     Box: the 54 x 32 frame plus its dot above (about 44 units tall), scaled to SQUAD_ICON_PX, 4 px apart. */
-  function spreadIcons(pts) {
-    var W = SQUAD_ICON_PX + 4,
-      H = (SQUAD_ICON_PX * 44) / 54 + 4;
-    for (var pass = 0; pass < 12; pass++) {
-      var moved = false;
-      for (var i = 0; i < pts.length; i++)
-        for (var j = i + 1; j < pts.length; j++) {
-          var A = pts[i].p,
-            B = pts[j].p,
-            dx = B[0] - A[0],
-            dy = B[1] - A[1],
-            ox = W - Math.abs(dx),
-            oy = H - Math.abs(dy);
-          if (ox <= 0 || oy <= 0) continue;
-          moved = true;
-          if (ox < oy) {
-            var sx = (dx > 0 || (dx === 0 && j > i) ? 1 : -1) * (ox * 0.5 + 0.25);
-            A[0] -= sx;
-            B[0] += sx;
-          } else {
-            var sy = (dy > 0 || (dy === 0 && j > i) ? 1 : -1) * (oy * 0.5 + 0.25);
-            A[1] -= sy;
-            B[1] += sy;
-          }
-        }
-      if (!moved) break;
-    }
-  }
   // squadIcons: one tactical symbol per squad with men still fighting, at their centre.
   function drawSquadIcons(b) {
     var a = Math.max(0, Math.min(1, (SQUAD_ICON_FADE - scale) / (SQUAD_ICON_FADE - SQUAD_ICON_FULL)));
@@ -1941,7 +1295,7 @@
       var s = sq[keys[q]];
       pts.push({ s: s, p: xy(s.x / s.n, s.z / s.n) });
     }
-    if (ICON_SPREAD) spreadIcons(pts);
+    if (ICON_SPREAD) BraidSquadSymbols.spreadIcons(pts, SQUAD_ICON_PX);
     for (var r = 0; r < pts.length; r++) {
       var pp = pts[r].p;
       if (
@@ -3101,142 +2455,6 @@
   function fpsKnowsQuiet(o) {
     return Math.hypot(o.x - fps.m.x, o.z - fps.m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
   }
-  /* fogMemory: a man on his screen now goes into his memory. Dead or
-     down: as he lies (place, state, when). An enemy on his feet: how far
-     he has made him out (built while he stays in sight, by how solid the
-     sighting is; back to nothing if he was out of sight longer than
-     IDENT_HOLD) and, once made out, how he looked (the "last seen" figure
-     once he is lost), kept every MEM_RECHECK. */
-  function remember(b, mem, who) {
-    if (who === fps.m) return;
-    if (!who.alive || who.downed) {
-      var r = mem.bodies[who.id];
-      if (
-        !r ||
-        r.x !== who.x ||
-        r.z !== who.z ||
-        r.alive !== who.alive ||
-        r.downed !== who.downed ||
-        r.stabilized !== who.stabilized
-      ) {
-        if (r) leaveStale(mem, r, who);
-        r = mem.bodies[who.id] = Object.assign({}, who);
-      }
-      r.inSight = true;
-      r.seenT = b.time;
-      return;
-    }
-    if (mem.bodies[who.id]) {
-      leaveStale(mem, mem.bodies[who.id], who); // on his feet again
-      delete mem.bodies[who.id];
-    }
-    if (who.side === fps.m.side) return;
-    var id = who.id,
-      m = fps.m;
-    if (mem.inSight[id] !== mem.frame - 1) {
-      if (!(b.time - mem.seenAt[id] <= IDENT_HOLD)) {
-        mem.ident[id] = typeof BraidFog !== 'undefined' ? 0 : 1; // no fog.js: as before, at once
-        mem.flutter[id] = Math.PI / 2; // the first flutter comes the moment he is spotted, where he is
-        mem.flutterAt[id] = { x: who.x, z: who.z };
-        delete mem.last[id];
-      }
-    } else if (mem.ident[id] < 1) {
-      // Kit 7680575934: a man firing gives himself away as a moving one does (flash, tracers):
-      // the still rate (activity) is lifted; how deep in sight range he is stays the world's rule.
-      var fired = b.rt ? b.rt.f.lastFiredAt[who.idx] : 0,
-        shows = who.moving || (fired > 0 && b.time - fired <= FIRE_SHOWS),
-        q = BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving),
-        act = BraidFog.activity(who.stance, shows);
-      mem.rate[id] = BraidFog.rate(q, act);
-      mem.ident[id] = BraidFog.identify(mem.ident[id], mem.dt, q, act);
-    }
-    mem.inSight[id] = mem.frame;
-    mem.seenAt[id] = b.time;
-    if (mem.ident[id] < 1) return;
-    var l = mem.last[id];
-    if (!l || b.time - l.seenT >= MEM_RECHECK) {
-      l = mem.last[who.id] = Object.assign({}, who);
-      l.seenT = b.time;
-    }
-  }
-  /* fogMemory: memory, not truth (Kit 7680245029). A man he remembers
-     lying at a spot he cannot see now, seen again somewhere else (dragged
-     off, or up and away): the old picture stays where it was until he
-     looks at that spot again. Seen moving from a spot he can still see,
-     nothing is left behind. STALE_MOVE: more than a man's width. */
-  var STALE_MOVE = 0.5;
-  function leaveStale(mem, r, who) {
-    if (Math.hypot(r.x - who.x, r.z - who.z) <= STALE_MOVE || fpsSees(r.x, r.z, 'prone')) return;
-    r.inSight = false;
-    mem.stale.push(r);
-  }
-  function recallStale(b, mem, memList) {
-    for (var k = mem.stale.length - 1; k >= 0; k--) {
-      var r = mem.stale[k];
-      if (!(r.checkAt > b.time)) {
-        r.checkAt = b.time + MEM_RECHECK;
-        if (fpsSees(r.x, r.z, 'prone')) {
-          mem.stale.splice(k, 1);
-          continue;
-        }
-      }
-      r.p = xy(r.x, r.z);
-      memList.push(r);
-    }
-  }
-  /* fogMemory: a man dead or down he saw but cannot see now: drawn as he
-     last saw him, until he looks at that spot again and the man is not
-     there (dragged off), when the memory goes. */
-  function recall(b, mem, who, memList) {
-    var r = mem.bodies[who.id];
-    if (!r) return;
-    r.inSight = false;
-    if (!(mem.checkAt[who.id] > b.time)) {
-      mem.checkAt[who.id] = b.time + MEM_RECHECK;
-      if (fpsSees(r.x, r.z, 'prone')) {
-        delete mem.bodies[who.id];
-        return;
-      }
-    }
-    r.p = xy(r.x, r.z);
-    memList.push(r);
-  }
-  /* fogMemory: how much of an enemy on his screen shows, 0 to 1: his
-     making-out eased in (smoothstep), 1 for everyone else. */
-  function madeOut(mem, who) {
-    if (!mem || who === fps.m || who.side === fps.m.side || who.downed) return 1;
-    var k = mem.ident[who.id];
-    if (k == null || k >= 1) return 1;
-    return k * k * (3 - 2 * k);
-  }
-  /* fogMemory: "something moved there" (Ivan, 2026-12-13: a warp of the
-     ground around him, not a constant thing; a flutter for a moment that
-     quickens the closer and plainer he is, until he starts to fade in).
-     Brief flutters, one per cycle of a phase that runs FLUTTER_MIN times a
-     second, more as he is easier to make out (fog.js rate: near, in the
-     open, moving) and as he is being made out. Each flutter is dropped
-     where he is as it starts and stays there (Ivan: not a tracker): a
-     moving man leaves a trail of them, not one that follows him. The same
-     phase runs on once he is lost (drawBeliefWarps), so one man never has
-     two flutters at once. hz: flutters a second; (x, z): where the next one
-     is dropped. 0 to 1 this frame. */
-  var FLUTTER_MIN = 0.8,
-    FLUTTER_SEEN = 2.5,
-    FLUTTER_MADE = 3,
-    FLUTTER_PEAK = 6; // the higher, the shorter each flutter within its cycle
-  function spottingHz(mem, id) {
-    return FLUTTER_MIN + FLUTTER_SEEN * (mem.rate[id] || 0) + FLUTTER_MADE * (mem.ident[id] || 0);
-  }
-  function flutter(mem, id, x, z, hz) {
-    var ph = (mem.flutter[id] || 0) + 2 * Math.PI * hz * mem.dtr;
-    if (ph >= 2 * Math.PI || !mem.flutterAt[id]) {
-      ph %= 2 * Math.PI;
-      mem.flutterAt[id] = { x: x, z: z }; // a new flutter: dropped here, and it stays here
-    }
-    mem.flutter[id] = ph;
-    var sn = Math.sin(ph);
-    return sn > 0 ? Math.pow(sn, FLUTTER_PEAK) : 0;
-  }
   /* The warp: the ground about him (2.2 m, at least 14 px) seen as through
      a lens, bulged at the middle and rippling while it flutters. No outline
      (Ivan, 2026-12-13: just the warp), no colour of his side, no shape of
@@ -3244,10 +2462,7 @@
      from the rim in, each magnified more than the one outside it (SPOT_BULGE
      at the middle). w: how much is still not made out (1 - made); fl: the
      flutter now. t: battle time as drawn. */
-  var spotCanvas = null,
-    SPOT_RINGS = 12,
-    SPOT_BULGE = 1.1,
-    SPOT_RIPPLE = 0.18;
+  var spotCanvas = null;
   function drawSpotted(t, pose, w, fl) {
     var a = w * fl;
     if (a < 0.02) return;
@@ -3290,10 +2505,7 @@
      just inside the front is pushed out over it. The front runs from a
      third of the burst radius to 1.6 of it in BLAST_T, the bend dying as
      it goes. */
-  var BLAST_T = 0.45,
-    BLAST_RINGS = 10,
-    BLAST_BEND = 0.3,
-    BLAST_BAND = 0.35,
+  var BLAST_RINGS = 10,
     blastCanvas = null;
   /* hitFeel: what each tick's rounds did to his man, read from the
      world's own effects after every step (a shot's effect lives one tick).
@@ -3313,44 +2525,8 @@
     feel.shake *= Math.exp(-dt / 0.09);
     feel.grey *= Math.exp(-dt / 0.22);
   }
-  // A round's line, from the rifle to where it ended, passes within r m of man m.
-  function roundNear(fx, m, r) {
-    var lx = fx.tx - fx.x,
-      lz = fx.tz - fx.z,
-      L2 = lx * lx + lz * lz || 1e-9,
-      u = Math.max(0, Math.min(1, ((m.x - fx.x) * lx + (m.z - fx.z) * lz) / L2)),
-      qx = fx.x + lx * u - m.x,
-      qz = fx.z + lz * u - m.z;
-    return qx * qx + qz * qz <= r * r;
-  }
   function feelScan(b) {
-    if (!PLAYER_CAM || b !== state.a || b.rt.player < 0) return;
-    var m = b.bodies[b.rt.ext[b.rt.player]];
-    if (!m || !m.alive) return;
-    if (feel.b !== b) {
-      feel.b = b;
-      feel.seen = new WeakSet();
-      feel.hitAt = m.hitAt;
-      feel.marks = [];
-    }
-    var hit = m.hitAt != null && m.hitAt !== feel.hitAt,
-      near = false;
-    feel.hitAt = m.hitAt;
-    for (var e = 0; e < b.effects.length; e++) {
-      var fx = b.effects[e];
-      if (feel.seen.has(fx)) continue;
-      feel.seen.add(fx);
-      if (fx.kind === 'shot' && fx.side !== m.side) {
-        // The round's line, from his rifle to where it ended: how close to him.
-        if (roundNear(fx, m, NEAR_MISS)) near = true;
-      } else if (hit && fx.kind === 'hit' && Math.hypot(fx.x - m.x, fx.z - m.z) < 0.5) {
-        // fx.ang points from the shooter to him: the marker points back up it.
-        feel.marks.push({ dx: -Math.sin(fx.ang), dz: -Math.cos(fx.ang), at: performance.now() / 1000 });
-        if (feel.marks.length > 8) feel.marks.shift();
-      }
-    }
-    if (hit) feelKick(0.9, 0.85);
-    else if (near) feelKick(0.4, 0.45);
+    if (PLAYER_CAM && b === state.a) BraidPlayerView.scanFeedback(b, feel, feelKick, performance);
   }
   var MARK_LIFE = 1.2; // s a hit marker shows
   function drawFeel() {
@@ -3623,107 +2799,23 @@
   function coneFeatherPx() {
     return Math.max(18, Math.min(56, 4 * scale));
   }
-  /* shadeFog: a tileable cloud texture, made once: fractal value noise
-     (6 octaves on a lattice that wraps), so it repeats without a seam.
-     White, its alpha the cloud's density, soft-thresholded so it has gaps
-     and thick banks rather than an even haze. */
-  var fogTile = null;
-  function cloudTile() {
-    if (fogTile) return fogTile;
-    var N = 128,
-      c = document.createElement('canvas');
-    c.width = c.height = N;
-    var g = c.getContext('2d'),
-      img = g.createImageData(N, N),
-      seed = 9137;
-    function rnd() {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    }
-    var octaves = [],
-      sum = 0;
-    for (var o = 0, cells = 4, amp = 1; o < 6; o++, cells *= 2, amp *= 0.42) {
-      var lat = new Float32Array(cells * cells);
-      for (var i = 0; i < lat.length; i++) lat[i] = rnd();
-      octaves.push({ cells: cells, amp: amp, lat: lat });
-      sum += amp;
-    }
-    function smooth(t) {
-      return t * t * (3 - 2 * t);
-    }
-    for (var y = 0; y < N; y++)
-      for (var x = 0; x < N; x++) {
-        var v = 0;
-        for (var k = 0; k < octaves.length; k++) {
-          var O = octaves[k],
-            fx = (x / N) * O.cells,
-            fy = (y / N) * O.cells,
-            x0 = Math.floor(fx),
-            y0 = Math.floor(fy),
-            tx = smooth(fx - x0),
-            ty = smooth(fy - y0),
-            x1 = (x0 + 1) % O.cells,
-            y1 = (y0 + 1) % O.cells,
-            a = O.lat[y0 * O.cells + x0],
-            bb = O.lat[y0 * O.cells + x1],
-            cc = O.lat[y1 * O.cells + x0],
-            d = O.lat[y1 * O.cells + x1];
-          v += O.amp * (a + (bb - a) * tx + (cc - a) * ty + (a - bb - cc + d) * tx * ty);
-        }
-        v /= sum;
-        var dens = Math.max(0, Math.min(1, (v - 0.3) / 0.45)),
-          q = (y * N + x) * 4;
-        img.data[q] = 168;
-        img.data[q + 1] = 172;
-        img.data[q + 2] = 176;
-        img.data[q + 3] = Math.round(255 * dens * dens * (3 - 2 * dens));
-      }
-    g.putImageData(img, 0, 0);
-    return (fogTile = c);
-  }
-  // Bake the existing seamless cloud noise into a single repeating light map.
-  // The alpha curve passes through clear air between warm sun and cool shade.
+  const { cloudTile, makeDaylight } = BraidDaylight((width, height) => {
+    const tile = document.createElement('canvas');
+    tile.width = width;
+    tile.height = height;
+    return tile;
+  });
   var daylightOn =
     typeof location !== 'undefined' &&
     /[?&]terrainArt=normandy(&|$)/.test(location.search) &&
     !/[?&]daylight=0(&|$)/.test(location.search);
   var sunlight = null,
     sunTile = null;
-  function makeDaylight() {
-    var tile = document.createElement('canvas'),
-      size = 512;
-    tile.width = tile.height = size;
-    var g = tile.getContext('2d'),
-      noise = cloudTile();
-    g.globalCompositeOperation = 'lighter';
-    // Integer repeats keep opposite edges continuous. Offset each octave.
-    [1, 4, 8].forEach(function (repeat, i) {
-      var span = size / repeat,
-        offset = i * 13;
-      g.globalAlpha = [0.24, 0.56, 0.2][i];
-      for (var y = -1; y < repeat; y++)
-        for (var x = -1; x < repeat; x++)
-          g.drawImage(noise, x * span + offset, y * span + offset, span, span);
-    });
-    var image = g.getImageData(0, 0, size, size),
-      data = image.data;
-    for (var k = 0; k < data.length; k += 4) {
-      var density = Math.max(-1, Math.min(1, (data[k + 3] / 255 - 0.45) * 2.25));
-      var shade = density > 0;
-      data[k] = shade ? 13 : 255;
-      data[k + 1] = shade ? 25 : 218;
-      data[k + 2] = shade ? 40 : 145;
-      data[k + 3] = Math.round(Math.abs(density) * (shade ? 98 : 32));
-    }
-    g.putImageData(image, 0, 0);
-    sunTile = tile;
-    return tile;
-  }
   // The view already includes camera rotation and screen pixel ratio. Move
   // only the pattern in metres. No terrain cache invalidation or HUD tint.
   function drawDaylight(time) {
     if (!daylightOn) return;
-    if (!sunTile) makeDaylight();
+    if (!sunTile) sunTile = makeDaylight();
     if (!sunlight) sunlight = ctx.createPattern(sunTile, 'repeat');
     if (!sunlight) return;
     var span = 416,
@@ -4315,12 +3407,6 @@
      per man (flutter): a man in sight this frame flutters only as spotted.
      At most WARP_MAX flutters a frame on his screen, the plainest first
      (reviewer 7680868737: each is a canvas copy and 12 clipped draws). */
-  var BELIEF_LIFE = 30,
-    GHOST_LIFE = 15,
-    GHOST_ALPHA = 0.45,
-    BELIEF_HZ = { seen: 0.6, other: 0.4 },
-    BELIEF_W = { seen: 0.7, other: 0.45 },
-    WARP_MAX = 6;
   function drawBeliefWarps(b, m, list) {
     var warps = [];
     for (var k = 0; k < list.length; k++) {

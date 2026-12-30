@@ -38,7 +38,7 @@ A creator opens a saved mission, edits it, plays it and returns to the menu. A p
 ### Edge cases
 
 - A host may expose stale renderer globals. Its services must stay untouched.
-- Preserve the browser display surface, compressed texture support and the existing fallback for unsupported devices.
+- Preserve the WebGL display surface. Keep KTX2 as the delivery format for compressed textures. The current web path uses ASTC 4×4 on supported devices and PNG fallback on other devices or when explicitly disabled.
 - Test worker failure, map changes during loading, zoom after terrain damage, winter scenery and repeat entry into a custom mission. Discard stale imagery after reset.
 
 ## Requirements
@@ -50,7 +50,7 @@ A creator opens a saved mission, edits it, plays it and returns to the menu. A p
 - **FR-003** Make the live Defold factory independent of the host page's PixiJS renderer and its globals. Prevent a PixiJS library or loader from entering the Defold game.
 - **FR-004** Retire the local PixiJS loader, vendor files, dedicated controls and tests together. Preserve the local reference view and all shared asset sources until their consumers move.
 - **FR-005** Move scenario choices, defaults and extracted presentation helpers out of the Lab page. Preserve menu order, saved identifiers, settings and timing.
-- **FR-006** Replace offline Canvas processing and its test dependencies. Preserve decoded dimensions, pivots, frame order and alpha.
+- **FR-006** Replace offline Canvas processing and its test dependencies. Preserve decoded dimensions, pivots, frame order and alpha. Keep the KTX2 packer independent of the Lab and validate its final output after cropping and terrain assembly.
 - **FR-007** Transfer static and changing scenery, effects, portraits, charts, campaign screens and editor drawing to Defold without changing simulation, input or saved mission semantics.
 - **FR-008** Remove the native Canvas extension, browser and worker painters, emulation, obsolete Lab pages and remaining build or test references after their last consumers migrate.
 - **FR-009** Keep each step reversible and prove visual fidelity, deterministic behavior and performance on affected targets.

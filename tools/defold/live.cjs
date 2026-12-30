@@ -36,6 +36,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     'world',
     'presentation',
     'fog',
+    'player-view',
     'squad-symbols',
     'grenade-art',
     'atlas'
@@ -102,8 +103,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     '\n})(__sound.window,__sound.fetch,undefined);\n' +
     local('player.js') +
     local('field-menu.js') +
-    labMemory() +
-    labFeel() +
+    '\nconst BraidPlayerView=globalThis.BraidPlayerView;\n' +
     local('battle.js') +
     '\nreturn startBattle(options);\n})'
   );
@@ -114,100 +114,6 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
 function localAudio() {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, '../../Assets/audio/manifest.json'), 'utf8'));
   return { footsteps: m.categories.footsteps || {}, foley: m.categories.foley || {} };
-}
-
-/* lab.js fogMemory (#905 punch list 1): what the played man remembers of what he has seen (the dead and the
-   men down where he saw them, how far he has made out each enemy, how he last saw one he lost) and the
-   flutters of "something moved there", by the Lab's own functions and numbers, read from lab.js. Its page
-   is stubbed: fps (the played man), fpsSees (his sight, from battle.js) and xy (metres stay metres). */
-const MEMORY_FUNCTIONS = [
-  'fogMemo',
-  'remember',
-  'leaveStale',
-  'recallStale',
-  'recall',
-  'madeOut',
-  'spottingHz',
-  'flutter'
-];
-const MEMORY_NUMBERS = [
-  'MEM_ALPHA',
-  'IDENT_HOLD',
-  'MEM_RECHECK',
-  'FIRE_SHOWS',
-  'MEM_MARKS',
-  'STALE_MOVE',
-  'FLUTTER_MIN',
-  'FLUTTER_SEEN',
-  'FLUTTER_MADE',
-  'FLUTTER_PEAK',
-  'BELIEF_LIFE',
-  'GHOST_LIFE',
-  'GHOST_ALPHA',
-  'BELIEF_HZ',
-  'BELIEF_W',
-  'WARP_MAX',
-  'SPOT_RINGS',
-  'SPOT_BULGE',
-  'SPOT_RIPPLE',
-  'BLAST_T',
-  'BLAST_BEND',
-  'BLAST_BAND'
-];
-// These functions and numbers of lab.js's, as its own text; what: the Lab's feature, for the error.
-function labCode(functions, numbers, what) {
-  const ts = require('typescript');
-  const text = fs.readFileSync(path.join(__dirname, '../../braid/lab.js'), 'utf8');
-  const file = ts.createSourceFile('lab.js', text, ts.ScriptTarget.Latest, true);
-  const fns = {},
-    nums = {};
-  (function visit(n) {
-    if (ts.isFunctionDeclaration(n) && n.name && functions.includes(n.name.text))
-      fns[n.name.text] = n.getText(file);
-    if (ts.isVariableDeclaration(n) && numbers.includes(n.name.getText(file)) && n.initializer)
-      nums[n.name.getText(file)] = n.initializer.getText(file);
-    ts.forEachChild(n, visit);
-  })(file);
-  const missing = [...functions.filter(k => !fns[k]), ...numbers.filter(k => !nums[k])];
-  if (missing.length) throw Error('lab.js ' + what + ' changed: ' + missing.join(', ') + ' not found');
-  return { fns, nums };
-}
-/* lab.js hitFeel: feelScan, the Lab's own reading of each step's rounds (one cracking past the played man, one
-   that struck him and from where). take() gives what it found since: {k: [[shake, grey] a kick...], m: [[dx, dz]
-   toward a shooter who hit him...]}, null for nothing. A newly played man starts afresh: his old wounds are no
-   new hit. */
-function labFeel() {
-  const { fns, nums } = labCode(['feelScan', 'roundNear'], ['NEAR_MISS'], 'hitFeel');
-  return (
-    '\nfunction createFeel(){\n' +
-    'var PLAYER_CAM=true,NEAR_MISS=' +
-    nums.NEAR_MISS +
-    ',state={a:null},performance={now:function(){return 0;}},who=-1,kicks=[],\n' +
-    'feel={b:null,seen:new WeakSet(),hitAt:null,marks:[]};\n' +
-    'function feelKick(shake,grey){kicks.push([shake,grey]);}\n' +
-    fns.roundNear +
-    '\n' +
-    fns.feelScan +
-    '\nreturn {scan:function(b){state.a=b;if(b.rt.player!==who){who=b.rt.player;feel.b=null;}feelScan(b);},\n' +
-    'take:function(){var m=feel.marks.map(function(k){return [k.dx,k.dz];}),k=kicks;feel.marks=[];kicks=[];\n' +
-    'return k.length||m.length?{k:k,m:m}:null;}};\n}\n'
-  );
-}
-function labMemory() {
-  const { fns, nums } = labCode(MEMORY_FUNCTIONS, MEMORY_NUMBERS, 'fogMemory');
-  return (
-    '\nfunction createMemory(sees){\n' +
-    'var fps=null,memo=null,FOG_MEMORY=true,xy=function(x,z){return [x,z];};\n' +
-    'function fpsSees(x,z,stance){return sees(fps.m,x,z,stance);}\n' +
-    MEMORY_NUMBERS.map(k => 'var ' + k + '=' + nums[k] + ';\n').join('') +
-    MEMORY_FUNCTIONS.map(k => fns[k] + '\n').join('') +
-    'return {numbers:{' +
-    MEMORY_NUMBERS.join(',') +
-    '},\n' +
-    // The played man this tick (null: the map view), and his memory (lab.js fogMemo; null without him).
-    'tick:function(b,m){fps=m?{m:m,b:b}:null;return fogMemo(b);},\n' +
-    'remember:remember,recall:recall,recallStale:recallStale,madeOut:madeOut,spottingHz:spottingHz,flutter:flutter};\n}\n'
-  );
 }
 
 /* climate.js's graded sheets (seasonalProps, foliage), where the battle runs on fx.js's art host: a name and
@@ -471,7 +377,6 @@ function install(write, tmp, world, q, packed) {
   if (q) require('./quickjs.cjs').install(write, tmp, q);
 }
 module.exports = {
-  labCode,
   fxAtlas,
   bundle,
   pack,

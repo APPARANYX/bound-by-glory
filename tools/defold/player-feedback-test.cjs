@@ -1,4 +1,4 @@
-// What the game is told of the player's feedback (battle.js, fx.js, live.cjs labFeel) against the Lab's own code
+// What the game is told of the player's feedback (battle.js, fx.js, player-view.js) against the Lab's own code
 // and the world: the rounds that shake and mark his view, the elevation dial, the fog shade sent only as it
 // changes, the blank screen when he goes down, the medic's range, the squads' symbols and the lighthouse's beam.
 const assert = require('node:assert/strict');
@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
-const { bundle, labCode } = require('./live.cjs');
+const { bundle } = require('./live.cjs');
 const exported = require('./export.cjs');
 const { createBattle } = require('../../braid/world.js');
 const Weapons = require('../../braid/weapons.js');
@@ -154,7 +154,7 @@ const start = (scenario, more) => {
   assert.equal(f.symbols.length, 2);
   for (const [, records] of f.symbols) assert.ok(records.length && records.every(r => r[0] === 0));
 
-  const { fns } = labCode(['spreadIcons'], [], 'squadIcons');
+  const { spreadIcons } = require('../../braid/squad-symbols.js');
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
   const run = (text, name, results = 0) => {
@@ -179,7 +179,7 @@ const start = (scenario, more) => {
       `P={${pts.map(q => `{x=${q.p[0]},y=${q.p[1]}}`)}} FXL.spread(P) local o={} for i,p in ipairs(P) do o[i]=string.format("%.9f,%.9f",p.x,p.y) end RESULT=table.concat(o,";")`,
       'spread'
     );
-    vm.runInNewContext(fns.spreadIcons + ';spreadIcons(pts)', { pts, SQUAD_ICON_PX: 30, Math });
+    spreadIcons(pts, 30);
     lua.lua_getglobal(L, to_luastring('RESULT'));
     const got = to_jsstring(lua.lua_tostring(L, -1)).split(';');
     lua.lua_settop(L, 0);

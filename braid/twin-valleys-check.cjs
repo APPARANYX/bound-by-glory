@@ -2,27 +2,16 @@
 // One development layout. Read the actual Lab scenario and flags used by the Defold export.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const vm = require('node:vm');
 const { createBattle } = require('./world.js');
-const lab = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
-const scenarios = vm.runInNewContext(lab.match(/var SCENARIOS = [\s\S]*?\n  };/)[0] + '\nSCENARIOS');
+const { scenarios, battleOptions } = require('./battle-setup.js');
 const scenario = 'twin-valleys';
 function options(id, assess = true) {
   const flags = ['Evidence', 'Courses', 'Links', 'Comparison', 'Shelter', 'Costs'];
-  const page = {
-    location: { search: assess ? '?' + flags.map(k => 'strongpoint' + k + '=1').join('&') : '' },
-    PLAYER_CONE: true,
-    TRUE_FLIGHT: true,
-    DOCTRINES: { balanced: { doctrine: null } },
-    el: key => ({ value: key === 'doctrine' ? 'balanced' : key === 'scenario' ? id : '', checked: false }),
-    scenario: () => scenarios[id],
-    seed: () => 4,
-    BraidWorld: { createBattle: m => m }
-  };
-  const fn = lab.match(/function makeBattle\(which, comparing\)[\s\S]*?\n  }/)[0];
-  const opts = vm.runInNewContext(fn + '\nmakeBattle("A");', page);
-  delete opts.__opts;
-  return JSON.parse(JSON.stringify(opts));
+  return battleOptions({
+    scenario: id,
+    seed: 4,
+    search: assess ? '?' + flags.map(k => 'strongpoint' + k + '=1').join('&') : ''
+  });
 }
 function opening(b) {
   b.step();

@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { parseArgs } = require('node:util');
 const { createCanvas, loadImage, Image } = require('@napi-rs/canvas');
-const ts = require('typescript');
+const daylight = require('../../braid/daylight.js');
 const { compile } = require('./weapons.cjs');
 const { createBattle } = require('../../braid/world.js');
 const weapons = require('../../braid/weapons.js');
@@ -13,57 +13,20 @@ const roles = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic'];
 const sides = ['us', 'ge'];
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-/* The battle options the Lab's page builds for battle A (lab.js makeBattle, with no query and the balanced
-   doctrine): every behaviour flag the Lab turns on, so the game plays the Lab's battle, not world.js's
-   headless defaults. Read from lab.js itself and run with its page stubbed, so it never drifts. `search`: as if
-   the page had been opened with it ('?general=off': the battle led by the general before the advanced one). */
+const setup = require('../../braid/battle-setup.js');
+
+// Keep the existing API and serialized defaults. The selected menu row supplies sizes separately.
 function labOptions(search = '') {
-  const text = read('lab.js');
-  const file = ts.createSourceFile('lab.js', text, ts.ScriptTarget.Latest, true);
-  let fn = null;
-  (function visit(n) {
-    if (ts.isFunctionDeclaration(n) && n.name && n.name.text === 'makeBattle') fn = n.getText(file);
-    else if (!fn) ts.forEachChild(n, visit);
-  })(file);
-  if (!fn) throw Error('lab.js makeBattle not found');
-  let made = null;
-  const page = {
-    location: { search },
-    PLAYER_CONE: true,
-    TRUE_FLIGHT: true,
-    DOCTRINES: { balanced: { doctrine: null } },
-    el: id => ({ value: id === 'doctrine' ? 'balanced' : '', checked: false }),
-    scenario: () => ({ squads: 0, enemySquads: 0, perSquad: 0 }),
-    seed: () => 0,
-    BraidWorld: { createBattle: m => (made = m) && {} }
-  };
-  vm.runInNewContext(fn + '\nmakeBattle("A");', page);
-  const { seed, scenario, squads, enemySquads, perSquad, ...rest } = made;
-  return JSON.parse(JSON.stringify(rest));
+  const { seed, scenario, squads, enemySquads, perSquad, ...defaults } = setup.battleOptions({
+    scenario: 'meeting',
+    seed: 0,
+    search
+  });
+  return defaults;
 }
 
-/* lab.js's daylight (drawDaylight's light map: makeDaylight over cloudTile's noise), made by its own code
-   once, as a PNG the game repeats over the map (fx.lua). */
 function daylightTile() {
-  const text = read('lab.js');
-  const file = ts.createSourceFile('lab.js', text, ts.ScriptTarget.Latest, true);
-  const found = {};
-  (function visit(n) {
-    if (ts.isFunctionDeclaration(n) && n.name && ['cloudTile', 'makeDaylight'].includes(n.name.text))
-      found[n.name.text] = n.getText(file);
-    ts.forEachChild(n, visit);
-  })(file);
-  if (!found.cloudTile || !found.makeDaylight) throw Error('lab.js daylight not found');
-  const page = { document: { createElement: () => createCanvas(1, 1) } };
-  const tile = vm.runInNewContext(
-    'var fogTile = null, sunTile = null;\n' +
-      found.cloudTile +
-      '\n' +
-      found.makeDaylight +
-      '\nmakeDaylight();',
-    page
-  );
-  return tile.toBuffer('image/png');
+  return daylight(createCanvas).makeDaylight().toBuffer('image/png');
 }
 
 /* climate.js's choices (lab.html's climate panel: life, film, season, light, weather, water; detail is the
@@ -80,28 +43,15 @@ function climateChoices() {
   return choices;
 }
 
-// Read Lab's scenario table without executing the UI or duplicating force sizes.
+// Build fresh force objects so choosing a scenario cannot mutate the shared catalogue.
 function scenarios() {
-  const file = ts.createSourceFile('lab.js', read('lab.js'), ts.ScriptTarget.Latest, true);
   const found = new Map();
-  function visit(n) {
-    if (ts.isVariableDeclaration(n) && n.name.getText(file) === 'SCENARIOS') {
-      for (const item of n.initializer.properties) {
-        const opts = {};
-        for (const p of item.initializer.properties) {
-          if (['squads', 'enemySquads', 'perSquad'].includes(p.name.text))
-            opts[p.name.text] = Number(p.initializer.text);
-        }
-        if (Object.keys(opts).length !== 3 || !Object.values(opts).every(Number.isInteger))
-          throw Error('Unexpected Lab scenario ' + item.name.text);
-        const label = item.initializer.properties.find(p => p.name.text === 'label');
-        // Not part of the battle's options: the game's scenario menu shows it.
-        Object.defineProperty(opts, 'label', { value: label ? label.initializer.text : item.name.text });
-        found.set(item.name.text, opts);
-      }
-    } else ts.forEachChild(n, visit);
+  for (const [id, { label, squads, enemySquads, perSquad }] of Object.entries(setup.scenarios)) {
+    const force = { squads, enemySquads, perSquad };
+    if (!Object.values(force).every(Number.isInteger)) throw Error('Unexpected scenario ' + id);
+    Object.defineProperty(force, 'label', { value: label ?? id });
+    found.set(id, force);
   }
-  visit(file);
   return found;
 }
 
@@ -339,7 +289,7 @@ async function convert({
     objectives: battle.objectives,
     features: battle.covers,
     roads: battle.terrain.roads,
-    // The Lab's scenario list (lab.js SCENARIOS, its order): the game's menu starts any of them.
+    // Preserve the catalogue order in the game menu.
     scenarios: [...scenarios()].map(([id, f]) => ({ id, label: f.label, force: f })),
     climate: climateChoices(),
     labOptions: lab
