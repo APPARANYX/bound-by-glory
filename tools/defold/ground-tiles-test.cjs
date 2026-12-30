@@ -289,4 +289,36 @@ for (const mesh of [true, false]) {
   assert(g.shown().includes(0.045) && +g.value('OVERVIEWS') > 0, 'map overview did not refresh');
   console.log('Campaign lane: two obstacle tiles, no stale overview. Mesh:', mesh);
 }
+
+// At 3840 x 2160 and 75 m ahead the nearest level needs 11 x 7 x 2 slots.
+// Hold the camera still. A settled view has painted every visible tile just once.
+{
+  const g = game({});
+  g.run('COUNTS={} G.reset(500,2.048,{upload=function() end})', 'mesh');
+  const dev = (2160 * 0.8) / 75,
+    x = 250 - 1920 / dev;
+  const frame = `DELIVER() G.update({{${x},231.25},{${500 - x},231.25},{${500 - x},325},{${x},325}},${dev})`;
+  for (let i = 0; i < 90; i++) g.run(frame, 'stationary 4K');
+  assert.equal(+g.value('COUNTS.over'), 24);
+  assert.equal(+g.value('COUNTS.tops'), 24);
+  assert.equal(+g.value(TILES_WAITING), 0, 'settled 4K view has no pending tiles');
+}
+
+// Native replies can arrive after the new painter starts.
+{
+  const g = game({});
+  g.run(
+    `
+    RECEIVED = 0
+    G.art = function(a, pixels) if pixels then RECEIVED = RECEIVED + 1 end end
+    G.ask_art({key="woodland"})
+    G.reset(500, 2.048)
+    G.ask_art({key="woodland"})
+    DELIVER()
+    G.update(nil, 1)
+  `,
+    'pending art on restart'
+  );
+  assert.equal(+g.value('RECEIVED'), 1, 'only current battle accepts the sheet');
+}
 console.log('ground-tiles-test passed');

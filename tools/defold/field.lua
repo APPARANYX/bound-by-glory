@@ -69,8 +69,41 @@ end
 
 -- A menu query and an ordinary tick share the worker's single request slot.
 -- Consume any pending gameplay result first, with early scheduling suppressed.
-function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tick)
+function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tick, dt)
     local m = self.field
+    -- No playable member on a locked side. Use normal gameplay ticks, one worker
+    -- request at a time. Keep the page covering the observer view until deployment.
+    if m.relief then
+        local clock = require "clock"
+        local mode = page("relief")
+        if m.phase == "relief" then
+            if mode == "wait" then self.acc = clock.settle(clock.credit(self.acc, dt, true), true) end
+            if self.inflight then
+                if not arrived(self) then return end
+                local before = s.frame.time
+                advance(self)
+                -- Refresh immediately on arrival or defeat, and once a second for recoveries.
+                if s.frame.ended or (s.frame.joined and #s.frame.joined > 0)
+                    or math.floor(s.frame.time) ~= math.floor(before) then m.phase = "read" end
+            end
+        end
+        if mode ~= "wait" then
+            if mode == "hold" then return end
+            if m.phase == "reply" then
+                if not arrived(self) then return end
+                self.ready = nil
+            end
+            m.relief, m.phase = nil, "idle"
+            return
+        end
+        if m.phase == "relief" then
+            if clock.may_step(self.acc, 0, true) then
+                self.acc = self.acc - clock.TICK
+                tick(self)
+            end
+            return
+        end
+    end
     if m.phase == "drain" then
         if self.inflight then
             if not arrived(self) then return end
@@ -101,7 +134,14 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
         -- terrain arrays in Lua, which also turns empty arrays into objects.
         local raw = self.ready
         self.ready = nil
-        if page("receive", raw) == "deploy" then
+        local result = page("receive", raw)
+        if result == "wait" then
+            if not m.relief then self.acc, self.asked_early = 0, false end
+            m.relief, m.phase = true, "relief"
+            return
+        end
+        m.relief = nil
+        if result == "deploy" then
             clear(self, resetInput, unlock)
             self.acc, self.asked_early = 0, false
             s.fog_before, s.fog_shown, s.dist_before = nil, nil, nil

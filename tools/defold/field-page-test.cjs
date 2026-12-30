@@ -115,7 +115,15 @@ function client(search = '', denied = false) {
     }
   };
 }
-for (const query of ['?menus=0', '?speed=4', '?man=us-s0-m1', '?play=1', '?perf=1', '?menu=1', '?tanks=range'])
+for (const query of [
+  '?menus=0',
+  '?speed=4',
+  '?man=us-s0-m1',
+  '?play=1',
+  '?perf=1',
+  '?menu=1',
+  '?tanks=range'
+])
   assert.equal(client(query).ui, undefined, query);
 const cfg = {
   scenario: 'meeting',
@@ -582,7 +590,16 @@ assert.deepEqual(JSON.parse(ui.take()), { action: 'resume' });
 ui.hide();
 ui.open(cfg.settings);
 roster.groups[0].men[1].state = 'down';
-ui.receive(roster);
+assert.equal(ui.receive({ ...roster, groups: [], awaitingRelief: true }), 'wait');
+assert.equal(ui.relief(), 'wait');
+assert.match(root.innerHTML, /Waiting for reinforcements/);
+assert.doesNotMatch(root.innerHTML, /fm-map/);
+click('leave');
+assert.equal(ui.relief(), 'hold');
+click('back');
+assert.equal(ui.relief(), 'wait');
+assert.equal(ui.receive(roster), 'show');
+assert.equal(ui.relief(), 'stop');
 assert.match(root.innerHTML, /Choose a new soldier/);
 click('leave');
 assert.match(root.innerHTML, /Leave battle/);

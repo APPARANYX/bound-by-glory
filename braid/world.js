@@ -909,6 +909,14 @@
 
       var bodies = Object.create(null);
       var order = [];
+      // The roster, authored orders and transport all follow the runtime's
+      // parent. The soldier's original id stays stable through a transfer.
+      rt.adapter.squadChanged = function (id, squad) {
+        var b = bodies[id];
+        if (!b) return;
+        b.squad = squad;
+        b.nav = b.rs = b.sectorBounds = null;
+      };
       var effects = [];
       var grenades = [];
       var smokes = [];
@@ -1719,6 +1727,7 @@
         spawnSide(0);
         spawnSide(1);
       }
+      const startingStrength = order.length;
 
       function moveBodyTo(id, x, z, heading) {
         var b = bodies[id];
@@ -3543,7 +3552,7 @@
         // Getting into or out of a trench: a drop or a scramble over the lip.
         if (b.climb && time < b.climb.until) speed = Math.min(speed, b.climb.dir === 'out' ? 0.9 : 1.4);
         if (b.legHits) speed *= b.legHits > 1 ? 0.35 : 0.6; // a leg wound: he limps
-        if (b.dragging) speed = Math.min(speed, 0.9); // hauling a man by his harness
+        if (b.dragging) speed = Math.min(speed, DRAG_SPEED); // hauling a man by his harness
         /* The played man rolling prone (it.roll, only his input sets it): this tick's pace is what is left to the
          roll's point now (at most 4 m/s: the 1.0 s roll's steepest 0.1 s is about 2.3 m/s, so the cap never
          cuts the path on open ground), through the same walls. Never back: past it, he waits. */
@@ -5657,10 +5666,13 @@
             }
           }
           var side = us && !ge ? 'us' : ge && !us ? 'ge' : null;
-          if (!side) continue;
+          // Empty or contested time still pauses progress. A holder cannot
+          // bank time for the next capture, and a flip starts a new cycle.
+          if (!side || o.owner === side) continue;
           o.progress[side] += dt;
-          if (o.progress[side] < 5 || o.owner === side) continue;
+          if (o.progress[side] < 5) continue;
           o.owner = side;
+          o.progress.us = o.progress.ge = 0;
           stats.captures.push({ t: +time.toFixed(1), id: o.id, owner: side });
           for (var q = 0; q < alive.length; q++) {
             var s = alive[q];
@@ -6921,7 +6933,6 @@
       function summary() {
         var us = fightingList(0).length,
           ge = fightingList(1).length;
-        var perSide = squadCount * perSquad;
         var traceCounts = Object.create(null);
         for (var k = 0; k < rt.traces.length; k++) {
           var a = rt.traces[k].action;
@@ -6934,7 +6945,7 @@
           ended: ended,
           winner: winner,
           // total: men on their feet now (us + ge); start: the starting strength, before reinforcements.
-          alive: { us: us, ge: ge, total: us + ge, start: perSide * 2 },
+          alive: { us: us, ge: ge, total: us + ge, start: startingStrength },
           down: { us: downedNow(0), ge: downedNow(1) },
           care: Object.assign({}, stats.care, { dragPlans: rt.metrics.dragStarts || 0 }),
           estimate: {

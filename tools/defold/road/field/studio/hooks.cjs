@@ -27,7 +27,10 @@ module.exports = function withMissions(source) {
           if (placement) ({x: sx, z: sz} = placement);
           ${slot}`
   );
-  replace('spawnMen(side, sqId, sx, sz, north, s);', 'spawnMen(side, sqId, sx, sz, north, s, null, placement);');
+  replace(
+    'spawnMen(side, sqId, sx, sz, north, s);',
+    'spawnMen(side, sqId, sx, sz, north, s, null, placement);'
+  );
   replace(
     'function spawnMen(side, sqId, sx, sz, north, statKey, landing) {',
     'function spawnMen(side, sqId, sx, sz, north, statKey, landing, placement) {'
@@ -35,8 +38,6 @@ module.exports = function withMissions(source) {
   const row = 'var z = landing ? landing[m][1] : sz - row * 4.5 * (north ? -1 : 1);';
   replace(row, row + '\n          if (placement) ({x, z} = placement.members[m]);');
   replace('heading: north ? Math.PI : 0,', 'heading: placement ? placement.heading : north ? Math.PI : 0,');
-  // Authored forces can be unequal. Report their actual starting roster.
-  replace('start: perSide * 2', 'start: opts.missionMap ? perSide + enemySquads * perSquad : perSide * 2');
   // Match the defense scenario. Only the owning HQ starts with a report.
   replace(
     'setupScenario();',

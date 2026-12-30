@@ -63,6 +63,13 @@ function M.init(url, loops)
     end
 end
 
+local retry_at, retry_delay = 0, 2
+local function retry_manifest()
+    manifest_state, manifest_json, manifest_given = "failed", nil, false
+    retry_at = socket.gettime() + retry_delay
+    retry_delay = math.min(60, retry_delay * 2)
+end
+
 local function ask_manifest()
     manifest_state = "asking"
     http.request(M.BASE .. "manifest.json", "GET", function(_, _, r)
@@ -70,7 +77,7 @@ local function ask_manifest()
             manifest_state, manifest_json = "ready", r.response
         else
             print("BRAID sound: no manifest (" .. tostring(r.status) .. ")")
-            manifest_state = "failed"
+            retry_manifest()
         end
     end)
 end
@@ -156,7 +163,9 @@ end
 
 -- The bundle's input this tick (battle.js hear): the listener, the clock, and what came in since.
 function M.input(on, x, z, alt)
-    if on and manifest_state == nil then ask_manifest() end
+    if on and (not manifest_state or (manifest_state == "failed" and socket.gettime() >= retry_at)) then
+        ask_manifest()
+    end
     if page and manifest_given then page_events() end
     local i = {on = on, at = socket.gettime(), x = x, z = z, alt = alt, foley = foley, foleyFalloff = falloff}
     if manifest_json and not manifest_given then
@@ -171,6 +180,7 @@ end
 -- The bundle's answer (battle.js hear): clips to fetch, clips to play.
 function M.output(out)
     if not out then return end
+    if out.invalidManifest then retry_manifest() end
     for _, name in ipairs(out.need or {}) do
         local c = clips[name]
         if not page and name:match("^audio/mortar/") then
@@ -256,6 +266,7 @@ end
 -- A new battle: the manifest goes to its bundle again (the clips stay fetched, and are handed over as it
 -- asks for them).
 function M.reset()
+    if manifest_state == "failed" then manifest_state, retry_delay = nil, 2 end
     manifest_given = false
     loaded, ended = {}, {}
     if page then html5.run("window.__braidSound.stop();void 0") end

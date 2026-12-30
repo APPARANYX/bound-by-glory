@@ -20,6 +20,7 @@ var battle = null,
   inflight = 0,
   AHEAD = 2,
   sentOrder = -1,
+  sentSound = 0,
   sentMarks = [], // the marks lab.js holds, in order (world.js only pushes at the end and shifts at the start)
   // The runtime's own data the Lab reads, directly or through intent/beliefs/objective/explain on its copy.
   RT_KEYS = [
@@ -151,12 +152,14 @@ function snapshot() {
   });
   var td = listDelta(rt.traces || [], sentTraces);
   sentTraces = td.sent;
-  // The worker does not normally ship sound. Forward just this tick's A2 cues (not the 800-entry ring).
-  var airSounds;
-  if (b.mortar || Object.prototype.hasOwnProperty.call(b.stats, 'airSupport')) {
-    for (var j = b.sounds.length - 1; j >= 0 && b.sounds[j].t === b.time; j--)
-      if (b.sounds[j].air || b.sounds[j].mortar) (airSounds || (airSounds = [])).unshift(b.sounds[j]);
-  }
+  // Parent arrays change on arrivals and transfers. Ship the matching child lists
+  // only on these ticks so their ordering remains identical to the simulation.
+  if (i.parent) rtx.children = rt.children.slice(0, rt.n);
+  // Sequence numbers handle multiple snapshots per tick and lag-test skips.
+  var first = b.sounds.length;
+  while (first && b.sounds[first - 1].seq > sentSound) first--;
+  var sounds = b.sounds.slice(first);
+  if (sounds.length) sentSound = sounds[sounds.length - 1].seq;
   var orderLen = sentOrder;
   sentOrder = b.order.length;
   return {
@@ -176,7 +179,8 @@ function snapshot() {
     smokes: b.smokes,
     stats: b.stats,
     ...(b.mortar ? { mortar: b.mortar } : {}),
-    ...(airSounds ? { airSounds } : {}),
+    ...(sounds.length ? { sounds } : {}),
+    ...(b.reinforce ? { reinforce: { sides: b.reinforce.sides, posts: b.reinforce.posts } } : {}),
     objectives: objs,
     order: b.order.length !== orderLen ? b.order : null, // new men (respawns) only
     // The panel reads these, and on lab.js's copy they would read its own (never stepped) world state.
@@ -223,6 +227,7 @@ self.onmessage = function (e) {
       sentI = Object.create(null);
       sentBriefs = Object.create(null);
       sentOrder = -1;
+      sentSound = 0;
       acc = 0;
       inflight = 0;
       running = false;

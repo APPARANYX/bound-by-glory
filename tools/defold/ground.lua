@@ -28,9 +28,8 @@ local root, factory_url, top_url, mobile
 local houses, roofs, roof_state, inside, roof_asked -- the roofs (setup.houses; frame.roofs and .inside)
 local last_time
 local size, ppm -- the map's metres and the view's units a metre (live.script s.ppm)
-local tiles, order, asked, queue_n, stamp
+local tiles, asked, stamp
 local overview -- {scale, ground = tile, over = tile, dirty}
-local pending_impacts, painted_frames
 -- The browser's PNGs on their way as blob: URLs (battle.js q.blob): id -> {q, rev, gen}; gen: the battle's.
 local blob_wait, battle_gen, fetch_blobs = {}, 0
 local counter = 0
@@ -139,8 +138,7 @@ function M.reset(map_size, units_per_metre, mesh)
     if roofs then for _, r in pairs(roofs) do drop(r) end end
     houses, roofs, roof_state, inside, roof_asked = {}, {}, {}, {}, {}
     size, ppm = map_size, units_per_metre
-    tiles, order, asked, queue_n, stamp = {}, {}, {}, 0, 0
-    pending_impacts, painted_frames = {}, 0
+    tiles, asked, stamp = {}, {}, 0
     sent, redo, ready = {}, {}, {}
     M.browser_done, M.rev = nil, 0
     blob_wait, battle_gen = {}, battle_gen + 1
@@ -231,6 +229,7 @@ local function arrived(header, pixels)
     end
     -- A sprite sheet for the effects' scenery (fx.lua): to its owner, or asked again later.
     if q.art then
+        if q.art_gen ~= battle_gen then return end
         if h.error then print("BRAID art failed: " .. tostring(h.error)) end
         if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
         if M.art then M.art(q.art, not h.error and not h.wait and pixels or nil, h.size) end
@@ -333,7 +332,7 @@ local function arrived(header, pixels)
 end
 
 -- A sprite sheet (fx.lua's art: name, grade, args) from the painter; M.art(art, pixels, size) when done.
-function M.ask_art(a) ask({art = a}) end
+function M.ask_art(a) ask({art = a, art_gen = battle_gen}) end
 -- The map of the crops (crops.lua); M.crops(crops, pixels, error) when done.
 function M.ask_crops(c) ask({crops = c}) end
 -- A water material (water.lua); M.water(water, pixels, error) when done.
@@ -684,6 +683,7 @@ function M.update(quad, dev)
     end
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
     local L = 2 ^ math.floor(math.log(math.max(.25, math.min(64, dev))) / math.log(2) + .5)
+    local max = DIAG.keep or (mobile and 64 or 112)
     local wanted = {}
     local holes = {} -- wanted tiles not there yet: {layer, x0, z0, span}
     local tops_missing = not (dev > overview.scale * 1.2 and quad)
@@ -698,9 +698,31 @@ function M.update(quad, dev)
             minz, maxz = math.min(minz, p[2]), math.max(maxz, p[2])
             cx, cz = cx + p[1] / 4, cz + p[2] / 4
         end
+        -- A fixed view must fit. Count actual intersecting cells only when the
+        -- bounding box could overflow, so a rotated view keeps its sharpest level.
+        local x0, x1, z0, z1
+        local function fits()
+            x0, x1 = math.max(0, math.floor(minx / span)), math.min(n - 1, math.floor(maxx / span))
+            z0, z1 = math.max(0, math.floor(minz / span)), math.min(n - 1, math.floor(maxz / span))
+            if (x1 - x0 + 1) * (z1 - z0 + 1) * #detail_layers <= max then return true end
+            local count = 0
+            for tz = z0, z1 do
+                for tx = x0, x1 do
+                    if meets(quad, tx * span, tz * span, span) then
+                        count = count + #detail_layers
+                        if count > max then return false end
+                    end
+                end
+            end
+            return true
+        end
+        while not fits() and L > .25 do
+            L, span = L / 2, span * 2
+            n = math.ceil(size / span)
+        end
         local need = {}
-        for tz = math.max(0, math.floor(minz / span)), math.min(n - 1, math.floor(maxz / span)) do
-            for tx = math.max(0, math.floor(minx / span)), math.min(n - 1, math.floor(maxx / span)) do
+        for tz = z0, z1 do
+            for tx = x0, x1 do
                 if meets(quad, tx * span, tz * span, span) then
                     for _, layer in ipairs(detail_layers) do
                         local k = key(layer, L, tx, tz)
@@ -810,7 +832,8 @@ function M.update(quad, dev)
     for k, t in pairs(tiles) do
         count = count + 1
         table.insert(list, t)
-        local show = wanted[k] or false
+        t.wanted = wanted[k] or false
+        local show = t.wanted
         local z = Z[t.layer]
         if not show and FALLBACK and #holes > 0 and stands_in(t, holes, wanted) then
             show = true
@@ -827,9 +850,12 @@ function M.update(quad, dev)
             t.shown = show
         end
     end
-    local max = DIAG.keep or (mobile and 64 or 112)
     if count > max then
-        table.sort(list, function(a, b) return a.used < b.used end)
+        -- A late reply or a stand-in can have this frame's stamp too.
+        table.sort(list, function(a, b)
+            if a.wanted ~= b.wanted then return not a.wanted end
+            return a.used < b.used
+        end)
         for i = 1, count - max do
             local t = list[i]
             tiles[key(t.layer, t.L, t.tx, t.tz)] = nil

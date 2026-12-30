@@ -67,7 +67,7 @@ function badge(k) {
   );
 }
 const tag = (i, side = 'neutral') => '<span class="tag ' + side + '"><b>' + letters[i] + '</b></span>';
-const letters = 'ABCDE',
+const letters = 'ABCDEF',
   labels = {
     select: 'Select',
     pan: 'Pan',
@@ -81,6 +81,7 @@ const letters = 'ABCDE',
     trench: 'Trench',
     foxhole: 'Foxhole',
     crater: 'Crater',
+    nest: 'Nest',
     objective: 'Objective',
     us: 'US squad',
     ge: 'German squad'
@@ -109,6 +110,7 @@ const intro = {
   trench: 'Drag to dig a trench. Soldiers can move and take cover inside.',
   house: 'Place a building with two entrances. Rotate it before or after placing.',
   field: 'A crop texture for open ground. Soldiers can walk through it.',
+  nest: 'Imported map position. Drag the marker to move it.',
   tree: 'Tap to place a tree or drag to paint a line of trees. The trunk blocks movement.',
   crater: 'A shallow depression that provides cover.',
   foxhole: 'A small fighting position for one soldier.',
@@ -409,7 +411,7 @@ function details() {
           );
         })
         .join('') +
-      titleLine('Objectives', flags.length + ' / 5') +
+      titleLine('Objectives', flags.length + ' / ' + letters.length) +
       flags
         .map(
           (o, i) =>

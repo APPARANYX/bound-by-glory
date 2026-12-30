@@ -132,6 +132,12 @@ function fieldMenu(b, ctl, life) {
       posts,
       vehicles,
       hq: hq >= 0 ? [rt.f.x[hq], rt.f.z[hq]] : null,
+      // A wiped side is kept in play by world.js only while a replacement is possible.
+      awaitingRelief:
+        team !== null &&
+        !b.ended &&
+        !!b.reinforce?.sides[side] &&
+        ![...groups.values()].some(g => g.men.some(m => m.state === 'ai' || m.state === 'you')),
       pool: b.reinforce?.sides[side]?.pool,
       chart
     };

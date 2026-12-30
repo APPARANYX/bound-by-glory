@@ -785,9 +785,27 @@ function startBattle(options) {
     audio =
       soundHost && globalThis.BraidAudio ? globalThis.BraidAudio.create({ base: soundHost.base }) : null;
   let audioOn = null;
+  // The site may answer a successful request with a maintenance page. Validate
+  // before sound.js caches the first manifest for the lifetime of this battle.
+  function audioManifest(raw) {
+    const record = v => v && typeof v === 'object' && !Array.isArray(v);
+    const clips = v => Array.isArray(v) && v.every(path => typeof path === 'string');
+    const group = v => record(v) && Object.values(v).every(clips);
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (!record(data?.categories) || !Object.values(data.categories).every(group)) return null;
+    if (data.callouts && ['us', 'ge'].some(k => data.callouts[k]?.events && !group(data.callouts[k].events)))
+      return null;
+    return data;
+  }
   function hear(s, m) {
     if (!audio) return null;
-    soundHost.input(s.at, s.manifest ? JSON.parse(s.manifest) : null, s.loaded, s.ended);
+    const manifest = s.manifest ? audioManifest(s.manifest) : null;
+    soundHost.input(s.at, manifest, s.loaded, s.ended);
     const on = !!s.on && soundHost.hasManifest();
     if (on !== audioOn) {
       audioOn = on;
@@ -796,6 +814,7 @@ function startBattle(options) {
     if (s.foley != null) audio.setFoley(s.foley, s.foleyFalloff); // listen.lua: ?foley=0 off, ?foleyFalloff=linear
     if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt }, 1);
     const out = soundHost.drain();
+    if (s.manifest && !manifest) out.invalidManifest = true;
     out.status = audio.status();
     return out;
   }
@@ -1111,14 +1130,15 @@ function startBattle(options) {
       T = b.terrain,
       size = T.size;
     blobWanted = !!q.blob;
-    if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2], i[3]);
+    // A replay originates in the simulation. Never queue it for transmission back to the painter.
+    if (q.impacts) for (const i of q.impacts) impact.apply(T, i);
     if (!q.overview && !q.L && q.roof == null && !q.art && !q.water && !q.crops) return '{}';
     if (__host.poll) __host.poll();
     const climate = globalThis.BraidClimate,
       wait = () => JSON.stringify({ need: __host.needs ? __host.needs() : [] });
     if (q.art) return artSheet(q.art, wait);
     if (q.water) return waterMaterial(q.water, wait);
-    if (!Art || !Art.furnished || !__host.ready()) return wait();
+    if (!Art || Art.regionPending || !__host.ready()) return wait();
     const c = document.createElement('canvas');
     if (q.crops) {
       // Where the moving stalks grow (crops.lua), a px a metre.

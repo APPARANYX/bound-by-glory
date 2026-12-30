@@ -269,6 +269,59 @@ for (const side of [0, 1]) {
 console.log(
   'Music triggers passed for both teams, work, timers, delays, orders, capture and score-only frames.'
 );
+// A deleted object can still be the target of a saved order or trigger.
+// Importing the incomplete draft and adding a unit must not silently rebind it.
+{
+  const raw = structuredClone(m);
+  raw.objects[0].uid = 'u1';
+  raw.objects.push({ type: 'us', uid: 'ally', x: 82, z: 35 });
+  raw.plan = { orders: [{ id: 'first', target: 'u1', mode: 'hold' }] };
+  const draft = E.sanitize(raw);
+  draft.objects.shift();
+  const added = E.sanitize({ ...draft, objects: [...draft.objects, { type: 'ge', x: 40, z: 40 }] });
+  assert.notEqual(added.objects.at(-1).uid, 'u1');
+  assert.match(E.validate(added).join(' '), /Unknown unit u1/);
+  assert.equal(S.build(added).states.get(added.objects.at(-1).uid).orders.length, 0);
+  draft.plan = {
+    general: ['u1'],
+    groups: [{ id: 'g', members: ['u2'] }],
+    zones: [{ id: 'z', mode: 'watch', targets: ['u3'], points: [] }],
+    music: [{ ...opening, when: [{ event: 'capture', ref: 'u4' }] }],
+    orders: [{ id: 'go', target: 'a', mode: 'hold', when: [{ event: 'enter', unit: 'u5', ref: 'z' }] }]
+  };
+  draft.objects.push({ type: 'us', x: 40, z: 40 });
+  assert.equal(E.sanitize(JSON.parse(JSON.stringify(draft))).objects.at(-1).uid, 'u6');
+}
+{
+  const plan = {
+    orders: [
+      {
+        id: 'first',
+        mode: 'wait',
+        target: 'a',
+        logic: 'any',
+        when: [
+          { event: 'previous', ref: 'second' },
+          { event: 'previous', ref: 'third' }
+        ]
+      },
+      { id: 'second', mode: 'hold', target: 'a' },
+      { id: 'third', mode: 'hold', target: 'a' }
+    ]
+  };
+  assert.match(E.validate({ ...m, plan }).join(' '), /Circular/);
+  plan.orders[0].when.push({ event: 'time', seconds: 2 });
+  const released = E.sanitize({ ...m, plan });
+  assert.deepEqual(Array.from(E.validate(released)), []);
+  const script = S.build(released);
+  for (let i = 0; i <= 4; i++)
+    script.tick(
+      i,
+      u => u,
+      () => null
+    );
+  assert(script.states.get('a').done.has('third'));
+}
 const live = boot(m);
 for (let i = 0; i < 40; i++) live.b.step();
 assert.equal(live.b.rt.authoredOrders.get(live.b.rt.idOf('us-s0')).x, 90);
@@ -344,6 +397,20 @@ for (let n = 0; n < 2; n++)
     () => null
   );
 assert(join.states.get('car').done.has('join'));
+// A completed group is still complete after a member leaves the field.
+loop.plan.orders[1].when.push({ event: 'time', seconds: 10 });
+loop.plan.music = [{ ...opening, side: 'us', when: loop.plan.orders[1].when }];
+const later = S.build(E.sanitize(loop));
+for (const now of [0, 1, 10]) {
+  later.tick(
+    now,
+    u => (u.id === 'a' && now > 0 ? null : u),
+    () => null
+  );
+  assert.equal(later.states.get('car').done.has('join'), now === 10);
+  assert.equal(!!later.music.us, now === 10);
+}
+
 loop.plan.general = ['a'];
 assert.equal(S.build(E.sanitize(loop)).states.get('a').orders.length, 0);
 console.log('Group finish, overrides, continuous patrol, interruption and general control passed.');

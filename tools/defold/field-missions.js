@@ -63,7 +63,7 @@ function missionOrders() {
     .map(
       (o, i) =>
         '<li><b>' +
-        'ABCDE'[i] +
+        'ABCDEF'[i] +
         '</b> · ' +
         esc(o.name || 'Objective') +
         ' · ' +
