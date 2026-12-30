@@ -698,14 +698,10 @@ function shapeFace(pixels, src, s, paper, coat) {
 // Reuse only the current portrait and the colour pass for its sliders. No image
 // files or pixel buffers go in the saved profile or in battle messages.
 function faceRenderer(sheets, makeCanvas) {
-  const pad = () => {
-    const c = makeCanvas();
-    c.width = c.height = 512;
-    return c;
-  };
-  const ink = pad().getContext('2d', { willReadFrequently: true });
-  let final,
-    scaledReady = false;
+  const work = makeCanvas();
+  work.width = work.height = 512;
+  const ink = work.getContext('2d', { willReadFrequently: true });
+  let scaled;
   const paper = portraitBackdrop(ink, sheets[0]),
     maskSets = portraitForces.map(() => []);
   let lastInk, lastPrint, pixels, coat, lastCoat, layer, lastBeard, print;
@@ -733,24 +729,24 @@ function faceRenderer(sheets, makeCanvas) {
       }
       print = ink.createImageData(512, 512);
       shapeFace(print.data, pixels, s, paper, coat);
-      scaledReady = false;
+      scaled = null;
       lastPrint = signature;
     }
-    // Finish scaling before reusing the work surfaces for the next face.
+    // Finish scaling before reusing the work surface for the next face.
     // The visible tile receives its own pixels, never a mutable canvas.
     const display = canvas.getContext('2d');
     const { width, height } = canvas;
     let frame = print;
     if (width !== print.width || height !== print.height) {
-      // Only smaller tiles need the existing image filter. Full-size prints
-      // go directly to the display without a second drawing surface.
-      if (!scaledReady) {
-        final ??= pad();
-        final.getContext('2d', { willReadFrequently: true }).putImageData(print, 0, 0);
-        scaledReady = true;
+      // The source snapshot for a self-copy is taken before writing.
+      // Restore the full print before every new size, and hand out
+      // independent pixels so a delayed display never reads the work pad.
+      if (!scaled || scaled.width !== width || scaled.height !== height) {
+        ink.putImageData(print, 0, 0);
+        ink.drawImage(work, 0, 0, width, height);
+        scaled = ink.getImageData(0, 0, width, height);
       }
-      ink.drawImage(final, 0, 0, width, height);
-      frame = ink.getImageData(0, 0, width, height);
+      frame = scaled;
     }
     display.putImageData(frame, 0, 0);
   };
