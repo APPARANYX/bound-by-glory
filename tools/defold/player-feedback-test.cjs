@@ -229,6 +229,8 @@ const start = (scenario, more) => {
     if (a.fx.hb) {
       assert.equal(beam, null, 'sent once');
       beam = a.fx.hb;
+      assert.equal(beam[0].length, 1, 'one retained beam mesh');
+      assert.equal(beam[0][0].length, 1 + 12 * 6 * 8, 'two triangles per band without clipping slivers');
     }
     assert.ok(beam, 'a beam at night');
     // What the Lab draws and the game's list leaves out is the beam: turned back to rest, each of its corners is

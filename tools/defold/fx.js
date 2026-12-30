@@ -103,6 +103,31 @@ function fxRgb(css) {
     .map(c => Math.round(c * 1000) / 1000);
 }
 
+// The retained light has one linear ramp and two triangles per band.
+// Its coordinates are already in metres. No view transform or clipping
+// at the coincident colour stops is needed.
+function fxBeam({ x, z, length, halfWidth, start, end, bands }) {
+  const record = [0],
+    near = fxColor(start),
+    far = fxColor(end),
+    u = FX_ATLAS.white[0] / FX_ATLAS.w,
+    v = 1 - FX_ATLAS.white[1] / FX_ATLAS.h;
+  const r2 = n => Math.round(n * 100) / 100,
+    r3 = n => Math.round(n * 1000) / 1000;
+  function vertex(a, b, c, alpha) {
+    record.push(r2(a), r2(b), u, v, r3(c[0]), r3(c[1]), r3(c[2]), r3(c[3] * alpha));
+  }
+  for (const { spread, alpha } of bands) {
+    vertex(x, z + halfWidth, near, alpha);
+    vertex(x + length, z + spread, far, alpha);
+    vertex(x + length, z - spread, far, alpha);
+    vertex(x, z + halfWidth, near, alpha);
+    vertex(x + length, z - spread, far, alpha);
+    vertex(x, z - halfWidth, near, alpha);
+  }
+  return [record];
+}
+
 // Defold ring command in world metres, independent of the path recorder.
 function fxRing(x, z, radius, width, color, alpha) {
   const round = v => Math.round(v * 1000) / 1000;
@@ -1549,7 +1574,7 @@ function createFx(b, look, climate) {
       climate.panes(g, xy, view, b.terrain, b.time);
       if (b.terrain.scenery && b.terrain.scenery.port) {
         climate.harborLights(g, xy, view, b.terrain, b.time, !!cam.turnBeam);
-        if (cam.turnBeam && !beamSent) beamOut = harborBeam(view);
+        if (cam.turnBeam && !beamSent) beamOut = harborBeam();
       }
     }
     const same = view.keepSame ? sameLayers(g.lists) : null;
@@ -1660,13 +1685,11 @@ function createFx(b, look, climate) {
      turns, [records, x, z, radians a second, radians at time 0], for the game to turn every frame. */
   let beamSent = false,
     beamOut = null;
-  function harborBeam(view) {
+  function harborBeam() {
     beamSent = true;
-    const one = createRecorder(true);
-    one.metre = scale;
-    one.layer = 'u';
-    const turn = climate.harborBeam(one, xy, view, b.terrain);
-    return turn && [one.lists.u, turn.x, turn.z, turn.rate, turn.from];
+    const beam = climate.harborBeam(b.terrain);
+    if (!beam) return null;
+    return [fxBeam(beam), beam.x, beam.z, beam.rate, beam.from];
   }
   /* The layers that hold exactly what they held last tick (battle.js view.keepSame; ?fxSame=0 off): the
      objectives' rings alone fill one in most ticks. The game keeps their meshes, so they are not sent again:

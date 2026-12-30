@@ -251,3 +251,7 @@ Run the grenade-art, fx-pack and fx-mesh tests in tools/defold. In a matched Def
 ### R7k · Mission viewport recovery
 
 Run mission/editor-test.cjs, visual-test.cjs, orders-test.cjs and terrain-plan-test.cjs under tools/defold. In a matched Defold Mission Builder session zoom a starter, toggle the grid, hide the iframe during resize and send zoom while hidden. Reopen, verify markers and ruler, edit a road, undo, save, export, import, play and return. Check that a gesture interrupted by hiding the map never commits a partial edit.
+
+### R7l · Lighthouse
+
+Run node tools/defold/player-feedback-test.cjs. Require exactly 24 retained triangles and match all visible corners and colours against the moving reference at 40 times. In Defold Quick Play choose Port at night, dusk and noon. Compare reduced motion and beamTurn=0. Verify the tower origin stays fixed during zoom.
