@@ -22,7 +22,7 @@ function chunk(type, data) {
   c.writeUInt32BE(crc32(td));
   return Buffer.concat([l, td, c]);
 }
-function png(w, h, px, ch, { average = false } = {}) {
+function png(w, h, px, ch, { average = false, level = 9 } = {}) {
   ch = ch || 3;
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0);
@@ -52,7 +52,7 @@ function png(w, h, px, ch, { average = false } = {}) {
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     chunk('IHDR', ihdr),
-    chunk('IDAT', zlib.deflateSync(raw, { level: 9 })),
+    chunk('IDAT', zlib.deflateSync(raw, { level })),
     chunk('IEND', Buffer.alloc(0))
   ]);
 }

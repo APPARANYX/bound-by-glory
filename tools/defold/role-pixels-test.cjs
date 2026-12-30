@@ -1,0 +1,69 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const read = require('./read-png.cjs');
+const { pack } = require('./live.cjs');
+
+// Synthetic control rendered by the locked reader. Repack three columns as
+// two, covering fractional taps, long scanlines and full-size edge reads.
+const { rolePixels } = require('./role-pixels.cjs');
+const { createHash } = require('node:crypto');
+const width = 912,
+  height = 608;
+const rgba = Buffer.alloc(width * height * 4);
+for (let i = 0; i < rgba.length; i++) rgba[i] = i % 4 === 3 ? 255 : (i * 79 + (i >> 8)) % 256;
+const rects = Array.from({ length: 6 }, (_, i) => [(i % 3) * 304, Math.floor(i / 3) * 304, 304, 304]);
+for (const [crop, cell, hash] of [
+  [270, 136, 'd39bdb76b1a5582d3e88f46f0764eec8872ac778361af7c222d240db8560f99f'],
+  [154, 78, 'b04c908a0e3eab6a24be1e48a168fb2ba008822367212d01169c4c3f134c6ad9'],
+  [304, 304, 'b9b7b92d88a92a79e4e943b5b57324ade1381e74c35d7386c7e8f8f09431d563']
+]) {
+  const output = rolePixels({ width, height, rgba }, rects, crop, cell, 2);
+  assert.equal(createHash('sha256').update(output.rgba).digest('hex'), hash);
+}
+console.log('Role sampling matched fractional, long and full-size cells');
+
+async function compare(control) {
+  let count = 0,
+    before = 0,
+    after = 0,
+    pixels = 0;
+  const start = Date.now();
+  const { sheets } = await pack(
+    (file, bytes) => {
+      const old = fs.readFileSync(path.join(control, file));
+      if (file.endsWith('.json')) return assert.equal(bytes, old.toString(), file);
+      const a = read(bytes),
+        b = read(old);
+      assert.equal(a.width, b.width, file);
+      assert.equal(a.height, b.height, file);
+      assert(a.rgba.equals(b.rgba), file);
+      before += old.length;
+      after += bytes.length;
+      pixels += a.width * a.height;
+      count++;
+    },
+    null,
+    null,
+    Number(process.argv[3] || 0.5)
+  );
+  assert.equal(count, sheets.length + 4);
+  if (!process.env.EXPECT_NATIVE)
+    assert(!Object.keys(require.cache).some(f => f.replaceAll('\\', '/').includes('/@napi-rs/canvas/')));
+  console.log(
+    count,
+    'decoded sheets match',
+    pixels,
+    'pixels, PNG bytes',
+    before,
+    '->',
+    after,
+    Date.now() - start,
+    'ms including comparison'
+  );
+}
+if (require.main === module && process.argv[2])
+  compare(process.argv[2]).catch(e => {
+    console.error(e);
+    process.exitCode = 1;
+  });
