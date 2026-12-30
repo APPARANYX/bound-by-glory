@@ -31,6 +31,7 @@ for (const value of ['', '0', '1']) {
   const frame = JSON.parse(factory(JSON.stringify(options))('{"peek":true}'));
   assert.equal(frame.setup.fieldworksActive, active);
   assert.equal(!!frame.setup.worldStamps, active);
+  if (value === '') require('./retained-test.cjs')(read, frame.setup);
   assert.equal(!!frame.breakables, active);
   assert.equal(!!frame.contact, active);
   assert.equal(frame.men.length, 80);
