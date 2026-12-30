@@ -22,6 +22,47 @@ for (const book of roleBooks) {
       sheets.push({ book, file: c.file, clip: c });
 }
 const script = bundle(opts, { sheets, atlases });
+// An optional archived fx.js lets the release check compare complete serialized
+// frames, including ring placement relative to other effects and cached layers.
+const fs = require('node:fs');
+const current = fs.readFileSync(require.resolve('./fx.js'), 'utf8');
+const clouds = [
+  { x: 0, z: 3.321, r: 0.2, life: 1, age: 0.1 },
+  { x: 120.125, z: 21.5, r: 12, life: 10, age: 12 }
+];
+const smoke = vm.runInNewContext(current + '\nfxSmoke');
+let control, previous;
+if (process.env.FX_CONTROL) {
+  previous = fs.readFileSync(process.env.FX_CONTROL, 'utf8');
+  assert.equal(script.split(current).length, 2);
+  control = vm.runInNewContext(script.replace(current, () => previous))('{}');
+}
+for (const scale of [0.25, 1, 8, 13.6, 32]) {
+  const list = [];
+  smoke(list, clouds, scale);
+  assert.equal(list.length, 14);
+  for (const r of list) {
+    assert.equal(r.length, 21);
+    assert.equal(r[0], 1);
+    assert.equal(r[3], r[4]);
+    assert(r[6] < r[11] && r[11] < r[16]);
+    assert(r[10] > r[15] && r[15] > r[20] && r[20] === 0);
+  }
+  if (previous) {
+    const draw = previous.match(/  function drawSmokes\(\) \{[\s\S]*?\n  \}/)[0];
+    const reference = vm.runInNewContext(
+      previous +
+        '\n' +
+        draw +
+        `
+      const xy = (x,z) => [x*scale,-z*scale], g = createRecorder(false,true);
+      g.metre=scale; g.layer='s'; drawSmokes(); JSON.stringify(g.lists.s)
+    `,
+      { scale, b: { smokes: clouds } }
+    );
+    assert.equal(JSON.stringify(list), reference);
+  }
+}
 const plain = vm.runInNewContext(script)('{}'),
   packed = vm.runInNewContext(script)('{}');
 const WHITE = [1384 / 1744, 1 - 512 / 1744];
@@ -69,6 +110,21 @@ for (let i = 0; i < 40; i++) {
     b = packed(JSON.stringify({ pl, views: 2, fog: 110, view: { ...view, pack: true } }));
   const fa = JSON.parse(a),
     fb = JSON.parse(b);
+  if (control) {
+    const prior = control(JSON.stringify({ pl, views: 2, fog: 110, view }));
+    assert(a === prior, 'Serialized frame differs from archived effects at tick ' + i);
+  }
+  assert(fa.fx.ob.length > 0);
+  for (const [id, x, z, color] of fa.fx.ob) {
+    const rgb = color
+      .slice(1)
+      .match(/../g)
+      .map(c => Math.round((parseInt(c, 16) / 255) * 1000) / 1000);
+    const ring = fa.fx.e.find(r => r[0] === 2 && r[1] === x && r[2] === z);
+    assert(ring && ring[3] > 0, 'Missing objective ring ' + id);
+    assert.equal(ring[4], Math.round((2 / view.s) * 1000) / 1000);
+    assert.deepEqual(ring.slice(5), [...rgb, 1]);
+  }
   plainKB += a.length / 1024;
   packedKB += b.length / 1024;
   for (const k of ['u', 'e', 's', 'w', 'a', 'x', 'y']) {

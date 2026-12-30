@@ -48,6 +48,69 @@ function fxColor(css) {
   return [p[0] / 255, p[1] / 255, p[2] / 255, p.length > 3 ? p[3] : 1];
 }
 
+// Defold ring command in world metres, independent of the path recorder.
+function fxRing(x, z, radius, width, color, alpha) {
+  const round = v => Math.round(v * 1000) / 1000;
+  return [
+    2,
+    Math.round(x * 100) / 100,
+    Math.round(z * 100) / 100,
+    round(radius),
+    round(width),
+    round(color[0]),
+    round(color[1]),
+    round(color[2]),
+    round(color[3] * alpha)
+  ];
+}
+
+// Seven concentric-gradient discs per cloud, on the layer above actors.
+function fxSmoke(list, smokes, scale) {
+  if (!smokes.length) return;
+  const round = v => Math.round(v * 1000) / 1000;
+  const core = [214, 217, 208].map(v => round(v / 255));
+  const middle = [196, 200, 190].map(v => round(v / 255));
+  const edge = [190, 195, 185].map(v => round(v / 255));
+  for (let si = 0; si < smokes.length; si++) {
+    const sm = smokes[si],
+      sp = [sm.x * scale, -sm.z * scale],
+      build = Math.min(1, (sm.age || 99) / 6.5),
+      fade = Math.min(1, sm.life / 8),
+      alpha = 0.62 * Math.min(1, 0.35 + build) * fade,
+      R = sm.r * scale;
+    for (let pf = 0; pf < 7; pf++) {
+      const ang = pf * 2.39996 + si,
+        rr = pf === 0 ? 0 : R * (0.35 + 0.08 * (pf % 3)),
+        px = sp[0] + Math.cos(ang + (sm.age || 0) * 0.05) * rr,
+        py = sp[1] + Math.sin(ang + (sm.age || 0) * 0.05) * rr,
+        pr = R * (pf === 0 ? 0.75 : 0.55);
+      // Concentric smoke is already a Defold disc. Preserve stop positions
+      // and the original three-decimal CSS alpha quantization.
+      const inner = pr * 0.1,
+        outer = Math.max(1, pr),
+        stop = t => round((inner + t * (outer - inner)) / scale);
+      const radius = round(outer / scale);
+      list.push([
+        1,
+        Math.round((px / scale) * 100) / 100,
+        Math.round((-py / scale) * 100) / 100,
+        radius,
+        radius,
+        0,
+        stop(0),
+        ...core,
+        Number(alpha.toFixed(3)),
+        stop(0.7),
+        ...middle,
+        Number((alpha * 0.7).toFixed(3)),
+        stop(1),
+        ...edge,
+        0
+      ]);
+    }
+  }
+}
+
 /* A canvas that records. Supports what the effects use: the transform stack, globalAlpha and 'lighter',
    paths of lines, arcs, ellipses and rects (convex, as these are), fills and strokes in a colour or a linear
    or radial gradient, fillRect / strokeRect, and drawImage from the atlas's sheets, the Lab's sprite sheets
@@ -311,19 +374,8 @@ function createRecorder(fine, pack) {
     const m = e.m,
       k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1,
       c = [m[0] * e.x + m[2] * e.y + m[4], m[1] * e.x + m[3] * e.y + m[5]],
-      col = paintAt(style, c),
-      r2 = v => Math.round(v * 1000) / 1000;
-    out().push([
-      2,
-      Math.round((c[0] / S) * 100) / 100,
-      Math.round((-c[1] / S) * 100) / 100,
-      r2((e.rx * k) / S),
-      r2((st.lw * k) / S),
-      r3(col[0]),
-      r3(col[1]),
-      r3(col[2]),
-      r3(col[3] * st.alpha)
-    ]);
+      col = paintAt(style, c);
+    out().push(fxRing(c[0] / S, -c[1] / S, (e.rx * k) / S, (st.lw * k) / S, col, st.alpha));
     return true;
   }
   function arcPoints(x, y, rx, ry, rot, a0, a1, ccw) {
@@ -1032,12 +1084,9 @@ function createFx(b, look, climate) {
         }
       }
       const oc = owner === 'us' ? '#73afff' : owner === 'ge' ? '#ff7869' : '#8a8f88';
+      // Keep the original projection round trip at half-centimetre boundaries.
       const p = xy(ob.x, ob.z);
-      g.strokeStyle = oc;
-      g.lineWidth = 2;
-      g.beginPath();
-      g.arc(p[0], p[1], ob.r * scale, 0, Math.PI * 2);
-      g.stroke();
+      g.lists.e.push(fxRing(p[0] / scale, -p[1] / scale, (ob.r * scale) / scale, 2 / scale, fxColor(oc), 1));
       let held = '';
       if (!fps) {
         const ro = rt.objective(ob.id);
@@ -1339,32 +1388,6 @@ function createFx(b, look, climate) {
       }
     }
   }
-  // lab.js drawSmokes (smokeOver: over the men).
-  function drawSmokes() {
-    for (let si = 0; si < b.smokes.length; si++) {
-      const sm = b.smokes[si],
-        sp = xy(sm.x, sm.z),
-        build = Math.min(1, (sm.age || 99) / 6.5),
-        fade = Math.min(1, sm.life / 8),
-        alpha = 0.62 * Math.min(1, 0.35 + build) * fade,
-        R = sm.r * scale;
-      for (let pf = 0; pf < 7; pf++) {
-        const ang = pf * 2.39996 + si,
-          rr = pf === 0 ? 0 : R * (0.35 + 0.08 * (pf % 3)),
-          px = sp[0] + Math.cos(ang + (sm.age || 0) * 0.05) * rr,
-          py = sp[1] + Math.sin(ang + (sm.age || 0) * 0.05) * rr,
-          pr = R * (pf === 0 ? 0.75 : 0.55);
-        const grd = g.createRadialGradient(px, py, pr * 0.1, px, py, Math.max(1, pr));
-        grd.addColorStop(0, 'rgba(214,217,208,' + alpha.toFixed(3) + ')');
-        grd.addColorStop(0.7, 'rgba(196,200,190,' + (alpha * 0.7).toFixed(3) + ')');
-        grd.addColorStop(1, 'rgba(190,195,185,0)');
-        g.fillStyle = grd;
-        g.beginPath();
-        g.arc(px, py, Math.max(1, pr), 0, Math.PI * 2);
-        g.fill();
-      }
-    }
-  }
   /* lab.js drawManMarks, for the game to draw at each man's place as he moves: [man number, treat progress
      (-1 none), dressed, blink on, health fraction (-1 none)]. */
   function manMarks(number, known, out) {
@@ -1440,7 +1463,7 @@ function createFx(b, look, climate) {
     effects(tracers);
     g.layer = 's';
     drawSatchels();
-    drawSmokes();
+    fxSmoke(g.lists.s, b.smokes, scale);
     g.layer = 'w';
     if (b.terrain.damage) wreckage(b.terrain.damage, b.time, true, fps ? fpsSees : null);
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, true);

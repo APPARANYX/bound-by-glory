@@ -99,3 +99,7 @@ The web assembly calls `node tools/defold/fieldworks/defaults-test.cjs "$project
 ## R6a map changes during loading
 
 Run `node tools/defold/ground-tiles-test.cjs` and the paint worker test above on Port and with `SCENARIO=ardennes`. The reset case queues old crop, water and overview replies, switches maps and requests the same keys before delivering them. Check both retained and tiled modes. Only the new map may update texture owners and revision counters. Kit repeats map switches during load with the worker enabled and with `paintWorker=0`.
+
+## R7a direct effects records
+
+Save the R6a control's `tools/defold/fx.js` outside the candidate checkout. Run `FX_CONTROL=/absolute/path/to/control-fx.js node tools/defold/fx-pack-test.cjs` to compare complete serialized frames and isolated smoke records at five scales. Run `node tools/defold/fx-mesh-test.cjs` for the actual Lua mesh output. Kit compares objective rings and smoke over actors at matching moments, including zoom changes. Other paths still use the recorder.
