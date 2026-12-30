@@ -79,3 +79,7 @@ Run `node tools/defold/project-pixels-test.cjs` and `node tools/defold/live-test
 ## R4g final texture verification
 
 Run `python3 tools/defold/ktx2/verify.py "$project" --inputs` after terrain, memory and campaign assembly. The verifier checks the cropped sprite grid, preload indices, retained terrain, structures, effects and daylight. Run the normal ASTC pack step on a disposable copy. It now checks the written index, single-level headers, lengths and static fallback copies. Repeat with `python3 tools/defold/ktx2/verify.py "$project"` after packing. The fixtures in `check.py` exercise metadata with synthetic blocks. Only a real encoder run and device tests establish texture quality and successful uploads.
+
+## R4h translucent readback
+
+Repeat the R4c comparison with transparent PNGs including hidden colors at zero alpha. Run `node tools/defold/screen-pixels-test.cjs` without npm packages for the locked reader's 65,536 channel/alpha combinations. Run `node tools/defold/tanks-test.cjs` and `node tools/defold/trucks-test.cjs` with locked packages for the actual atlases. Keep straight PNG bytes for packing. Only historical comparison thresholds need the rounded readback convention. Inputs outside the direct PNG reader's contract still use the legacy loader.

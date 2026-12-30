@@ -72,10 +72,9 @@ function canvasLib() {
   }
 }
 async function pixels(file) {
-  // Browser captures are opaque. Preserve the old premultiplied-alpha rounding
-  // for transparent input until that conversion has its own parity check.
+  // Keep the existing loader for formats outside the PNG reader's contract.
   const decoded = require('./read-png.cjs')(Buffer.isBuffer(file) ? file : fs.readFileSync(file));
-  if (decoded?.opaque) return { w: decoded.width, h: decoded.height, d: decoded.rgba };
+  if (decoded) return { w: decoded.width, h: decoded.height, d: require('./pixel-readback.cjs')(decoded) };
   const { createCanvas, loadImage } = canvasLib();
   const img = await loadImage(file);
   const c = createCanvas(img.width, img.height);

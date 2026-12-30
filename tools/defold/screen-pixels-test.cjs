@@ -50,6 +50,14 @@ function filters() {
 }
 async function test() {
   filters();
+  const readback = require('./pixel-readback.cjs');
+  const ramp = Buffer.alloc(256 * 256 * 4);
+  for (let i = 0; i < 65536; i++) ramp.set([i % 256, 255 - (i % 256), (i * 29) % 256, i >> 8], i * 4);
+  const samples = readPng(png(256, 256, ramp, 4));
+  // R4g locked native reader, every channel/alpha combination.
+  const digest = require('node:crypto').createHash('sha256').update(readback(samples)).digest('hex');
+  assert.equal(digest, '7dee246921131214a971fdbf028ba88984b17b68ddd281fd955bc8c6cc016984');
+  assert.deepEqual(samples.rgba, ramp);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screen-pixels-'));
   try {
     const write = (name, bytes) => {
@@ -57,6 +65,9 @@ async function test() {
       fs.writeFileSync(file, bytes);
       return file;
     };
+    const transparent = write('transparent', png(1, 1, Buffer.from([255, 87, 55, 0]), 4));
+    const clear = write('clear', png(1, 1, Buffer.alloc(4), 4));
+    assert.equal((await diff(transparent, clear)).differing, 0);
     const a = write('a', png(3, 2, Buffer.alloc(18)));
     const pixels = Buffer.from([0, 8, 9, 32, 33, 0].flatMap(x => [0, x, 0, 255]));
     const b = write('b', png(3, 2, pixels, 4));

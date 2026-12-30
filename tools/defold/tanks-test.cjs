@@ -5,7 +5,20 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
-const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const readPng = require('./read-png.cjs');
+const readback = require('./pixel-readback.cjs');
+
+function cell(image, [x, y, w, h]) {
+  assert([x, y, w, h].every(Number.isInteger));
+  assert(x >= 0 && y >= 0 && x + w <= image.width && y + h <= image.height && w > 0 && h > 0);
+  const bytes = Buffer.alloc(w * h * 4);
+  for (let row = 0; row < h; row++) {
+    const offset = ((y + row) * image.width + x) * 4;
+    image.rgba.copy(bytes, row * w * 4, offset, offset + w * 4);
+  }
+  return bytes;
+}
+
 const { pack } = require('./tank-pack.cjs');
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const art = path.join(__dirname, '../../braid/sprites/tanks');
@@ -69,17 +82,17 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
 
   // Destruction sprites use one separate sheet. Their transforms must outlive the shooter pose.
   const sheet = data.destruction;
-  const pixels = await loadImage(files['data/destruction.png']);
+  const pixels = readPng(files['data/destruction.png']);
   assert.equal(pixels.width, 1024);
   assert.equal(pixels.height, 1024);
-  const g = createCanvas(1024, 1024).getContext('2d');
-  g.drawImage(pixels, 0, 0);
+  // Color thresholds were calibrated on premultiplied readback.
+  pixels.rgba = readback(pixels);
   for (const name of ['flame', 'soot', 'cookoff', 'he', 'frag', 'ap']) {
     let pale = 0,
       hot = 0,
       solid = 0;
     for (const rect of sheet.frames[name]) {
-      const a = g.getImageData(...rect).data;
+      const a = cell(pixels, rect);
       for (let i = 0; i < a.length; i += 4) {
         const r = a[i],
           b = a[i + 2],
@@ -177,11 +190,9 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
       for (const [a, b, c, d] of cells.slice(i + 1))
         assert.ok(x + w < a || a + c < x || y + h < b || b + d < y, 'cells apart');
     }
-    const image = await loadImage(files[`data/tanks-${side}.png`]);
+    const image = readPng(files[`data/tanks-${side}.png`]);
     assert.deepEqual([image.width, image.height], [sheet.width, sheet.height]);
-    const g = createCanvas(image.width, image.height).getContext('2d');
-    g.drawImage(image, 0, 0);
-    const solid = ([x, y, w, h]) => g.getImageData(x, y, w, h).data.some((v, i) => i % 4 === 3 && v > 8);
+    const solid = rect => cell(image, rect).some((v, i) => i % 4 === 3 && v > 8);
     for (const t of tanks) {
       const lids = sheet.frames[t.name + ' hatch'].map(solid);
       assert.deepEqual(
