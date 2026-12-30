@@ -1,5 +1,5 @@
 /* The ground's painter off the page's thread (live.script runs this in the page at each battle's start): the
-   bundle's factory in a Web Worker, on OffscreenCanvas (canvas.js workerCanvasHost), so the game's frames never
+   bundle's factory in a Web Worker, on OffscreenCanvas (web-canvas.js workerCanvasHost), so the game's frames never
    wait for a tile. window.__paint answers as the page's own painter does (battle.js paint and blobs): paint(q)
    gives {blob: id} at once, and blobs() lists what came since: [id, url, revision], or with url '' and, while its
    sheets load, {need}. Ids count down from -1, apart from the page's painter's.
