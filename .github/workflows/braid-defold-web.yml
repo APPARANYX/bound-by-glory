@@ -9,37 +9,88 @@ name: Braid Defold web build
 # braid.appmanifest means the engine is built by Defold's build server, which GitHub runners reach.
 
 on:
-  # Only the stable BRAID branch uploads itself on push (same folder, overwritten
-  # in place, so the stable link stays current). Every other branch builds on
-  # demand: dispatch this workflow with ref=<branch> (slug optional). One-off
-  # preview branches used to add themselves here and their defold/<slug> folders
-  # accumulated on the server (~50 GB with the PR previews).
   push:
-    branches:
-      - experiment/braid-solid-world
-    paths:
-      - braid/**
-      - tools/defold/**
-      - .github/workflows/braid-defold-web.yml
-  workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch, tag or commit to build (defaults to the selected branch)
-        required: false
-        default: ''
-      slug:
-        description: Folder name under defold/ (defaults to the branch name; required for a commit)
-        required: false
-        default: ''
+    branches: ['astra/preview-1398-8c6345fa-1142-ktx2']
 
 permissions:
   contents: read
 
 concurrency:
-  group: braid-defold-web-${{ inputs.slug || inputs.ref || github.ref_name }}
+  group: braid-defold-web-astra-preview-1398-8c6345fa-1142-ktx2
   cancel-in-progress: true
 
 jobs:
+  desktop:
+    name: Linux desktop (${{ matrix.role }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: control
+            sha: 0487aaad33d080888604a818895859f4b55f9854
+          - role: candidate
+            sha: 8c6345fae5ef117d70985a02897493ddb89b88e7
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEFOLD_VERSION: 1.14.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Get pinned native dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 3 -o bob.jar "https://github.com/defold/defold/releases/download/$DEFOLD_VERSION/bob.jar"
+          curl -fLsS --retry 3 -o quickjs.tar.xz https://bellard.org/quickjs/quickjs-2025-09-13-2.tar.xz
+          echo '996c6b5018fc955ad4d06426d0e9cb713685a00c825aa5c0418bd53f7df8b0b4  quickjs.tar.xz' | sha256sum -c -
+          tar xf quickjs.tar.xz
+          python3 -m pip install --target "$RUNNER_TEMP/zig" ziglang==0.13.0
+          "$RUNNER_TEMP/zig/ziglang/zig" version
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri libopenal1 libglfw3
+      - name: Export QuickJS desktop and check native canvas
+        working-directory: tools/defold
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          export ZIG="$RUNNER_TEMP/zig/ziglang/zig"
+          node export.cjs --live --scenario meeting --seed 7 --quickjs "$RUNNER_TEMP/quickjs-2025-09-13" --out "$RUNNER_TEMP/game"
+          if [ "${{ matrix.role }}" = candidate ]; then
+            node ../../braid/renderer-check.cjs --project "$RUNNER_TEMP/game" --desktop
+          fi
+          mkdir -p "$RUNNER_TEMP/quickjs-2025-09-13/lib/x86_64-linux"
+          cp "$RUNNER_TEMP/game/braidsim/lib/x86_64-linux/libbraidqjs.a" "$RUNNER_TEMP/quickjs-2025-09-13/lib/x86_64-linux/"
+          QJS_SRC="$RUNNER_TEMP/quickjs-2025-09-13" node canvas-test.cjs
+      - name: Build native engine and debug bundle
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/game"
+          java -jar "$RUNNER_TEMP/bob.jar" --platform x86_64-linux --architectures x86_64-linux --variant debug build bundle -bo "$RUNNER_TEMP/linux"
+      - name: Meeting 7 desktop smoke on software OpenGL
+        run: |
+          set -euo pipefail
+          bin="$(find "$RUNNER_TEMP/linux" -type f -name '*.x86_64' -print -quit)"
+          if [[ -z "$bin" ]]; then bin="$(find "$RUNNER_TEMP/linux" -type f -name 'BRAID*' -executable -print -quit)"; fi
+          test -n "$bin"
+          cd "$(dirname "$bin")"
+          chmod +x "$bin"
+          export LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null
+          timeout 180s xvfb-run -a -s '-screen 0 1280x1024x24' "$bin" --config=braid.smoke=1 2>&1 | tee "$RUNNER_TEMP/native.log"
+          grep -F 'Defold Engine 1.14.2' "$RUNNER_TEMP/native.log"
+          grep -F 'BRAID PASS' "$RUNNER_TEMP/native.log"
+          if grep -E 'ERROR:|BRAID FAIL' "$RUNNER_TEMP/native.log" | grep -vF 'ERROR:RESOURCE: Empty resource path'; then exit 1; fi
+
   web:
     name: Build and upload
     runs-on: ubuntu-latest
@@ -50,14 +101,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: 8c6345fae5ef117d70985a02897493ddb89b88e7
 
       - name: Resolve folder
         id: id
         shell: bash
         env:
-          REF: ${{ inputs.ref || github.ref_name }}
-          SLUG: ${{ inputs.slug || '' }}
+          REF: 8c6345fae5ef117d70985a02897493ddb89b88e7
+          SLUG: astra-preview-1398-8c6345fa-1142-ktx2
         run: |
           set -euo pipefail
           case "$WEB_ROOT" in grasstex|bound-by-glory) ;; *) echo "::error::Unsupported BATTLE_WEB_ROOT: $WEB_ROOT"; exit 1 ;; esac
@@ -100,19 +151,42 @@ jobs:
           node road/field/worker-test.cjs "$RUNNER_TEMP/braid/data/battle.js"
 
       - name: Encode ASTC KTX2
-        if: (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
         working-directory: tools/defold
         run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = 'astra/preview-1398-8c6345fa-1142-ktx2'
+          test "${{ steps.id.outputs.slug }}" = 'astra-preview-1398-8c6345fa-1142-ktx2'
+          test "$(git rev-parse HEAD)" = '8c6345fae5ef117d70985a02897493ddb89b88e7'
           sudo apt-get update -qq
           sudo apt-get install -y astcenc python3-pil lua5.1
           /usr/bin/python3 ktx2/check.py lua5.1
           /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid"
+          /usr/bin/python3 ktx2/verify.py "$RUNNER_TEMP/braid"
+          node ../../braid/renderer-check.cjs --project "$RUNNER_TEMP/braid"
+          # Echo the existing mem=1 overlay to the console when the upload counts change.
+          python3 - "$RUNNER_TEMP/braid/page.html" <<'PY'
+          from pathlib import Path
+          import sys
+          page = Path(sys.argv[1])
+          text = page.read_text()
+          anchor = "card.textContent ="
+          assert text.count("let astcUploads = 0,") == 1
+          start = text.index("let astcUploads = 0,")
+          pos = text.index(anchor, start)
+          text = text[:pos] + """const counts = (window.braidKTX || 'KTX2 pending') + ' GL ' + astcUploads;
+              if (counts !== draw.lastCounts) {
+                draw.lastCounts = counts;
+                console.info('BRAID TEXTURES', counts, 'MiB', textures);
+              }
+              """ + text[pos:]
+          page.write_text(text)
+          PY
           for file in ktx.lua actors.lua view.script; do luac5.1 -p "$RUNNER_TEMP/braid/$file"; done
 
       - name: Build the HTML5 bundles
         shell: bash
         env:
-          REF: ${{ inputs.ref || github.ref_name }}
+          REF: 8c6345fae5ef117d70985a02897493ddb89b88e7
           SHA: ${{ steps.id.outputs.sha }}
         run: |
           set -euo pipefail
@@ -132,7 +206,7 @@ jobs:
             ls "$out"/*.wasm >/dev/null
             # Apache serves .wasm as a download without this; the engine wants application/wasm.
             printf 'AddType application/wasm .wasm\n' > "$out/.htaccess"
-            printf '{"ref":"%s","sha":"%s","variant":"%s","builtAt":"%s"}\n' \
+            printf '{"ref":"%s","sha":"%s","variant":"%s","engine":"1.14.2","ktx2":true,"builtAt":"%s"}\n' \
               "$REF" "$SHA" "$variant" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/build.json"
             if [[ $variant == release ]]; then mv "$out" "$RUNNER_TEMP/site"; else mv "$out" "$RUNNER_TEMP/site/debug"; fi
           done
@@ -326,8 +400,10 @@ jobs:
               [[ $i == 5 ]] && { echo "::error::$url is not serving $SHA"; exit 1; }
               sleep 10
             done
+            grep -F '"engine":"1.14.2","ktx2":true' "$build_json"
             curl -fsSL "$url" -o "$page_html"
             grep -qi '<canvas' "$page_html"
+            grep -q 'BRAID TEXTURES' "$page_html"
             wasm="$(cd "$RUNNER_TEMP/site" && ls *.wasm | head -1)"
             type="$(curl -fsSI "$url$wasm" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print $2}')"
             echo "$url$wasm is served as: $type"
