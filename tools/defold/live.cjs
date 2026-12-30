@@ -366,19 +366,7 @@ function install(write, tmp, world, q, packed) {
     'font: "/fonts/hud.ttf"\nmaterial: "/builtins/fonts/font-df.material"\nsize: 28\n' +
       'output_format: TYPE_DISTANCE_FIELD\nextra_characters: "\u2665\u25c9\u00b7\u00b0"\n'
   );
-  // The muzzle flash (atlas.js flash: a #ffe6a1 spike 0.14 m wide at the muzzle, 0.42 m long), tip up.
-  const { createCanvas } = raster();
-  const flash = createCanvas(8, 32),
-    g = flash.getContext('2d');
-  g.fillStyle = '#ffe6a1';
-  g.beginPath();
-  g.moveTo(0, 32);
-  g.lineTo(4, 0);
-  g.lineTo(8, 32);
-  g.fill();
-  write('flash.png', flash.toBuffer('image/png'));
-  const { png } = require('../terrain-bake/png.js');
-  write('blank.png', png(2, 2, Buffer.alloc(2 * 2 * 4), 4));
+  require('./project-pixels.cjs')(write);
   if (q) require('./quickjs.cjs').install(write, tmp, q);
 }
 module.exports = {
