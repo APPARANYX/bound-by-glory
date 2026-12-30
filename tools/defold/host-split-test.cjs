@@ -42,6 +42,45 @@ module.exports = function check(web, desktop) {
     ['output', 41],
     ['free', 41]
   ]);
+  // Resolve two dependent requests on consecutive polls. The callback
+  // queues a new sheet while an earlier request is still outstanding.
+  const sheets = new Map();
+  const factory = vm.runInNewContext(
+    require('node:fs').readFileSync(require('node:path').join(__dirname, 'canvas.js'), 'utf8') +
+      '\ncreateCanvasHost'
+  );
+  const pending = factory({
+    ...bridge,
+    image: key => sheets.get(key),
+    output() {
+      throw Error('output unavailable');
+    }
+  });
+  const loaded = [];
+  function request(name, next) {
+    const image = new pending.Image();
+    image.onload = () => {
+      loaded.push(name);
+      if (next) request(next);
+    };
+    image.src = 'sprites/terrain/' + name + '.webp';
+  }
+  request('first', 'next');
+  request('late');
+  sheets.set('first', [1, 16, 16]);
+  pending.poll();
+  assert.deepEqual([...pending.needs()], ['late', 'next']);
+  assert.equal(pending.ready(), false);
+  sheets.set('late', [2, 32, 32]);
+  sheets.set('next', [3, 24, 24]);
+  pending.poll();
+  pending.poll();
+  assert.deepEqual(loaded, ['first', 'late', 'next']);
+  assert.equal(pending.ready(), true);
+  const failed = pending.document.createElement('canvas');
+  assert.throws(() => pending.output(failed), /output unavailable/);
+  assert.equal(failed.__id, 0);
+  assert.deepEqual(events.at(-1), ['free', 41]);
   console.log('HTML5 factories omit the native adapter. Desktop bridge output and release passed.');
 };
 
