@@ -147,7 +147,7 @@ function M.reset(map_size, units_per_metre, mesh)
     sent, redo, ready = {}, {}, {}
     M.browser_done, M.rev = nil, 0
     blob_wait, battle_gen = {}, battle_gen + 1
-    overview = {scale = px_per_metre_overview(), px = overview_px(), dirty = true}
+    overview = {scale = px_per_metre_overview(), px = overview_px(), dirty = true, pending = {}}
     M.ready = false
     M.cut = nil -- the ground painted with a hole for the moving water (water.lua reset, keep_water)
     M.painted = 0 -- tiles painted this battle (checks)
@@ -219,7 +219,7 @@ local function arrived(header, pixels)
     local h = type(header) == "table" and header or json.decode(header)
     local q = h.q
     if not q or q.battle ~= battle_gen then return end
-    if surface and q.overview and q.layer == "ground" then overview.loading_base = false end
+    if q.overview then overview.pending[q.layer] = nil end
     local roof = q.roof and q.roof + 1 -- a house's roof (1-based here)
     if q.n and sent then sent[q.n] = nil end -- back from the painter, whatever it holds
     -- Forget the request (asked again on a later update), if it is still the one wanted.
@@ -254,13 +254,11 @@ local function arrived(header, pixels)
     end
     if h.error then
         print("BRAID paint failed: " .. tostring(h.error))
-        if q.overview then overview.asked = false end
         forget()
         return
     end
     if not (q.L or q.overview) then return end -- impacts only
     if q.layer == "ground" and q.L and q.cut ~= M.cut then return forget() end -- asked before keep_water
-    if q.overview then overview.asked = false end
     local rev = h.size and h.size.rev or 0
     if h.wait or not pixels or rev < M.rev then
         -- Its pictures were still loading (the game gives the painter those it asks for), or the art has
@@ -302,11 +300,12 @@ local function arrived(header, pixels)
             M.ready = overview.over ~= nil
             return
         end
-        if q.gen ~= overview.gen then return end -- painted before a newer impact: another is on its way
+        if q.gen ~= overview.gen then return forget() end -- an impact overtook this layer
         if q.layer == "over" then overview.work_pending = false end
         local old = overview[q.layer]
         overview[q.layer] = make_sprite(pixels, w, hh, 0, size - hh / q.overview, w / q.overview, hh / q.overview,
             Z["o" .. q.layer], TOP["o" .. q.layer])
+        overview[q.layer].rev, overview[q.layer].gen = rev, q.gen
         tint(overview[q.layer], {.6, .6, .6})
         print(("BRAID overview %s %dx%d at %s px/m, map %s m"):format(q.layer, w, hh, tostring(q.overview), tostring(size)))
         if old then drop(old) end
@@ -666,20 +665,30 @@ function M.update(quad, dev)
     local now = socket.gettime()
     -- LAZY: after impacts, only while the overview is what shows (no tiles over it at this zoom).
     local covered = LAZY and overview.after_impact and quad and dev > overview.scale * 1.2
-    if overview.dirty and not overview.asked and not covered
+    if overview.dirty and not covered and not next(overview.pending)
+        and (not overview.queue or #overview.queue == 0)
         and (not overview.after_impact or now >= (overview.last or 0) + 4) then
-        overview.dirty, overview.asked, overview.last, overview.after_impact = false, true, now, false
+        overview.dirty, overview.after_impact = false, false
         overview.gen = overview.gen or 0
         overview.queue = {}
-        local base = overview.ground
-        local current = surface and (overview.loading_base or (base and base.rev == M.rev and base.cut == M.cut))
-        for i, layer in ipairs(current and detail_layers or LAYERS) do overview.queue[i] = layer end
+        -- A reply can advance the material revision while its siblings are
+        -- still being painted. Retry only missing or outdated layers. The
+        -- retained base depends on water and materials, never on damage.
+        for _, layer in ipairs(LAYERS) do
+            local previous = overview[layer]
+            local current = previous and previous.rev == M.rev and
+                ((previous.mesh and previous.cut == M.cut) or (not previous.mesh and previous.gen == overview.gen))
+            if not current and not overview.pending[layer] then
+                table.insert(overview.queue, layer)
+            end
+        end
+        if #overview.queue > 0 then overview.last = now end
     end
     -- Its layers one an update in the browser (each may be painted on the page's thread), all at once natively.
     while overview.queue and #overview.queue > 0 do
         local layer = table.remove(overview.queue, 1)
+        overview.pending[layer] = true
         if surface and layer == "ground" then
-            overview.loading_base = true
             ask({overview = 2048 / size, px = 2048, cut = M.cut, layer = layer})
         else
             ask({overview = overview.scale, px = overview.px, cut = M.cut, layer = layer, gen = overview.gen})

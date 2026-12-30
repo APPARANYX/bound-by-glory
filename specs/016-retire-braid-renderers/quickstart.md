@@ -255,3 +255,7 @@ Run mission/editor-test.cjs, visual-test.cjs, orders-test.cjs and terrain-plan-t
 ### R7l · Lighthouse
 
 Run node tools/defold/player-feedback-test.cjs. Require exactly 24 retained triangles and match all visible corners and colours against the moving reference at 40 times. In Defold Quick Play choose Port at night, dusk and noon. Compare reduced motion and beamTurn=0. Verify the tower origin stays fixed during zoom.
+
+### R6i · Staggered terrain replies
+
+Run `node tools/defold/ground-tiles-test.cjs` and `GROUND_CONTROL=/path/to/previous/ground.lua node tools/defold/paint-worker-test.cjs` with `SCENARIO=port` and `SCENARIO=ardennes`. Match initial and changed textures, sheets and crop rows. Compare overview completions separately from load-dependent request counts. Check both mesh and tiled overviews after reset.

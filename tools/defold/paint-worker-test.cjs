@@ -34,7 +34,7 @@ const sheetFile = url => {
 // OffscreenCanvas. (calm, in play: nothing is being painted when the ground is hit.)
 function browser({ broken = 0, bare = false, blocked = false } = {}) {
   const urls = new Map(),
-    stats = { page: 0, worst: 0, workers: 0, live: 0, asked: 0, warnings: [] };
+    stats = { page: 0, worst: 0, workers: 0, live: 0, asked: 0, overviews: 0, warnings: [] };
   let made = 0;
   class FakeBlob {
     constructor(parts) {
@@ -99,11 +99,15 @@ function browser({ broken = 0, bare = false, blocked = false } = {}) {
       stats.workers++;
       stats.live++;
       this.on = true;
+      const overviews = new Set();
       const self = {
         OffscreenCanvas,
         createImageBitmap,
         fetch: async url => ({ ok: true, blob: async () => new FakeBlob([fs.readFileSync(sheetFile(url))]) }),
-        postMessage: data => setImmediate(() => this.on && this.onmessage && this.onmessage({ data }))
+        postMessage: data => {
+          if (overviews.delete(data.id) && data.png) stats.overviews++;
+          setImmediate(() => this.on && this.onmessage && this.onmessage({ data }));
+        }
       };
       const context = vm.createContext({ self, OffscreenCanvas, URL, URLSearchParams, console });
       vm.runInContext(urls.get(url).data, context);
@@ -111,6 +115,7 @@ function browser({ broken = 0, bare = false, blocked = false } = {}) {
       this.receive = data => {
         if (!this.on) return;
         try {
+          if (data.q && JSON.parse(data.q).overview) overviews.add(data.id);
           if (data.q && ++paints === broken) throw new Error('the worker broke');
           self.onmessage({ data });
         } catch (e) {
@@ -245,7 +250,7 @@ async function play(mode, how = {}, factory = candidate) {
   };
   run(HOST);
   // Lua 5.1's numbers print alike whole or not; Fengari's 5.3 ones (3 and 3.0) do not, in the tiles' keys.
-  const source = read('ground.lua'),
+  const source = how.ground || read('ground.lua'),
     key = 'return layer .. ":" .. L .. ":" .. tx .. ":" .. tz end';
   assert.ok(source.includes(key));
   push(L, source.replace(key, 'return ("%s:%g:%d:%d"):format(layer, L, tx, tz) end'));
@@ -380,6 +385,15 @@ async function play(mode, how = {}, factory = candidate) {
 (async () => {
   const page = await play('page'),
     worker = await play('worker');
+  if (process.env.GROUND_CONTROL) {
+    const ground = fs.readFileSync(process.env.GROUND_CONTROL, 'utf8');
+    const control = await play('worker', { ground });
+    for (const key of ['start', 'end', 'got', 'cropRows']) assert.deepEqual(worker[key], control[key], key);
+    // File loads resolve asynchronously, so the number of retries is
+    // diagnostic. The staggered ground fixture checks exact request counts.
+    console.log('Overview completions', control.stats.overviews, '->', worker.stats.overviews);
+    console.log('Matched ground control, requests', control.stats.asked, '->', worker.stats.asked);
+  }
   if (process.env.PAINT_CONTROL) {
     const control = await play('page', {}, fs.readFileSync(process.env.PAINT_CONTROL, 'utf8'));
     assert.deepEqual(page.start, control.start);
