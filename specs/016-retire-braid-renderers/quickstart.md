@@ -319,3 +319,7 @@ Run the five mission tests (terrain-plan, editor, visual, orders and worker). Co
 ### R9h · Trace the generated view
 
 Run `node braid/renderer-check.cjs --project "$out"` on a live project. In separate disposable copies disconnect each view, HUD and render script link or remove hud.gui_script. Require rejection, then confirm the original reports every surviving renderer dependency.
+
+### R6m · Pack web water levels
+
+Run `node tools/defold/render-recovery-test.cjs` and the Port and Ardennes paint-worker tests. Compare all ten levels from both 256 and 512 px sources. Inspect water edges, foam and small-scale shimmer on page and worker after map resets.

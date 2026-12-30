@@ -1246,6 +1246,11 @@ function startBattle(options) {
     const c = document.createElement('canvas');
     c.width = 1024;
     c.height = 512;
+    if (!__host.output) {
+      webWaterMips(c, image);
+      return finish(c);
+    }
+    // The desktop bridge has a separate snapshot and filtering contract.
     const g = c.getContext('2d');
     let from = image;
     for (let size = 512; size >= 1; size /= 2) {
