@@ -1414,7 +1414,10 @@ local function draw(self, alpha)
         return {(s.cx + (co * lx + si * ly) / s.zoom) / s.ppm, (s.cy + (-si * lx + co * ly) / s.zoom) / s.ppm}
     end
     water.frame(s.frame.time + alpha * TICK, s.ppm * s.zoom * fz)
-    ground.update({world_at(0, 0), world_at(ww, 0), world_at(ww, wh), world_at(0, wh)}, s.ppm * s.zoom * fz)
+    -- Only a temporary player zoom should keep the normal view's tile grid.
+    -- Map and drop cameras have no player guides.
+    ground.update({world_at(0, 0), world_at(ww, 0), world_at(ww, wh), world_at(0, wh)},
+        s.ppm * s.zoom * fz, guides and (guides.long or false))
     perf.add("ground", t0)
     -- lab.js listener(): the screen's centre, raised by 12% of the view's width (listen.lua).
     local c = world_at(ww / 2, wh / 2)

@@ -169,6 +169,77 @@ function game(flags) {
   console.log('Shingle: single coverage through four zoom changes and in-place impact refresh');
 }
 
+// Mission 1. Approximate the logged view bounds as rectangles, with no
+// movement or impacts so that all return traffic is due to zoom alone.
+{
+  const g = game({});
+  g.run(`
+    G.reset(500,2.048,{upload=function() end})
+    SLOW=1
+    function camera(wide)
+      DELIVER()
+      local x,z,r,b,d=122,93,219,344,13.75
+      if wide then x,z,r,b,d=114,14,271,423,8.45 end
+      G.update({{x,z},{r,z},{r,b},{x,b}},d,wide)
+    end
+    function checkZoom()
+      local count=0
+      for _,o in pairs(OBJECTS) do
+        if o.width==512 and (o.z==.05 or o.z==.25) then count=count+1 end
+      end
+      assert(count<=112, "cache overflow "..count)
+      for id,o in pairs(original) do
+        if OBJECTS[id]~=o or not o.shown then lost=true end
+      end
+      for _,x in ipairs({117,184,266}) do
+        for _,z in ipairs({19,215,416}) do
+          local under,above=0,0
+          for _,o in pairs(OBJECTS) do
+            if o.shown and o.pos and math.abs(x*2.048-512-o.pos.x)<o.width*.5*o.scale.x
+              and math.abs(z*2.048-512-o.pos.y)<o.height*.5*o.scale.y then
+              if o.z>.1 then above=above+1 else under=under+1 end
+            end
+          end
+          assert(under==1 and above==1, "coverage at "..x..","..z.." was "..under.."/"..above)
+        end
+      end
+    end
+    for i=1,90 do camera(false) end
+    original={}
+    for id,o in pairs(OBJECTS) do if o.shown then original[id]=o end end
+    initial=G.painted
+    for i=1,70 do camera(true) checkZoom() end
+    wide=G.painted
+    for i=1,90 do camera(false) end
+    back=G.painted
+    for i=1,2 do
+      for j=1,5 do camera(true) checkZoom() end
+      for j=1,5 do camera(false) end
+    end
+  `, 'Shingle right-click');
+  const [initial, wide, back, total] = ['initial','wide','back','G.painted'].map(k => +g.value(k));
+  console.log('Shingle zoom paints: initial',initial,'edges',wide-initial,'return',back-wide,'two repeats',total-back);
+  assert.equal(initial,72);
+  assert.equal(back,wide,'right-click release should reuse every original tile');
+  assert.equal(total,back,'repeated stationary zoom should need no new paints');
+  assert.equal(+g.value('lost and 1 or 0'),0,'original sprites must stay visible throughout');
+  assert.ok(wide>initial && wide<=112,'only paint new edges within the existing limit');
+  g.run(`
+    camera(true)
+    G.impacts({{184,215,1}})
+    for i=1,80 do camera(true) end
+    checkZoom()
+    assert(WRITES>0 and not lost, "a hit while zoomed must refresh in place")
+    camera(false)
+    local before=G.painted
+    for i=1,10 do
+      DELIVER()
+      G.update({{114,14},{271,14},{271,423},{114,423}},8.45)
+    end
+    assert(G.painted>before, "a map camera still selects its own level")
+  `, 'damage and map camera');
+}
+
 // A material can arrive with the first overview layer. Hold the other replies
 // across updates, then fail or advance one layer without repainting its peers.
 for (const mesh of [false, true]) {

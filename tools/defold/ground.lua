@@ -30,6 +30,7 @@ local last_time
 local size, ppm -- the map's metres and the view's units a metre (live.script s.ppm)
 local tiles, asked, stamp
 local patches = {} -- cropped images borrowing an overview or cached texture
+local normal, edge_plan -- last unzoomed player view and its expanded perimeter
 local overview -- {scale, ground = tile, over = tile, dirty}
 -- The browser's PNGs on their way as blob: URLs (battle.js q.blob): id -> {q, rev, gen}; gen: the battle's.
 local blob_wait, battle_gen, fetch_blobs = {}, 0
@@ -150,6 +151,7 @@ function M.reset(map_size, units_per_metre, mesh)
     houses, roofs, roof_state, inside, roof_asked = {}, {}, {}, {}, {}
     size, ppm = map_size, units_per_metre
     tiles, asked, stamp = {}, {}, 0
+    normal, edge_plan = nil, nil
     sent, redo, ready = {}, {}, {}
     M.browser_done, M.rev = nil, 0
     blob_wait, battle_gen = {}, battle_gen + 1
@@ -643,8 +645,9 @@ local function cover_holes(holes, L, standins, full_over)
     for _, h in ipairs(holes) do
         local layer, x, z, span = h[1], h[2], h[3], h[4]
         if layer ~= "ground" and not (layer=="over" and full_over) then
-            local source
-            if FALLBACK then
+            local source = h.edge and tiles[h.edge]
+            if source and source.old_work then source = nil end
+            if not source and FALLBACK then
                 local level = L / 2
                 while level >= .25 do
                     local t = tiles[key(layer,level,math.floor(x*level/TILE),math.floor(z*level/TILE))]
@@ -675,7 +678,7 @@ local function cover_holes(holes, L, standins, full_over)
                 p.used = stamp
             end
             local half, some = span/2, false
-            if FALLBACK and L<64 then
+            if not h.edge and FALLBACK and L<64 then
                 for i=0,1 do for j=0,1 do
                     local t = tiles[key(layer,L*2,math.floor(x/half)+i,math.floor(z/half)+j)]
                     if t and not t.old_work and not t.stale then
@@ -706,7 +709,71 @@ local function ground_fallback(t,holes)
     return false
 end
 
-function M.update(quad, dev)
+-- A wide right-click view can exceed the cache at the player's original
+-- resolution. Budget the uncovered rim in groups of four half-resolution
+-- tiles. Merge distant siblings first, leaving the original sprites intact.
+-- These sources are only sampled through cover_holes, never shown whole.
+local function edges(holes, L, spare, cx, cz)
+    local plan = {holes=holes, spare=spare}
+    if spare <= 0 or L / 2 <= overview.scale then return plan end
+    local groups, list, count = {}, {}, 0
+    local side = TILE * 2 / L
+    for _, h in ipairs(holes) do
+        local x, z = math.floor(h[2] / side), math.floor(h[3] / side)
+        local gx, gz = math.floor(x / 2), math.floor(z / 2)
+        local k = key(h[1], L / 4, gx, gz)
+        local group = groups[k]
+        if not group then
+            local dx, dz = (2 * gx + 1) * side - cx, (2 * gz + 1) * side - cz
+            group = {layer=h[1], x=gx, z=gz, d=dx*dx+dz*dz, children={}, n=0, k=k}
+            groups[k], list[#list + 1] = group, group
+        end
+        local slot = x % 2 + 2 * (z % 2)
+        if not group.children[slot] then
+            group.children[slot] = {x=x, z=z}
+            group.n, count = group.n + 1, count + 1
+        end
+        table.insert(group.children[slot], h)
+    end
+    if count > spare then
+        table.sort(list, function(a,b)
+            if a.d == b.d then return a.k < b.k end
+            return a.d < b.d
+        end)
+    end
+    for i, g in ipairs(list) do
+        if spare <= 0 then break end -- the overview still fills the outer edge
+        if g.n <= spare - (#list - i) or L / 4 <= overview.scale then
+            for _, child in pairs(g.children) do
+                if spare <= 0 then break end
+                local k = key(g.layer, L / 2, child.x, child.z)
+                plan[#plan+1] = {g.layer, L / 2, child.x, child.z, k}
+                for _,h in ipairs(child) do h.edge = k end
+                spare = spare - 1
+            end
+        else
+            plan[#plan+1] = {g.layer, L / 4, g.x, g.z, g.k}
+            for _,child in pairs(g.children) do
+                for _,h in ipairs(child) do h.edge = g.k end
+            end
+            spare = spare - 1
+        end
+    end
+    return plan
+end
+
+-- Keep edge choices stable during small camera movements. Reuse only
+-- coordinates and keys, so new pixels, impact revisions and evictions
+-- are always read from the live cache.
+local function same_edges(holes, spare)
+    if not edge_plan or edge_plan.spare ~= spare or #holes ~= #edge_plan.holes then return false end
+    for i,h in ipairs(holes) do
+        if h.k ~= edge_plan.holes[i].k then return false end
+    end
+    return true
+end
+
+function M.update(quad, dev, steady)
     release_doomed()
     if not tiles then return end
     stamp = stamp + 1
@@ -768,6 +835,10 @@ function M.update(quad, dev)
     end
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
     local L = 2 ^ math.floor(math.log(math.max(.25, math.min(64, dev))) / math.log(2) + .5)
+    if steady == nil or not quad or dev <= overview.scale * 1.2 then normal, edge_plan = nil, nil end
+    local hold = steady and normal and surface and mesh_over and FALLBACK
+        and dev >= normal.dev * .5 and dev <= normal.dev * 2.25
+    if hold then L = normal.level end
     local max = DIAG.keep or (mobile and 64 or 112)
     local wanted = {}
     local holes = {} -- wanted tiles not there yet: {layer, x0, z0, span}
@@ -801,30 +872,49 @@ function M.update(quad, dev)
             end
             return true
         end
+        local rim = false
         while not fits() and L > .25 do
+            if hold then rim = true break end
             L, span = L / 2, span * 2
             n = math.ceil(size / span)
         end
-        local need = {}
+        if steady == false then normal = {level=L, dev=dev, wanted=wanted} end
+        local need, used = {}, 0
+        local function request(layer, level, tx, tz, edge, k)
+            k = k or key(layer,level,tx,tz)
+            local t = tiles[k]
+            wanted[k], used = edge and "edge" or true, used + 1
+            if t then t.used = stamp end
+            if (not t or t.stale) and not asked[k] then
+                local dx, dz = (tx + .5) * TILE / level - cx, (tz + .5) * TILE / level - cz
+                need[#need+1] = {k=k, layer=layer, L=level, tx=tx, tz=tz, d=dx*dx+dz*dz,
+                    old=t and not t.old_work or false}
+            end
+        end
         for tz = z0, z1 do
             for tx = x0, x1 do
                 if meets(quad, tx * span, tz * span, span) then
                     for _, layer in ipairs(detail_layers) do
                         local k = key(layer, L, tx, tz)
-                        wanted[k] = true
                         local t = tiles[k]
-                        if t then t.used = stamp
-                        elseif layer == "tops" then tops_missing = true
-                        elseif layer == "ground" then ground_missing = true end
-                        if (not t or t.stale) and not asked[k] then
-                            local dx, dz = (tx + .5) * span - cx, (tz + .5) * span - cz
-                            table.insert(need, {k = k, layer = layer, tx = tx, tz = tz, d = dx * dx + dz * dz,
-                                old = t and not t.old_work or false})
+                        -- A full cache can include offscreen tiles from old turns.
+                        -- Reserve the original view, not all 112 cache slots.
+                        if not rim or (t and normal.wanted[k]) then
+                            request(layer, L, tx, tz, false, k)
+                        else t = nil end
+                        if not t then
+                            if layer == "tops" then tops_missing = true
+                            elseif layer == "ground" then ground_missing = true end
+                            holes[#holes + 1] = {layer, tx * span, tz * span, span, k=k}
                         end
-                        if not t then holes[#holes + 1] = {layer, tx * span, tz * span, span} end
                     end
                 end
             end
+        end
+        if rim then
+            if not same_edges(holes, max - used) then edge_plan = edges(holes, L, max - used, cx, cz) end
+            holes = edge_plan.holes
+            for _,e in ipairs(edge_plan) do request(e[1],e[2],e[3],e[4],true,e[5]) end
         end
         if DIAG.log and stamp % 120 == 0 then
             local missing, stuck = {}, 0
@@ -840,7 +930,7 @@ function M.update(quad, dev)
             -- Each wanted tile there: shown?, where its game object is against where it should be.
             for k in pairs(wanted) do
                 local t = tiles[k]
-                if t then
+                if t and wanted[k] == true then
                     local s = TILE / t.L
                     local p, sc = go.get_position(t.id), go.get_scale(t.id)
                     local ex, ez = (t.tx * s + s / 2) * ppm - 512, (t.tz * s + s / 2) * ppm - 512
@@ -873,9 +963,9 @@ function M.update(quad, dev)
             if flying >= INFLIGHT then break end
             asks = asks + 1
             asked[q.k] = asks
-            if QUEUE then sent[asks] = {k = q.k, layer = q.layer, L = L, tx = q.tx, tz = q.tz, at = now} end
+            if QUEUE then sent[asks] = {k = q.k, layer = q.layer, L = q.L, tx = q.tx, tz = q.tz, at = now} end
             flying = flying + 1
-            ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
+            ask({layer = q.layer, L = q.L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
         end
     end
     local detail = quad and dev > overview.scale * 1.2
@@ -906,15 +996,15 @@ function M.update(quad, dev)
             o.shown = show
         end
     end
-    roofs_update(quad, dev)
+    roofs_update(quad, hold and normal.dev or dev)
     -- Only this level's tiles in view show (the Lab draws those only); the rest wait in the cache, except
     -- those standing in for one not there yet (FALLBACK).
     local count, list = 0, {}
     for k, t in pairs(tiles) do
         count = count + 1
         table.insert(list, t)
-        t.wanted = wanted[k] or false
-        local show = t.wanted
+        t.wanted = wanted[k] ~= nil
+        local show = wanted[k] == true
         local z = Z[t.layer]
         if not show and FALLBACK and #holes > 0 and (standins[t] or ground_fallback(t, holes)) then
             show = true
