@@ -61,6 +61,16 @@ const M = require('./fog-mask.cjs');
   const res = M.resolve([{ f: one }, { f: 1 }, { f: null }, { f: 1 }, { f: 1 }, { f: 1 }, { f: 'mid' }]);
   assert.equal(res[1], one);
   assert.equal(res[2], null);
+  // Exercise the optional PNG path even when the run keeps no captures.
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'braid-mask-'));
+  try {
+    const file = path.join(dir, 'mask.png');
+    M.png({ n: 2, mask: new Float32Array([0, 0.5, 1, 0.25]) }, file);
+    const rgba = Buffer.from([0, 128, 255, 64].flatMap(v => [v, v, v, 255]));
+    assert.deepEqual(fs.readFileSync(file), require('../terrain-bake/png.js').png(2, 2, rgba, 4));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   console.log('fog mask: winding, room view, short shades and comparison behave as the render script does');
 }
 
@@ -218,3 +228,7 @@ for (const spec of (process.env.MAPS || 'metropolitan,meeting,trench@250').split
   if (spec.startsWith('metropolitan'))
     assert.ok(between > 0, 'fogEach off never differed between the moments: the check cannot tell');
 }
+assert.ok(
+  !Object.keys(require.cache).some(file => file.split(path.sep).join('/').includes('/@napi-rs/canvas/')),
+  'Offline battle and fog checks loaded native Canvas'
+);

@@ -138,16 +138,13 @@ function compare(a, b) {
 
 // A mask as a PNG (white: shade), for looking at.
 function png(m, file) {
-  const { createCanvas } = require('@napi-rs/canvas');
-  const c = createCanvas(m.n, m.n);
-  const g = c.getContext('2d');
-  const im = g.createImageData(m.n, m.n);
+  const { png: encode } = require('../terrain-bake/png.js');
+  const rgba = new Uint8ClampedArray(m.n * m.n * 4);
   for (let i = 0; i < m.mask.length; i++) {
     const v = Math.round(m.mask[i] * 255);
-    im.data.set([v, v, v, 255], i * 4);
+    rgba.set([v, v, v, 255], i * 4);
   }
-  g.putImageData(im, 0, 0);
-  require('node:fs').writeFileSync(file, c.toBuffer('image/png'));
+  require('node:fs').writeFileSync(file, encode(m.n, m.n, rgba, 4));
 }
 
 module.exports = { resolve, rasterize, compare, png, triangles, CELL, R };

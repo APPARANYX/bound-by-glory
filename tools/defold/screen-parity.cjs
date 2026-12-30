@@ -126,13 +126,8 @@ async function diff(fileA, fileB, out) {
     }
   }
   if (mark) {
-    const { createCanvas } = canvasLib();
-    const c = createCanvas(a.w, a.h);
-    const g = c.getContext('2d');
-    const im = g.createImageData(a.w, a.h);
-    im.data.set(mark);
-    g.putImageData(im, 0, 0);
-    fs.writeFileSync(out, c.toBuffer('image/png'));
+    const { png } = require('../terrain-bake/png.js');
+    fs.writeFileSync(out, png(a.w, a.h, mark, 4));
   }
   return {
     sameSize: true,
