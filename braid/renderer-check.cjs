@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { createHash } = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
@@ -15,7 +16,8 @@ const signals = {
   'host-hook': /\bBraidGL\b/,
   'lab-source':
     /\b(?:read|source)\(\s*['"`]lab['"`]\s*\)|['"`](?:[^'"`\s]*\/)?lab\.(?:html|js)(?:[?#][^'"`\s]*)?['"`]/,
-  'canvas-2d': /getContext\s*\(\s*['"]2d['"]|\bnew OffscreenCanvas\b/,
+  'canvas-2d':
+    /(?:\bgetContext|\[\s*['"`]getContext['"`]\s*\])\s*(?:\?\.\s*)?\(\s*['"`]2d['"`]|\bnew\s+(?:\w+\.)?OffscreenCanvas\b/,
   'node-canvas': /@napi-rs\/canvas\b|require\(['"]canvas['"]\)/,
   'recording-context': /\b(?:createRecorder|artCanvasHost)\s*\(/,
   'native-canvas': /\b(?:canvas_ity|__cv|createCanvasHost)\b|canvas_ext\.(?:h|cpp)/
@@ -43,6 +45,16 @@ function generated(file, text, desktop, retired) {
   return kinds.sort();
 }
 
+// Both lazy entry points must still be reachable. Omitting their bundles
+// from an export would otherwise make the 2D inventory look healthier.
+function checkMenu(page, campaigns) {
+  assert(/\bsrc\s*=\s*['"]mission-builder\.html['"]/.test(page), 'Missing mission builder link');
+  const match = /\.src\s*=\s*['"](road-[a-f0-9]{12}\.js)['"]/.exec(page);
+  assert(match, 'Missing campaign link');
+  assert(campaigns.has(match[1]), 'Missing campaign bundle ' + match[1]);
+  assert.equal(campaigns.get(match[1]), match[1].slice(5, 17), 'Campaign bundle content changed');
+}
+
 function auditProject(dir, desktop, retired) {
   assert(dir && !dir.startsWith('--'), 'Supply the path to a generated live project');
   const required = new Set([
@@ -55,7 +67,9 @@ function auditProject(dir, desktop, retired) {
   ]);
   if (!retired) required.add('data/page-paint.js');
   if (desktop) required.add('braidsim/src/braid_ext.cpp');
-  const findings = [];
+  const findings = [],
+    campaigns = new Map();
+  let page;
   function visit(parent) {
     for (const item of fs.readdirSync(path.join(dir, parent), { withFileTypes: true })) {
       const file = path.posix.join(parent, item.name);
@@ -66,6 +80,11 @@ function auditProject(dir, desktop, retired) {
         /\.(?:[cm]?js|html?|lua|script|gui_script|cpp|hpp|h|project|manifest|json)$/i.test(file)
       ) {
         const text = fs.readFileSync(path.join(dir, file), 'utf8');
+        if (file === 'page.html') page = text;
+        if (/^bundle\/web\/road-[a-f0-9]{12}\.js$/.test(file)) {
+          assert(text.trim(), file + ' is empty');
+          campaigns.set(item.name, createHash('sha256').update(text).digest('hex').slice(0, 12));
+        }
         if (required.has(file)) {
           assert(text.trim(), file + ' is empty');
           required.delete(file);
@@ -77,6 +96,7 @@ function auditProject(dir, desktop, retired) {
   }
   visit('');
   assert(!required.size, 'Incomplete live project. Missing ' + [...required].join(', '));
+  checkMenu(page, campaigns);
   return findings.sort((a, b) => a.file.localeCompare(b.file, 'en'));
 }
 
@@ -97,10 +117,24 @@ assert.deepEqual(generated('data/battle.js', 'createCanvasHost(__cv)', true, fal
 for (const text of [
   "g.getContext('2d')",
   'new OffscreenCanvas(1, 1)',
+  'new self.OffscreenCanvas(1,1)',
+  "screen['getContext']?.('2d', opts)",
+  'screen.getContext(`2d`)',
   'createRecorder(true)',
   '__cv.output(id)'
 ])
   assert.throws(() => generated('data/battle.js', text, true, true), assert.AssertionError);
+
+const menu = `<iframe src="mission-builder.html"></iframe> script.src='road-0123456789ab.js'`;
+const complete = new Map([['road-0123456789ab.js', '0123456789ab']]);
+checkMenu(menu, complete);
+assert.throws(() => checkMenu(menu, new Map()), /Missing campaign bundle/);
+assert.throws(
+  () => checkMenu(menu.replace('mission-builder.html', ''), complete),
+  /Missing mission builder link/
+);
+assert.throws(() => checkMenu(menu.replace('.src', ''), complete), /Missing campaign link/);
+assert.throws(() => checkMenu(menu, new Map([['road-0123456789ab.js', 'abcdef012345']])), /content changed/);
 
 const projectIndex = process.argv.indexOf('--project');
 if (projectIndex >= 0) {
@@ -238,6 +272,9 @@ const noRaster = new Set([
   'tools/defold/smoke-test.cjs',
   'tools/defold/read-png.cjs',
   'tools/defold/role-pixels.cjs',
+  'tools/defold/fx-pixels.cjs',
+  'tools/defold/haze-pixels.cjs',
+  'tools/defold/road/movie.js',
   'tools/defold/half-sheet.cjs',
   'tools/defold/mission/terrain-plan.js',
   'tools/defold/webp-sheet.cjs',
