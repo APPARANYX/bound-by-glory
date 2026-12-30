@@ -1359,9 +1359,8 @@ function startBattle(options) {
       return JSON.stringify({ need: __host.needs ? __host.needs() : [] });
     }
     const out = { w: c.width, h: c.height, rev: (climate && climate.materialRevision()) || 0 };
-    if (typeof __cv !== 'undefined') {
-      __cv.output(c.__id);
-      c.release();
+    if (__host.output) {
+      __host.output(c);
     } else if (blobWanted && c.toBlob) {
       const id = ++blobCount;
       out.blob = id;

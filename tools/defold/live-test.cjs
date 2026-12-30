@@ -73,11 +73,16 @@ const script = bundle(opts, { sheets, atlases });
 // getter can be swallowed by typeof, so count all reads and compare real frames.
 let rendererReads = 0;
 const host = {
+  get __cv() {
+    rendererReads++;
+    return undefined;
+  },
   get BraidGL() {
     rendererReads++;
     return { ON: false };
   }
 };
+require('./host-split-test.cjs')(script, bundle(opts, { sheets, atlases }, undefined, { native: true }));
 const embedded = vm.runInNewContext(script, host)('{}');
 assert.equal(rendererReads, 0, 'Defold touched the host renderer during startup');
 const clean = vm.runInNewContext(script)('{}');

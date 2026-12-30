@@ -95,7 +95,7 @@ const query = o => '?terrainArt=normandy&scenario=' + o.scenario + '&detail=full
     }
     fs.writeFileSync(
       path.join(tmp, 'bundle.js'),
-      bundle({ destruction: true, trueFlight: true }, { sheets, atlases })
+      bundle({ destruction: true, trueFlight: true }, { sheets, atlases }, undefined, { native: true })
     );
     const list = [];
     for (const f of fs.readdirSync(path.join(root, 'sprites/terrain')).filter(f => f.endsWith('.webp'))) {

@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const local = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
-function bundle(opts, { sheets, atlases } = {}, sizes) {
+function bundle(opts, { sheets, atlases } = {}, sizes, { native = false } = {}) {
   const order = [
     'braid',
     'run-gesture',
@@ -59,7 +59,10 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     'const location={search:"?"+Object.entries(Object.assign({terrainArt:"normandy",scenario:options.scenario},options.scenery||{})).map(([k,v])=>k+"="+encodeURIComponent(v)).join("&")};\n' +
     // climate.js reads that query; QuickJS has no URLSearchParams, so a reader of its own there.
     'const URLSearchParams=(typeof self!=="undefined"&&self.URLSearchParams)||class{constructor(q){this.m=new Map(String(q).replace(/^\\?/,"").split("&").filter(Boolean).map(p=>p.split("=").map(decodeURIComponent)))}get(k){return this.m.has(k)?this.m.get(k):null}has(k){return this.m.has(k)}};\n' +
-    local('canvas.js') +
+    // Only a project with the QuickJS extension can use the desktop adapter.
+    // Such projects can still run in a page, so retain their web path too.
+    (native ? local('canvas.js') : '') +
+    local('web-canvas.js') +
     // fx.js (the effects' recorder) first: where the battle runs, the Lab's modules draw onto it.
     local('fx.js') +
     '\nconst ART_SIZES=' +
@@ -67,7 +70,9 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     ';\n' +
     // The painter paints on a Canvas 2D (natively canvas.js's, in the browser its own: options.__paint, a
     // second battle of its own there); the battle runs on fx.js's art host (its sprites as names).
-    '\nconst __host=typeof __cv!=="undefined"?createCanvasHost(__cv):options.__paint?webCanvasHost(options.__base):artCanvasHost(ART_SIZES);\n' +
+    '\nconst __host=' +
+    (native ? 'typeof __cv!=="undefined"?createCanvasHost(__cv):' : '') +
+    'options.__paint?webCanvasHost(options.__base):artCanvasHost(ART_SIZES);\n' +
     'const document=__host.document,Image=__host.Image;\n' +
     // terrain-art.js looks for climate.js as a global name (typeof BraidClimate), as in the Lab's page.
     order
@@ -336,7 +341,8 @@ function install(write, tmp, world, q, packed) {
   const source = bundle(
     { ...world.labOptions, ...world.force, scenario: world.scenario, seed: world.seed },
     packed,
-    world.terrainSheets
+    world.terrainSheets,
+    { native: Boolean(q) }
   );
   write('data/battle.js', source);
   write('data/road-battle.js', require('./road/field/build.cjs')(source));

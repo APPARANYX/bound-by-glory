@@ -1,4 +1,4 @@
-// The browser's ground painter in its worker (page-paint.js, canvas.js workerCanvasHost) against the same on the
+// The browser's ground painter in its worker (page-paint.js, web-canvas.js workerCanvasHost) against the same on the
 // page (?paintWorker=0): ground.lua itself, run in Fengari, asks a stand-in page for its tiles, overview, roofs,
 // scenery sheets and water, and ends with the same pictures in the same places; so too when the ground is hit
 // while tiles are on their way, and when the worker fails halfway.
