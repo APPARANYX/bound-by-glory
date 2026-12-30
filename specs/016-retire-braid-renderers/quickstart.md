@@ -118,7 +118,7 @@ With Pillow WebP support, run `node tools/defold/half-sheet-test.cjs "$control"`
 
 ### R4m · Stock animation sheets
 
-Run `node tools/defold/role-pixels-test.cjs` for fixed crop, pivot and long scanline checks. With the existing Pillow WebP decoder and no native package, pass an R4l live export directory as the first argument for a complete half-size comparison. Repeat with an original-size control and a second argument of `1`. Require all sheet dimensions and decoded channels to match and both manifest files to be identical. Run with Python absent and `EXPECT_NATIVE=1` for the existing Node path. Quarter-size still uses the native mip filter. Report build time separately from comparison time. Check matched Defold actor captures including transitions and zoom, with both ASTC and fallback.
+Run `node tools/defold/role-pixels-test.cjs` for fixed crop, pivot and long scanline checks. With the existing Pillow WebP decoder and no native package, pass an R4l live export directory as the first argument for a complete half-size comparison. Repeat with an original-size control and a second argument of `1`. Require all sheet dimensions and decoded channels to match and both manifest files to be identical. Run with Python absent and `EXPECT_NATIVE=1` for the existing Node path. See R4o for quarter-size filtering. Report build time separately from comparison time. Check matched Defold actor captures including transitions and zoom, with both ASTC and fallback.
 
 ### R7c · Mission editor terrain updates
 
@@ -195,3 +195,7 @@ Run `node tools/defold/ground-tiles-test.cjs` and `node tools/defold/crop-buffer
 ### R8b · Desktop crop replies
 
 Run `node tools/defold/ground-tiles-test.cjs`, `node tools/defold/crop-buffer-test.cjs` and the performance guards. With the pinned QuickJS tree, build the desktop game. Pass `--config=braid.cropRuns=1` and repeat R6f and R6g locally against `--config=braid.cropRuns=0`. Verify header-only replies on empty and populated fields after a normal tile, including a stale reply across reset. Check that tile pixels are never read for row replies and regular tile and waiting replies still work. Hardware validation is required before changing the default.
+
+### R4o · Quarter-size roles
+
+Compare against an R8b live export made with `--sprite-scale 0.25`. Run `node tools/defold/role-pixels-test.cjs /path/to/control 0.25` with Pillow WebP enabled, then repeat with Python absent from PATH and `EXPECT_NATIVE=1`. Check all decoded channels, the four campaign sheets, preload order, dimensions and manifest bytes. Fixed controls cover the two filter precisions and an exact four-to-one reduction. In matched quarter-scale Defold builds inspect idle, moving and prone poses across the first and last frame, zoom and switch roles. Require unchanged registration, edges, texture selection and fallback. Keep the half-size default.
