@@ -279,3 +279,7 @@ Run `node tools/defold/paint-handoff-test.cjs` and `node tools/defold/paint-work
 ### R4r · Formation sheets without drawing
 
 Run `node tools/defold/test.cjs` and `node tools/defold/role-pixels-test.cjs`. Compare `--clips all --pixels 1024` both with and without `--compact` using fresh non-live output directories against the preceding export. Require identical decoded sheets, clips.json, per-clip resources and frame edges at all supported divisors. Python with Pillow can decode the grids without the native module. The comparison terrain still needs its painter.
+
+### R5f · Retained atlas transfer
+
+Generate the fieldworks project and run `node tools/defold/fieldworks/breakable.cjs "$project"` on a fresh world installation. Compare breakables.png to the preceding atlas including all transparent padding. Keep the bounds, overlap, nonempty and final decoded round-trip checks. Terrain drawing still uses the reference painter.

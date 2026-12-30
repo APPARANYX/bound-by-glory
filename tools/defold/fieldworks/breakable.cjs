@@ -6,6 +6,7 @@ const fs = require('node:fs'),
 const { createCanvas } = require('@napi-rs/canvas');
 const { png } = require('../../terrain-bake/png.js');
 const readPng = require('../read-png.cjs');
+const readback = require('../pixel-readback.cjs');
 const { terrainPainter } = require('../export.cjs');
 const root = process.argv[2];
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
@@ -47,15 +48,15 @@ async function atlas() {
     for (const cell of cells)
       assert(x >= cell.right || y >= cell.bottom || x + w <= cell.x || y + h <= cell.y, 'Stamp overlap');
     cells.push({ x, y, right: x + w, bottom: y + h });
-    const stamp = readPng(tmp.toBuffer('image/png'));
-    assert(stamp && stamp.width === w && stamp.height === h, 'Invalid stamp');
+    const stamp = readback({ rgba: tmp.data() }, { premultiplied: true });
+    assert.equal(stamp.length, w * h * 4, 'Invalid stamp');
     assert(
-      stamp.rgba.some((v, k) => k % 4 === 3 && v > 0),
+      stamp.some((v, k) => k % 4 === 3 && v > 0),
       f.type
     );
     for (let row = 0; row < h; row++) {
       const start = row * w * 4;
-      stamp.rgba.copy(pixels, ((y + row) * size + x) * 4, start, start + w * 4);
+      stamp.copy(pixels, ((y + row) * size + x) * 4, start, start + w * 4);
     }
   }
   for (let row = 0; row < 3; row++)
