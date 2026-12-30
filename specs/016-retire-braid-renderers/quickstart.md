@@ -175,3 +175,7 @@ In a disposable R6d checkout, save the generated script immediately after the bu
 ### R7e · Effect discs
 
 With the R6e tools/defold/fx.js saved outside the tree, run `FX_CONTROL=/tmp/fx.js node tools/defold/fx-pack-test.cjs` and `node tools/defold/fx-mesh-test.cjs`. Require unchanged packet order, alpha, minimum dust size, ring width and packed geometry. In matched Defold captures inspect dust, smoke and circular flashes at low and high zoom, including transitions across layers and pause.
+
+### R9d · Ground marks
+
+Save a control PNG with `COMBAT_SAMPLE=/tmp/marks-before.png node braid/combat-art-check.cjs` and the locked image dependency on NODE_PATH. In a disposable candidate checkout, remove both Lab entry files and run the same command with a new output filename. Require byte equality. Run render-recovery-test.cjs and live-test.cjs from tools/defold. Compare the ground layer with the optional marks off, on and unspecified, unloaded and loaded artwork, faded marks and paused frames. Require unchanged visibility and timing in Defold.

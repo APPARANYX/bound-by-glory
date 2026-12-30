@@ -57,6 +57,7 @@ function preferences() {
     const context = { URLSearchParams };
     const decals =
       '(function(Image){' + read('../../braid/combat-art.js') + '})(fxImage(FX_ATLAS.decals,1024));';
+    vm.runInNewContext(read('../../braid/ground-marks.js'), context);
     vm.runInNewContext(read('fx.js') + (art ? '\n;' + decals : ''), context);
     const look = { viewer: () => null, memory: {} };
     const spot = { x: 10, z: 10, t: 1, h: 0.25, s: 1, ang: 0 };

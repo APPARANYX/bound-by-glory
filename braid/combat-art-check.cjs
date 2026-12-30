@@ -31,12 +31,8 @@ async function run() {
     env.BraidCombatArt(new URLSearchParams(flags), mobile, still);
   const art = make(),
     off = make('gore=0&impacts=0&tracers=0');
-  const lab = read('lab');
-  vm.runInContext(
-    lab.slice(lab.indexOf('function drawMark('), lab.indexOf('function drawPools(')) +
-      lab.slice(lab.indexOf('function drawPool('), lab.indexOf('var roofAlpha =')),
-    env
-  );
+  vm.runInContext(read('ground-marks'), env);
+  const { drawPool, drawMark } = env.BraidGroundMarks;
   const view = { ppm: 68, x0: 0, z1: 5, w: 780, h: 410 };
   const xy = (x, z) => [x * 68, (5 - z) * 68];
   const kinds = [null, null, 'bwall', 'cwall', 'floor', null];
@@ -105,11 +101,12 @@ async function run() {
   const grass = await loadImage(require.resolve('./sprites/terrain/normandy-grass.webp'));
   function frame(renderer, side = 0) {
     ctx.drawImage(grass, 0, 0, 1254, 660, 0, 0, 780, 410);
-    env.combatArt = renderer;
-    env.drawPool({ x: 137, z: 125, downedAt: 0 }, 36);
-    env.drawMark({ kind: 'blood', x: 283, z: 105, s: 1, h: 0.3, ang: 1.3 }, 2);
+    const pool = (unit, now) => drawPool(ctx, renderer, env.scale, env.xy(unit.x, unit.z), unit, now);
+    const mark = (m, age) => drawMark(ctx, renderer, env.scale, env.xy(m.x, m.z), m, age);
+    pool({ x: 137, z: 125, downedAt: 0 }, 36);
+    mark({ kind: 'blood', x: 283, z: 105, s: 1, h: 0.3, ang: 1.3 }, 2);
     for (let n = 0; n < 5; n++)
-      env.drawMark({ kind: 'drip', x: 180 + n * 34, z: 205 - n * 7, s: 0.8, h: n * 0.21 }, 4);
+      mark({ kind: 'drip', x: 180 + n * 34, z: 205 - n * 7, s: 0.8, h: n * 0.21 }, 4);
     for (const [x, y, life] of [
       [382, 184, 0.038],
       [438, 242, 0.015],

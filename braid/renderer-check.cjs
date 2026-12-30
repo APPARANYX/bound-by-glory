@@ -190,6 +190,7 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
       ['worker-view.js', 'BraidWorkerView'],
       ['roof-view.js', 'BraidRoofView'],
       ['pose-cache.js', 'BraidPoseCache'],
+      ['ground-marks.js', 'BraidGroundMarks'],
       ['squad-symbols.js', 'BraidSquadSymbols']
     ]) {
       assert(

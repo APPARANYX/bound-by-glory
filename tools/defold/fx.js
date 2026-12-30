@@ -842,62 +842,8 @@ function createFx(b, look, climate) {
 
   // lab.js drawMark: blood spatter, drips and a grenade's scorch.
   function drawMark(m, age) {
-    const p = xy(m.x, m.z);
-    if (m.kind === 'scorch') {
-      const r = Math.max(4, m.r * scale),
-        gr = g.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
-      gr.addColorStop(0, 'rgba(18,16,12,.7)');
-      gr.addColorStop(0.6, 'rgba(30,26,18,.45)');
-      gr.addColorStop(1, 'rgba(40,34,22,0)');
-      g.fillStyle = gr;
-      g.beginPath();
-      g.arc(p[0], p[1], r, 0, Math.PI * 2);
-      g.fill();
-      return;
-    }
-    if (!cam.gore) return;
-    if (combatArt && combatArt.mark(g, m, p, scale, age)) return;
-    const fresh = Math.max(0, 1 - age / 60);
-    g.fillStyle = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
-    if (m.kind === 'drip') {
-      const dripFade = 1 - age / 90;
-      if (dripFade <= 0) return;
-      g.fillStyle =
-        'rgba(' +
-        Math.round(70 + 50 * fresh) +
-        ',' +
-        Math.round(9 + 6 * fresh) +
-        ',10,' +
-        (0.8 * dripFade).toFixed(3) +
-        ')';
-      g.beginPath();
-      g.arc(p[0], p[1], Math.max(0.8, (0.08 + 0.08 * m.s) * scale), 0, Math.PI * 2);
-      g.fill();
-      return;
-    }
-    const ang = m.ang || 0,
-      sx = Math.sin(ang),
-      sy = -Math.cos(ang),
-      len = Math.max(2.5, 0.45 * m.s * scale);
-    g.save();
-    g.translate(p[0], p[1]);
-    g.rotate(Math.atan2(sy, sx));
-    g.beginPath();
-    g.ellipse(0, 0, len, len * 0.38, 0, 0, Math.PI * 2);
-    g.fill();
-    for (let d = 0; d < 5; d++) {
-      const h = (m.h * (d + 3) * 7.13) % 1;
-      g.beginPath();
-      g.arc(
-        len * (1 + h * 1.4),
-        (h - 0.5) * len * 1.3,
-        Math.max(0.7, len * (0.14 + 0.1 * ((h * 5) % 1))),
-        0,
-        Math.PI * 2
-      );
-      g.fill();
-    }
-    g.restore();
+    if (m.kind !== 'scorch' && !cam.gore) return;
+    globalThis.BraidGroundMarks.drawMark(g, combatArt, scale, xy(m.x, m.z), m, age);
   }
   /* lab.js drawMarks (markCull; seenOnce in his view). fogMemory (look.memo: battle.js's, the Lab's own): the
      marks he has seen stay as he last saw them, dimmed while he cannot see them, also after the world has
@@ -946,14 +892,7 @@ function createFx(b, look, climate) {
     g.globalAlpha = 1;
   }
   function drawPool(dn, now) {
-    const pp = xy(dn.x, dn.z),
-      poolAge = Math.min(1, ((dn.stabilized ? dn.downedAt + 20 : now) - dn.downedAt) / 60),
-      pr = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
-    if (combatArt && combatArt.pool(g, pp, pr, dn)) return;
-    g.fillStyle = 'rgba(96,10,10,.72)';
-    g.beginPath();
-    g.ellipse(pp[0] + pr * 0.2, pp[1] + pr * 0.3, pr, pr * 0.75, 0.4, 0, Math.PI * 2);
-    g.fill();
+    globalThis.BraidGroundMarks.drawPool(g, combatArt, scale, xy(dn.x, dn.z), dn, now);
   }
   function drawPools() {
     if (!cam.gore) return;

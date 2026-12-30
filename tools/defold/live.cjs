@@ -38,6 +38,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes, { native = false } = {}) 
     'fog',
     'player-view',
     'squad-symbols',
+    'ground-marks',
     'grenade-art',
     'atlas'
   ];
