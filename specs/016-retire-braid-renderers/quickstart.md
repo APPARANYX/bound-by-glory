@@ -315,3 +315,7 @@ Run `node tools/defold/live-test.cjs` and exercise desktop sheet reassignment be
 ### R7o · Mission meadow pixels
 
 Run the five mission tests (terrain-plan, editor, visual, orders and worker). Compare seed 7 and 107 at 192, 640, 1024 and 1536 px, edit the shoreline, reseed and reopen. Require exact RGBA, unchanged orders and save data and no reuse of a thumbnail as the large ground.
+
+### R9h · Trace the generated view
+
+Run `node braid/renderer-check.cjs --project "$out"` on a live project. In separate disposable copies disconnect each view, HUD and render script link or remove hud.gui_script. Require rejection, then confirm the original reports every surviving renderer dependency.

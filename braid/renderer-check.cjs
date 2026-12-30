@@ -91,13 +91,42 @@ for (const path of ['/data', '/bundle', '/page.html', '/main.collectionc', '/fx/
   assert.throws(() => checkBootstrap(bootstrap.replace(path, path + '-old')), assert.AssertionError);
 assert.throws(() => checkBootstrap(bootstrap.replace('[project]', '[display]')), /custom_resources/);
 
+// Follow the links emitted by project.cjs. A directory full of unreferenced
+// scripts would otherwise pass even if the HUD or view never starts.
+const sceneLinks = new Map([
+  ['main.collection', [/^\s*instances\s*\{\s*id:\s*"view"\s+prototype:\s*"\/view\.go"/m]],
+  [
+    'view.go',
+    [
+      /^\s*components\s*\{\s*id:\s*"view"\s+component:\s*"\/view\.script"/m,
+      /^\s*components\s*\{\s*id:\s*"hud"\s+component:\s*"\/hud\.gui"/m
+    ]
+  ],
+  ['hud.gui', [/^\s*script:\s*"\/hud\.gui_script"/m]],
+  ['fx/braid.render', [/^\s*script:\s*"\/fx\/braid\.render_script"/m]]
+]);
+function checkScene(file, text) {
+  for (const link of sceneLinks.get(file) || [])
+    assert.match(text, link, file + ' disconnected a live component ' + link);
+}
+const exampleView =
+  'components { id: "view" component: "/view.script" }\ncomponents { id: "hud" component: "/hud.gui" }';
+checkScene('view.go', exampleView);
+for (const old of ['"view"', '"hud"', '/view.script', '/hud.gui'])
+  assert.throws(() => checkScene('view.go', exampleView.replace(old, 'other')), /disconnected/);
+assert.throws(() => checkScene('hud.gui', '# script: "/hud.gui_script"'), /disconnected/);
+assert.throws(() => checkScene('fx/braid.render', 'script: "/fx/stale.render_script"'), /disconnected/);
+assert.throws(
+  () => checkScene('main.collection', 'instances { id: "old" prototype: "/view.go" }'),
+  /disconnected/
+);
+
 function auditProject(dir, desktop, retired) {
   assert(dir && !dir.startsWith('--'), 'Supply the path to a generated live project');
   const required = new Set([
     'game.project',
-    'main.collection',
-    'view.go',
-    'fx/braid.render',
+    ...sceneLinks.keys(),
+    'hud.gui_script',
     'fx/braid.render_script',
     'view.script',
     'page.html',
@@ -117,11 +146,12 @@ function auditProject(dir, desktop, retired) {
       if (item.isDirectory()) visit(file);
       else if (
         item.isFile() &&
-        /\.(?:[cm]?js|html?|lua|script|gui_script|render_script|render|go|collection|cpp|hpp|h|project|manifest|json)$/i.test(
+        /\.(?:[cm]?js|html?|lua|script|gui|gui_script|render_script|render|go|collection|cpp|hpp|h|project|manifest|json)$/i.test(
           file
         )
       ) {
         const text = fs.readFileSync(path.join(dir, file), 'utf8');
+        checkScene(file, text);
         if (file === 'game.project') checkBootstrap(text);
         if (file === 'page.html') page = text;
         if (/^bundle\/web\/road-[a-f0-9]{12}\.js$/.test(file)) {
@@ -207,7 +237,7 @@ function* sources(dir) {
     else if (
       entry.isFile() &&
       file !== 'braid/renderer-check.cjs' &&
-      (/\.(?:[cm]?js|ts|html|lua|script|gui_script|render_script|render|go|collection|cpp|hpp|h|sh|py)$/.test(
+      (/\.(?:[cm]?js|ts|html|lua|script|gui|gui_script|render_script|render|go|collection|cpp|hpp|h|sh|py)$/.test(
         file
       ) ||
         /\/package(?:-lock)?\.json$/.test(file))
