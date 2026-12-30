@@ -8,7 +8,7 @@
  *                squad on a mission is never ordered to assault before it ends; every pull-back names a safer area
  *                with the way clear of known contacts and the line to the HQ (the census's route out)
  *   trace        every mission trace ends ', until <N> s (ends at <T> s)', N its protection (the census's contract)
- *   in place     a defend-in-place replaces an assault (countryside 7, 330 s), never an order to hold or defend
+ *   in place     a defend-in-place replaces an assault (controlled reports, countryside 7), never a hold or defence
  *   bounds       (Sol 8073000832) on its way back in contact a squad bounds: every task it sends gives the moving
  *                team withdraw and the other hold (hold to all while no covered bound exists); each bound goes to a
  *                cover spot 5 m back or more, both teams move, and 75% of the bounds that end by their rule end
@@ -227,12 +227,70 @@ test("every mission trace carries the census's ', until <N> s' (N its protection
 });
 
 test('a defend-in-place replaces an assault, never a squad already holding or defending', function () {
-  // countryside 7 (5v5), respawn off: ge's squads assaulting B are surrounded with no way back at 305-310 s
-  const w = watched(Object.assign({ scenario: 'countryside', seed: 7, squads: 5, enemySquads: 5 }, G2), 330);
-  const dip = w.traces.filter(r => r.action === 'distress' && /^defendInPlace /.test(r.why));
-  assert.ok(dip.length >= 1, dip.length + ' defend-in-place missions');
-  for (const r of dip)
-    assert.match(r.why, /, posture defend where it is, replacing its assault on \w+ \(no safer area: /);
+  // Supply the reports that make the squads surrounded instead of relying on a late battle outcome.
+  const b = createBattle({
+    scenario: 'countryside',
+    seed: 7,
+    squads: 5,
+    enemySquads: 5,
+    duration: 60,
+    ...G2
+  });
+  while (!b.ended && b.time < 3) b.step();
+  const rt = b.rt,
+    f = rt.idOf('ge-hq'),
+    squads = rt.children[f].filter(j => j !== rt.plans[f].reserve).slice(0, 3),
+    x = rt.f.safeX[f] - 80,
+    z = rt.f.safeZ[f];
+  const orders = [
+    { posture: 'assault', objectiveId: 'B' },
+    { posture: 'defend', objectiveId: null },
+    { posture: 'defend', objectiveId: 'B' }
+  ];
+  const contacts = [
+    [30, 0],
+    [-15, -26],
+    [-15, 26]
+  ];
+  for (const delta of [1, 30]) {
+    rt.t += delta;
+    for (const [i, j] of squads.entries()) {
+      const [dx, dz] = contacts[i];
+      rt.orders[j] = orders[i];
+      rt.deliver({
+        at: rt.t,
+        seq: i,
+        from: j,
+        to: f,
+        kind: 'sitrep',
+        data: {
+          x,
+          z,
+          strength: 1,
+          stress: 0,
+          contact: { x: x + dx, z: z + dz, conf: 0.9, observedAt: rt.t },
+          sentAt: rt.t,
+          order: orders[i].objectiveId,
+          assignedAt: rt.f.assignedAt[j],
+          posture: orders[i].posture,
+          transit: 0
+        }
+      });
+    }
+    rt.think(f);
+  }
+  const missions = squads.map(j => rt.plans[f].g2[j]);
+  assert.deepEqual(
+    missions.map(m => m.kind),
+    ['surrounded', 'surrounded', 'surrounded']
+  );
+  assert.deepEqual(
+    missions.map(m => m.course),
+    ['defendInPlace', 'defendObserve', 'defendObserve']
+  );
+  const dip = rt.traces.filter(r => r.action === 'distress' && /^defendInPlace /.test(r.why));
+  assert.equal(dip.length, 1);
+  assert.match(dip[0].why, /, posture defend where it is, replacing its assault on B \(no safer area: /);
 });
 
 test('a squad told to observe never bounds, advances, clears or sends men out to look', function () {
