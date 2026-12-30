@@ -95,3 +95,7 @@ Run `node tools/defold/clip-bounds-test.cjs "$control"` with Python 3 and Pillow
 ## R5a retained terrain checks
 
 The web assembly calls `node tools/defold/fieldworks/defaults-test.cjs "$project"` after installing the memory pass. The test now runs the installed world module with the exported Meeting 7 stamps. Inspect layer order, projected stamp centres, UV orientation, texture reuse and reset. Run `node tools/defold/ground-tiles-test.cjs` for actual request counts and transitions. Before removing any fallback, Kit compares the same fixed camera paths at 1, 8, 16 and 32 pixels per metre with worldMesh enabled and disabled. The offline buffer checks cannot verify final compositing.
+
+## R6a map changes during loading
+
+Run `node tools/defold/ground-tiles-test.cjs` and the paint worker test above on Port and with `SCENARIO=ardennes`. The reset case queues old crop, water and overview replies, switches maps and requests the same keys before delivering them. Check both retained and tiled modes. Only the new map may update texture owners and revision counters. Kit repeats map switches during load with the worker enabled and with `paintWorker=0`.
