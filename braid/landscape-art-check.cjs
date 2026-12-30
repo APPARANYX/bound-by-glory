@@ -54,7 +54,7 @@ async function run() {
     h = signs ? 340 : season ? 336 : damage || city || woods ? 448 : 768;
   const cols = damage ? 3 : 2;
   const sheet = createCanvas(w * cols, h * (season ? 2 : city ? 6 : 3));
-  const lab = read('lab');
+  const drawTops = require('./roof-view.js');
   let i = 0;
   const port = process.env.PORT_SAMPLE,
     blocks = process.env.BLOCK_SAMPLE;
@@ -263,7 +263,7 @@ async function run() {
     vm.runInContext(read('terrain-art'), env);
     vm.runInContext(read('street-life'), env);
     vm.runInContext(read('woodland'), env);
-    vm.runInContext(lab.slice(lab.indexOf('var roofAlpha ='), lab.indexOf('var shadowCanvas =')), env);
+    const roofAlpha = new WeakMap();
     const art = env.BraidTerrainArt,
       climate = env.BraidClimate;
     const floor = woods && i % 2 === 1 ? env.BraidWoodland(climate) : null;
@@ -321,7 +321,17 @@ async function run() {
       if (damage) art.wreckage(ctx, xy, view, terrain.damage, time, false);
       art.breeze(ctx, xy, view, terrain, time);
       if (regions && i === 4) terrain.buildingAt = terrain.buildingAtPoint;
-      env.drawBuildingTops({ terrain }, regions && i === 4 ? [{ body: { x, z } }] : [], time, view);
+      drawTops(
+        ctx,
+        xy,
+        scale,
+        art,
+        roofAlpha,
+        { terrain },
+        regions && i === 4 ? [{ body: { x, z } }] : [],
+        time,
+        view
+      );
       if (damage) art.wreckage(ctx, xy, view, terrain.damage, time, true);
       climate.air(ctx, xy, view, map, time);
       climate.atmosphere(ctx, w, h, time, 1);

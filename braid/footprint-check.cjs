@@ -7,7 +7,7 @@ const { createCanvas } = require('@napi-rs/canvas');
 const make = require('./landscapes.js');
 const Terrain = require('./terrain.js');
 const source = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
-const lab = source('lab');
+const drawTops = require('./roof-view.js');
 const scale = 2;
 const xy = (x, z) => [x * scale, (500 - z) * scale];
 function close(a, b) {
@@ -80,8 +80,7 @@ for (const kind of ['station', 'port', 'crossing', 'landing']) {
     seen.add(f);
     return true;
   };
-  vm.runInContext(lab.slice(lab.indexOf('var roofAlpha ='), lab.indexOf('var shadowCanvas =')), env);
-  env.drawBuildingTops({ terrain }, []);
+  drawTops(ctx, xy, scale, art, new WeakMap(), { terrain }, []);
   assert.equal(seen.size, buildings.length + props.length);
   console.log(kind, props.length, 'solid sprites,', buildings.length, 'roofs,', doors, 'doors');
 }

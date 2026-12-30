@@ -21,7 +21,7 @@ const opts = {
   seed: 7,
   destruction: true
 };
-const factory = bundle(opts);
+const candidate = bundle(opts);
 const SITE = 'https://game.example/defold/';
 const turn = () => new Promise(r => setImmediate(r));
 const sheetFile = url => {
@@ -222,7 +222,7 @@ function pull(L, i) {
     : Object.fromEntries(out);
 }
 
-async function play(mode, how = {}) {
+async function play(mode, how = {}, factory = candidate) {
   const web = browser(how),
     L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
@@ -351,6 +351,13 @@ async function play(mode, how = {}) {
 (async () => {
   const page = await play('page'),
     worker = await play('worker');
+  if (process.env.PAINT_CONTROL) {
+    const control = await play('page', {}, fs.readFileSync(process.env.PAINT_CONTROL, 'utf8'));
+    assert.deepEqual(page.start, control.start);
+    assert.deepEqual(page.end, control.end);
+    assert.deepEqual(page.got, control.got);
+    console.log('Paired painter matched', page.start.length, 'before and', page.end.length, 'after damage');
+  }
   assert.equal(page.where, 'page');
   assert.equal(worker.where, 'worker');
   assert.ok(page.start.length > 20, 'tiles, overview and roofs: ' + page.start.length);
