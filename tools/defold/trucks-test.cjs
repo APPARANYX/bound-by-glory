@@ -53,7 +53,9 @@ async function checkSurface() {
   const { frames } = await pack((f, d) => {
     if (f === 'data/trucks.png') png = d;
   }, 1);
-  const revised = read(await loadImage(png));
+  const packed = require('./read-png.cjs')(png);
+  assert.deepEqual([packed.width, packed.height], [src.width, src.height]);
+  const revised = require('./pixel-readback.cjs')(packed);
   for (const [name, { rects }] of Object.entries(frames)) {
     for (const [x, y, w, h] of rects) {
       let changes = 0;
