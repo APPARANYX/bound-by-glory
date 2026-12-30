@@ -36,7 +36,8 @@ function waterMips() {
 }
 
 async function terrain() {
-  let attempts = 0,
+  let artLoads = 0,
+    attempts = 0,
     failures = 0;
   let transfer;
   class PageURL extends URL {
@@ -55,6 +56,8 @@ async function terrain() {
   const self = {
     async fetch(url) {
       // Other sheets also use their fallback, leaving only the region sheet to retry.
+      if (url.pathname.endsWith('/scenery-test.webp'))
+        return { ok: ++artLoads > failures, status: 503, blob: () => ({}) };
       const region = url.pathname.endsWith('/normandy-regions.webp');
       return { ok: region && ++attempts > failures, status: 503, blob: () => ({}) };
     },
@@ -70,7 +73,7 @@ async function terrain() {
     console: { warn() {} }
   });
   for (failures of [2, 1, 0]) {
-    attempts = 0;
+    attempts = artLoads = 0;
     const tick = make(JSON.stringify({ __paint: true, __base: 'https://example.invalid/' }));
     const paint = () => JSON.parse(tick.paint(JSON.stringify({ layer: 'over', tx: 2, tz: 3, L: 8 })));
     assert.ok(paint().need, 'wait for pending artwork');
@@ -83,6 +86,22 @@ async function terrain() {
     assert.equal(attempts, failures ? 2 : 1, 'bounded retries');
     assert.equal(tile.w, 512, 'settle the tile after ' + failures + ' failures');
     assert.match(tile.url, /^data:image\/png/);
+    // A failed decode marks an image complete with zero natural size.
+    // It must never occupy a permanent atlas slot as a blank 1x1 image.
+    const art = () => JSON.parse(tick.paint(JSON.stringify({ art: { name: 'scenery-test', size: 64 } })));
+    assert.ok(art().need);
+    let sheet;
+    for (let i = 0; i < 5; i++) {
+      await new Promise(resolve => setImmediate(resolve));
+      sheet = art();
+      if (!sheet.need) break;
+    }
+    if (failures === 2) assert.ok(sheet.need, 'no blank atlas slot after permanent failure');
+    else {
+      assert.deepEqual([sheet.w, sheet.h], [64, 64]);
+      assert.match(sheet.url, /^data:image\/png/);
+    }
+    assert.equal(artLoads, failures ? 2 : 1, 'bounded scenery requests');
     const request = () =>
       JSON.parse(tick.paint(JSON.stringify({ layer: 'over', tx: 2, tz: 3, L: 8, blob: true })));
     if (failures === 2) {

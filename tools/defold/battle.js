@@ -1217,7 +1217,8 @@ function startBattle(options) {
   }
   /* A sprite sheet the battle's scenery draws (fx.js artCanvasHost: its name, and a grade by climate.js's own
      seasonalProps or foliage), whole, for the game's texture of it. */
-  const artSources = new Map();
+  const artSources = new Map(),
+    artRetried = new Set();
   function artSheet(a, wait) {
     let img = artSources.get(a.name);
     if (!img) {
@@ -1226,6 +1227,16 @@ function startBattle(options) {
       artSources.set(a.name, img);
     }
     if (!img.complete || !__host.ready()) return wait();
+    // A broken image can be complete. Never send its 1x1 stand-in to
+    // the persistent atlas. Retry once per sheet and painter, then leave
+    // its slot unresolved until a new battle can request fresh artwork.
+    if (!img.naturalWidth || !img.naturalHeight) {
+      if (!artRetried.has(a.name)) {
+        artRetried.add(a.name);
+        img.src = 'sprites/terrain/' + a.name + '.webp?v=1&r=1';
+      }
+      return wait();
+    }
     const climate = globalThis.BraidClimate;
     let src = img;
     if (climate && a.grade === 'seasonal') src = climate.seasonalProps(img, a.args[0]);
