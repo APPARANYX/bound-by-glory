@@ -134,4 +134,6 @@ So the walks are the main cause, but mending them alone would still give nothing
 2. **Look before choosing.** On Twin Valleys most stops are out of sight. Count a recon reading as a dated sighting of unknown strength, or send scouts.
 3. **Separately, live behavior:** decide whether a walk over 30 s should ever prove a shift. That changes how both generals fight and needs its own slice, switch and head-to-head test.
 
+Ivan chose 1 on 2026-12-30, as a prototype on paper. [The study](shift-study.md) has the answer, and it points at reinforcing before taking.
+
 After 1 the census can be run again on the same battles. G5i makes sense once it shows eligible comparisons in several independent battles.

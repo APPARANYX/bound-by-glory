@@ -25,6 +25,14 @@ It observes and explains. Objective selection, scores, commitments, purchases, a
 - **FR-004** Count for both sides, over development battles: reviews, stops, reasons, eligible comparisons, and once a second whether the reports in hand could support one between reviews. Refuse held-out seeds. State for a map whether a comparison is possible on it at all.
 - **FR-005** Keep G5g's capture and retention samples exactly. Name why a commitment is no sample, and count windows cut short apart from failures. An unchosen stop is never an outcome.
 
+### User Story 3 — Would it pay to send men elsewhere?
+
+**Requirements**: FR-006
+
+**Owner (layer and capability)**: Braid Dev, offline measurement only. Ivan asked for it on 2026-12-30 as the prototype that comes before a change to the live general. The answer is in [the study](shift-study.md).
+
+- **FR-006** On battles played as they are, ask from each general's beliefs and his map alone whether a squad or the whole attack could have gone to another objective, or back to one of his own under threat. Estimate the march, with time to break off a fight. Grade it afterwards by what really stood there. Name an empty objective empty, never captured. Change no game file.
+
 ## Acceptance Evidence
 
 - SC-001. Regression: `node braid/opportunity-diagnostics-check.cjs` breaks one condition at a time in the controlled G5g case and expects that condition by name, a complete case with none, bounded traces, and counters that add up.
@@ -32,6 +40,7 @@ It observes and explains. Objective selection, scores, commitments, purchases, a
 - SC-003. Reproduction: Twin Valleys seed 4 for 360 s at the G5g head and on the current base.
 - SC-004. Development battles on both sides with the causes counted. Zero eligible comparisons is a valid result when the evidence shows why.
 - SC-005. Overhead measured with the record on and off.
+- SC-006. Controlled cases for who may go, the march, the grading and the objectives lost: `node braid/shift-study-check.cjs`.
 - Paired benchmark: not applicable, no behavior changes. Kit checks the exact head separately. Rollback: omit `g5Diagnostics`.
 
 ## Out of scope
