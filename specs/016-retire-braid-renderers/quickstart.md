@@ -111,3 +111,7 @@ Run `node tools/defold/field-chart-test.cjs` without packages. Save R7a's field-
 ### R4k · Daylight
 
 Run `node tools/defold/daylight-test.cjs` without native packages. Compare decoded data/sun.png from a live export to the R7b control. Require all 512 × 512 RGBA pixels including low-alpha edges, all three octave offsets and repeat seams. With the locked packages run `NODE_PATH="$PWD/tools/defold/node_modules" node braid/terrain-atlas-check.cjs` for the retained reference. Kit checks the Defold map and player light at matching ticks, including winter, with compressed textures enabled and disabled.
+
+### R4l · Campaign actor sheets
+
+With Pillow WebP support, run `node tools/defold/half-sheet-test.cjs "$control"` on a complete R4k project. Compare all four sheets including transparent padding and the final incomplete row. Run `node tools/defold/road/field/crew-test.cjs` with and without Python on PATH to exercise both paths. Verify frame selection, orientation and stable pivots in the Defold campaign. The stock actor resampler remains separate.

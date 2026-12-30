@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const readPng = require('../../read-png.cjs');
+require('../../half-sheet-test.cjs');
 const { bundle, roleBooks } = require('../../live.cjs');
 const exported = require('../../export.cjs');
 const crew = require('./crew.cjs');
