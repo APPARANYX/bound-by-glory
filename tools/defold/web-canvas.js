@@ -135,3 +135,19 @@ function webCanvasHost(base) {
   }
   return { document: doc, Image: WebImage, ready: () => loading === 0 };
 }
+
+// The browser and OffscreenCanvas can downsample a non-overlapping
+// rectangle of their own surface. Keep the level positions in water.lua:
+// 512 on the left, then 256, 128, ... 1 in the right column.
+function webWaterMips(target, image) {
+  const g = target.getContext('2d');
+  g.drawImage(image, 0, 0, 512, 512);
+  let x = 0,
+    y = 0;
+  for (let size = 256; size >= 1; size /= 2) {
+    const top = 512 - 2 * size;
+    g.drawImage(target, x, y, size * 2, size * 2, 512, top, size, size);
+    x = 512;
+    y = top;
+  }
+}

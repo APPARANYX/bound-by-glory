@@ -10,6 +10,31 @@ const { bundle } = require('./live.cjs');
 const { HOST } = require('./fx-host.cjs');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 
+function waterMips() {
+  const pack = vm.runInNewContext(read('web-canvas.js') + '\nwebWaterMips');
+  for (const side of [256, 512]) {
+    const tile = createCanvas(side, side);
+    const g = tile.getContext('2d');
+    const input = g.createImageData(side, side);
+    for (let i = 0; i < input.data.length; i++) input.data[i] = (481 * i + (i >> 7)) & 255;
+    g.putImageData(input, 0, 0);
+    const atlas = createCanvas(1024, 512);
+    pack(atlas, tile);
+    const pixels = atlas.getContext('2d');
+    let from = tile;
+    // Compare even the last 1x1 mip with a chain of isolated surfaces.
+    for (let n = 512; n; n >>= 1) {
+      const mip = createCanvas(n, n);
+      const layer = mip.getContext('2d');
+      layer.drawImage(from, 0, 0, n, n);
+      const x = n === 512 ? 0 : 512;
+      const y = n === 512 ? 0 : 512 - n * 2;
+      assert.deepEqual(pixels.getImageData(x, y, n, n).data, layer.getImageData(0, 0, n, n).data);
+      from = mip;
+    }
+  }
+}
+
 async function terrain() {
   let attempts = 0,
     failures = 0;
@@ -164,6 +189,7 @@ function restart() {
 }
 (async () => {
   preferences();
+  waterMips();
   await terrain();
   restart();
   console.log('Render recovery passed for gore preference, region failures, boat reset and pending sheets');
