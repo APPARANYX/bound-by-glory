@@ -127,5 +127,36 @@
     tint(data);
     return { size, rgba: data };
   }
-  return { cloudTile, makeDaylight, daylightPixels };
+  function createLayer(search) {
+    var daylightOn = /[?&]terrainArt=normandy(&|$)/.test(search) && !/[?&]daylight=0(&|$)/.test(search);
+    var sunlight = null,
+      sunTile = null;
+    // The view already includes camera rotation and screen pixel ratio. Move
+    // only the pattern in metres. No terrain cache invalidation or HUD tint.
+    function drawDaylight(ctx, xy, scale, MAP, time) {
+      if (!daylightOn) return;
+      if (!sunTile) sunTile = makeDaylight();
+      if (!sunlight) sunlight = ctx.createPattern(sunTile, 'repeat');
+      if (!sunlight) return;
+      var span = 416,
+        unit = (span * scale) / 512,
+        start = xy(0, MAP),
+        dx = ((time * 1.65) % span) * scale,
+        dy = -((time * 0.62) % span) * scale;
+      ctx.save();
+      ctx.translate(start[0] + dx, start[1] + dy);
+      ctx.scale(unit, unit);
+      ctx.imageSmoothingEnabled = true;
+      ctx.fillStyle = sunlight;
+      ctx.fillRect(-dx / unit, -dy / unit, (MAP * scale) / unit, (MAP * scale) / unit);
+      ctx.restore();
+    }
+    return {
+      drawDaylight,
+      get sunlight() {
+        return sunlight;
+      }
+    };
+  }
+  return { cloudTile, makeDaylight, daylightPixels, createLayer };
 });

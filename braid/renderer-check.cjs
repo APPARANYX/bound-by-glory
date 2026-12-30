@@ -13,7 +13,8 @@ const pixi = /\bPIXI\b|\bBraidPixiPainters\b|@pixi\/|\bpixi(?:\.js|[-/]braid|[-/
 const signals = {
   pixi,
   'host-hook': /\bBraidGL\b/,
-  'lab-source': /['"`](?:[^'"`\s]*\/)?lab\.(?:html|js)(?:[?#][^'"`\s]*)?['"`]/,
+  'lab-source':
+    /\b(?:read|source)\(\s*['"`]lab['"`]\s*\)|['"`](?:[^'"`\s]*\/)?lab\.(?:html|js)(?:[?#][^'"`\s]*)?['"`]/,
   'canvas-2d': /getContext\s*\(\s*['"]2d['"]|\bnew OffscreenCanvas\b/,
   'node-canvas': /@napi-rs\/canvas\b|require\(['"]canvas['"]\)/,
   'recording-context': /\b(?:createRecorder|artCanvasHost)\s*\(/,
@@ -157,7 +158,13 @@ for (const bad of ["require('pixi.js')", 'vendor/pixi-braid.min.js', '"gl-layer.
   assert.match(bad, pixi);
 assert.doesNotMatch("canvas.getContext('webgl2')", signals['canvas-2d']);
 
-for (const example of ["read('lab.js')", "require('../../braid/lab.js')", 'src="lab.html?v=5"'])
+for (const example of [
+  "read('lab.js')",
+  "read('lab')",
+  "source('lab')",
+  "require('../../braid/lab.js')",
+  'src="lab.html?v=5"'
+])
   assert.match(example, signals['lab-source']);
 assert.doesNotMatch("// The Lab's old lab.js draw order", signals['lab-source']);
 
@@ -173,6 +180,7 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
   }
   assert(files.has('atlas.js') && files.has('world.js'), page + ' lost its shared scripts');
   if (page === 'braid/lab.html') {
+    assert(read(page).includes('value="twin-valleys"'), 'Missing Twin Valleys option');
     const order = [...files];
     const globals = {};
     for (const [file, key] of [
@@ -181,6 +189,7 @@ for (const page of ['braid/lab.html', 'braid/index.html']) {
       ['player-view.js', 'BraidPlayerView'],
       ['worker-view.js', 'BraidWorkerView'],
       ['roof-view.js', 'BraidRoofView'],
+      ['pose-cache.js', 'BraidPoseCache'],
       ['squad-symbols.js', 'BraidSquadSymbols']
     ]) {
       assert(

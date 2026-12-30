@@ -140,7 +140,7 @@ async function coldStart(options, schedule, { invalidBuild = false, oldCatalog =
     window: host.window,
     fetch: host.fetch,
     URLSearchParams,
-    location: { pathname: '/game/preview/pr-1246/braid/lab.html', search }
+    location: { pathname: '/game/preview/pr-1246/braid/', search }
   };
   vm.runInNewContext(read('audio.js'), page);
   const catalog = JSON.parse(read('../Assets/audio/manifest.json'));
