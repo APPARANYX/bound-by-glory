@@ -239,3 +239,7 @@ Run `node braid/renderer-check.cjs --project "$project"` after the final live ex
 ### R5d · Contact polygons
 
 Build the live Meeting seed 7 project through fieldworks/breakable.cjs. Check wall splits, house breach, collapse and reset in the contact suite. In Defold compare contactShadows=1 and 0, then turn off breakableMesh. Inspect the direction and thickness of each shadow as the light and view change. Leave all rollback paths available.
+
+### R5e · Retained stamps
+
+Build Meeting seed 7 through the installed fieldworks and road checks on both heads. Compare breakables.png byte for byte. Verify transparent gutters, low rubble and both standing and collapsed obstacles. In Defold inspect them with contact shadows enabled and disabled. The tiled fallback must still work.
