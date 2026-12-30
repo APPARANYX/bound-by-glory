@@ -263,3 +263,7 @@ Run `node tools/defold/ground-tiles-test.cjs` and `GROUND_CONTROL=/path/to/previ
 ### R8c · Desktop terrain ownership
 
 Run `node tools/defold/live-test.cjs`. Check that a load callback can request a new sheet, earlier requests finish first and a failed bridge output releases its pixels. Verify a cold desktop battle and a campaign restart with the pinned engine before accepting. Do not remove the native sources yet.
+
+### R7m · Bird geometry
+
+Run `node tools/defold/fx-birds-test.cjs` with optional `FX_CONTROL` and `TRACES_CONTROL` paths to the previous fx.js and field-traces.js. Run the pack and traces comparisons for Meeting and Ardennes. Check the three px/m cutoff, observer changes, pause, fade and reduced motion. Preserve drawing order before sky effects.
