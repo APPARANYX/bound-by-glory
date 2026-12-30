@@ -29,6 +29,12 @@ function sheet() {
 }
 
 module.exports = function exportRoad(write) {
+  const score = require('../field-score.json');
+  for (const name of new Set([...score.menu, score.landing, score.crossing])) {
+    const rel = 'music/ost/' + name + '.mp3';
+    const local = path.join(audioRoot, rel);
+    if (fs.existsSync(local)) write('bundle/web/Assets/audio/' + rel, fs.readFileSync(local));
+  }
   function clips(group, folder, suffix = '') {
     // Local exports can use the usual private overlay. CI stages these files after the engine build.
     const list = openTheRoad[group];

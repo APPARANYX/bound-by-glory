@@ -10,6 +10,7 @@ window.braidRoad = function ({
   home,
   visible,
   soundEnabled,
+  score,
   profileSide,
   startField
 }) {
@@ -113,6 +114,7 @@ window.braidRoad = function ({
  <div class="voice-hint" aria-live="polite">${voiceHint()}</div></div>`;
   }
   function updateSample() {
+    if (view === 'menu') score.menu(!sound || sampling);
     const el = Q('[data-action="rd-sample"]');
     if (!el) return;
     el.innerHTML = icon(sampling ? 'pause' : 'audio');
@@ -196,6 +198,7 @@ window.braidRoad = function ({
   }
   function show(page, html, focus) {
     silenceAll();
+    if (page !== 'menu') score.stop();
     view = page;
     paint('road', html, focus ? '[data-action="rd-' + focus + '"]' : '[data-action="rd-back"]');
   }

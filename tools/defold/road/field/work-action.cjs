@@ -28,6 +28,21 @@ function workFrame(body, now) {
     at: now
   };
 }
+// The driver's previous pose excludes turns in place and blocked orders.
+// Latch in this battle's presentation scope so a stopped tank or a missed
+// display frame cannot undo a crossing. Ignore the starting wrecks.
+function crossingMusic(tanks) {
+  if (crossingPhase === 'across') return crossingPhase;
+  let pending = false;
+  for (const k of tanks) {
+    if (!k.lane || k.wreck || !k.tracks) continue;
+    if (!k.crossed) pending = true;
+    if (k.released && k.lane.done && k.prev && (k.x !== k.prev.x || k.z !== k.prev.z))
+      crossingPhase = 'moving';
+  }
+  if (crossingPhase && !pending) crossingPhase = 'across';
+  return crossingPhase;
+}
 function missionWork(b, man) {
   const status = b.engineers.status(man),
     site = status.site;
@@ -35,6 +50,7 @@ function missionWork(b, man) {
   const info = { done: status.done, total: status.total };
   if (b.survivors) {
     info.survivors = b.survivors();
+    if (b.armor) info.crossingMusic = crossingMusic(b.armor.tanks);
     const lanes = status.sites.filter(s => s.skin === 'teeth');
     const stock =
       status.sites.filter(s => s.skin === 'marker' && s.done).length * 2 -
@@ -123,7 +139,12 @@ module.exports = function worker(src) {
   const frame = '  function frame(input) {';
   replace(
     frame,
-    missionWork.toString() + '\n  const roadPainted = new Set(), roadCharges = new Set();\n' + frame
+    '  let crossingPhase, lastMusic;\n' +
+      crossingMusic.toString() +
+      '\n' +
+      missionWork.toString() +
+      '\n  const roadPainted = new Set(), roadCharges = new Set();\n' +
+      frame
   );
   const impacts = '    if (impacts.length) data.impacts = impacts.splice(0);';
   replace(
@@ -139,6 +160,15 @@ module.exports = function worker(src) {
       for (const site of b.engineers.sites) if (site.done && !roadPainted.has(site.id)) {
         impacts.push([site.x,site.z,b.time,{road:site.id,extent:site.length/2+3}]);
         roadPainted.add(site.id);
+      }
+    }
+    // Music-only missions have no engineer HUD. Send just the listener's new cue.
+    if (authored && played && !b.ended) {
+      const cue = options.missionMap.script?.music[played.side === 0 ? 'us' : 'ge'];
+      if (cue && cue !== lastMusic) {
+        lastMusic = cue;
+        if (!data.road) data.road = {};
+        data.road.music = cue;
       }
     }
 ` + impacts

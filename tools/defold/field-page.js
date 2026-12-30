@@ -80,6 +80,7 @@ const field = (id, label, value, max) =>
   '" autocomplete="off" spellcheck="false"></label>';
 const get = id => root.querySelector('#fm-' + id);
 const key = 'braid.field.v1';
+const score = createFieldScore(SCORE_CONFIG, query, key);
 function loadProfile() {
   let p;
   try {
@@ -191,6 +192,7 @@ function openCampaign() {
         paint,
         home,
         startField,
+        score,
         profileSide: () => profile.side,
         visible: () => screen === 'road',
         soundEnabled: () => query.get('sound') !== '0' && settings?.sound !== false
@@ -207,6 +209,7 @@ const currentScenarioLabel = () =>
   cfg ? cfg.scenarios.find(c => c.id === scenario)?.label || 'Quick Play' : 'Preparing battlefield…';
 function home(note = '') {
   customMission = null;
+  score.menu();
   const soon = (id, title) =>
     btn('', icon(id) + title + '<small>' + icon('lock') + ' Coming soon</small>', '', 'disabled');
   paint(
@@ -400,6 +403,7 @@ function request(q) {
   );
 }
 function start() {
+  score.stop();
   if (customMission) return request({ action: 'field', side });
   const fresh = !made || battle?.locked;
   made = true;
@@ -423,6 +427,7 @@ function receive(data) {
   if (data.ok) return 'deploy';
   pending = false;
   battle = data;
+  if (customMission && data.ended) score.stop();
   if (roadChapter && data.ended) {
     returnToRoad(false);
     return 'show';
@@ -802,6 +807,7 @@ function act(action, i) {
       aa: ['fxaa', 'msaa', 'smaa', 'off'][+get('aa').value]
     };
     window.braidSharp?.(['auto', 'full', 'low'][+get('pixels').value]);
+    score.sound(settings.sound);
     queue.push(settings);
     try {
       localStorage.setItem(key + '.settings', JSON.stringify(settings));
@@ -975,12 +981,18 @@ window.addEventListener(
   true
 );
 window.braidMenu = {
+  builderBriefing(open) {
+    if (screen !== 'builder') return;
+    if (open) score.stop();
+    else score.menu();
+  },
   playMission,
   closeBuilder,
   missionDraft: () => (screen === 'builder' && draftJSON ? JSON.parse(draftJSON) : null),
   roadFrame,
   roadMark,
   roadHeld,
+  sound: score.sound,
   boot(info) {
     cfg = info;
     scenario = cfg.scenario;
@@ -995,6 +1007,7 @@ window.braidMenu = {
         queue.push({ ...settings, action: 'settings' });
       }
     } catch {}
+    score.sound(settings.sound);
     if (screen === 'home') {
       // The engine can finish booting between pointerdown and click. Keep the original title buttons alive.
       const label = root.querySelector('.foot .scenario');
@@ -1008,6 +1021,8 @@ window.braidMenu = {
   },
   take: () => (queue.length ? JSON.stringify(queue.shift()) : ''),
   open(s) {
+    score.pause();
+    score.sound(s.sound);
     if (screen === 'road') road.close();
     hideRoadHud();
     roadJob = null;
@@ -1022,6 +1037,8 @@ window.braidMenu = {
     root.hidden = true;
     root.innerHTML = '';
     screen = 'play';
+    if (roadChapter === 1) score.deploy();
+    else if (customMission) score.resume();
     if ((roadChapter || customMission) && roadJob) roadFrame(roadJob);
     document.getElementById('canvas').focus();
   },

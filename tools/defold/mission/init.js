@@ -11,6 +11,7 @@ function briefing() {
     );
     return;
   }
+  window.parent.braidMenu?.builderBriefing?.(true);
   modal(
     'MISSION BRIEFING',
     '<div class="row"><h3>' +
@@ -56,6 +57,7 @@ function briefing() {
       '</div>'
   );
 }
+dialog.addEventListener('close', () => window.parent.braidMenu?.builderBriefing?.(false));
 function action(k, el) {
   const n = Number(el?.dataset.i),
     side = el?.dataset.side;

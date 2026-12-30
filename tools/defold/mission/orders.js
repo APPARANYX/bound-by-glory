@@ -29,6 +29,18 @@
     group: 'Group at destination',
     previous: 'Order completed'
   };
+  const tracks = {
+    '01': '01 · Over the Shingle',
+    '02': '02 · Iron Tide',
+    '09': '09 · When the Bells Return'
+  };
+  const actions = {
+    once: 'Play once',
+    loop: 'Loop',
+    finish: 'Finish current pass',
+    extra: 'Finish, then play once more',
+    stop: 'Stop immediately'
+  };
   const limits = {
     inside: 'Stay inside',
     exclude: 'Restricted area',
@@ -75,6 +87,13 @@
       delay: num(r?.delay ?? 30, 600),
       income: flag(r?.income, true)
     });
+    const conditions = o =>
+      list(o.when ?? [], 12, c => ({
+        event: pick(c.event, Object.keys(events)),
+        ref: c.ref ? id(c.ref) : '',
+        unit: c.unit ? id(c.unit) : '',
+        seconds: num(c.seconds ?? 0, 1800)
+      }));
     const q = p.policy;
     m.plan = {
       policy: {
@@ -111,6 +130,15 @@
         seconds: num(j.seconds ?? 3, 60, 0.5),
         marker: flag(j.marker)
       })),
+      music: list(p.music ?? [], 32, o => ({
+        ...name(o),
+        side: pick(o.side ?? 'both', ['both', ...sides]),
+        action: pick(o.action, Object.keys(actions)),
+        track: pick(o.track ?? '01', Object.keys(tracks)),
+        logic: pick(o.logic ?? 'all', ['all', 'any']),
+        delay: num(o.delay ?? 0, 1800),
+        when: conditions(o)
+      })),
       orders: list(p.orders ?? [], 96, o => ({
         ...name(o),
         target: id(o.target),
@@ -119,12 +147,7 @@
         delay: num(o.delay ?? 0, 1800),
         resume: flag(o.resume, true),
         points: list(o.points ?? [], 48, a => ({ ...pt(a), id: id(a.id), near: num(a.near ?? 3, 20, 1) })),
-        when: list(o.when ?? [], 12, c => ({
-          event: pick(c.event, Object.keys(events)),
-          ref: c.ref ? id(c.ref) : '',
-          unit: c.unit ? id(c.unit) : '',
-          seconds: num(c.seconds ?? 0, 1800)
-        }))
+        when: conditions(o)
       }))
     };
     return m;
@@ -237,6 +260,29 @@
     const fact = (side, event, ref, unit = '') => [side, event, ref, unit].join('/');
     const facts = new Set(),
       known = new Map();
+    // Each side hears only cues from its own reports and friendly events.
+    const music = { us: null, ge: null };
+    const pending = sides.flatMap(side =>
+      p.music.filter(c => c.side === 'both' || c.side === side).map(c => ({ side, cue: c, ready: null }))
+    );
+    function matches(c, side, now, unit) {
+      if (c.event === 'start') return true;
+      if (c.event === 'time') return now >= c.seconds;
+      if (c.event === 'group')
+        return members(c.ref).every(k => {
+          const t = states.get(k);
+          return t.at && t.orders.length && t.index === t.orders.length;
+        });
+      if (c.event === 'previous')
+        return [...states.values()]
+          .filter(t => t.orders.some(v => v.id === c.ref))
+          .every(t => t.done.has(c.ref));
+      if (c.event === 'reach') return facts.has(fact(side, 'reach', c.ref, c.unit || unit));
+      return facts.has(fact(side, c.event, c.ref, c.unit));
+    }
+    function triggered(o, side, now, unit) {
+      return !o.when.length || o.when[o.logic === 'all' ? 'every' : 'some'](c => matches(c, side, now, unit));
+    }
     function tick(now, position, belief) {
       for (const side of sides)
         flags.forEach((o, i) => {
@@ -273,23 +319,8 @@
         const { u, at: r } = s,
           o = s.orders[s.index];
         if (!r || !o || s.interrupted) continue;
-        const test = c => {
-          if (c.event === 'start') return true;
-          if (c.event === 'time') return now >= c.seconds;
-          if (c.event === 'group')
-            return members(c.ref).every(k => {
-              const t = states.get(k);
-              return t.at && t.orders.length && t.index === t.orders.length;
-            });
-          if (c.event === 'previous')
-            return [...states.values()]
-              .filter(t => t.orders.some(v => v.id === c.ref))
-              .every(t => t.done.has(c.ref));
-          if (c.event === 'reach') return facts.has(fact(u.side, 'reach', c.ref, c.unit || u.id));
-          return facts.has(fact(u.side, c.event, c.ref, c.unit));
-        };
         if (s.ready === null) {
-          if (o.when.length && !o.when[o.logic === 'all' ? 'every' : 'some'](test)) continue;
+          if (!triggered(o, u.side, now, u.id)) continue;
           s.ready = now + o.delay;
         }
         if (now < s.ready) continue;
@@ -315,6 +346,18 @@
         s.done.add(o.id);
         s.index++;
       }
+      // Commit in list order after recording this tick's arrivals. Each cue fires once.
+      for (let i = 0; i < pending.length; i++) {
+        const item = pending[i],
+          { side, cue } = item;
+        if (item.ready === null) {
+          if (!triggered(cue, side, now)) continue;
+          item.ready = now + cue.delay;
+        }
+        if (now + 1e-9 < item.ready) continue;
+        music[side] = { id: cue.id, action: cue.action, track: cue.track };
+        pending.splice(i--, 1);
+      }
     }
     function interrupt(s) {
       if (s && s.orders[s.index]?.resume === false) {
@@ -325,6 +368,7 @@
     }
     return {
       states,
+      music,
       bySquad,
       members,
       jobs,
@@ -361,7 +405,8 @@
       [p.groups, 'group'],
       [p.zones, 'zone'],
       [p.jobs, 'job'],
-      [p.orders, 'order']
+      [p.orders, 'order'],
+      [p.music, 'music']
     ])
       for (const a of list) register(a.id, t);
     for (const o of p.orders) for (const a of o.points) register(a.id, 'point');
@@ -406,6 +451,15 @@
       )
         error('Check waypoint count for ' + o.name);
       if (o.mode === 'wait' && !o.when.length && !o.delay) error('Set a trigger for ' + o.name);
+      const deps = dependencies(o, side);
+      links.set(o.id, o.logic === 'any' && o.when.length > 1 ? [] : deps);
+    }
+    for (const cue of p.music) {
+      if (cue.side === 'both' && cue.when.some(c => !['start', 'time', 'capture', 'loss'].includes(c.event)))
+        error('Select one friendly side for ' + cue.name + '. Work events require US.');
+      dependencies(cue, cue.side);
+    }
+    function dependencies(o, side) {
       const deps = [];
       for (const c of o.when) {
         const type = {
@@ -450,7 +504,7 @@
         )
           error('Choose an allied work site or removable obstacle.');
       }
-      links.set(o.id, o.logic === 'any' && o.when.length > 1 ? [] : deps);
+      return deps;
     }
     for (const s of states.values())
       s.orders.forEach((o, i, a) => {
@@ -555,7 +609,19 @@
       return [e.message];
     }
   }
-  root.ScenarioOrders = { upgrade, units, build, inside, fence, modes, events, limits, kinds };
+  root.ScenarioOrders = {
+    upgrade,
+    units,
+    build,
+    inside,
+    fence,
+    modes,
+    events,
+    limits,
+    kinds,
+    tracks,
+    actions
+  };
   root.MissionEngine = Object.freeze({
     sanitize,
     validate,

@@ -11,12 +11,14 @@ function startField(chapter, title, goal) {
   if (pending || screen !== 'road' || !Number.isInteger(chapter) || chapter < 1 || chapter > 6) return;
   side = 0;
   made = false;
+  score.stop();
   roadChapter = chapter;
   roadTitle = title;
   roadGoal = goal;
   request({ action: 'road', road: chapter });
 }
 function returnToRoad(cancelled) {
+  score.stop();
   const result = {
     chapter: roadChapter,
     cancelled,
@@ -121,12 +123,16 @@ function makeRoadHud() {
 }
 function roadFrame(info) {
   if (!roadChapter && !customMission) return;
+  // A music-only mission has no work sites. Apply its event even under a paused roster.
+  if (customMission && info?.music) score.trigger(info.music);
   if (!info?.total) {
     hideRoadHud();
     return;
   }
-  roadJob = info;
+  // Repainting the work HUD on resume must never replay the cue.
+  roadJob = info.music ? { ...info, music: undefined } : info;
   if (screen !== 'play') return;
+  if (roadChapter === 1) score.progress(info.crossingMusic);
   if (!roadHud) makeRoadHud();
   const [pointer, title, detail, bar, count] = roadHud.children;
   const roster = info.survivors;

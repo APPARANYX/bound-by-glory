@@ -71,11 +71,13 @@ module.exports = function checkShingle(start) {
     );
   }
   for (const e of enemy) e.alive = false;
+  let moving = false;
   function tick(input = {}) {
     const before = tanks.map(k => [k.x, k.z]);
     const frame = step(input);
     tanks.forEach((k, i) => {
       const [x, z] = before[i];
+      if (k.lane.done && k.released && (k.x !== x || k.z !== z)) moving = true;
       assert(Math.hypot(k.x - x, k.z - z) < 1, 'jump');
       if (stages[i].at(-1) !== k.stage) {
         stages[i].push(k.stage);
@@ -95,6 +97,10 @@ module.exports = function checkShingle(start) {
       checkPatrol(k, i);
       if (z >= k.lane.z && k.z < k.lane.z) assert(Math.abs(k.x - k.lane.x) < k.lane.length / 2);
     });
+    assert.equal(
+      frame.road.crossingMusic,
+      tanks.every(k => k.crossed) ? 'across' : moving ? 'moving' : undefined
+    );
     return frame;
   }
   const first = tick();

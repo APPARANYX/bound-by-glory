@@ -151,6 +151,47 @@ const m = E.sanitize({
     ]
   }
 });
+// Music listens to scenario events without requiring a scripted movement order.
+const opening = { id: 'opening', action: 'once', track: '01', when: [{ event: 'start' }] };
+const iron = {
+  id: 'iron',
+  action: 'loop',
+  track: '02',
+  side: 'us',
+  delay: 1,
+  when: [
+    { event: 'enter', unit: 'a', ref: 'bay' },
+    { event: 'removed', ref: 'job' },
+    { event: 'previous', ref: 'go' }
+  ]
+};
+const finale = {
+  id: 'finale',
+  action: 'extra',
+  side: 'us',
+  logic: 'any',
+  when: [
+    { event: 'capture', ref: 'flag' },
+    { event: 'time', seconds: 99 }
+  ]
+};
+m.plan.music = [opening, iron, finale];
+assert.deepEqual(Array.from(E.validate(m)), []);
+reject(p => (p.music = [{ ...opening, track: 'https://example.org' }]), /Unknown/);
+reject(p => (p.music = [{ ...opening, action: 'unknown' }]), /Unknown/);
+reject(p => (p.music = [{ ...opening, when: [{ event: 'capture', ref: 'missing' }] }]), /reference/);
+reject(p => (p.music = [{ ...iron, side: 'both' }]), /friendly/);
+reject(p => (p.music = [{ ...opening, id: p.orders[0].id }]), /Duplicate/);
+const tied = S.build(
+  E.sanitize({ ...m, plan: { music: [opening, { id: 'end', action: 'stop', side: 'us' }] } })
+);
+tied.tick(
+  0,
+  u => u,
+  () => null
+);
+assert.equal(tied.music.us.id, 'end');
+assert.equal(tied.music.ge.id, 'opening');
 const test = boot(m),
   t = test.opts.missionMap.script,
   s = t.states.get('a');
@@ -164,6 +205,8 @@ const tick = n =>
     () => owner
   );
 tick(0);
+assert.equal(t.music.us.id, 'opening');
+assert.equal(t.music.ge.id, 'opening');
 tick(2);
 assert(!s.goal);
 tick(3);
@@ -171,6 +214,29 @@ assert.equal(s.goal.id, 'p');
 at = s.goal;
 tick(4);
 assert.equal(s.index, 1);
+checkMusic();
+function checkMusic() {
+  const score = S.build(E.sanitize(m));
+  const advance = (time, point, report) =>
+    score.tick(
+      time,
+      u => (u.id === 'a' ? point : null),
+      () => report
+    );
+  advance(0, s.u, 'neutral');
+  advance(2, s.u, 'neutral');
+  score.jobs[0].done = true;
+  advance(3, at, 'neutral');
+  assert.equal(score.music.us.id, 'opening');
+  advance(4, at, 'neutral');
+  const event = score.music.us;
+  assert.equal(event.id, 'iron');
+  advance(5, at, 'neutral');
+  assert.equal(score.music.us, event, 'a latched event fires only once');
+  advance(6, at, 'us');
+  assert.equal(score.music.us.id, 'finale');
+  assert.equal(score.music.ge.id, 'opening');
+}
 owner = 'us';
 tick(5);
 assert.equal(s.index, 1);
@@ -183,6 +249,26 @@ assert.equal(s.goal.x, 45);
 at = s.u;
 tick(8);
 assert.equal(s.index, 3);
+// An empty job list must still deliver exactly one start event at deployment.
+const free = structuredClone(m);
+free.plan = {
+  music: [opening, { id: 'cut', side: 'us', action: 'stop', when: [{ event: 'time', seconds: 0.3 }] }]
+};
+for (const side of [0, 1]) {
+  const worker = boot(free);
+  const packet = input => JSON.parse(worker(JSON.stringify(input)));
+  assert(!packet({ peek: true }).road);
+  const group = packet({ field: { side } }).groups[0];
+  assert(packet({ field: { side, id: group.men[0].id, group: group.id } }).ok);
+  const step = () => packet({ pl: {}, packet: 2, views: 2 }).road?.music;
+  assert.equal(step().id, 'opening');
+  assert.equal(step(), undefined);
+  assert.equal(step()?.id, side ? undefined : 'cut');
+  assert.equal(step(), undefined);
+}
+console.log(
+  'Music triggers passed for both teams, work, timers, delays, orders, capture and score-only frames.'
+);
 const live = boot(m);
 for (let i = 0; i < 40; i++) live.b.step();
 assert.equal(live.b.rt.authoredOrders.get(live.b.rt.idOf('us-s0')).x, 90);
@@ -295,8 +381,7 @@ const interruptedRun = boot(interruptedMission),
   interruptedTank = interruptedRun.b.armor.tanks[0],
   interruptedState = interruptedTank.scenario,
   interruptedScript = interruptedRun.opts.missionMap.script,
-  interruptedPosition = u =>
-    u.squad ? null : interruptedRun.b.armor.tanks.find(k => k.scenario.u === u);
+  interruptedPosition = u => (u.squad ? null : interruptedRun.b.armor.tanks.find(k => k.scenario.u === u));
 interruptedScript.tick(0, interruptedPosition, () => null);
 assert.equal(interruptedState.goal.id, 'p');
 interruptedTank.falling = { until: 999, run: 0, stuck: 0 };

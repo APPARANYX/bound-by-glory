@@ -24,3 +24,21 @@ Run node mission/orders-test.cjs from tools/defold. Set BRAID_FULL_ORDERS=1 to u
 4. Open Rules to change either side's respawn settings, the roster, air, deadline and win condition. Check the scenario. Use Save to make a named copy and Export for a portable file. Play takes the current draft directly to deployment. On a small screen, tap the map to close the properties panel, then use the Orders chip to return.
 
 The western second approach has one stop six metres west of the campaign coordinate. The adjusted point clears the edge of the gap in the authored launch without a driver exception.
+
+## Music cues
+
+Open **Orders & triggers → Music → + Music cue**. Choose who hears it, a playback action, and a track for **Play once** or **Loop**. Under **Start when**, set one or more conditions. Choose **ALL** or **ANY**, then add an optional delay in simulation seconds. Use **Check scenario** before playing.
+
+For a three-cue example, choose US for all three cues.
+
+| When | Playback | Track |
+| --- | --- | --- |
+| Mission starts | Play once | 01 · Over the Shingle |
+| Work completed at a selected site | Loop | 02 · Iron Tide |
+| A friendly group reaches its destination | Finish, then play once more | Current track |
+
+**Finish current pass** stops at the natural ending. **Stop immediately** cuts the music. A new track replaces the current one. Each cue fires once per attempt. If several cues fire on the same tick, the last matching cue in the list wins. Use the arrows to change that order. Mission start means first playable deployment, after the briefing and roster.
+
+Both sides can use mission start, timers and objective changes. Objective cues follow each side's own reports. Choose a specific friendly side for units, routes, groups and sectors. Work events are US only.
+
+Saved and exported missions store up to 32 cues in `plan.music`. The available track IDs are `01`, `02` and `09` (When the Bells Return). Older missions without cues remain silent. Use `?music=0` to disable playback without changing the mission.
