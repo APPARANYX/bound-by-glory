@@ -55,4 +55,34 @@ for pass=1,10 do
     check()
 end
 `);
-console.log('Actor sheet eviction and reload passed');
+// Keep the demand budget independent from speculative preloading. Use 4 MiB sheets.
+run(`
+json.decode = function(p)
+    local t={}
+    for i=1,100 do
+        t[i] = p=="/data/ahead.json" and i or {png=i, cell=1024, cols=1, frames=1}
+    end
+    return t
+end
+image.load_buffer=function() return {width=1024, height=1024} end
+resource.create_texture=function(p) return p end
+resource.create_atlas=resource.create_texture
+`);
+for (const [mobile, lean, goal] of [
+  [true, true, 80],
+  [true, false, 120],
+  [false, true, 300]
+]) {
+  run(`
+    package.loaded.state.flag=function(k,d) if k=="leanActors" then return ${lean} end return d end
+    local a=(function()\n${fs.readFileSync(__dirname + '/actors.lua', 'utf8')}\nend)()
+    a.init(nil,nil,nil,${mobile})
+    for i=1,110 do a.ahead() end
+    local _, before=a.stats()
+    assert(before==${goal}*1048576)
+    a.sheet(99)
+    local _, after=a.stats()
+    assert(after==before+4*1048576)
+  `);
+}
+console.log('Actor sheet eviction, reload, mobile and desktop preloading and on-demand access passed');

@@ -1199,7 +1199,7 @@ function startBattle(options) {
     const g = c.getContext('2d');
     if (q.layer === 'tops') {
       Art.buildingTops(g, xy, L, region, b);
-      return finish(c);
+      return finish(c, q);
     }
     Art.paintRegion(g, xy, L, region, T.features, T.roads, c.width, c.height, q.layer, T.scenery);
     /* lab.js draws its scenery (climate.js: a watercourse's banks, bridges and quays, a town's streets and
@@ -1213,7 +1213,7 @@ function startBattle(options) {
       if (T.watercourse) climate.course(g, xy, view, T, 0);
       climate.district(g, xy, view, T, 0);
     }
-    return finish(c);
+    return finish(c, q);
   }
   /* A sprite sheet the battle's scenery draws (fx.js artCanvasHost: its name, and a grade by climate.js's own
      seasonalProps or foliage), whole, for the game's texture of it. */
@@ -1338,7 +1338,7 @@ function startBattle(options) {
   }
   // The painted canvas to the game, or wait for a picture first asked for while painting (the Lab loads
   // some only when one is drawn): painted again then.
-  function finish(c) {
+  function finish(c, tile) {
     const climate = globalThis.BraidClimate;
     if (!__host.ready()) {
       if (c.release) c.release();
@@ -1357,6 +1357,7 @@ function startBattle(options) {
         out.url = c.toDataURL('image/png');
       }
     } else if (c.convertToBlob) {
+      if (tile && tile.trim && tick.trimOverlay) c = tick.trimOverlay(c, tile, out);
       // In a worker of the page's (page-paint.js): the PNG itself, for the page to make its URL.
       const id = ++blobCount;
       out.blob = id;

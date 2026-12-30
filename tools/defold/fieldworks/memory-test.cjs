@@ -32,7 +32,7 @@ assert.equal(canvas.getContext('webgl2'), gl);
 const a = {},
   b = {};
 function expect(line) {
-  window.braidMemory(64 * 1048576, 160 * 1048576, 12, 64, 2048);
+  window.braidMemory(64 * 1048576, 160 * 1048576, 12, 64, 2048, 16 * 1048576, 524288);
   assert.ok(card.textContent.includes(line), card.textContent);
 }
 gl.bindTexture(2, a);
@@ -54,7 +54,8 @@ gl.generateMipmap(2);
 expect('Textures 5.3  peak 24.0');
 gl.deleteTexture(a);
 expect('Textures 0.0  peak 24.0');
-expect('Actors 64.0/160  Tiles 12/64');
+expect('Actors (RGBA) 64.0/160  Tiles 12/64');
+expect('Payload MiB: actors 16.0  tiles 0.5');
 expect('Lua 2.0  peak 2.0');
 gl.bindTexture(2, {});
 gl.compressedTexImage2D(2, 0, 123, 1024, 1024, 0, { byteLength: 1048576 });

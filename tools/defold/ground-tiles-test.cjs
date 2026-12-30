@@ -37,7 +37,7 @@ go = {set_parent = function() end, set_rotation = function() end, set_scale = fu
     delete = function(id) OBJECTS[id] = nil end,
     set_position = function(p, id) OBJECTS[id].z = p.z OBJECTS[id].pos = p end,
     set = function(id, prop, v)
-        if prop == "image" then OBJECTS[id].width=v.width OBJECTS[id].height=v.height end
+        if prop == "image" then OBJECTS[id].uv=v.uvs OBJECTS[id].width=v.width OBJECTS[id].height=v.height end
         if prop == "position.z" then OBJECTS[id].z = v end
     end, get_position = function() return {x = 0, y = 0} end, get_scale = function() return {x = 1} end}
 msg = {url = function(_, id) return id end, post = function(id, m) if OBJECTS[id] then OBJECTS[id].shown = m == "enable" end end}
@@ -65,6 +65,11 @@ function DELIVER()
         if q.overview then OVERVIEWS = OVERVIEWS + 1 end
         local header = "h" .. raw
         REQ[header] = {q = q, size = {w = q.px or 512, h = q.px or 512, rev = REV}}
+        if CROP and q.trim then
+            assert(q.L and not q.overview and (q.layer=="over" or q.layer=="tops"))
+            q.crop = {CROP, 64}
+            REQ[header].size = {w=128, h=128, rev=REV}
+        end
         done[#done + 1] = header
         if q.L then
             n = n + 1
@@ -133,6 +138,42 @@ function game(flags) {
     return v;
   };
   return { run: call, update, shown, value };
+}
+
+// Zoom into a trimmed parent while the four children are still in flight.
+// One child overlaps the stored image. The other three are entirely clear.
+{
+  const g = game({ trimTiles: '1' });
+  g.run(`
+    G.reset(500, 2, {upload=function() end})
+    CROP=64
+    resource.set_texture=function(_,spec) assert(spec.width==128) WRITES=WRITES+1 end
+    function check(z, x, y, w)
+        local n=0
+        for _,o in pairs(OBJECTS) do
+            if o.shown and math.abs(o.z-z)<.0001 then
+                n=n+1
+                assert(o.pos.x==x and o.pos.y==y, "wrong crop origin")
+                assert(o.width*o.scale.x==w and o.height*o.scale.y==w, "stretched crop")
+                for _,u in ipairs(o.uv) do assert(u>=0 and u<=128, "outside crop") end
+            end
+        end
+        assert(n==1, "missing or duplicate crop: "..n)
+    end
+  `, 'crop host');
+  const settle = () => {
+    for (let i = 0; i < 12; i++) g.update(130, 130, 58, 8);
+  };
+  settle();
+  g.run('check(.05,-224,-224,32) check(.25,-224,-224,32)', 'trimmed tile');
+  g.update(130, 130, 58, 16);
+  g.run('check(.049,-224,-224,32) check(.249,-224,-224,32)', 'clip fallback');
+  settle();
+  g.run('CROP=320 G.impacts({{157,157}})', 'move crop without resizing');
+  settle();
+  g.run('check(.05,-160,-224,32) check(.25,-160,-224,32) G.impacts({{157,157}})', 'changed origin');
+  settle();
+  g.run('assert(WRITES>=2) check(.05,-160,-224,32)', 'reuse unchanged crop');
 }
 
 // A late scenery reply must not restore a cleared row. Adjacent props

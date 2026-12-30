@@ -44,7 +44,7 @@ function M.create(path, name)
         local ok, tex = pcall(function() return upload(path, decode(name,index[name])) end)
         if ok and tex then
             packed = packed + 1
-            return tex, {width=index[name][1], height=index[name][2]}
+            return tex, {width=index[name][1], height=index[name][2], payload=index[name][3]}
         end
         if fallback == 0 then print("KTX2 fallback", name, tex) end
     end
