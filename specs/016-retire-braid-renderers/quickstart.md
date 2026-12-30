@@ -331,3 +331,7 @@ Run `python3 tools/defold/ktx2/check.py lua5.1` and verify.py with --inputs on t
 ### R6n · Scenery sheet recovery
 
 Run `node tools/defold/render-recovery-test.cjs`. Fail the first scenery sheet load, then both attempts. Require a normal-sized sheet after one failure, no upload after two and a new attempt after a battle change. Check both page and worker.
+
+### R4w · Standalone effects atlas checks
+
+Run `node tools/defold/fx-pixels-test.cjs` with Pillow WebP available and native Canvas blocked. Repeat with Python off PATH and `EXPECT_NATIVE=1` with the locked dependencies installed. Require the full sheet digest and all four cell, gutter and shadow checks on both paths. Run `node tools/defold/grenade-art-test.cjs` with the reference dependencies restored for its independent transform and exported battle checks.

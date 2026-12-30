@@ -2,7 +2,21 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const read = require('./read-png.cjs');
 
-function check(bytes) {
+// Read only the requested rows. Keep source and destination separate,
+// in particular where smoke samples the gutter between two cells.
+function sampler({ width, height, rgba }) {
+  return (x, y, w, h) => {
+    assert(x >= 0 && y >= 0 && x + w <= width && y + h <= height);
+    const out = Buffer.alloc(w * h * 4);
+    for (let row = 0; row < h; row++) {
+      const start = ((y + row) * width + x) * 4;
+      rgba.copy(out, row * w * 4, start, start + w * 4);
+    }
+    return out;
+  };
+}
+
+async function check(bytes) {
   const { width, height, rgba } = read(bytes);
   assert.equal(width, 1744);
   assert.equal(height, 1744);
@@ -11,6 +25,40 @@ function check(bytes) {
     createHash('sha256').update(rgba).digest('hex'),
     '002d94b896de0d2478859837260fb6c204418b5b4cdaa9665d548d5749635773'
   );
+  const at = sampler({ width, height, rgba: require('./pixel-readback.cjs')({ rgba }) });
+  const source = await require('./sheet-filter.cjs').straightSheet(
+    require.resolve('../../braid/sprites/grenades/hand.webp')
+  );
+  const sourceAt = sampler(source);
+  assert.ok(
+    at(1378, 506, 12, 12).every(n => n === 255),
+    'flat color sample'
+  );
+  assert.deepEqual(sourceAt(140, 60, 40, 40), at(1204, 412, 40, 40), 'smoke between cells');
+  assert.ok(
+    sourceAt(140, 60, 40, 40).some((value, index) => index % 4 === 3 && value > 120),
+    'visible smoke'
+  );
+  for (let col = 0; col < 4; col++) {
+    const x = col * 160 + 24;
+    assert.deepEqual(sourceAt(x, 0, 112, 320), at(1064 + x, 352, 112, 320), 'atlas cells ' + col);
+    const body = sourceAt(x, 0, 112, 160),
+      shadow = sourceAt(x, 160, 112, 160);
+    assert.ok(
+      body.some((n, i) => i % 4 === 3 && n > 220),
+      'visible cell'
+    );
+    // The body has a one-pixel dark outline, omitted on the thrown shadow.
+    let solid = 0,
+      covered = 0;
+    for (let i = 3; i < body.length; i += 4) {
+      if (body[i] > 127) solid++;
+      if (shadow[i] <= 127) continue;
+      assert.ok(body[i] > 127, 'shadow inside body');
+      covered++;
+    }
+    assert.ok(covered > 0.8 * solid, 'shadow covers the silhouette');
+  }
   console.log('Effects sheet matched all 3,041,536 pixels');
 }
 
@@ -18,8 +66,8 @@ module.exports = check;
 if (require.main === module) {
   require('./live.cjs')
     .fxAtlas()
-    .then(bytes => {
-      check(bytes);
+    .then(async bytes => {
+      await check(bytes);
       const native = Object.keys(require.cache).some(f =>
         f.replaceAll('\\', '/').includes('/@napi-rs/canvas/')
       );
