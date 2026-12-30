@@ -180,7 +180,7 @@ async function install() {
     const summer=(options.scenery?.season || (options.scenario==='ardennes'?'winter':'summer'))==='summer';
     ${breakableKind}
     ${makeChanges}
-    ${require('./contact.cjs')(original)}`
+    ${require('./contact.cjs')()}`
   );
   js = swap(
     js,
