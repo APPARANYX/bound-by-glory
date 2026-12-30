@@ -80,8 +80,7 @@ module.exports = function roadFactory(source) {
   // Animated crowns use the same atlas picture as the static base, without
   // thousands of extra leaf vertices per tree. Keep the ordinary hedge path.
   after('const b = BraidWorld.createBattle(options);', 'beachArt.indexTrees(b.terrain.features);');
-  replace("crown = tall ? ['oak'", "crown = beachArt.crowns.get(f) || (tall ? ['oak'");
-  replace("0.5 ? 'thorn' : 'bramble',", "0.5 ? 'thorn' : 'bramble'),");
+  after('function chooseCrown(f, rnd) {', 'if(beachArt.crowns.has(f))return beachArt.crowns.get(f);');
   replace('else if (species.has(f))', 'else if (f.canopy || species.has(f))');
   replace('stamp(g, species.get(f),', 'stamp(g, beachArt.crowns.get(f) || species.get(f),');
   replace('leaves: f.regional != null', 'leaves: f.canopy ? 0 : f.regional != null');
@@ -100,12 +99,7 @@ module.exports = function roadFactory(source) {
 
   // Artist-drawn obstacles need neither a generic wall stamp nor its shadow.
   // A pillbox still goes through the standard house index and roof fade.
-  // The simulation's crown selection pass uses fx.js's no-op canvas. Only
-  // the tile painter needs the authored structures and their Path2D calls.
-  after(
-    'function drawRect(f) {',
-    'if((f.works||f.concrete)&&(g===NOTHING||beachArt.local(g,f,xy,scale)))return;'
-  );
+  after('function drawRect(f) {', 'if((f.works||f.concrete)&&beachArt.local(g,f,xy,scale))return;');
   after('var fs = features[m0];', 'if(fs.works||fs.concrete)continue;');
   after('for (const f of b.terrain.features) {', 'if(f.concrete||f.works)continue;');
   replace(

@@ -41,9 +41,14 @@ for (const f of fs.readdirSync(webp))
           : [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
   }
 const script = bundle(opts, { sheets, atlases }, sizes);
+assert.doesNotMatch(script, /\bNOTHING\b/);
 const start = JSON.stringify({ scenery: { detail: 'full', weather: 'storm' } });
 const plain = vm.runInNewContext(script)(start),
   keep = vm.runInNewContext(script)(start);
+const control =
+  process.env.BREEZE_CONTROL &&
+  vm.runInNewContext(fs.readFileSync(process.env.BREEZE_CONTROL, 'utf8'))(start);
+if (control) control(JSON.stringify({ peek: true }));
 plain(JSON.stringify({ peek: true }));
 keep(JSON.stringify({ peek: true }));
 const WHITE = [1384 / 1744, 1 - 512 / 1744];
@@ -118,6 +123,10 @@ for (let i = 0; i < 30; i++) {
   };
   const a = plain(JSON.stringify({ pl, views: 2, fog: 110, view })),
     b = keep(JSON.stringify({ pl, views: 2, fog: 110, view: { ...view, keepCrowns: true } }));
+  if (control) {
+    const old = control(JSON.stringify({ pl, views: 2, fog: 110, view }));
+    assert(a === old, 'Factory frame changed on tick ' + i);
+  }
   const fa = JSON.parse(a),
     fb = JSON.parse(b);
   plainKB += JSON.stringify(fa.fx.e).length / 1024;

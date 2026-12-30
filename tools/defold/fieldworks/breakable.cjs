@@ -192,6 +192,8 @@ async function install() {
     'const data = frame(input);',
     'const data = frame(input); updateBreakables(data); updateContact(data);'
   );
+  // Retained hedges already have their chosen picture in the damage mesh.
+  js = swap(js, 'Art.prepareCrowns(b.terrain);', 'Art.prepareCrowns(b.terrain, breakableKind);');
   for (const [anchor, key] of [
     ['if (fixedWorld && staticStamp(f)) continue;', 'f'],
     ['var fs = features[m0];', 'fs'],
