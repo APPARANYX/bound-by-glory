@@ -13,9 +13,18 @@ const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 async function terrain() {
   let attempts = 0,
     failures = 0;
+  let transfer;
+  class PageURL extends URL {
+    static createObjectURL(blob) {
+      if (blob.id === 2) throw Error('URL unavailable');
+      return 'blob:' + blob.id;
+    }
+  }
   function OffscreenCanvas(w, h) {
     const c = createCanvas(w, h);
     c.convertToBlob = undefined; // synchronous PNG output in this host
+    // Use the page transfer API on this test surface.
+    c.toBlob = done => transfer(done);
     return c;
   }
   const self = {
@@ -29,7 +38,7 @@ async function terrain() {
     }
   };
   const make = vm.runInNewContext(bundle({ scenario: 'duel', seed: 7, squads: 1, enemySquads: 1 }), {
-    URL,
+    URL: PageURL,
     URLSearchParams,
     OffscreenCanvas,
     self,
@@ -49,6 +58,29 @@ async function terrain() {
     assert.equal(attempts, failures ? 2 : 1, 'bounded retries');
     assert.equal(tile.w, 512, 'settle the tile after ' + failures + ' failures');
     assert.match(tile.url, /^data:image\/png/);
+    const request = () =>
+      JSON.parse(tick.paint(JSON.stringify({ layer: 'over', tx: 2, tz: 3, L: 8, blob: true })));
+    if (failures === 2) {
+      let id = 0;
+      transfer = done => done({ id: ++id });
+      const ids = [request().blob, request().blob, request().blob];
+      assert.deepEqual(JSON.parse(tick.blobs()), [
+        [ids[0], 'blob:1'],
+        [ids[1], ''],
+        [ids[2], 'blob:3']
+      ]);
+    } else if (failures === 1) {
+      transfer = done => done(null);
+      const id = request().blob;
+      assert.deepEqual(JSON.parse(tick.blobs()), [[id, '']]);
+    } else {
+      transfer = () => {
+        throw Error('encoding unavailable');
+      };
+      assert.equal(request().url, tile.url);
+    }
+    assert.deepEqual(JSON.parse(tick.blobs()), []);
+    assert.equal(request().url, tile.url, 'failed blob path must recover with the same PNG');
   }
 }
 

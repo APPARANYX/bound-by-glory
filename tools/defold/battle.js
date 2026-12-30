@@ -1118,14 +1118,27 @@ function startBattle(options) {
   /* In the browser, q.blob: the PNG made off the page's thread (canvas.toBlob) and handed over as a blob:
      URL the game fetches (ground.lua), rather than a data URL decoded in Lua; {blob: id} now, and blobs()
      gives the [id, url]s made since (url '' when the browser could not). */
-  let blobWanted = false,
+  let blobFailed = false,
+    blobWanted = false,
     blobCount = 0;
   const blobsMade = [];
   function blobs() {
     // Create each URL only at handoff to ground.lua. The previous battle
     // may disappear with completed or still-encoding images in its queue.
     return JSON.stringify(
-      blobsMade.splice(0).map(([id, blob]) => [id, blob ? URL.createObjectURL(blob) : ''])
+      blobsMade.splice(0).map(([id, blob]) => {
+        // Each reply belongs to its own Lua request. A failed URL must
+        // not strand the other IDs or leak an earlier URL in this batch.
+        if (blob) {
+          try {
+            return [id, URL.createObjectURL(blob)];
+          } catch {
+            // Return the existing retry signal and use data URLs below.
+          }
+        }
+        blobFailed = true;
+        return [id, ''];
+      })
     );
   }
   function paint(json) {
@@ -1318,10 +1331,15 @@ function startBattle(options) {
     const out = { w: c.width, h: c.height, rev: (climate && climate.materialRevision()) || 0 };
     if (__host.output) {
       __host.output(c);
-    } else if (blobWanted && c.toBlob) {
+    } else if (blobWanted && !blobFailed && c.toBlob) {
       const id = ++blobCount;
-      out.blob = id;
-      c.toBlob(b => blobsMade.push([id, b]), 'image/png');
+      try {
+        c.toBlob(b => blobsMade.push([id, b]), 'image/png');
+        out.blob = id;
+      } catch {
+        blobFailed = true;
+        out.url = c.toDataURL('image/png');
+      }
     } else if (c.convertToBlob) {
       // In a worker of the page's (page-paint.js): the PNG itself, for the page to make its URL.
       const id = ++blobCount;

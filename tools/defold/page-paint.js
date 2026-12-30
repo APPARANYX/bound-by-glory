@@ -77,6 +77,9 @@
   worker.onmessage = e => {
     const { id, out, png } = e.data;
     if (!flying.has(id)) return;
+    // A rejected convertToBlob cannot be retried indefinitely on the
+    // same worker. Let the page take over, retaining the edit history.
+    if (out.blob && !png) return back('picture encoding');
     // Keep the request outstanding until we have a usable answer. On
     // failure the page can then retry it with every other pending layer.
     try {
