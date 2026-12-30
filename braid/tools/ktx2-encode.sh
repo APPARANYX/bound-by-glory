@@ -1,10 +1,9 @@
 #!/bin/sh
-# KTX2 copies of baked sprite sheets for the ?webgl=1 renderer (braid/gl-layer.js).
+# Rebuild the archived ETC1S sprite sheets. Defold uses tools/defold/ktx2/pack.py for ASTC.
 # Needs basisu (https://github.com/BinomialLLC/basis_universal, built from source) and python3 with Pillow.
 # ETC1S (q 192) with mipmaps: the men are small on screen, ETC1S is smaller than the WebP and close in
 # quality; the GPU gets ASTC 4x4 on iPhone (8 bits per pixel, a quarter of RGBA).
-# HALF=1 writes the phone set instead: half the size (128 px frames), as NAME.m.ktx2. Phones and tablets load
-# it (gl-layer.js, ?webglHalf=0/1 to force): a quarter of the GPU memory of the full set.
+# HALF=1 writes half-size frames (128 px) as NAME.m.ktx2.
 # Usage: [HALF=1] braid/tools/ktx2-encode.sh braid/sprites/rifleman [more role folders]
 set -e
 BASISU=${BASISU:-basisu}

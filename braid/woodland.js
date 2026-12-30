@@ -138,12 +138,9 @@
       pressure.clear();
       if (traces && !climate.still) traces.recentSteps(time, foot);
       const [ox, oy] = xy(0, 0);
-      const grove = g.painters && g.painters.woodland(g, ox, oy, s, sheet, frames, litter, glow, winter);
-      if (!grove) {
-        g.save();
-        g.translate(ox, oy);
-        g.scale(s, s);
-      }
+      g.save();
+      g.translate(ox, oy);
+      g.scale(s, s);
       for (let i = Math.floor(left / 16); i <= Math.floor(right / 16); i++) {
         for (let j = Math.floor(bottom / 16); j <= Math.floor(top / 16); j++) {
           const group = groups.get(i * 65536 + j);
@@ -155,25 +152,11 @@
             const { k, plant, w, h } = look(p);
             const bend = plant ? pressure.get(Math.floor(x) * 65536 + Math.floor(z)) || 0 : 0;
             const breeze = climate.still ? 0 : Math.sin(time * 2.2 - x * 0.41 - z * 0.17);
-            if (grove) {
-              grove.plant(
-                p,
-                k,
-                plant,
-                w,
-                h,
-                bend,
-                breeze * (weather === 'storm' ? 0.13 : 0.055) + bend * 0.32,
-                breeze
-              );
-              continue;
-            }
             drawPlant(g, p, k, plant, w, h, bend, breeze, null);
           }
         }
       }
-      if (grove) grove.done();
-      else g.restore();
+      g.restore();
     }
     // One plant's part at rest (no breeze, no bend), for the game to keep; and the sway's numbers for it.
     function plantRest(g, xy, view, p, part) {
