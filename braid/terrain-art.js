@@ -1436,6 +1436,65 @@
       chooseCrown(f, rnd);
     }
   }
+  /* A wall's shadow is its footprint swept away from the light, so it
+       starts at the foot of the wall: the convex hull of the footprint and
+       the footprint moved by the shadow's length. (A copy of the footprint
+       moved down-right left a gap between a thin wall and its shadow, which
+       read as a shadow floating off the wall.) Drawn in a pass of their own
+       before any wall, so no shadow lies across a neighbouring wall. */
+  // building: the roofed house as a whole (its ridge stands above the
+  // 3.5 m walls), so its shadow has no notches at the windows.
+  var SHADOW_LEN = { cwall: 1.6, hedgerow: 2, bwall: 2, sill: 1, building: 3 };
+  function shadowLen(f) {
+    if (f.type === 'building' && (f.collapsed || f.breached)) return 0;
+    return f.type === 'cwall' && f.kind === 'stone' ? 1.1 : SHADOW_LEN[f.type] || 0;
+  }
+  function hull(pts) {
+    pts.sort(function (a, b) {
+      return a[0] - b[0] || a[1] - b[1];
+    });
+    function cross(o, a, b) {
+      return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    }
+    var lo = [],
+      hi = [];
+    for (var k = 0; k < pts.length; k++) {
+      while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], pts[k]) <= 0) lo.pop();
+      lo.push(pts[k]);
+    }
+    for (var k2 = pts.length - 1; k2 >= 0; k2--) {
+      while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], pts[k2]) <= 0) hi.pop();
+      hi.push(pts[k2]);
+    }
+    return lo.slice(0, -1).concat(hi.slice(0, -1));
+  }
+  function shadowFootprint(f, xy, scale, cast) {
+    var len = shadowLen(f) * scale;
+    if (!len) return [];
+    var grow = f.type === 'building' ? f.t || 0.55 : 0, // to the walls' outer face
+      q = xy(f.x, f.z),
+      a = -(f.a || 0),
+      c = Math.cos(a),
+      s = Math.sin(a),
+      hw = (f.hw + grow) * scale,
+      hd = (f.hd + grow) * scale,
+      foot = [
+        [-hw, -hd],
+        [hw, -hd],
+        [hw, hd],
+        [-hw, hd]
+      ].map(function (p) {
+        return [q[0] + p[0] * c - p[1] * s, q[1] + p[0] * s + p[1] * c];
+      }),
+      h = hull(
+        foot.concat(
+          foot.map(function (p) {
+            return [p[0] + len * cast[0], p[1] + len * cast[1]];
+          })
+        )
+      );
+    return h;
+  }
   function paintRegion(g, xy, scale, region, features, roads, w, h, layer, scenery) {
     roads = roads || [];
     var GROUND = layer !== 'over',
@@ -1678,38 +1737,6 @@
     }
     /* Oriented rectangles are drawn in their own frame so the picture is
            exactly the collision footprint: concrete, hedgerow, walls, sills. */
-    /* A wall's shadow is its footprint swept away from the light, so it
-       starts at the foot of the wall: the convex hull of the footprint and
-       the footprint moved by the shadow's length. (A copy of the footprint
-       moved down-right left a gap between a thin wall and its shadow, which
-       read as a shadow floating off the wall.) Drawn in a pass of their own
-       before any wall, so no shadow lies across a neighbouring wall. */
-    // building: the roofed house as a whole (its ridge stands above the
-    // 3.5 m walls), so its shadow has no notches at the windows.
-    var SHADOW_LEN = { cwall: 1.6, hedgerow: 2, bwall: 2, sill: 1, building: 3 };
-    function shadowLen(f) {
-      if (f.type === 'building' && (f.collapsed || f.breached)) return 0;
-      return f.type === 'cwall' && f.kind === 'stone' ? 1.1 : SHADOW_LEN[f.type] || 0;
-    }
-    function hull(pts) {
-      pts.sort(function (a, b) {
-        return a[0] - b[0] || a[1] - b[1];
-      });
-      function cross(o, a, b) {
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-      }
-      var lo = [],
-        hi = [];
-      for (var k = 0; k < pts.length; k++) {
-        while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], pts[k]) <= 0) lo.pop();
-        lo.push(pts[k]);
-      }
-      for (var k2 = pts.length - 1; k2 >= 0; k2--) {
-        while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], pts[k2]) <= 0) hi.pop();
-        hi.push(pts[k2]);
-      }
-      return lo.slice(0, -1).concat(hi.slice(0, -1));
-    }
     // Sweep the circular footprint along the same light vector as the walls.
     // Match their winding so overlapping shadows fill only once.
     function roundShadow(f) {
@@ -1725,30 +1752,8 @@
       g.closePath();
     }
     function rectShadow(f) {
-      var len = shadowLen(f) * scale;
-      if (!len) return;
-      var grow = f.type === 'building' ? f.t || 0.55 : 0, // to the walls' outer face
-        q = xy(f.x, f.z),
-        a = -(f.a || 0),
-        c = Math.cos(a),
-        s = Math.sin(a),
-        hw = (f.hw + grow) * scale,
-        hd = (f.hd + grow) * scale,
-        foot = [
-          [-hw, -hd],
-          [hw, -hd],
-          [hw, hd],
-          [-hw, hd]
-        ].map(function (p) {
-          return [q[0] + p[0] * c - p[1] * s, q[1] + p[0] * s + p[1] * c];
-        }),
-        h = hull(
-          foot.concat(
-            foot.map(function (p) {
-              return [p[0] + len * cast[0], p[1] + len * cast[1]];
-            })
-          )
-        );
+      var h = shadowFootprint(f, xy, scale, cast);
+      if (!h.length) return;
       // One sub-path of the shared shadow path (filled once, below).
       g.moveTo(h[0][0], h[0][1]);
       for (var k = 1; k < h.length; k++) g.lineTo(h[k][0], h[k][1]);
@@ -2736,6 +2741,7 @@
     masonry: masonry,
     painter: painter,
     tiles: tiles,
+    shadowFootprint: shadowFootprint,
     paintRegion: paintRegion,
     // Release the roof and scar bitmaps at the end of a battle.
     release: function (terrain) {

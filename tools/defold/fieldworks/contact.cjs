@@ -1,21 +1,9 @@
-// Compile the painter's actual swept footprint (including the light direction,
-// wall thickness and breach rules) with a path collector instead of Canvas.
-module.exports = function contactSource(src) {
-  function part(start, end) {
-    const a = src.indexOf(start),
-      b = src.indexOf(end, a);
-    if (a < 0 || b < a) throw Error('Missing shadow geometry: ' + start);
-    return src.slice(a, b);
-  }
+// Use the same swept polygon as terrain-art, in map metres with y down.
+module.exports = function contactSource() {
   return `
   const useContact = useBreakables && options.contactShadows===true;
   function footprint(f,cast) {
-    const scale=1, xy=(x,z)=>[x,-z], points=[];
-    const g={moveTo:(x,y)=>points.push([x,y]),lineTo:(x,y)=>points.push([x,y]),closePath(){}};
-    ${part('var SHADOW_LEN =', 'function roundShadow(f)')}
-    ${part('function rectShadow(f) {', 'function rectPath(f, along, across)')}
-    rectShadow(f);
-    return points;
+    return globalThis.BraidTerrainArt.shadowFootprint(f,(x,z)=>[x,-z],1,cast);
   }
   ${subtract}
   ${makeContact}`;

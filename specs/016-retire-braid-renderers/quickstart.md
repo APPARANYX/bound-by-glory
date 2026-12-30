@@ -235,3 +235,7 @@ Run `node tools/defold/field-page-test.cjs` and `node tools/defold/road/rules-te
 ### R9f · Check both lazy menu entries
 
 Run `node braid/renderer-check.cjs --project "$project"` after the final live export. On a disposable copy move the linked road bundle out of the project. Require rejection. Restore it, change one byte and require rejection again. The original must pass inventory and report remaining drawing dependencies. Keep the strict retirement gate red while they are present. No extra visual run is needed for this audit change.
+
+### R5d · Contact polygons
+
+Build the live Meeting seed 7 project through fieldworks/breakable.cjs. Check wall splits, house breach, collapse and reset in the contact suite. In Defold compare contactShadows=1 and 0, then turn off breakableMesh. Inspect the direction and thickness of each shadow as the light and view change. Leave all rollback paths available.
