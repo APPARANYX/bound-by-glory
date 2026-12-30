@@ -207,3 +207,7 @@ Run `node tools/defold/haze-pixels-test.cjs` without the native dependency, then
 ### R4q · Full effects sheet
 
 Run `node tools/defold/fx-pixels-test.cjs` on a Pillow WebP host. Repeat with Python removed from PATH and `EXPECT_NATIVE=1`. Require the complete R4p decoded hash, including winter damage, the white sample, transparent gutters and the 96 and 144 pixel cells. Run grenade-art-test.cjs and the live export. Compare fixed Defold captures of each region at low and high zoom, plus the alpha fringe over light and dark ground. If the artwork changes intentionally, compare matching old and new packers on those sources before replacing the control.
+
+### R5c · Retained fieldworks output
+
+From tools/defold run `node fieldworks/build.cjs /tmp/works --overlay` at R4q. At the candidate run the same command with another output directory and compare all standalone files, decoding works.png before comparison. Then run `node fieldworks/build.cjs /tmp/retained --overlay --retained-only` without native drawing on a Pillow WebP host. Run `node fieldworks/atlas-test.cjs /tmp/retained /tmp/works`. Repeat on the Node fallback host. Use the seven retained files with install.cjs in a fresh live export. Compare the installed Meeting 7 overlay, including low zoom, the campsite, every junction, mirrored sections and contact shadows. Compare the original workflow with the opt-in output and retain the standalone reference checks.

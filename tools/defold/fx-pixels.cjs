@@ -1,38 +1,13 @@
-// Build the fixed Defold effects sheet in straight RGBA. Only the artwork
-// being reduced stays premultiplied, until the last sample.
+// Pack the fixed Defold effects sheet in straight RGBA.
 const path = require('node:path');
-const fs = require('node:fs');
-const { decode } = require('./webp-sheet.cjs');
-const { taps } = require('./role-pixels.cjs');
+const { pixels: decode, straight, filter, taps } = require('./sheet-filter.cjs');
 const readback = require('./pixel-readback.cjs');
 const haze = require('./haze-pixels.cjs');
 const { png } = require('../terrain-bake/png.js');
 
-async function pixels(name, width, height) {
-  const file = path.join(__dirname, '../../braid/sprites', name + '.webp');
-  const source = decode(file);
-  if (source) {
-    if (source.width !== width || source.height !== height) throw Error('Unexpected size for ' + name);
-    const data = source.rgba;
-    for (let i = 0; i < data.length; i += 4) {
-      const a = data[i + 3];
-      if (a === 255) continue;
-      for (let k = 0; k < 3; k++) data[i + k] = Math.floor((data[i + k] * a) / 255);
-    }
-    return data;
-  }
-  // Hosts without a WebP-capable Pillow still have the locked native decoder.
-  const { loadImage, createCanvas } = require('@napi-rs/canvas');
-  const image = await loadImage(fs.readFileSync(file));
-  if (image.width !== width || image.height !== height) throw Error('Unexpected size for ' + name);
-  const c = createCanvas(width, height);
-  c.getContext('2d').drawImage(image, 0, 0);
-  const data = Buffer.from(c.data());
-  c.width = c.height = 1;
-  return data;
+function pixels(name, width, height) {
+  return decode(path.join(__dirname, '../../braid/sprites', name + '.webp'), width, height);
 }
-
-const straight = rgba => readback({ rgba }, { premultiplied: true });
 
 // Isolate one 256-square source cell before the 96-square filter so that
 // partial coverage never leaks in from the next sprite.
@@ -49,26 +24,6 @@ function halfCell(data, cell) {
     }
   }
   return out;
-}
-
-function filter(data, stride, xs, ys) {
-  const rgba = Buffer.allocUnsafe(xs.length * ys.length * 4);
-  let dst = 0;
-  for (const y of ys) {
-    const dy = y & 15,
-      row = (y >> 4) * stride;
-    for (const x of xs) {
-      const dx = x & 15,
-        a = (row + (x >> 4)) * 4,
-        b = a + stride * 4;
-      for (let k = 0; k < 4; k++) {
-        const top = data[a + k] * (16 - dx) + data[a + 4 + k] * dx;
-        const bottom = data[b + k] * (16 - dx) + data[b + 4 + k] * dx;
-        rgba[dst++] = (top * (16 - dy) + bottom * dy) >> 8;
-      }
-    }
-  }
-  return straight(rgba);
 }
 
 module.exports = async function atlas(settings) {

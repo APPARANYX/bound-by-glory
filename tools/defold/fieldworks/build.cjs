@@ -1,8 +1,11 @@
-// node fieldworks/build.cjs NEW_DIRECTORY
+// node fieldworks/build.cjs NEW_DIRECTORY [--overlay [--retained-only]]
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict');
-const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const overlay = process.argv[3] === '--overlay';
+const retainedOnly = process.argv.slice(3).includes('--retained-only');
+if (retainedOnly && !overlay) throw Error('Retained-only output requires --overlay');
+const { createCanvas, loadImage } = retainedOnly ? {} : require('@napi-rs/canvas');
 const { labOptions, scenarios, paint } = require('../export.cjs');
 const { createBattle } = require('../../../braid/world.js');
 const layout = require('./layout.cjs');
@@ -23,39 +26,29 @@ async function build() {
   const plan = layout(battle);
   assert.deepEqual(plan, layout(battle));
   const props = ['wall', 'foxhole', 'crater', 'cwall'];
-  const original = await paint({ ...battle, covers: JSON.parse(before) }, 1456, {
-    x0: 88,
-    z1: 204 + 390 / 14,
-    ppm: 14,
-    height: 780
-  });
-  const map = await loadImage(
-    await paint(
-      { ...battle, covers: JSON.parse(before).filter(f => f.type !== 'trench' && !props.includes(f.type)) },
-      2048
-    )
-  );
-  const terrain = await loadImage(
-    path.resolve(__dirname, '../../../braid/sprites/terrain/terrain-normandy.webp')
-  );
-  const kit = await loadImage(path.join(__dirname, 'camp.webp'));
-  const atlas = createCanvas(1024, 1024),
-    ctx = atlas.getContext('2d');
-  ctx.drawImage(kit, 0, 0);
-  ctx.drawImage(terrain, 848, 940, 382, 224, 0, 784, 382, 224);
-  const village = await loadImage(
-    path.resolve(__dirname, '../../../braid/sprites/terrain/normandy-village.webp')
-  );
-  ctx.drawImage(village, 20, 840, 1214, 83, 400, 800, 600, 41);
-  ctx.drawImage(terrain, 842, 424, 412, 406, 774, 5, 244, 240);
-  ctx.drawImage(terrain, 0, 835, 415, 419, 774, 255, 244, 244);
-  ctx.drawImage(terrain, 432, 875, 380, 358, 774, 514, 244, 239);
-  const smudge = ctx.createRadialGradient(495, 930, 0, 495, 930, 76);
-  smudge.addColorStop(0, 'rgba(29,20,9,.58)');
-  smudge.addColorStop(0.62, 'rgba(43,28,12,.32)');
-  smudge.addColorStop(1, 'rgba(58,46,21,0)');
-  ctx.fillStyle = smudge;
-  ctx.fillRect(419, 854, 152, 152);
+  const rgba = await require('./atlas.cjs')();
+  let atlas, original, map;
+  if (!retainedOnly) {
+    // Keep all reference images and the complete standalone project by
+    // default. Reuse the actual packed pixels for the views of the quads.
+    atlas = createCanvas(1024, 1024);
+    const ctx = atlas.getContext('2d');
+    const image = ctx.createImageData(1024, 1024);
+    image.data.set(rgba);
+    ctx.putImageData(image, 0, 0);
+    original = await paint({ ...battle, covers: JSON.parse(before) }, 1456, {
+      x0: 88,
+      z1: 204 + 390 / 14,
+      ppm: 14,
+      height: 780
+    });
+    map = await loadImage(
+      await paint(
+        { ...battle, covers: JSON.parse(before).filter(f => f.type !== 'trench' && !props.includes(f.type)) },
+        2048
+      )
+    );
+  }
   const frames = {
     tent: [1, 1, 380, 367],
     stores: [386, 1, 380, 369],
@@ -180,15 +173,21 @@ samplers { name: "atlas" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP
   }
   assert.equal(JSON.stringify(battle.covers), before);
   fs.mkdirSync(out);
-  for (const name of fs.readdirSync(path.join(__dirname, 'project')))
+  for (const name of fs.readdirSync(path.join(__dirname, 'project'))) {
+    if (retainedOnly && name !== 'works.fp' && name !== 'field.vp') continue;
     fs.copyFileSync(path.join(__dirname, 'project', name), path.join(out, name));
+  }
+  write(
+    'works.png',
+    require('../../terrain-bake/png.js').png(1024, 1024, rgba, 4, { adaptive: true, level: 6 })
+  );
+  mesh('works', quads.slice(overlay ? fieldStart : 1));
+  write('layout.json', JSON.stringify(plan));
+  if (retainedOnly) return;
   const base = createCanvas(2048, 2048);
   base.getContext('2d').drawImage(map, 0, 0);
   write('ground.png', png(base));
-  write('works.png', png(atlas));
   mesh('ground', quads.slice(0, 1));
-  mesh('works', quads.slice(process.argv[3] === '--overlay' ? fieldStart : 1));
-  write('layout.json', JSON.stringify(plan));
   write('Original.png', original);
   write('Meeting.png', reference(250, 250, 3, 1500, 1500));
   write('Detail.png', reference(140, 204, 14, 1456, 780));
