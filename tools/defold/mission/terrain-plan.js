@@ -71,3 +71,38 @@ function missionTerrainPlan(m, width, height, matrix, prior) {
     }
   return { objects, tides, tiles, state };
 }
+
+function missionTerrainRandom(seed) {
+  let n = seed | 0;
+  return () => {
+    n = (Math.imul(n, 1664525) + 1013904223) | 0;
+    return (n >>> 0) / 4294967296;
+  };
+}
+
+// Write directly into the destination's clamped RGBA bytes. Advance one
+// local random stream in layer order, without touching simulation state.
+function* missionMeadowPlan(size, seed) {
+  const rand = missionTerrainRandom(seed + 78413);
+  for (const [span, opacity] of [
+    [54, 0.46],
+    [18, 0.34],
+    [7, 0.25],
+    [2, 0.16],
+    [0.8, 0.12]
+  ]) {
+    const side = Math.max(3, Math.ceil(size / span));
+    yield {
+      side,
+      fill(a) {
+        for (let i = 0; i < a.length; i += 4) {
+          const t = rand() * 2 - 1;
+          a[i] = t > 0 ? 243 : 27;
+          a[i + 1] = t > 0 ? 208 : 59;
+          a[i + 2] = t > 0 ? 121 : 35;
+          a[i + 3] = Math.abs(t) * 255 * opacity;
+        }
+      }
+    };
+  }
+}

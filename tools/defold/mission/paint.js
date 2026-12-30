@@ -4,13 +4,6 @@
   'use strict';
   const tau = Math.PI * 2;
   const cache = new WeakMap();
-  function random(seed) {
-    let n = seed | 0;
-    return () => {
-      n = (Math.imul(n, 1664525) + 1013904223) | 0;
-      return (n >>> 0) / 4294967296;
-    };
-  }
   function context(w, h = w) {
     const c = document.createElement('canvas');
     c.width = w;
@@ -122,31 +115,20 @@
   function meadow(g, m, mat) {
     const key = m.size + '/' + m.seed;
     if (key !== mat.key) {
-      const rand = random(m.seed + 78413);
       // Small template previews should neither allocate a full-size ground
       // canvas nor evict the current map's cached background.
       const preview = g.canvas.width < 640;
       const n = Math.min(preview ? 320 : 1440, Math.ceil(m.size * 4));
       const ground = context(n);
       rect(ground, 0, 0, n, n, texture(ground, mat.grass, (92 * n) / m.size));
-      for (const [span, opacity] of [
-        [54, 0.46],
-        [18, 0.34],
-        [7, 0.25],
-        [2, 0.16],
-        [0.8, 0.12]
-      ]) {
-        const side = Math.max(3, Math.ceil(m.size / span));
-        const layer = context(side),
-          buf = layer.createImageData(side, side);
-        const a = buf.data;
-        for (let i = 0; i < a.length; i += 4) {
-          const t = rand() * 2 - 1;
-          a[i] = t > 0 ? 243 : 27;
-          a[i + 1] = t > 0 ? 208 : 59;
-          a[i + 2] = t > 0 ? 121 : 35;
-          a[i + 3] = Math.abs(t) * 255 * opacity;
-        }
+      // Every layer covers the same ground. Reuse one scratch surface,
+      // keeping each source exactly its original size for edge filtering.
+      let layer;
+      for (const { side, fill } of missionMeadowPlan(m.size, m.seed)) {
+        if (!layer) layer = context(side);
+        else if (layer.canvas.width !== side) layer.canvas.width = layer.canvas.height = side;
+        const buf = layer.createImageData(side, side);
+        fill(buf.data);
         layer.putImageData(buf, 0, 0);
         ground.drawImage(layer.canvas, 0, 0, n, n);
       }
@@ -422,7 +404,9 @@
         y = m.size - o.z,
         dx = (o.x2 ?? x) - x,
         dy = o.z - (o.z2 ?? o.z);
-      const rand = random((m.seed * 337) ^ Math.imul((x * 64) | 0, 7139) ^ Math.imul((y * 64) | 0, 115429));
+      const rand = missionTerrainRandom(
+        (m.seed * 337) ^ Math.imul((x * 64) | 0, 7139) ^ Math.imul((y * 64) | 0, 115429)
+      );
       (groups[o.type] ||= []).push({ o, x, y, dx, dy, length: Math.hypot(dx, dy), rand });
     }
     function draw(types, f) {

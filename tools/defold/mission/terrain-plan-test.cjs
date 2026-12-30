@@ -28,9 +28,27 @@ function pixels(g) {
   return Buffer.from(g.getImageData(0, 0, 1024, 1024).data);
 }
 // No graphics host needed to plan an unchanged map or determine dirty tiles.
-const plan = vm.runInNewContext(
-  fs.readFileSync(path.join(__dirname, 'terrain-plan.js'), 'utf8') + '\nmissionTerrainPlan'
+const [plan, meadow] = vm.runInNewContext(
+  fs.readFileSync(path.join(__dirname, 'terrain-plan.js'), 'utf8') +
+    '\n[missionTerrainPlan, missionMeadowPlan]'
 );
+// The five full layers use one continuous deterministic sequence.
+function layers() {
+  const samples = [];
+  for (const { side, fill } of meadow(400, 107)) {
+    const pixels = new Uint8ClampedArray(side * side * 4);
+    fill(pixels);
+    samples.push([side, ...pixels.slice(0, 4), ...pixels.slice(-4)]);
+  }
+  return samples;
+}
+assert.deepEqual(layers(), [
+  [8, 243, 208, 121, 39, 243, 208, 121, 81],
+  [23, 27, 59, 35, 45, 243, 208, 121, 25],
+  [58, 27, 59, 35, 9, 243, 208, 121, 8],
+  [200, 27, 59, 35, 10, 27, 59, 35, 18],
+  [500, 243, 208, 121, 24, 243, 208, 121, 19]
+]);
 const scene = { size: 400, seed: 7, objects: [{ type: 'tree', x: 290, z: 114, r: 5 }] };
 const matrix = { a: 2.56, d: 2.56 };
 const first = plan(scene, 1024, 1024, matrix);
