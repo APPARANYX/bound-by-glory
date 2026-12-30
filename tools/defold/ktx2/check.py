@@ -67,7 +67,11 @@ with tempfile.TemporaryDirectory() as tmp:
     index.write_text('{}')
     reject(lambda: verify(root, expected))
     index.write_text(json.dumps(expected))
-    for bad in (ktx[:-1], ktx[:12] + bytes(4) + ktx[16:]):
+    for offset in (12, 48, 64, 104, 116, 120, 124, 132, 148, 168):
+        bad = ktx[:offset] + b'X' + ktx[offset+1:]
+        (data / 'fx.ktx2').write_bytes(bad)
+        reject(lambda: verify(root, expected))
+    for bad in (ktx[:-1], ktx + b'x'):
         (data / 'fx.ktx2').write_bytes(bad)
         reject(lambda: verify(root, expected))
     (data / 'fx.ktx2').write_bytes(ktx)

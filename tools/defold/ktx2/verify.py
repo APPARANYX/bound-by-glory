@@ -61,8 +61,11 @@ def verify(root, expected):
         if (texture.stat().st_size != 176 + size or len(header) != 176
                 or header[:12] != b'\xabKTX 20\xbb\r\n\x1a\n'
                 or struct.unpack_from('<9I', header, 12) != (157, 1, w, h, 0, 0, 1, 1, 0)
+                or struct.unpack_from('<4I2Q', header, 48) != (104, 44, 148, 24, 0, 0)
                 or struct.unpack_from('<3Q', header, 80) != (176, size, size)
-                or struct.unpack_from('<I', header, 116)[0] != 0x010101a2):
+                or struct.unpack_from('<11I', header, 104) != (
+                     44, 0, 0x280002, 0x010101a2, 0x303, 16, 0, 0x7f0000, 0, 0, 0xffffffff)
+                or header[148:170] != b'\x12\0\0\0KTXorientation\0ru\0'):
             raise ValueError(f'Invalid single-level ASTC 4x4 texture for {name}')
     print('Verified', len(index), 'KTX2 headers, payload lengths and PNG fallbacks')
 

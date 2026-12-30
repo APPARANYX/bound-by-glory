@@ -299,3 +299,7 @@ Run `node tools/defold/webp-sheet-test.cjs CONTROL` with a complete control expo
 ### R7n · One portrait work surface
 
 Run `node tools/defold/field-page-test.cjs` and `node tools/defold/portrait-pixels-test.cjs CONTROL` with the preceding field-face.js and field-whiskers.js in CONTROL. Match every pixel at 512, 112 and 320, including repeated size changes, delayed display reads and persisted gallery choices. Check browser self-copy behavior before acceptance.
+
+### R4u · Final KTX2 metadata and recovery
+
+Run `python3 tools/defold/ktx2/check.py lua5.1` and verify final packed output against its PNG inputs. On a disposable local Defold build test missing or broken ktx-index.json and an incorrectly oriented container. Require PNG fallback and intact dimensions. On a valid build check real ASTC uploads, then `ktx2=0` and unsupported hardware. Metadata fixtures do not demonstrate compressed image fidelity.

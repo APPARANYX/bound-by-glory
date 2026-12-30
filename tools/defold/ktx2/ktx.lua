@@ -7,16 +7,28 @@ local function u32(s, i)
     return s[i] + 256*s[i+1] + 65536*s[i+2] + 16777216*s[i+3]
 end
 
+-- Only accept the one layout written by pack.py. The raw block upload
+-- bypasses container decoding, so incompatible orientation or alpha
+-- metadata must take the same PNG path as unsupported compression.
+local orientation = "KTXorientation\0ru\0"
 local function decode(name, meta)
     local w, h, size = meta[1], meta[2], meta[3]
+    assert(type(w) == "number" and type(h) == "number" and w > 0 and h > 0)
     local raw = sys.load_buffer((name:gsub("%.png$", ".ktx2")))
     local s = buffer.get_stream(raw, "data")
     assert(#s == 176 + size and size == math.ceil(w/4)*math.ceil(h/4)*16)
     assert(u32(s,1) == 0x58544bab and u32(s,5) == 0xbb303220 and u32(s,9) == 0x0a1a0a0d)
     assert(u32(s,13) == 157 and u32(s,17) == 1 and u32(s,21) == w and u32(s,25) == h)
     assert(u32(s,29) == 0 and u32(s,33) == 0 and u32(s,37) == 1 and u32(s,41) == 1 and u32(s,45) == 0)
+    assert(u32(s,49) == 104 and u32(s,53) == 44 and u32(s,57) == 148 and u32(s,61) == 24)
+    for i = 65, 77, 4 do assert(u32(s,i) == 0) end
     assert(u32(s,81) == 176 and u32(s,85) == 0 and u32(s,89) == size and u32(s,93) == 0)
     assert(u32(s,97) == size and u32(s,101) == 0 and u32(s,117) == 0x010101a2)
+    assert(u32(s,105) == 44 and u32(s,109) == 0 and u32(s,113) == 0x280002)
+    assert(u32(s,121) == 0x303 and u32(s,125) == 16 and u32(s,129) == 0)
+    assert(u32(s,133) == 0x7f0000 and u32(s,137) == 0 and u32(s,141) == 0 and u32(s,145) == 0xffffffff)
+    assert(u32(s,149) == #orientation)
+    for i = 1, #orientation do assert(s[152+i] == orientation:byte(i)) end
     local buf = buffer.create(size, {{name=hash("data"), type=buffer.VALUE_TYPE_UINT8, count=1}})
     buffer.copy_stream(buffer.get_stream(buf,"data"), 0, s, 176, size)
     return {width=w, height=h, format=graphics.TEXTURE_FORMAT_RGBA_ASTC_4X4, buffer=buf}
@@ -51,8 +63,15 @@ function M.init(enabled)
             return g && g.getExtension('WEBGL_compressed_texture_astc') ? 'yes' : 'no';
         })()]])
         if ok and supported == "yes" then
-            index = json.decode(sys.load_resource("/data/ktx-index.json"))
-            mode = "ASTC"
+            local loaded, entries = pcall(function()
+                return json.decode(sys.load_resource("/data/ktx-index.json"))
+            end)
+            if loaded and type(entries) == "table" and next(entries) then
+                index, mode = entries, "ASTC"
+            else
+                mode = "invalid index"
+                print("KTX2 index unavailable, using PNG")
+            end
         end
     end
     local function bind(key, name, target, slot)
