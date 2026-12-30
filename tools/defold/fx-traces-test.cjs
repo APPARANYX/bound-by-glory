@@ -27,7 +27,7 @@ for (const book of roleBooks) {
 const script = bundle(opts, { sheets, atlases });
 const plain = vm.runInNewContext(script)('{}'),
   keep = vm.runInNewContext(script)('{}');
-const WHITE = [1384 / 1744, 1 - 512 / 1744];
+const WHITE = [1384 / 1744, 1 - 512 / 2048];
 // fx.lua: the ground layer's triangles, each [x, z, u, v, r, g, b, a] x 3, with the kept marks at [5].
 let kept = new Map();
 function triangles(list, now) {

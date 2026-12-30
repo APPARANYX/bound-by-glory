@@ -27,15 +27,16 @@ function halfCell(data, cell) {
 }
 
 module.exports = async function atlas(settings) {
-  const side = 1744,
-    out = Buffer.alloc(side * side * 4);
-  function place(x, y, width, rgba) {
-    const row = width * 4;
-    for (let i = 0; i < rgba.length; i += row) rgba.copy(out, (y++ * side + x) * 4, i, i + row);
+  const width = 1744,
+    height = 2048,
+    out = Buffer.alloc(width * height * 4);
+  function place(x, y, w, rgba) {
+    const row = w * 4;
+    for (let i = 0; i < rgba.length; i += row) rgba.copy(out, (y++ * width + x) * 4, i, i + row);
   }
   function fill(x, y, w, h, value) {
     for (let j = 0; j < h; j++) {
-      const start = ((y + j) * side + x) * 4;
+      const start = ((y + j) * width + x) * 4;
       out.fill(value, start, start + w * 4);
     }
   }
@@ -48,7 +49,13 @@ module.exports = async function atlas(settings) {
   fill(1024, 0, 720, 1024, 255);
   place(1024, 0, 320, haze(settings('mist')));
   place(1024, 160, 320, haze(settings('storm')));
-  place(1360, 4, 336, straight(await pixels('terrain/aa-sites', 336, 336)));
+  // Fold the four 608-wide rows into two bands below the damage charts.
+  const sites = straight(await pixels('terrain/aa-sites', 608, 608));
+  const stride = 608 * 152 * 4;
+  for (let row = 0; row < 4; row++) {
+    const band = sites.subarray(row * stride, (row + 1) * stride);
+    place((row % 2) * 608, 1744 + Math.floor(row / 2) * 152, 608, band);
+  }
   // Eight-pixel bleed and a white sample inside the central gutter.
   fill(1056, 344, 656, 336, 0);
   place(1064, 352, 640, straight(await pixels('grenades/hand', 640, 320)));
@@ -70,5 +77,5 @@ module.exports = async function atlas(settings) {
       filter(halfCell(bursts, 30 + i), 128, taps(0, x, 128, 96, true), taps(0, y, 128, 96, false))
     );
   }
-  return png(side, side, out, 4, { adaptive: true, level: 6 });
+  return png(width, height, out, 4, { adaptive: true, level: 6 });
 };

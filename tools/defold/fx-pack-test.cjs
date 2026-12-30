@@ -112,7 +112,7 @@ for (const s of [0.25, 1, 8, 13.6, 32])
   }
 const plain = vm.runInNewContext(script)('{}'),
   packed = vm.runInNewContext(script)('{}');
-const WHITE = [1384 / 1744, 1 - 512 / 1744];
+const WHITE = [1384 / 1744, 1 - 512 / 2048];
 function unpack(list) {
   return list.map(r => {
     if (r[0] !== 4) return r;

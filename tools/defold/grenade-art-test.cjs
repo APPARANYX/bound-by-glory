@@ -70,7 +70,7 @@ for (let column = 0; column < 4; column++) {
   assert.ok(body[7] === 1 && shade[7] > 0 && shade[7] < 1 && body[1] > shade[1] + 1, 'lift over shadow');
   assert.ok(Math.abs(1744 * body[2] - (1064 + 160 * column + 24)) < 1, 'sprite column');
   assert.ok(
-    Math.abs(1744 * (1 - body[3]) - 352) < 1 && Math.abs(1744 * (1 - shade[3]) - 512) < 1,
+    Math.abs(2048 * (1 - body[3]) - 352) < 1 && Math.abs(2048 * (1 - shade[3]) - 512) < 1,
     'sprite rows'
   );
 
@@ -78,14 +78,25 @@ for (let column = 0; column < 4; column++) {
   checkMesh({ ...land, t: 1.6 }, 10.9, true);
   checkMesh({ ...land, t: 2.3 }, 250, false);
   // Recover the silhouette length from the mesh, excluding its six-pixel top and bottom padding.
-  const pixels = s => {
-    const quad = record(land, { s }).e.find(r => r[0] === 0);
-    const a = vertex(quad, 6),
-      b = vertex(quad, 11);
+  const pixels = (pose, s, start) => {
+    const quad = record(pose, { s }).e.find(r => r[0] === 0);
+    const a = vertex(quad, start),
+      b = vertex(quad, start + 5);
     return Math.hypot(a[0] - b[0], a[1] - b[1]) * s * (148 / 160);
   };
-  assert.ok(Math.abs(pixels(1) - [8, 13, 9, 13][column]) < 0.03, 'readable at map zoom');
-  assert.ok(Math.abs(pixels(250) - [38, 106, 48, 106][column]) < 3, 'distinct close-up scale');
+  for (const pose of [args, land]) {
+    for (const start of [0, 6]) {
+      const close = pixels(pose, 250, start);
+      assert.ok(close > 0);
+      for (const zoom of [1, 10.9, 30, 125]) {
+        assert.ok(
+          Math.abs(pixels(pose, zoom, start) / zoom - close / 250) < 0.02,
+          'world-scale body and shadow'
+        );
+      }
+    }
+  }
+  assert.ok(Math.abs(pixels(land, 250, 6) - [38, 106, 48, 106][column]) < 3, 'distinct close-up scale');
   const on = record(land).e,
     off = record(land, { pack: true, grenadeArt: false }).e;
   assert.ok(!off.some(r => r[0] === 0 || r[0] === 8), 'rollback uses plain geometry');
@@ -162,7 +173,7 @@ for (const [column, side] of ['us', 'ge'].entries()) {
     for (const rec of f.fx.e) {
       if (rec[0] !== 8) continue;
       const u = 1744 * rec[1],
-        v = 1744 * (1 - rec[2]);
+        v = 2048 * (1 - rec[2]);
       if (Math.abs(u - (1088 + column * 160)) < 1 && Math.abs(v - 352) < 1)
         poses.add(grenade[3] > 0 ? 'air' : 'land');
     }

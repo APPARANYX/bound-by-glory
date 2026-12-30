@@ -19,12 +19,12 @@
    (flip_vertically), so v counts up from the image's last row. */
 const FX_ATLAS = {
   w: 1024 + 720,
-  h: 1024 + 720,
+  h: 2048,
   decals: [0, 0],
   damage: [0, 1024],
   winter: [720, 1024],
   grenades: [1064, 352],
-  sites: [1360, 4],
+  sites: [0, 1744],
   debris: [1448, 1032],
   burst: [1024, 720],
   haze: { mist: [1024, 0], other: [1024, 160] }
@@ -1545,9 +1545,9 @@ function createFx(b, look, climate) {
         stamp(
           g.lists.u,
           FX_ATLAS.sites,
-          site.stage,
-          site.row,
-          84,
+          (site.row % 2) * 4 + site.stage,
+          Math.floor(site.row / 2),
+          152,
           xy(site.x, site.z),
           10 * scale,
           site.angle,

@@ -51,7 +51,7 @@ const control =
 if (control) control(JSON.stringify({ peek: true }));
 plain(JSON.stringify({ peek: true }));
 keep(JSON.stringify({ peek: true }));
-const WHITE = [1384 / 1744, 1 - 512 / 1744];
+const WHITE = [1384 / 1744, 1 - 512 / 2048];
 // A layer's vertices in order: [x, z, u, v, r, g, b, a, sheet key or ''].
 function verts(list) {
   const out = [];

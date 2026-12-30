@@ -56,17 +56,13 @@
 
     const lift = h * scale * 0.55;
     const near = 1 + h * 0.04;
-    const r = Math.max(2.2, 0.35 * scale) * near;
+    const r = 0.35 * scale * near;
     const shadow = Math.max(0.12, 0.38 - h * 0.03);
     if (textured && gr.kind !== 'satchel' && (gr.side === 0 || gr.side === 1)) {
-      // Minimum readable lengths in the map view. Spin the stick about its heavier head.
+      // Keep the close-up proportions in world space. Only the warning ring has a screen-space minimum.
       // Freeze the pose exactly at contact, even if this frame missed the end of flight.
       const stick = gr.side === 1;
-      const length = stick
-        ? Math.hypot(13, 0.42 * scale)
-        : smoke
-          ? Math.hypot(9, 0.19 * scale)
-          : Math.hypot(8, 0.15 * scale);
+      const length = (stick ? 0.42 : smoke ? 0.19 : 0.15) * scale;
       const elapsed = Math.min(gr.t, gr.flight);
       const bearing = Math.atan2(gr.sz - gr.tz, gr.tx - gr.sx);
       const angle = bearing + 0.8 + elapsed * (stick ? 5.7 : 8.4);
@@ -80,7 +76,7 @@
         // The puff occupies a 40 px gap between the two upper blast-grenade pictures.
         const age = gr.t - gr.flight;
         const origin = length * (stick ? 0.1 : 0.26);
-        const unit = Math.max(12, scale);
+        const unit = scale;
         for (let i = 0; i < 2; i++) {
           const t = age * 1.48 - i * 0.5;
           if (t < 0) continue;
