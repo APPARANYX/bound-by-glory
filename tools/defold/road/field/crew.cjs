@@ -38,10 +38,26 @@ const sheets = Object.entries(roles).map(([id, role]) => {
 });
 
 async function pack(write) {
-  const { createCanvas, loadImage } = require('@napi-rs/canvas');
+  const { decode } = require('../../webp-sheet.cjs');
+  const half = require('../../half-sheet.cjs');
   for (const sheet of sheets) {
     const { cell } = sheet;
     const filename = path.join(__dirname, 'units/traverse', path.basename(sheet.png, '.png') + '.webp');
+    const source = decode(filename);
+    if (source) {
+      assert.equal(source.width, cols * w);
+      assert.equal(source.height, Math.ceil(sheet.frames / cols) * h);
+      const frames = Array.from({ length: sheet.frames }, (_, k) => [
+        (k % cols) * w,
+        Math.floor(k / cols) * h,
+        w,
+        h
+      ]);
+      write(sheet.png.slice(1), half(source, frames, cell, sheet.cols));
+      continue;
+    }
+    // Keep existing Node-only builds usable without Pillow.
+    const { createCanvas, loadImage } = require('@napi-rs/canvas');
     const image = await loadImage(fs.readFileSync(filename));
     assert.equal(image.width, cols * w);
     assert.equal(image.height, Math.ceil(sheet.frames / cols) * h);

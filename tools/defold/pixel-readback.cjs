@@ -9,7 +9,7 @@ function table(round) {
   for (let alpha = 1; alpha <= 255; alpha++) {
     const inverse = f(1 / f(alpha * unit));
     for (let c = 0; c < 256; c++) {
-      const stored = round((c * alpha) / 255);
+      const stored = round ? round((c * alpha) / 255) : c;
       // Round each operation to float32, then ties to even on byte storage.
       values[alpha * 256 + c] = f(f(f(stored * unit) * inverse) * 255);
     }
@@ -17,10 +17,10 @@ function table(round) {
   return values;
 }
 
-module.exports = function readback({ rgba, opaque }, { webp = false } = {}) {
+module.exports = function readback({ rgba, opaque }, { webp = false, premultiplied = false } = {}) {
   if (opaque) return rgba;
   // The WebP decoder truncates on premultiplication. PNG rounds instead.
-  const round = webp ? Math.floor : Math.round;
+  const round = premultiplied ? null : webp ? Math.floor : Math.round;
   if (!tables.has(round)) tables.set(round, table(round));
   const channel = tables.get(round);
   const out = Buffer.from(rgba);

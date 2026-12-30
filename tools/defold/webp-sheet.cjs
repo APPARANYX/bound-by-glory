@@ -5,7 +5,7 @@ const { png } = require('../terrain-bake/png.js');
 const readback = require('./pixel-readback.cjs');
 let unavailable = false;
 
-module.exports = function webpSheet(file) {
+function decode(file) {
   if (unavailable) return null;
   const proc = spawnSync('python3', [path.join(__dirname, 'decode-webp.py'), file], {
     maxBuffer: 128 * 1024 * 1024
@@ -20,6 +20,14 @@ module.exports = function webpSheet(file) {
     height = proc.stdout.readUInt32LE(4);
   const rgba = proc.stdout.subarray(8);
   if (!width || !height || rgba.length !== width * height * 4) throw Error('Invalid WebP size: ' + file);
+  return { width, height, rgba };
+}
+
+module.exports = function webpSheet(file) {
+  const image = decode(file);
+  if (!image) return null;
+  const { width, height, rgba } = image;
   const samples = readback({ rgba }, { webp: true });
   return { width, height, bytes: png(width, height, samples, 4, { average: true }) };
 };
+module.exports.decode = decode;
