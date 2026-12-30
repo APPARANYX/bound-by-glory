@@ -6,7 +6,7 @@ const stored = new Uint8Array(65536);
 for (let alpha = 1; alpha <= 255; alpha++)
   for (let c = 0; c < 256; c++) stored[(alpha << 8) + c] = (c * alpha) / 255;
 
-module.exports = function halfSheet({ width, height, rgba }, frames, cell, cols) {
+module.exports = function halfSheet({ width, height, rgba, premultiplied }, frames, cell, cols) {
   const w = cols * cell;
   const h = Math.ceil(frames.length / cols) * cell;
   const out = Buffer.alloc(w * h * 4);
@@ -38,12 +38,13 @@ module.exports = function halfSheet({ width, height, rgba }, frames, cell, cols)
         if (!alpha) continue;
         out[dst + 3] = alpha;
         for (let n = 0; n < 3; n++) {
-          out[dst + n] =
-            (stored[(a << 8) + rgba[src + n]] +
-              stored[(b << 8) + rgba[src + 4 + n]] +
-              stored[(c << 8) + rgba[row + n]] +
-              stored[(d << 8) + rgba[row + 4 + n]]) >>
-            2;
+          out[dst + n] = premultiplied
+            ? (rgba[src + n] + rgba[src + 4 + n] + rgba[row + n] + rgba[row + 4 + n]) >> 2
+            : (stored[(a << 8) + rgba[src + n]] +
+                stored[(b << 8) + rgba[src + 4 + n]] +
+                stored[(c << 8) + rgba[row + n]] +
+                stored[(d << 8) + rgba[row + 4 + n]]) >>
+              2;
         }
       }
     }
