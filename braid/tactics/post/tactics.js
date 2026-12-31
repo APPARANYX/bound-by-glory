@@ -567,7 +567,7 @@
       I.smoke[c.i] = 1;
       f.smokeX[c.i] = stk.smokeX;
       f.smokeZ[c.i] = stk.smokeZ;
-      rt.smokeIntents[c.i] = { request: stk.smokeReq, parent: sp0 };
+      rt.smokeIntents[c.i] = { request: stk.smokeReq, parent: sp0, slot: stk.retreatSmoke || 0 };
     } else if (
       c.role !== ROLE.medic &&
       name !== 'break' &&
