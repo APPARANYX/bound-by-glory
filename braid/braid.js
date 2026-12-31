@@ -1828,29 +1828,59 @@
     }
   };
 
+  /* squadReports (world.js): whether a man's squad knows he is down or dead. The world says so when a squadmate
+     sees him fall or comes upon him; until then the squad still counts him. */
+  Runtime.prototype.lossKnown = function (i, known) {
+    if (!this.knownLoss) this.knownLoss = new Uint8Array(this.i.kind.length);
+    this.knownLoss[i] = known ? 1 : 0;
+  };
   Runtime.prototype.syncGroup = function (i) {
     if (this.i.kind[i] === KIND.SOLDIER) return;
     var kids = this.children[i],
       total = 0,
       living = 0,
+      present = 0,
       sx = 0,
       sz = 0,
-      stress = 0;
+      stress = 0,
+      reports = !!this.flags.squadReports;
+    if (reports && !this.knownStress) {
+      this.knownStress = new Float64Array(this.i.kind.length).fill(-1);
+      if (!this.knownLoss) this.knownLoss = new Uint8Array(this.i.kind.length);
+    }
     for (var k = 0; k < kids.length; k++) {
       var j = kids[k];
       total++;
-      if (!this.i.alive[j]) continue;
+      var man = reports && this.i.kind[j] === KIND.SOLDIER;
+      if (!this.i.alive[j]) {
+        // squadReports: a man lost where no squadmate saw it still counts, as the squad last knew him.
+        if (man && !this.knownLoss[j]) {
+          living++;
+          stress += this.knownStress[j] >= 0 ? this.knownStress[j] : 0;
+        }
+        continue;
+      }
       if (this.i.kind[j] !== KIND.SOLDIER) this.syncGroup(j);
       living++;
+      present++;
       sx += this.f.x[j];
       sz += this.f.z[j];
-      stress += this.f.stress[j];
+      if (man) {
+        // His stress as the squad knows it: read while he is in touch with a squadmate, else the last it knew.
+        if (
+          this.knownStress[j] < 0 ||
+          this.t - Math.max(this.f.lastSeenFriend[j], this.f.lastHeardFriend[j]) < 3
+        )
+          this.knownStress[j] = this.f.stress[j];
+        stress += this.knownStress[j];
+      } else stress += this.f.stress[j];
     }
-    if (living) {
-      this.f.x[i] = sx / living;
-      this.f.z[i] = sz / living;
-      this.f.morale[i] = stress / living;
-    } else this.f.morale[i] = 1;
+    if (present) {
+      this.f.x[i] = sx / present;
+      this.f.z[i] = sz / present;
+    }
+    if (living) this.f.morale[i] = stress / living;
+    else this.f.morale[i] = 1;
     this.f.strength[i] = total ? living / total : 0;
   };
 
