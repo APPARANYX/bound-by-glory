@@ -263,26 +263,18 @@ for (const [why, changes, make, his] of [
     why
   );
 }
-// An attack broken off for its losses gathers too when the enemy is the stronger there and it helps. With the odds even or better
-// it holds where it stands, as before.
-for (const [seen, behind, away] of [
-  [12, 18, true],
-  [12, 12, false],
-  [5, 18, false]
-]) {
+// An attack broken off for its losses is not hopeless: it holds where it stands, as before.
+{
   const c = begin({ regroup: true });
-  // Three men lost in a minute and no ground gained.
   let p;
   for (let t = 2; t <= 90 && !p?.consolidate; t += 2) {
-    const [all, reports] = short(t, behind, seen);
+    const [all, reports] = short(t, 18, 12);
     reports['us-s4'].contact = all.contact; // in the fight too, if not there
     p = c.act(t, { ...all, order: 'B', posture: 'assault', strength: t < 45 ? 1 : 0.8 }, reports);
   }
-  assert.equal(p.consolidate, 'B', seen + ' seen');
-  assert.ok(!c.traced.some(s => s.startsWith('regroup: break off')), 'not hopeless');
-  assert.equal(!!p.rally, away, seen + ' seen, ' + behind + ' behind');
+  assert.equal(p.consolidate, 'B');
+  assert.ok(!p.rally && !c.traced.some(s => s.startsWith('regroup')), c.traced.join('\n'));
 }
-
 // ---- an objective of his ---------------------------------------------------------------------------------------------------
 // He holds A with us-s3 on it, and 11 of the enemy are seen coming for it: 8 men against about 16. The other four squads attack
 // B, where 5 are seen, and have three times his men there without it. us-s0 is the nearest of them to A, 135 m off.

@@ -3716,9 +3716,9 @@
     return null;
   }
   /* ---- regroup, saveObjective (spec 018; off, none of this runs) ----
-     How many of the enemy are round an objective, from what the men of his squads say they have seen (report.enemies): the most
-     they saw at one time in the COUNT_S s up to the last look, a group two squads both report counted once. Men see only part of what is there:
-     about 5 more than they report stood there on average (spec 018). */
+     How many of the enemy are round an objective, from what the men of his squads say they have seen (report.enemies): the
+     most they saw at one time in the COUNT_S s up to the last look, a group two squads both report counted once. Men see only part
+     of what is there: about 5 more than they report stood there on average (spec 018). */
   const COUNT_S = 30,
     SEEN_M = 50, // m from the objective's edge: the enemy who is there, and his men who hold it
     ODDS_M = 100, // his men who attack it
@@ -3777,7 +3777,7 @@
      off. The whole attack goes, never a part of it, and other squads of the line within REACH_M m, the nearest first, until they
      are ENOUGH. Never one squad alone, none that stands by an objective of his that is short of men, and the way there from the
      rally keeps clear of the enemy. */
-  function betterUse(rt, force, P, there = 0) {
+  function betterUse(rt, force, P, there) {
     const cs = knownContacts(rt, force),
       needy = heldBy(rt, force).filter(id => shortOf(rt, force, rt.objectives.get(id)) > 0),
       free = livingChildren(rt, force).filter(j => {
@@ -3930,21 +3930,16 @@
       }
     return best;
   }
-  /* An attack is broken off, as hopeless or on its cost with fewer men than the enemy there. When there is a better use for its
-     squads they do not hold where they stand, in front of him. They get away first, with the others that go, to one place out of
-     his sight (P.rally), and nothing else reaches them. When they are there, or after RALLY_S s, they all go at once. */
+  /* The squads of an attack broken off as hopeless do not hold where they stand, in front of him. They get away first, with the
+     others that go, to one place out of his sight (P.rally), and nothing else reaches them. When they are there, or after
+     RALLY_S s, they all go at once. */
   function rallyCommit(rt, force, old, P, going) {
     if (going) {
       P.rally = old.rally;
       return;
     }
-    const o = rt.objectives.get(P.consolidate),
-      odds = old?.steps.length ? oddsAt(rt, force, o) : null;
-    if (!odds || odds.ratio >= 1) return;
-    const use =
-      ledgerOf(rt, force).culm[o.id]?.use ||
-      betterUse(rt, force, { ...P, focus: o.id, effort: old.effort }, odds.men);
-    if (!use) return;
+    const { t, use } = ledgerOf(rt, force).culm[P.consolidate] || {};
+    if (!use || t !== rt.t) return;
     const at = use.rally;
     P.rally = { x: at.x, z: at.z, at: rt.t, use };
     for (const j of use.members) {
@@ -4003,11 +3998,6 @@
     );
   }
 
-  // regroup: he was driven off by an enemy there not long ago. Out of sight is not gone.
-  function metThere(rt, force, o) {
-    const foe = rt.flags.regroup && reckoned(rt, force, o);
-    return !!(foe?.seen && rt.t - foe.t < AXIS_HOLD);
-  }
   // How many men an objective of his is short of against the enemy seen there now.
   function shortOf(rt, force, o) {
     const foe = reckoned(rt, force, o);
@@ -4190,12 +4180,9 @@
     }
     if (blocked) return;
     if (selection) {
-      const foe = rt.flags.regroup ? reckoned(rt, force, fo) : null;
       for (const j of free) {
         P.effort.push(j);
-        const { share, power } = coursePower(selection.picture, rt, P.effort);
-        // regroup: he goes in with ENOUGH times the enemy he reckons there, or with all there are.
-        if (share >= EFFORT_SHARE && !(foe && power < ENOUGH * foe.men)) break;
+        if (coursePower(selection.picture, rt, P.effort).share >= EFFORT_SHARE) break;
       }
       return;
     }
@@ -4723,8 +4710,7 @@
       rt.flags.freeMarch &&
       P.march !== P.focus &&
       P.wave?.axis !== P.focus &&
-      !believedThreat(rt, force, o) &&
-      !metThere(rt, force, o)
+      !believedThreat(rt, force, o)
     ) {
       P.march = P.focus;
       rt.trace(force, 'assembly', 'straight to ' + P.focus + ': nobody believed there');
@@ -4940,9 +4926,9 @@
   /* saveObjective (spec 018): an objective of his that the enemy comes for with more men than he has there gets help. The nearest
      squad that can be spared leaves what it is doing, a firefight too, and goes, and it keeps going until it is there. It can be
      spared when it is in no attack, and when two squads or more are left to its attack and that has not met the enemy there yet, is
-     hopeless, or has ENOUGH men without it: a squad taken from an attack that stood two to one cost more than it saved. Not when another objective of his would be
-     short of men without it. Nobody is sent past the enemy, farther than SAVE_REACH m, or where he would have fewer than TOO_LATE
-     of the men with them as well. */
+     hopeless, or has ENOUGH men without it: a squad taken from an attack that stood two to one cost more than it saved. Not when
+     another objective of his would be short of men without it. Nobody is sent past the enemy, farther than SAVE_REACH m, or where
+     he would have fewer than TOO_LATE of the men with them as well. */
   const SAVE_REACH = 200, // m: a little over two minutes on foot
     SHORT = 1, // times the enemy he reckons there: with fewer, 4 in 10 were lost within three minutes, with more, 1 in 12
     TOO_LATE = 0.5; // with the help as well: 7 in 10 were lost
