@@ -14,17 +14,7 @@
     return c;
   };
   const assets = {},
-    keys = [
-      'terrain-normandy',
-      'normandy-village',
-      'normandy-grass',
-      'normandy-earth',
-      'normandy-wheat',
-      'normandy-woodland',
-      'normandy-crossings',
-      'normandy-spans',
-      'normandy-lanes'
-    ];
+    keys = Object.keys(Painter.sheetFrames);
   const state = { x: S / 2, y: S / 2, scale: 0.2, width: 1, height: 1, labels: true, selected: null };
   const storage = 'bbg.hinterland.preview.v2';
   let map,
@@ -85,6 +75,28 @@
     schedule();
   }
 
+  function showVillage() {
+    if (!map) return;
+    const site =
+      Painter.scenery(map)
+        .sites.filter(s => s.kind === 'village')
+        .sort((a, b) => b.buildings.length - a.buildings.length)[0] || Painter.scenery(map).sites[0];
+    state.x = site.x;
+    state.y = site.y;
+    state.scale = Math.max(fitScale() * 5, 2.3 * ratio);
+    limit();
+    schedule();
+  }
+  function showLane() {
+    if (!map?.lanes?.length) return;
+    const lane = map.lanes.find(l => l.points.length >= 5) || map.lanes[0];
+    const c = lane.points[Math.floor(lane.points.length / 2)];
+    state.x = c[0];
+    state.y = c[1];
+    state.scale = Math.max(fitScale() * 5, 2.8 * ratio);
+    limit();
+    schedule();
+  }
   const pointer = new Map();
   const msg = (s, show = true) => {
     el('status').textContent = s;
@@ -313,6 +325,7 @@
       state.x = state.y = S / 2;
       state.scale = fitScale();
       el('riverView').disabled = !map.waterways;
+      el('laneView').disabled = !map.lanes?.length;
       ready = true;
       dirty = !!next.edited;
       refresh();
@@ -354,6 +367,8 @@
   el('random').addEventListener('click', () => regenerate(crypto.getRandomValues(new Uint32Array(1))[0]));
   el('fit').addEventListener('click', fit);
   el('riverView').addEventListener('click', showRiver);
+  el('villageView').addEventListener('click', showVillage);
+  el('laneView').addEventListener('click', showLane);
   el('motion').addEventListener('click', () => {
     motionEnabled = !motionEnabled;
     updateMotionButton();
@@ -509,7 +524,8 @@
           new Promise(resolve => {
             const image = new Image();
             image.onload = () => {
-              assets[k] = image;
+              if (Painter.validSheet(k, image)) assets[k] = image;
+              else console.error('Invalid campaign sheet dimensions: ' + k);
               resolve();
             };
             image.onerror = resolve;
@@ -527,8 +543,10 @@
       } catch {}
     try {
       await prepare(draft || H.generate(requested === null ? 107 : Number(requested)));
-      if ((query.get('view') === 'river' || globalThis.HinterlandInitialView === 'river') && ready)
-        showRiver();
+      const initial = query.get('view') || globalThis.HinterlandInitialView;
+      if (ready && initial === 'river') showRiver();
+      else if (ready && initial === 'village') showVillage();
+      else if (ready && initial === 'lane') showLane();
     } catch (e) {
       msg(e.message);
     }

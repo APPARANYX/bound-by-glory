@@ -20,14 +20,55 @@
     [0, 418, 414, 412],
     [418, 418, 418, 412]
   ];
-  const roofFrames = { clay: [20, 23, 594, 375], slate: [644, 23, 594, 375], tin: [644, 425, 594, 375] };
-  const crossingFrames = {
-    shingle: [5, 632, 616, 616],
-    reeds: [632, 5, 616, 616],
-    soil: [632, 632, 616, 616]
+  // Campaign source rectangles: terrain-art.js, woodland.js and climate.js.
+  // Keep the original sheet pixels, not approximated whole-quadrant crops.
+  const roofFrames = { clay: [277, 24, 332, 367], slate: [893, 24, 341, 367], tin: [646, 426, 588, 367] };
+  const villageFrames = {
+    ...roofFrames,
+    limestone: [20, 840, 1214, 83],
+    rail: [86, 986, 314, 33],
+    post: [413, 969, 49, 50]
   };
-  const spanFrames = { stone: [5, 628, 620, 613], timber: [636, 5, 619, 613] };
-  const woodlandFrames = { moss: [480, 480, 240, 240], fern: [0, 0, 240, 240] };
+  const crossingFrames = {
+    shingle: [4, 631, 619, 619],
+    reeds: [631, 4, 619, 619],
+    soil: [631, 631, 619, 619]
+  };
+  const spanFrames = { stone: [3, 627, 623, 616], timber: [633, 3, 623, 616] };
+  const woodlandFrames = { moss: [478, 481, 238, 237], fern: [4, 4, 223, 233] };
+  const waterFrames = { water: [4, 4, 619, 619], current: [631, 4, 619, 619] };
+  const laneFrame = [0, 0, 512, 512];
+  const sheetFrames = {
+    'terrain-normandy': atlasFrames,
+    'normandy-village': Object.values(villageFrames),
+    'normandy-grass': [[0, 0, 1254, 1254]],
+    'normandy-earth': [[0, 0, 1254, 1254]],
+    'normandy-wheat': [[0, 0, 1254, 1254]],
+    'normandy-woodland': Object.values(woodlandFrames),
+    'normandy-crossings': Object.values(crossingFrames),
+    'normandy-spans': Object.values(spanFrames),
+    'normandy-lanes': [laneFrame],
+    'normandy-seasons': [waterFrames.water],
+    'normandy-tide': [waterFrames.current]
+  };
+  const sheetSizes = Object.fromEntries(Object.keys(sheetFrames).map(k => [k, [1254, 1254]]));
+  Object.assign(sheetSizes, {
+    'normandy-woodland': [720, 720],
+    'normandy-lanes': [1536, 1024],
+    'normandy-spans': [1261, 1247]
+  });
+  function validSheet(k, image) {
+    const size = sheetSizes[k];
+    return !!(
+      size &&
+      image &&
+      image.width === size[0] &&
+      image.height === size[1] &&
+      sheetFrames[k].every(
+        ([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= image.width && y + h <= image.height
+      )
+    );
+  }
   function croppedTile(image, frame, createCanvas) {
     if (!image) return null;
     const c = createCanvas(192, 192),
@@ -124,19 +165,8 @@
         paintTree(fg, art, x, y, size, Math.floor(r() * 3));
       }
     mats.forest = forest;
-    const wc = createCanvas(192, 192),
-      wg = wc.getContext('2d'),
-      wr = H.random(2079);
-    wg.fillStyle = '#55786c';
-    wg.fillRect(0, 0, 192, 192);
-    for (let i = 0; i < 3400; i++) {
-      const x = wr() * 192,
-        y = wr() * 192,
-        a = wr();
-      wg.fillStyle = a > 0.5 ? 'rgba(155,181,155,.07)' : 'rgba(28,64,62,.08)';
-      wg.fillRect(x, y, 2 + wr() * 10, 0.5 + wr() * 2);
-    }
-    mats.water = wc;
+    mats.water = croppedTile(art['normandy-seasons'], waterFrames.water, createCanvas);
+    mats.current = croppedTile(art['normandy-tide'], waterFrames.current, createCanvas);
     for (const [k, f] of Object.entries(crossingFrames))
       mats[k] = croppedTile(art['normandy-crossings'], f, createCanvas);
     mats.reedPatch = softPatch(art['normandy-crossings'], crossingFrames.reeds, createCanvas);
@@ -148,14 +178,177 @@
     materialCache.set(art, mats);
     return mats;
   }
-  function pattern(g, tile, meters, Matrix) {
+  function pattern(g, tile, meters, Matrix, angle = 0) {
     if (!tile) return null;
     const p = g.createPattern(tile, 'repeat');
     if (p && p.setTransform && Matrix) {
       const s = meters / tile.width;
-      p.setTransform(new Matrix([s, 0, 0, s, 0, 0]));
+      const c = Math.cos(angle) * s,
+        si = Math.sin(angle) * s;
+      p.setTransform(new Matrix([c, si, -si, c, 0, 0]));
     }
     return p;
+  }
+  // Setbacks apply to illustrated building lots and boundaries only. They
+  // never change the stored landscape, road polylines, or marker positions.
+  const sceneryCache = new WeakMap();
+  const laneWidth = lane => Math.max(22, lane.width * 3.2);
+  function segmentDistance(x, y, a, b) {
+    const dx = b[0] - a[0],
+      dy = b[1] - a[1],
+      den = dx * dx + dy * dy;
+    const t = den ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / den)) : 0;
+    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+  }
+  function index() {
+    const cell = 80,
+      bins = new Map();
+    const key = (x, y) => x + ',' + y;
+    return {
+      add(box, item) {
+        for (let y = Math.floor(box[1] / cell); y <= Math.floor(box[3] / cell); y++)
+          for (let x = Math.floor(box[0] / cell); x <= Math.floor(box[2] / cell); x++) {
+            const k = key(x, y);
+            if (!bins.has(k)) bins.set(k, []);
+            bins.get(k).push(item);
+          }
+      },
+      any(x, y, r, test) {
+        const visited = new Set();
+        for (let iy = Math.floor((y - r) / cell); iy <= Math.floor((y + r) / cell); iy++)
+          for (let ix = Math.floor((x - r) / cell); ix <= Math.floor((x + r) / cell); ix++)
+            for (const item of bins.get(key(ix, iy)) || []) {
+              if (visited.has(item)) continue;
+              visited.add(item);
+              if (test(item)) return true;
+            }
+        return false;
+      }
+    };
+  }
+  function scenery(map) {
+    if (sceneryCache.has(map)) return sceneryCache.get(map);
+    const roads = index(),
+      water = index(),
+      lots = index(),
+      sites = new Map();
+    const roadSegments = [];
+    function addPath(idx, points, radius, list) {
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1],
+          b = points[i];
+        const item = { a, b, radius };
+        idx.add(
+          [
+            Math.min(a[0], b[0]) - radius,
+            Math.min(a[1], b[1]) - radius,
+            Math.max(a[0], b[0]) + radius,
+            Math.max(a[1], b[1]) + radius
+          ],
+          item
+        );
+        if (list) list.push(item);
+      }
+    }
+    for (const r of map.roads) addPath(roads, r.points, r.width * 0.72, roadSegments);
+    for (const lane of map.lanes || []) addPath(roads, lane.points, laneWidth(lane) / 2 + 1, roadSegments);
+    const allSites = [...map.settlements, ...map.farms];
+    for (const site of allSites) addPath(roads, site.local, 4.5 * 0.72, roadSegments);
+    for (const w of map.waterways || []) addPath(water, w.points, w.width * 0.74 + 8);
+    for (const p of map.ponds || []) {
+      const c = H.center(p.points),
+        r = Math.max(...p.points.map(q => Math.hypot(c[0] - q[0], c[1] - q[1]))) + 7;
+      addPath(water, [c, c], r);
+    }
+    const nearPath = (idx, x, y, r) => idx.any(x, y, r, o => segmentDistance(x, y, o.a, o.b) < r + o.radius);
+    const roadClear = (x, y, r) => !nearPath(roads, x, y, r);
+    const lotClear = (x, y, r) => !lots.any(x, y, r, o => Math.hypot(x - o.x, y - o.y) < o.radius + r);
+    const placed = [];
+    let moved = 0,
+      omitted = 0;
+    for (const site of allSites) {
+      const buildings = [];
+      for (const b of site.buildings) {
+        const yardW = b.w + 6,
+          yardH = b.h + 6,
+          radius = Math.hypot(yardW / 2, yardH / 2) + 1.2;
+        const clear = (x, y) =>
+          x >= radius &&
+          y >= radius &&
+          x <= S - radius &&
+          y <= S - radius &&
+          roadClear(x, y, radius + 2) &&
+          !nearPath(water, x, y, radius) &&
+          lotClear(x, y, radius + 0.8);
+        let x = b.x,
+          y = b.y,
+          found = clear(x, y);
+        // Prefer the original lot where its artwork fits. Search local
+        // decorative garden locations deterministically if it doesn't.
+        for (let d = 5; !found && d <= 95; d += 5) {
+          const n = Math.max(12, Math.ceil((d * 2 * Math.PI) / 5));
+          for (let j = 0; j < n; j++) {
+            const a = b.angle + (j * 2 * Math.PI) / n;
+            x = b.x + d * Math.cos(a);
+            y = b.y + d * Math.sin(a);
+            if (clear(x, y)) {
+              found = true;
+              break;
+            }
+          }
+        }
+        if (!found) {
+          omitted++;
+          continue;
+        }
+        if (x !== b.x || y !== b.y) moved++;
+        const o = { ...b, x, y, yardW, yardH, radius };
+        lots.add([x - radius, y - radius, x + radius, y + radius], o);
+        buildings.push(o);
+        placed.push(o);
+      }
+      sites.set(site.id, { ...site, buildings });
+    }
+    for (const site of sites.values())
+      site.orchard = site.orchard.filter(
+        t => roadClear(t.x, t.y, t.r + 1) && lotClear(t.x, t.y, t.r + 1) && !nearPath(water, t.x, t.y, t.r)
+      );
+    const hedges = [];
+    for (const h of map.hedges) {
+      // Split only at artwork conflicts. Keep the rest of the original
+      // boundary continuous, including bends and existing openings.
+      const pad = h.kind === 'stone' ? 2.1 : h.kind === 'fence' ? 1.4 : Math.max(8, h.width + 1);
+      let pts = [],
+        part = 0;
+      function flush() {
+        if (pts.length > 1)
+          hedges.push({ ...h, id: h.id + ':' + part++, points: pts, bounds: H.bounds(pts) });
+        pts = [];
+      }
+      for (let i = 1; i < h.points.length; i++) {
+        const a = h.points[i - 1],
+          b = h.points[i],
+          len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const steps = Math.max(1, Math.ceil(len / 4));
+        for (let j = 0; j < steps; j++) {
+          const p = [a[0] + ((b[0] - a[0]) * j) / steps, a[1] + ((b[1] - a[1]) * j) / steps];
+          const q = [a[0] + ((b[0] - a[0]) * (j + 1)) / steps, a[1] + ((b[1] - a[1]) * (j + 1)) / steps];
+          const x = (p[0] + q[0]) / 2,
+            y = (p[1] + q[1]) / 2,
+            r = pad + len / (steps * 2);
+          if (!roadClear(x, y, r + 1) || !lotClear(x, y, r)) {
+            flush();
+            continue;
+          }
+          if (!pts.length) pts.push(p);
+          pts.push(q);
+        }
+      }
+      flush();
+    }
+    const result = { sites: [...sites.values()], hedges, placed, roadSegments, moved, omitted, roadClear };
+    sceneryCache.set(map, result);
+    return result;
   }
   // Only the artwork moves; these lists are rebuilt for the visible camera.
   // Never change the generated map or persist animation phases in its save.
@@ -270,58 +463,83 @@
     g.restore();
   }
   // Decorative boundary materials, using the same field-edge geometry.
-  function paintBoundary(g, h, map, view, detailed) {
+  function paintBoundary(g, h, art, v, detailed) {
+    const sheet = art['normandy-village'],
+      stone = h.kind === 'stone',
+      width = stone ? 1.9 : 0.68;
     path(g, h.points);
-    if (h.kind === 'stone') {
-      g.strokeStyle = '#42463b';
-      g.lineWidth = 3.7;
-      g.stroke();
-      g.strokeStyle = '#9c9a83';
-      g.lineWidth = 2.4;
-      g.stroke();
-    } else {
-      g.strokeStyle = '#7e784c';
-      g.lineWidth = 1.7;
-      g.stroke();
-      g.strokeStyle = '#c3ada0';
-      g.lineWidth = 0.65;
-      g.stroke();
-    }
-    if (!detailed) return;
-    let walked = 0,
-      next = 0;
+    g.strokeStyle = stone ? '#68675a' : '#756449';
+    g.lineWidth = width;
+    g.stroke();
+    if (!sheet || !detailed) return;
+    const frame = stone ? villageFrames.limestone : villageFrames.rail;
+    const repeat = stone ? 12 : 5.5;
     for (let i = 1; i < h.points.length; i++) {
       const a = h.points[i - 1],
         b = h.points[i],
-        len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (len < 0.0001) continue;
-      while (next < walked + len) {
-        const t = (next - walked) / len,
-          x = a[0] + (b[0] - a[0]) * t,
-          y = a[1] + (b[1] - a[1]) * t;
-        const n = H.hash(map.seed ^ 346, Math.round(x), Math.round(y));
-        if (x >= view[0] - 4 && x <= view[2] + 4 && y >= view[1] - 4 && y <= view[3] + 4) {
-          g.save();
-          g.translate(x, y);
-          g.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
-          if (h.kind === 'stone') {
-            g.fillStyle = '#4f5045';
-            g.fillRect(-0.7, -1.3, 2.1, 3.0);
-            g.fillStyle = rgb([146, 145, 121], (n - 0.5) * 48);
-            g.fillRect(-1.0, -1.6, 1.9 + n * 0.3, 2.4);
-            g.fillStyle = 'rgba(224,220,188,.4)';
-            g.fillRect(-0.8, -1.5, 1.65, 0.45);
-          } else {
-            g.fillStyle = '#4e4633';
-            g.fillRect(-0.7, -1.6, 1.55, 3.8);
-            g.fillStyle = '#c0aa80';
-            g.fillRect(-0.45, -1.5, 0.95, 2.9);
-          }
-          g.restore();
-        }
-        next += h.kind === 'stone' ? 1.7 + n * 0.65 : 5.4 + n * 1.8;
+        dx = b[0] - a[0],
+        dy = b[1] - a[1],
+        len = Math.hypot(dx, dy);
+      if (
+        len < 0.001 ||
+        !cover([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])], v, 4)
+      )
+        continue;
+      g.save();
+      g.translate(...a);
+      g.rotate(Math.atan2(dy, dx));
+      for (let x = 0; x < len; x += repeat) {
+        const d = Math.min(repeat, len - x);
+        g.fillStyle = 'rgba(25,29,20,.28)';
+        g.fillRect(x, -width / 2 + 0.3, d + 0.3, width + 0.4);
+        g.drawImage(
+          sheet,
+          frame[0],
+          frame[1],
+          (frame[2] * d) / repeat,
+          frame[3],
+          x,
+          -width / 2,
+          d + 0.01,
+          width
+        );
       }
-      walked += len;
+      if (!stone) {
+        for (let x = 0; x < len; x += repeat)
+          g.drawImage(sheet, ...villageFrames.post, x - 0.53, -0.53, 1.06, 1.06);
+      }
+      g.restore();
+    }
+  }
+  function paintRoad(g, r, earth, detailed) {
+    path(g, r.points);
+    if (earth) {
+      for (let band = 4; band >= 0; band--) {
+        g.globalAlpha = band ? 0.12 + (4 - band) * 0.105 : 0.83;
+        g.lineWidth = r.width * (0.8 + 0.16 * band);
+        g.strokeStyle = earth;
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+    } else {
+      g.strokeStyle = '#8a7a58';
+      g.lineWidth = r.width;
+      g.stroke();
+    }
+    if (!detailed) return;
+    for (const side of [-1, 1]) {
+      const pts = r.points.map((p, i) => {
+        const a = r.points[Math.max(0, i - 1)],
+          b = r.points[Math.min(r.points.length - 1, i + 1)];
+        const dx = b[0] - a[0],
+          dy = b[1] - a[1],
+          len = Math.hypot(dx, dy) || 1;
+        return [p[0] - (dy / len) * side * r.width * 0.22, p[1] + (dx / len) * side * r.width * 0.22];
+      });
+      path(g, pts);
+      g.strokeStyle = 'rgba(57,41,25,.29)';
+      g.lineWidth = 0.35;
+      g.stroke();
     }
   }
   // Irregular, continuous banks and restrained green-blue inland water.
@@ -491,7 +709,7 @@
       }
     }
   }
-  function paintWater(g, map, v, detailed, art, waterTexture, mats, motion) {
+  function paintWater(g, map, v, detailed, art, mats, motion, Matrix) {
     const rivers = map.waterways || [],
       ponds = map.ponds || [];
     for (const w of rivers) {
@@ -503,16 +721,23 @@
     for (const w of rivers) {
       if (!cover(w.bounds, v, 30)) continue;
       polygon(g, channelShape(w, map.seed, 0));
-      g.fillStyle = '#3e655b';
+      g.fillStyle = '#35534c';
       g.fill();
-      if (waterTexture) {
-        g.globalAlpha = 0.64;
-        g.fillStyle = waterTexture;
-        g.fill();
-        g.globalAlpha = 1;
+      for (const [tile, meters, angle, alpha] of [
+        [mats.water, 9, -0.12, 0.34],
+        [mats.water, 14, 0.35, 0.21],
+        [mats.current, 7, 0.08, 0.69]
+      ]) {
+        const texture = pattern(g, tile, meters, Matrix, angle);
+        if (texture) {
+          g.fillStyle = texture;
+          g.globalAlpha = alpha;
+          g.fill();
+          g.globalAlpha = 1;
+        }
       }
       polygon(g, channelShape(w, map.seed, -w.width * 0.18, -w.width * 0.035));
-      g.fillStyle = 'rgba(48,81,74,.22)';
+      g.fillStyle = 'rgba(30,55,51,.17)';
       g.fill();
       collectWater(motion, map, w, v);
     }
@@ -571,10 +796,17 @@
       g.stroke();
       g.fillStyle = '#486c60';
       g.fill();
+      const pondTexture = pattern(g, mats.current, 7, Matrix, 0.08);
+      if (pondTexture) {
+        g.fillStyle = pondTexture;
+        g.globalAlpha = 0.69;
+        g.fill();
+        g.globalAlpha = 1;
+      }
       const c = H.center(p.points),
         r = Math.max(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1]) / 2;
       const grad = g.createRadialGradient(c[0], c[1], 0, c[0], c[1], r);
-      grad.addColorStop(0, '#355b56');
+      grad.addColorStop(0, 'rgba(39,69,62,.24)');
       grad.addColorStop(1, 'rgba(130,153,110,.55)');
       g.fillStyle = grad;
       g.fill();
@@ -591,7 +823,15 @@
         // Source tile's road direction is vertical. Rotate by a quarter turn.
         g.save();
         g.rotate(Math.PI / 2);
-        g.drawImage(span, ...spanFrames[b.kind], -b.width / 2, -b.length / 2, b.width, b.length);
+        for (let j = 0; j < 3; j++)
+          g.drawImage(
+            span,
+            ...spanFrames[b.kind],
+            -b.width / 2,
+            -b.length / 2 + (j * b.length) / 3,
+            b.width,
+            b.length / 3 + 0.01
+          );
         g.restore();
       } else {
         g.fillStyle = b.kind === 'stone' ? '#9d9a82' : '#9e8560';
@@ -618,32 +858,56 @@
   function paintLaneArt(g, map, v, art) {
     const sheet = art['normandy-lanes'];
     if (!sheet) return;
-    // Narrow cropped campaign lane atlas along the existing drawn centreline.
-    // This is an illustration, with no terrain-height or collision semantics.
+    // Repeat the full campaign straight cell at its natural aspect. Slice
+    // along the centreline so gentle curves don't stretch the whole atlas.
     for (const lane of map.lanes || []) {
-      if (!cover(lane.bounds, v, 24)) continue;
+      const width = laneWidth(lane);
+      if (!cover(lane.bounds, v, width)) continue;
+      const total = lane.points
+        .slice(1)
+        .reduce((t, b, i) => t + Math.hypot(b[0] - lane.points[i][0], b[1] - lane.points[i][1]), 0);
+      let walked = 0;
       for (let i = 1; i < lane.points.length; i++) {
         const a = lane.points[i - 1],
           b = lane.points[i],
           dx = b[0] - a[0],
           dy = b[1] - a[1],
           len = Math.hypot(dx, dy);
+        if (len < 0.001) continue;
         if (
-          len < 0.01 ||
-          !cover(
+          cover(
             [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])],
             v,
-            18
+            width
           )
-        )
-          continue;
-        const width = lane.width + 9;
-        g.save();
-        g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-        g.rotate(Math.atan2(dy, dx) - Math.PI / 2);
-        g.globalAlpha = 0.92;
-        g.drawImage(sheet, 105, 1, 302, 510, -width / 2, -len / 2 - 0.4, width, len + 0.8);
-        g.restore();
+        ) {
+          for (let d = 0; d < len; ) {
+            let phase = (walked + d) % width;
+            // A floating-point remainder just below a full repeat is the
+            // start of the next cell, not the end of the entire road segment.
+            if (width - phase < 1e-6) phase = 0;
+            const step = Math.min(len - d, width - phase, 4);
+            if (step < 0.000001) break;
+            g.save();
+            g.translate(a[0] + (dx * d) / len, a[1] + (dy * d) / len);
+            g.rotate(Math.atan2(dy, dx) - Math.PI / 2);
+            g.globalAlpha = Math.min(1, (walked + d + step / 2) / 7, (total - walked - d - step / 2) / 7);
+            g.drawImage(
+              sheet,
+              0,
+              (phase / width) * 512,
+              512,
+              (step / width) * 512,
+              -width / 2,
+              0,
+              width,
+              step + 0.5
+            );
+            g.restore();
+            d += step;
+          }
+        }
+        walked += len;
       }
     }
   }
@@ -657,6 +921,8 @@
       y + height / (2 * scale)
     ];
     const m = materials(art, createCanvas, Matrix);
+    const layout = scenery(map),
+      sites = layout.sites;
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#171e19';
@@ -667,8 +933,8 @@
     g.clip();
     g.fillStyle = '#677c49';
     g.fillRect(0, 0, S, S);
-    const grass = pattern(g, m['normandy-grass'], 78, Matrix);
-    const earth = pattern(g, m['normandy-earth'], 45, Matrix);
+    const grass = pattern(g, m['normandy-grass'], 28, Matrix, 0.19);
+    const earth = pattern(g, m['normandy-earth'], 12, Matrix, -0.31);
     const wheat = pattern(g, m['normandy-wheat'], 52, Matrix);
     const forest = pattern(g, m.forest, 92, Matrix);
     const motion = view.motion && map.waterways && scale >= 0.57 ? view.motion : null;
@@ -676,9 +942,15 @@
       motion.woodExclude = [...map.roads, ...map.waterways, ...map.lanes]
         .filter(o => cover(o.bounds, v, 35))
         .map(o => o.bounds);
-      for (const site of [...map.settlements, ...map.farms]) {
+      for (const site of sites) {
         const b = [site.x - site.radius, site.y - site.radius, site.x + site.radius, site.y + site.radius];
         if (cover(b, v, 48)) motion.woodExclude.push(b);
+      }
+    }
+    if (motion) {
+      for (const lot of layout.placed) {
+        const b = [lot.x - lot.radius, lot.y - lot.radius, lot.x + lot.radius, lot.y + lot.radius];
+        if (cover(b, v, 24)) motion.woodExclude.push(b);
       }
     }
     const detailed = scale >= 0.57;
@@ -781,10 +1053,10 @@
     // sprites are rendered at local scales and only for visible segments.
     g.lineCap = 'round';
     g.lineJoin = 'round';
-    for (const h of map.hedges) {
+    for (const h of layout.hedges) {
       if (!cover(h.bounds, v, 14)) continue;
       if (h.kind && h.kind !== 'hedge') {
-        paintBoundary(g, h, map, v, detailed);
+        paintBoundary(g, h, art, v, detailed);
         continue;
       }
       path(g, h.points);
@@ -814,8 +1086,8 @@
       }
     }
     // Settlement clearings are visual field breaks, with gardens and roofs.
-    for (const s of [...map.settlements, ...map.farms]) {
-      if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 40)) continue;
+    for (const s of sites) {
+      if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120)) continue;
       // Irregular grass around the small village, with less clearing away
       // from houses. Use the same ground art instead of a blank circular halo.
       const pts = Array.from({ length: 16 }, (_, j) => {
@@ -826,6 +1098,24 @@
       polygon(g, pts);
       g.fillStyle = '#82925f';
       g.fill();
+      if (detailed) {
+        g.save();
+        g.clip();
+        const rand = H.random((map.seed ^ Math.round(s.x * 97 + s.y * 29)) >>> 0);
+        for (let i = 0; i < 22; i++) {
+          const a = rand() * Math.PI * 2,
+            d = Math.sqrt(rand()) * s.radius * 0.88,
+            r = 16 + rand() * 33;
+          const x = s.x + d * Math.cos(a),
+            y = s.y + d * Math.sin(a);
+          const grad = g.createRadialGradient(x, y, 0, x, y, r);
+          grad.addColorStop(0, i % 2 ? 'rgba(180,166,105,.20)' : 'rgba(51,74,41,.17)');
+          grad.addColorStop(1, 'rgba(120,137,81,0)');
+          g.fillStyle = grad;
+          g.fillRect(x - r, y - r, r * 2, r * 2);
+        }
+        g.restore();
+      }
       if (grass) {
         g.globalAlpha = 0.45;
         g.fillStyle = grass;
@@ -833,93 +1123,44 @@
         g.globalAlpha = 1;
       }
       for (const b of s.buildings) {
+        if (!cover([b.x - b.radius, b.y - b.radius, b.x + b.radius, b.y + b.radius], v, 15)) continue;
+        if (!H.inside(pts, b.x, b.y)) {
+          const r = b.radius + 6;
+          const lawn = g.createRadialGradient(b.x, b.y, b.radius * 0.55, b.x, b.y, r);
+          lawn.addColorStop(0, 'rgba(111,128,74,.98)');
+          lawn.addColorStop(0.72, 'rgba(111,128,74,.68)');
+          lawn.addColorStop(1, 'rgba(111,128,74,0)');
+          g.fillStyle = lawn;
+          g.fillRect(b.x - r, b.y - r, r * 2, r * 2);
+        }
         g.save();
         g.translate(b.x, b.y);
         g.rotate(b.angle);
-        g.fillStyle = 'rgba(173,168,117,.69)';
-        g.fillRect(-b.w / 2 - 5, -b.h / 2 - 5, b.w + 10, b.h + 10);
+        g.fillStyle = 'rgba(161,158,111,.66)';
+        g.fillRect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
         if (grass) {
           g.globalAlpha = 0.31;
           g.fillStyle = grass;
-          g.fillRect(-b.w / 2 - 5, -b.h / 2 - 5, b.w + 10, b.h + 10);
+          g.fillRect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
           g.globalAlpha = 1;
         }
         g.restore();
       }
     }
     if (map.waterways) paintBanks(g, map, v, m, Matrix);
-    // Shaded verges give old lanes an inset appearance in the artwork.
-    for (const lane of map.lanes || []) {
-      if (!cover(lane.bounds, v, 18)) continue;
-      path(g, lane.points);
-      g.strokeStyle = 'rgba(105,127,70,.38)';
-      g.lineWidth = lane.width + 16;
-      g.stroke();
-      g.strokeStyle = 'rgba(63,82,47,.79)';
-      g.lineWidth = lane.width + 8;
-      g.stroke();
-      g.strokeStyle = '#8a815f';
-      g.lineWidth = lane.width + 3;
-      g.stroke();
-      if (detailed) {
-        for (let i = 1; i < lane.points.length - 1; i++) {
-          const q = lane.points[i],
-            a = lane.points[i - 1],
-            b = lane.points[i + 1];
-          const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-          const k = H.hash(map.seed ^ 733, Math.round(q[0]), Math.round(q[1]));
-          if (k > 0.54) {
-            const off = (lane.width / 2 + 4 + k * 2) * (k > 0.78 ? -1 : 1);
-            const x = q[0] - ((b[1] - a[1]) / d) * off,
-              y = q[1] + ((b[0] - a[0]) / d) * off;
-            if (x > v[0] - 12 && x < v[2] + 12 && y > v[1] - 12 && y < v[3] + 12)
-              paintTree(g, art, x, y, 2 + k * 2.5, 3);
-          }
-        }
-      }
-    }
-    // Road beds share endpoints and are painted before all detailed houses.
     for (const r of map.roads) {
-      if (!cover(r.bounds, v, 16)) continue;
-      path(g, r.points);
-      g.strokeStyle = '#4e5339';
-      g.lineWidth = r.width + 3.2;
-      g.stroke();
-    }
-    for (const r of map.roads) {
-      if (!cover(r.bounds, v, 16)) continue;
-      path(g, r.points);
-      g.strokeStyle = map.waterways ? '#aa9876' : '#c6b691';
-      g.lineWidth = r.width;
-      g.stroke();
-      if (earth && detailed) {
-        g.globalAlpha = map.waterways ? 0.74 : 0.32;
-        g.strokeStyle = earth;
-        g.stroke();
-        g.globalAlpha = 1;
-      }
-      if (detailed) {
-        g.strokeStyle = map.waterways ? 'rgba(218,196,153,.3)' : '#dfcfad';
-        g.lineWidth = r.width * 0.35;
-        g.stroke();
-      }
+      if (cover(r.bounds, v, 16)) paintRoad(g, r, earth, detailed);
     }
     if (map.waterways) {
       if (detailed) paintLaneArt(g, map, v, art);
-      for (const s of [...map.settlements, ...map.farms]) {
-        if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 40)) continue;
-        path(g, s.local);
-        g.strokeStyle = '#887a5a';
-        g.lineWidth = 4.5;
-        g.stroke();
-        g.strokeStyle = '#c8ba96';
-        g.lineWidth = 3.6;
-        g.stroke();
+      for (const s of sites) {
+        if (cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120))
+          paintRoad(g, { points: s.local, width: 4.5 }, earth, detailed);
       }
-      paintWater(g, map, v, detailed, art, pattern(g, m.water, 53, Matrix), m, motion);
+      paintWater(g, map, v, detailed, art, m, motion, Matrix);
     }
-    for (const s of [...map.settlements, ...map.farms]) {
-      if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 40)) continue;
+    for (const s of sites) {
+      if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120)) continue;
       // Preserve the original layer ordering for version 1 saves.
       if (!map.waterways) {
         path(g, s.local);
@@ -932,17 +1173,18 @@
       }
       if (detailed) {
         for (const b of s.buildings) {
-          g.save();
-          g.translate(b.x, b.y);
-          g.rotate(b.angle);
-          g.strokeStyle = 'rgba(69,82,47,.75)';
-          g.lineWidth = 1.4;
-          g.beginPath();
-          g.moveTo(-b.w / 2 - 5, -b.h / 2 - 5);
-          g.lineTo(b.w / 2 + 5, -b.h / 2 - 5);
-          g.lineTo(b.w / 2 + 5, b.h / 2 + 4);
-          g.stroke();
-          g.restore();
+          const c = Math.cos(b.angle),
+            si = Math.sin(b.angle),
+            w = b.yardW / 2,
+            h = b.yardH / 2;
+          const at = (x, y) => [b.x + x * c - y * si, b.y + x * si + y * c];
+          // Three garden sides plus a small open entrance on the fourth.
+          for (const points of [
+            [at(-w, h), at(-w, -h), at(w, -h), at(w, h)],
+            [at(-w, h), at(-2, h)],
+            [at(2, h), at(w, h)]
+          ])
+            paintBoundary(g, { kind: 'fence', points }, art, v, true);
         }
       }
       for (const t of s.orchard) sceneTree(g, art, t.x, t.y, t.r, 0, motion, true);
@@ -958,7 +1200,17 @@
           g.fillStyle = b.roof === 'clay' ? '#9e6345' : '#596061';
           g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
         }
-        g.strokeStyle = 'rgba(227,207,170,.7)';
+        if (b.roof !== 'tin' && detailed) {
+          const cx = -b.w * 0.23,
+            cy = -b.h * 0.2;
+          g.fillStyle = 'rgba(25,21,18,.35)';
+          g.fillRect(cx + 0.5, cy + 0.5, 1.8, 1.8);
+          g.fillStyle = '#aa9b80';
+          g.fillRect(cx, cy, 1.4, 1.4);
+          g.fillStyle = '#4b4434';
+          g.fillRect(cx + 0.35, cy + 0.35, 0.7, 0.7);
+        }
+        g.strokeStyle = 'rgba(227,207,170,.35)';
         g.lineWidth = 0.5;
         g.strokeRect(-b.w / 2, -b.h / 2, b.w, b.h);
         g.restore();
@@ -1026,5 +1278,14 @@
     }
     g.restore();
   }
-  return Object.freeze({ draw, overlay, createMotion, paintMotion });
+  return Object.freeze({
+    draw,
+    overlay,
+    createMotion,
+    paintMotion,
+    scenery,
+    validSheet,
+    sheetFrames,
+    sheetSizes
+  });
 });

@@ -44,6 +44,26 @@ for (const m of [a, H.generate(0), H.generate(1), H.generate(2026), H.generate(4
     if(seen.has(r.from))seen.add(r.to);if(seen.has(r.to))seen.add(r.from);
   }
   assert.ok(m.settlements.every(s=>seen.has(s.id)));
+  const initial=JSON.stringify(m), layout=P.scenery(m);
+  const distance=(x,y,a,b)=>{
+    const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));
+    return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);
+  };
+  const totalLots=[...m.settlements,...m.farms].reduce((n,s)=>n+s.buildings.length,0);
+  assert.equal(layout.placed.length+layout.omitted,totalLots);
+  assert.equal(layout.omitted,0,'all original homes fit nearby');
+  for(const lot of layout.placed){
+    // Independent exhaustive geometry oracle for the conservative yard disks.
+    assert.ok(layout.roadSegments.every(r=>distance(lot.x,lot.y,r.a,r.b)>=lot.radius+r.radius+2-1e-7),'yard setback');
+  }
+  for(const h of layout.hedges.filter(h=>h.kind==='fence'||h.kind==='stone')){
+    for(let i=1;i<h.points.length;i++){
+      const a=h.points[i-1],b=h.points[i],pad=(h.kind==='stone'?2.1:1.4)+Math.hypot(a[0]-b[0],a[1]-b[1])/2+1;
+      assert.ok(layout.roadClear((a[0]+b[0])/2,(a[1]+b[1])/2,pad),'decorative boundary setback');
+    }
+  }
+  assert.equal(JSON.stringify(m),initial,'art layout must not mutate seeded geography');
+  console.log('visual lots',totalLots,'relocated',layout.moved,'omitted',layout.omitted);
   console.log('seed',m.seed,'parcels',m.parcels.length,'hedges',m.hedges.length,'roads',m.roads.length,
     'settlement clusters',m.settlements.length+m.farms.length,'markers',m.markers.length);
 }
@@ -59,11 +79,12 @@ assert.throws(()=>H.restore({...snap,markers:snap.markers.slice(0,6)}));
 const broken=structuredClone(snap);broken.markers[0].x=-1;assert.throws(()=>H.restore(broken));
 async function raster(){
   const art={},dir=path.resolve(__dirname,'../../../braid/sprites/terrain');
-  const names=['terrain-normandy','normandy-village','normandy-grass','normandy-earth','normandy-wheat','normandy-woodland','normandy-crossings','normandy-spans','normandy-lanes'];
+  const names=Object.keys(P.sheetFrames);
   // CI uses the exact repository campaign artwork. Local geometry-only checks
   // may supply an alternate directory containing those same sheets.
   const source=process.env.HINTERLAND_ART||dir;
-  for(const k of names)art[k]=await loadImage(path.join(source,k+'.webp'));
+  for(const k of names){art[k]=await loadImage(path.join(source,k+'.webp'));assert.ok(P.validSheet(k,art[k]),k+' exact dimensions and source rectangles');}
+  console.log('Validated '+names.length+' campaign sheets and all source crop bounds');
   for(const view of [{width:700,height:700,x:2500,y:2500,scale:.13},{width:900,height:600,x:a.settlements[7].x,y:a.settlements[7].y,scale:1.1}]){
     const c=createCanvas(view.width,view.height),g=c.getContext('2d');
     P.draw(g,a,view,art,createCanvas,DOMMatrix);
