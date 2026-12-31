@@ -168,6 +168,15 @@ function checkChapter(i) {
     byType('objective').map(({ x, z }, j) => ['ABCDEF'[j], x, z])
   );
   const p = peek();
+  if (i === 1) {
+    const tide = mission(i)
+      .objects.filter(o => o.skin === 'tide')
+      .map(o => [o.x, o.z, o.x2, o.z2]);
+    assert.equal(tide.length, 80);
+    assert.deepEqual(p.setup.water.surf, tide);
+    assert.equal(p.setup.water.size, mission(i).size);
+    assert(!p.setup.water.shore);
+  } else assert(!p.setup.water?.surf);
   assert.equal(p.setup.scenario, 'mission');
   assert.equal(p.setup.houses.length, byType('house').length);
   assert.equal(p.setup.seed, raw.seed);
