@@ -153,6 +153,8 @@ const OPTIONS = [
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
   'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
+  'regroup', // Spec 018, opt in only: a hopeless attack is broken off, and gathers.
+  'saveObjective', // Spec 018, opt in only: help for an objective of his that is attacked.
   'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
   'aaSites', // Default on in normal Defold play.
@@ -437,6 +439,10 @@ assert(not normal.g5Opportunity)
 assert(not check({g5Opportunity="1"},true).g5Opportunity)
 assert(not check({g5Assessment="1",g5Opportunity="0"},true).g5Opportunity)
 assert(check({g5Assessment="1",g5Opportunity="1"},true).g5Opportunity)
+assert(not normal.regroup and not normal.saveObjective)
+assert(check({regroup="1"},true).regroup and not check({regroup="1"},true).saveObjective)
+assert(check({saveObjective="1"},true).saveObjective and not check({saveObjective="1"},true).regroup)
+assert(not check({regroup="0",saveObjective="0"},true).regroup)
 local assessment=check({g5Assessment="1"},true)
 assert(assessment.strongpointEvidence and assessment.strongpointCourses and assessment.strongpointLinks)
 assert(assessment.strongpointComparison and assessment.strongpointShelter and assessment.strongpointCosts)

@@ -596,6 +596,8 @@
     const scene = /[?&]supportScene=(T[123])(&|$)/.exec(search);
     made.supportPoints = !airOff('supportPoints');
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
+    // Spec 018, off unless asked for: he breaks off a hopeless attack and gathers, and sends help to an objective of his.
+    for (const key of ['regroup', 'saveObjective']) if (airOn(key)) made[key] = true;
     if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);

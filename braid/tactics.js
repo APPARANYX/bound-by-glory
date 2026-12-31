@@ -52,6 +52,13 @@
     picture[hq] = reports;
     if (rt.flags.airRecon) picture.recon = rt.adapter.reconReport(hq);
     if (rt.flags.g5Opportunity) picture.account = () => rt.adapter.opportunityAccount(hq);
+    // regroup: he has the map. How many of the enemies he was told of could see a man there, or null off the map.
+    if (rt.flags.regroup || rt.flags.saveObjective)
+      picture.exposed = (px, pz, enemy) => {
+        const size = rt.mapSize || 500;
+        if (px < 15 || pz < 15 || px > size - 15 || pz > size - 15) return null;
+        return rt.adapter?.exposure ? rt.adapter.exposure(px, pz, enemy) : 0;
+      };
     // Issued radio propagation allowance plus a squad decision interval.
     if (rt.flags.coordinatedAssault) picture.stepLead = rt.cfg.radioDelay + 0.4 + rt.cfg.think[Core.K.SQUAD];
     if (rt.flags.boundedProbe) picture.probeEpoch = rt.epoch;
