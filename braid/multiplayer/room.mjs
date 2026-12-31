@@ -1,0 +1,160 @@
+// Sole authority for seat ownership. All movement, combat and sensing stay in BRAID.
+import World from '../world.js';
+import { makeEncoder } from './public/snapshot.mjs';
+
+const active = b => b.alive && !b.downed;
+const INPUT_TTL = 350;
+const idle = { x: 0, z: 0 };
+const actions = new Set(['type', 'seq', 'x', 'z', 'aim', 'stance', 'fire', 'steady', 'sprint', 'treat']);
+
+export function validInput(p) {
+  return (
+    p?.type === 'input' &&
+    Object.keys(p).every(k => actions.has(k)) &&
+    Number.isSafeInteger(p.seq) &&
+    p.seq >= 0 &&
+    Number.isFinite(p.x) &&
+    Math.abs(p.x) <= 1 &&
+    Number.isFinite(p.z) &&
+    Math.abs(p.z) <= 1 &&
+    Number.isFinite(p.aim) &&
+    Math.abs(p.aim) <= Math.PI * 2 &&
+    [0, 1, 2].includes(p.stance) &&
+    ['fire', 'steady', 'sprint', 'treat'].every(k => p[k] === undefined || typeof p[k] === 'boolean')
+  );
+}
+
+function medicTarget(m, soldiers) {
+  let index = -1,
+    nearest = Infinity;
+  for (const b of soldiers) {
+    if (b === m || b.side !== m.side || !b.alive || (b.helper && b.helper !== m.id)) continue;
+    const hurt = b.woundAt > (b.dressedAt ?? -1e9) && b.hp < 0.8 * b.maxHp;
+    if (!b.downed && !(b.bleedMinor || b.bleedMajor || hurt)) continue;
+    const d = (b.x - m.x) ** 2 + (b.z - m.z) ** 2;
+    // Within reach, a man on the ground always takes priority.
+    const score = d + (b.downed ? 0 : 3);
+    if (d <= 1.6 ** 2 && score < nearest) {
+      nearest = score;
+      index = b.idx;
+    }
+  }
+  return index;
+}
+
+export class Room {
+  constructor({ seed = 7, squads = 25, duration = 900 } = {}) {
+    if (!Number.isInteger(squads) || squads < 1 || squads > 25) throw new Error('Expected 1 to 25 squads');
+    this.world = World.createBattle({
+      seed,
+      scenario: 'meeting',
+      squads,
+      perSquad: 8,
+      duration,
+      multiplayer: true,
+      trueFlight: true,
+      config: { thinkBudget: 512, mailBudget: 1024 }
+    });
+    this.seats = new Map();
+    const b = this.world;
+    this.soldiers = b.order.map(id => b.bodies[id]);
+    const groups = [new Map(), new Map()];
+    this.squads = [];
+    for (const m of this.soldiers) {
+      const group = groups[m.side];
+      if (!group.has(m.squad)) group.set(m.squad, group.size + 1);
+      this.squads[m.idx] = group.get(m.squad);
+    }
+    this.encoder = makeEncoder(this);
+    this.info = {
+      capacity: this.soldiers.length,
+      size: b.size,
+      seed,
+      duration,
+      scenario: 'meeting',
+      objectives: b.objectives.map(({ id, x, z, r }) => ({ id, x, z, r }))
+    };
+    this.terrain = { features: b.covers, roads: b.terrain.roads, scenery: b.terrain.scenery };
+  }
+  status() {
+    const alive = [0, 0];
+    for (const m of this.soldiers) if (active(m)) alive[m.side]++;
+    return { players: this.seats.size, alive, time: this.world.time, ended: this.world.ended };
+  }
+  deploy(key, choice, squad) {
+    const old = this.seats.get(key);
+    if (this.world.ended || (!old && !['auto', 'us', 'ge'].includes(choice)) || (old && active(old.body)))
+      return null;
+    const counts = [0, 0];
+    for (const s of this.seats.values()) counts[s.body.side]++;
+    const side = old?.body.side ?? (choice === 'auto' ? +(counts[0] > counts[1]) : +(choice === 'ge'));
+    // Keep a downed seat reserved for its player in case a medic revives them.
+    const occupied = new Set(Array.from(this.seats.values(), s => s.body.idx));
+    const free = m =>
+      active(m) && !occupied.has(m.idx) && (squad === undefined || this.squads[m.idx] === squad);
+    const m =
+      this.soldiers.find(m => m.squad === old?.body.squad && free(m)) ||
+      this.soldiers.find(m => m.side === side && free(m)) ||
+      (!old && choice === 'auto' && this.soldiers.find(free));
+    if (!m || !this.world.rt.claimRemote(m.idx)) return null;
+    if (old) this.leave(key);
+    const seat = { body: m, seq: old?.seq ?? -1, pressed: false };
+    this.seats.set(key, seat);
+    return {
+      id: m.idx,
+      squad: this.squads[m.idx],
+      team: m.side,
+      weapon: (m.sidearm?.w || m.weapon).label,
+      role: m.role
+    };
+  }
+  leave(key) {
+    const seat = this.seats.get(key);
+    if (!seat) return;
+    this.world.rt.releaseRemote(seat.body.idx);
+    this.seats.delete(key);
+  }
+  input(key, p, now) {
+    const seat = this.seats.get(key);
+    if (this.world.ended || !seat || !validInput(p) || p.seq <= seat.seq || !active(seat.body)) return false;
+    seat.seq = p.seq;
+    seat.input = p;
+    seat.at = now;
+    if (p.fire) seat.pressed = true;
+    return true;
+  }
+  tick(now) {
+    const b = this.world;
+    for (const s of this.seats.values()) {
+      const m = s.body;
+      if (!active(m)) {
+        s.input = null;
+        s.pressed = false;
+        continue;
+      }
+      // If a medic revived this body, reacquire it before the next decision.
+      if (!b.rt.isRemote(m.idx)) b.rt.claimRemote(m.idx);
+      const p = s.input && now - s.at <= INPUT_TTL ? s.input : idle;
+      const len = Math.hypot(p.x, p.z);
+      const mode = p.stance === 2 ? 'crawl' : p.sprint ? 'dash' : p.steady ? 'slow' : 'walk';
+      b.rt.inputRemote(m.idx, {
+        move: len > 0.05 ? { x: m.x + (5 * p.x) / len, z: m.z + (5 * p.z) / len, mode } : null,
+        stance: p.stance,
+        aim: p.aim ?? m.heading,
+        steady: p.steady,
+        fire: p !== idle && (p.fire || s.pressed) ? 3 : 0,
+        treat: p.treat && m.role === 4 ? medicTarget(m, this.soldiers) : -1
+      });
+      s.pressed = false;
+    }
+    b.step();
+    const state = this.status();
+    this.encoder.prepare(state.alive);
+    const frames = [];
+    for (const [key, s] of this.seats) {
+      const m = s.body;
+      frames.push({ key, x: m.x, z: m.z, alive: active(m), bytes: this.encoder.encode(s) });
+    }
+    return { state, frames, winner: b.winner };
+  }
+}
