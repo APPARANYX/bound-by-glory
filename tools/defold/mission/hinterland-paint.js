@@ -82,6 +82,19 @@
         paintTree(fg, art, x, y, size, Math.floor(r() * 3));
       }
     mats.forest = forest;
+    const wc = createCanvas(192, 192),
+      wg = wc.getContext('2d'),
+      wr = H.random(2079);
+    wg.fillStyle = '#55786c';
+    wg.fillRect(0, 0, 192, 192);
+    for (let i = 0; i < 3400; i++) {
+      const x = wr() * 192,
+        y = wr() * 192,
+        a = wr();
+      wg.fillStyle = a > 0.5 ? 'rgba(155,181,155,.07)' : 'rgba(28,64,62,.08)';
+      wg.fillRect(x, y, 2 + wr() * 10, 0.5 + wr() * 2);
+    }
+    mats.water = wc;
     mats.Matrix = Matrix;
     materialCache.set(art, mats);
     return mats;
@@ -94,6 +107,211 @@
       p.setTransform(new Matrix([s, 0, 0, s, 0, 0]));
     }
     return p;
+  }
+  // Decorative boundary materials, using the same field-edge geometry.
+  function paintBoundary(g, h, map, view, detailed) {
+    path(g, h.points);
+    if (h.kind === 'stone') {
+      g.strokeStyle = '#42463b';
+      g.lineWidth = 3.7;
+      g.stroke();
+      g.strokeStyle = '#9c9a83';
+      g.lineWidth = 2.4;
+      g.stroke();
+    } else {
+      g.strokeStyle = '#7e784c';
+      g.lineWidth = 1.7;
+      g.stroke();
+      g.strokeStyle = '#c3ada0';
+      g.lineWidth = 0.65;
+      g.stroke();
+    }
+    if (!detailed) return;
+    let walked = 0,
+      next = 0;
+    for (let i = 1; i < h.points.length; i++) {
+      const a = h.points[i - 1],
+        b = h.points[i],
+        len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 0.0001) continue;
+      while (next < walked + len) {
+        const t = (next - walked) / len,
+          x = a[0] + (b[0] - a[0]) * t,
+          y = a[1] + (b[1] - a[1]) * t;
+        const n = H.hash(map.seed ^ 346, Math.round(x), Math.round(y));
+        if (x >= view[0] - 4 && x <= view[2] + 4 && y >= view[1] - 4 && y <= view[3] + 4) {
+          g.save();
+          g.translate(x, y);
+          g.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
+          if (h.kind === 'stone') {
+            g.fillStyle = '#4f5045';
+            g.fillRect(-0.7, -1.3, 2.1, 3.0);
+            g.fillStyle = rgb([146, 145, 121], (n - 0.5) * 48);
+            g.fillRect(-1.0, -1.6, 1.9 + n * 0.3, 2.4);
+            g.fillStyle = 'rgba(224,220,188,.4)';
+            g.fillRect(-0.8, -1.5, 1.65, 0.45);
+          } else {
+            g.fillStyle = '#4e4633';
+            g.fillRect(-0.7, -1.6, 1.55, 3.8);
+            g.fillStyle = '#c0aa80';
+            g.fillRect(-0.45, -1.5, 0.95, 2.9);
+          }
+          g.restore();
+        }
+        next += h.kind === 'stone' ? 1.7 + n * 0.65 : 5.4 + n * 1.8;
+      }
+      walked += len;
+    }
+  }
+  // Irregular, continuous banks and restrained green-blue inland water.
+  // All components below are raster artwork, not elevation/collision surfaces.
+  function channelShape(w, seed, extra, offset = 0) {
+    const sides = [[], []],
+      p = w.points;
+    for (let i = 0; i < p.length; i++) {
+      const a = p[Math.max(0, i - 1)],
+        b = p[Math.min(p.length - 1, i + 1)];
+      const dx = b[0] - a[0],
+        dy = b[1] - a[1],
+        len = Math.hypot(dx, dy) || 1;
+      const n = H.noise(seed ^ 427, p[i][0], p[i][1], 85);
+      const n2 = H.noise(seed ^ 429, p[i][0], p[i][1], 43);
+      const taper = w.kind === 'stream' ? Math.min(1, 0.22 + (4 * i) / (p.length - 1)) : 1;
+      const width = Math.max(0.4, w.width * 0.5 * (0.69 + 0.62 * n) * taper + extra * (0.55 + 0.7 * n2));
+      for (let j = 0; j < 2; j++) {
+        const k = (j ? 1 : -1) * width + offset + Math.min(w.width * 0.12, 3) * (n2 - 0.5);
+        sides[j].push([p[i][0] - (dy / len) * k, p[i][1] + (dx / len) * k]);
+      }
+    }
+    return sides[0].concat(sides[1].reverse());
+  }
+  function paintBanks(g, map, v) {
+    for (const w of map.waterways || []) {
+      if (!cover(w.bounds, v, 48)) continue;
+      const wide = w.kind === 'river' ? 22 : 11;
+      for (const [extra, color] of [
+        [wide, 'rgba(111,135,79,.19)'],
+        [wide * 0.68, 'rgba(98,124,73,.22)'],
+        [wide * 0.37, 'rgba(76,103,62,.34)'],
+        [wide * 0.13, 'rgba(91,104,66,.70)']
+      ]) {
+        polygon(g, channelShape(w, map.seed, extra));
+        g.fillStyle = color;
+        g.fill();
+      }
+    }
+  }
+  function paintWater(g, map, v, detailed, art, waterTexture) {
+    const rivers = map.waterways || [],
+      ponds = map.ponds || [];
+    for (const w of rivers) {
+      if (!cover(w.bounds, v, 30)) continue;
+      polygon(g, channelShape(w, map.seed, 1.2));
+      g.fillStyle = '#929778';
+      g.fill();
+    }
+    for (const w of rivers) {
+      if (!cover(w.bounds, v, 30)) continue;
+      polygon(g, channelShape(w, map.seed, 0));
+      g.fillStyle = '#3e655b';
+      g.fill();
+      if (waterTexture) {
+        g.globalAlpha = 0.64;
+        g.fillStyle = waterTexture;
+        g.fill();
+        g.globalAlpha = 1;
+      }
+      polygon(g, channelShape(w, map.seed, -w.width * 0.18, -w.width * 0.035));
+      g.fillStyle = 'rgba(48,81,74,.22)';
+      g.fill();
+    }
+    // Blend clusters of riparian shrubs into the banks and add short water
+    // glints; no continuous centre stripe or hard-edged canal appearance.
+    for (const w of rivers) {
+      if (!cover(w.bounds, v, 34)) continue;
+      for (let i = 1; i < w.points.length - 1; i++) {
+        const p = w.points[i],
+          a = w.points[i - 1],
+          b = w.points[i + 1],
+          len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        if (p[0] < v[0] - 35 || p[0] > v[2] + 35 || p[1] < v[1] - 35 || p[1] > v[3] + 35) continue;
+        const q = H.hash(map.seed ^ 857, Math.round(p[0]), Math.round(p[1]));
+        if (q > 0.39) {
+          const off = (w.width / 2 + 6 + q * 10) * (q > 0.67 ? 1 : -1),
+            x = p[0] - ((b[1] - a[1]) / len) * off,
+            y = p[1] + ((b[0] - a[0]) / len) * off;
+          if ((map.bridges || []).some(d => Math.hypot(d.x - x, d.y - y) < d.length / 2 + 7)) continue;
+          const r = 4.8 + q * 4;
+          g.fillStyle = 'rgba(66,92,47,.3)';
+          g.beginPath();
+          g.ellipse(x, y, r * 1.8, r * 0.85, Math.atan2(b[1] - a[1], b[0] - a[0]), 0, Math.PI * 2);
+          g.fill();
+          if (q > 0.62 || detailed) paintTree(g, art, x, y, r * (q > 0.8 ? 1.22 : 0.72), q > 0.8 ? 2 : 3);
+          else {
+            g.fillStyle = '#879252';
+            g.beginPath();
+            g.ellipse(x, y, r, 2.4, Math.atan2(b[1] - a[1], b[0] - a[0]), 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+        if (detailed && q < 0.28) {
+          const off = (q - 0.14) * w.width * 1.8;
+          const x = p[0] - ((b[1] - a[1]) / len) * off,
+            y = p[1] + ((b[0] - a[0]) / len) * off;
+          g.strokeStyle = 'rgba(194,210,169,.30)';
+          g.lineWidth = 0.6;
+          g.beginPath();
+          g.moveTo(x, y);
+          g.lineTo(x + ((b[0] - a[0]) / len) * 5, y + ((b[1] - a[1]) / len) * 5);
+          g.stroke();
+        }
+      }
+    }
+    for (const p of ponds) {
+      if (!cover(p.bounds, v, 12)) continue;
+      polygon(g, p.points);
+      g.strokeStyle = '#657c4c';
+      g.lineWidth = 11;
+      g.stroke();
+      g.strokeStyle = '#a09d73';
+      g.lineWidth = 2.5;
+      g.stroke();
+      g.fillStyle = '#486c60';
+      g.fill();
+      const c = H.center(p.points),
+        r = Math.max(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1]) / 2;
+      const grad = g.createRadialGradient(c[0], c[1], 0, c[0], c[1], r);
+      grad.addColorStop(0, '#355b56');
+      grad.addColorStop(1, 'rgba(130,153,110,.55)');
+      g.fillStyle = grad;
+      g.fill();
+    }
+    for (const b of map.bridges || []) {
+      if (!cover([b.x, b.y, b.x, b.y], v, b.length)) continue;
+      g.save();
+      g.translate(b.x, b.y);
+      g.rotate(b.angle);
+      g.fillStyle = '#36483c';
+      g.fillRect(-b.length / 2 + 2, -b.width / 2 + 2.5, b.length, b.width);
+      g.fillStyle = b.kind === 'stone' ? '#9d9a82' : '#9e8560';
+      g.fillRect(-b.length / 2, -b.width / 2, b.length, b.width);
+      g.fillStyle = b.kind === 'stone' ? '#c8ba9b' : '#bfa27a';
+      g.fillRect(-b.length / 2, -b.width * 0.31, b.length, b.width * 0.62);
+      g.fillStyle = '#585b4d';
+      g.fillRect(-b.length / 2, -b.width / 2, b.length, 1);
+      g.fillRect(-b.length / 2, b.width / 2 - 1, b.length, 1);
+      if (detailed) {
+        g.strokeStyle = b.kind === 'stone' ? 'rgba(77,74,62,.35)' : 'rgba(68,47,29,.60)';
+        g.lineWidth = 0.55;
+        for (let x = -b.length / 2 + 2; x < b.length / 2; x += b.kind === 'stone' ? 3 : 1.5) {
+          g.beginPath();
+          g.moveTo(x, -b.width / 2 + 0.8);
+          g.lineTo(x, b.width / 2 - 0.8);
+          g.stroke();
+        }
+      }
+      g.restore();
+    }
   }
   function draw(ctx, map, view, art, createCanvas, Matrix) {
     const g = ctx,
@@ -177,6 +395,30 @@
           g.stroke();
           g.restore();
         }
+        if (map.version === 2 && (p.kind === 'pasture' || p.kind === 'meadow')) {
+          const c = H.center(p.points),
+            n = H.hash(map.seed ^ 537, Number(p.id.slice(1)), 0);
+          if (n > 0.69) {
+            g.save();
+            g.clip();
+            const rand = H.random((map.seed + Number(p.id.slice(1)) * 137) >>> 0);
+            const radius = Math.min(30, Math.max(14, (p.bounds[2] - p.bounds[0]) * 0.19));
+            const cx = c[0] + (rand() - 0.5) * radius,
+              cy = c[1] + (rand() - 0.5) * radius;
+            for (let i = 0; i < 3 + Math.floor(n * 3); i++) {
+              const x = cx + (rand() - 0.5) * radius * 2,
+                y = cy + (rand() - 0.5) * radius * 1.5;
+              const d = 8 + rand() * 13;
+              const gr = g.createRadialGradient(x, y, 0, x, y, d);
+              gr.addColorStop(0, 'rgba(131,150,92,.30)');
+              gr.addColorStop(1, 'rgba(100,123,76,0)');
+              g.fillStyle = gr;
+              g.fillRect(x - d, y - d, d * 2, d * 2);
+              if (i < 2 && n > 0.94 && H.inside(p.points, x, y)) paintTree(g, art, x, y, 4 + rand() * 4, i);
+            }
+            g.restore();
+          }
+        }
         // Warm/cool patches avoid flat solid-colour cells.
         if (p.kind !== 'soil') {
           const c = H.center(p.points),
@@ -196,6 +438,10 @@
     g.lineJoin = 'round';
     for (const h of map.hedges) {
       if (!cover(h.bounds, v, 14)) continue;
+      if (h.kind && h.kind !== 'hedge') {
+        paintBoundary(g, h, map, v, detailed);
+        continue;
+      }
       path(g, h.points);
       g.strokeStyle = '#233c25';
       g.lineWidth = h.width + 1.8;
@@ -256,6 +502,37 @@
         g.restore();
       }
     }
+    if (map.waterways) paintBanks(g, map, v);
+    // Shaded verges give old lanes an inset appearance in the artwork.
+    for (const lane of map.lanes || []) {
+      if (!cover(lane.bounds, v, 18)) continue;
+      path(g, lane.points);
+      g.strokeStyle = 'rgba(105,127,70,.38)';
+      g.lineWidth = lane.width + 16;
+      g.stroke();
+      g.strokeStyle = 'rgba(63,82,47,.79)';
+      g.lineWidth = lane.width + 8;
+      g.stroke();
+      g.strokeStyle = '#8a815f';
+      g.lineWidth = lane.width + 3;
+      g.stroke();
+      if (detailed) {
+        for (let i = 1; i < lane.points.length - 1; i++) {
+          const q = lane.points[i],
+            a = lane.points[i - 1],
+            b = lane.points[i + 1];
+          const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+          const k = H.hash(map.seed ^ 733, Math.round(q[0]), Math.round(q[1]));
+          if (k > 0.54) {
+            const off = (lane.width / 2 + 4 + k * 2) * (k > 0.78 ? -1 : 1);
+            const x = q[0] - ((b[1] - a[1]) / d) * off,
+              y = q[1] + ((b[0] - a[0]) / d) * off;
+            if (x > v[0] - 12 && x < v[2] + 12 && y > v[1] - 12 && y < v[3] + 12)
+              paintTree(g, art, x, y, 2 + k * 2.5, 3);
+          }
+        }
+      }
+    }
     // Road beds share endpoints and are painted before all detailed houses.
     for (const r of map.roads) {
       if (!cover(r.bounds, v, 16)) continue;
@@ -282,16 +559,31 @@
         g.stroke();
       }
     }
+    if (map.waterways) {
+      for (const s of [...map.settlements, ...map.farms]) {
+        if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 40)) continue;
+        path(g, s.local);
+        g.strokeStyle = '#887a5a';
+        g.lineWidth = 4.5;
+        g.stroke();
+        g.strokeStyle = '#c8ba96';
+        g.lineWidth = 3.6;
+        g.stroke();
+      }
+      paintWater(g, map, v, detailed, art, pattern(g, m.water, 53, Matrix));
+    }
     for (const s of [...map.settlements, ...map.farms]) {
       if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 40)) continue;
-      // Farm paths, tree-lined yards, then textured roof sprites.
-      path(g, s.local);
-      g.strokeStyle = '#887a5a';
-      g.lineWidth = 4.5;
-      g.stroke();
-      g.strokeStyle = '#c8ba96';
-      g.lineWidth = 3.6;
-      g.stroke();
+      // Preserve the original layer ordering for version 1 saves.
+      if (!map.waterways) {
+        path(g, s.local);
+        g.strokeStyle = '#887a5a';
+        g.lineWidth = 4.5;
+        g.stroke();
+        g.strokeStyle = '#c8ba96';
+        g.lineWidth = 3.6;
+        g.stroke();
+      }
       if (detailed) {
         for (const b of s.buildings) {
           g.save();

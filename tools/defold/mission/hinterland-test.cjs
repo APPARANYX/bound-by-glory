@@ -12,7 +12,7 @@ const a = H.generate(107), b=H.generate(107);
 assert.deepEqual(a,b,'same seed must reproduce identical geography');
 assert.notDeepEqual(a.roads,H.generate(108).roads,'different seeds change geography');
 for (const m of [a, H.generate(0), H.generate(1), H.generate(2026), H.generate(4294967295)]) {
-  assert.equal(m.size,5000);assert.equal(m.version,1);
+  assert.equal(m.size,5000);assert.equal(m.version,2);
   assert.ok(m.parcels.length>600&&m.parcels.length<1800);
   assert.equal(m.settlements.length,25);assert.equal(m.markers.length,12);
   assert.deepEqual(m.markers.map(o=>o.id),[...'ABCDEFGHIJKL']);
@@ -29,6 +29,14 @@ for (const m of [a, H.generate(0), H.generate(1), H.generate(2026), H.generate(4
     assert.ok(s.buildings.every(b=>validPoint([b.x,b.y])&&b.w>0&&b.h>0));
     assert.ok(s.orchard.every(b=>validPoint([b.x,b.y])&&b.r>0));
   }
+  assert.equal(m.waterways.length,6);
+  assert.equal(m.waterways[0].kind,'river');
+  assert.ok(m.waterways.slice(1).every(w=>w.kind==='stream'&&m.waterways[0].points.some(p=>JSON.stringify(p)===JSON.stringify(w.points.at(-1)))));
+  for(const list of [m.waterways,m.ponds,m.bridges,m.lanes])unique(list);
+  for(const o of [...m.waterways,...m.ponds,...m.lanes])assert.ok(o.points.every(validPoint));
+  assert.ok(m.bridges.length>0&&m.bridges.every(b=>validPoint([b.x,b.y])&&b.width>0&&b.length>0&&Number.isFinite(b.angle)));
+  assert.ok(m.lanes.length>0);
+  for(const kind of ['hedge','stone','fence'])assert.ok(m.hedges.some(h=>h.kind===kind));
   assert.ok(m.markers.every(p=>validPoint([p.x,p.y])));
   // Visual road polylines use matching imaginary settlement endpoints.
   const seen=new Set([m.settlements[0].id]);
@@ -40,6 +48,9 @@ for (const m of [a, H.generate(0), H.generate(1), H.generate(2026), H.generate(4
     'settlement clusters',m.settlements.length+m.farms.length,'markers',m.markers.length);
 }
 for(const seed of [-1,NaN,1.5,4294967296])assert.throws(()=>H.generate(seed));
+const v1=H.generate(107,1);assert.equal(v1.version,1);assert.equal(v1.waterways,undefined);
+assert.deepEqual(H.restore(H.snapshot(v1)).parcels,v1.parcels);
+assert.deepEqual(H.restore(H.snapshot(a)).waterways,a.waterways);
 const snap=H.snapshot(a);snap.markers[0].name='My Orchard';snap.markers[0].x=500;
 const saved=H.restore(JSON.parse(JSON.stringify(snap)));
 assert.equal(saved.edited,true);assert.deepEqual(saved.parcels,a.parcels);

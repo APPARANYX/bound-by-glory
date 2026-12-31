@@ -23,7 +23,7 @@
       'normandy-woodland'
     ];
   const state = { x: S / 2, y: S / 2, scale: 0.2, width: 1, height: 1, labels: true, selected: null };
-  const storage = 'bbg.hinterland.preview.v1';
+  const storage = 'bbg.hinterland.preview.v2';
   let map,
     overview,
     frame = 0,
@@ -152,6 +152,7 @@
       [map.settlements.length + map.farms.length, 'Settlements & farms'],
       [map.markers.length, 'Map markers']
     ];
+    if (map.waterways) rows.push([map.waterways.length, 'Waterways'], [map.bridges.length, 'Bridges']);
     for (const [v, k] of rows) {
       const box = document.createElement('div');
       box.className = 'stat';

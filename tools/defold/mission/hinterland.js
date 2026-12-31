@@ -5,7 +5,7 @@
 })(globalThis, function () {
   'use strict';
   const SIZE = 5000,
-    VERSION = 1,
+    VERSION = 2,
     N = 33,
     CELL = SIZE / N;
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -115,7 +115,7 @@
     'Les Fougères',
     'Rochebrune'
   ];
-  function generate(rawSeed = 107) {
+  function generateV1(rawSeed = 107) {
     const seed = uint(rawSeed),
       rng = random(seed ^ 0x57be2b89);
     const rr = (a, b) => a + (b - a) * rng();
@@ -404,7 +404,7 @@
       }
     return {
       format: 'braid-landscape',
-      version: VERSION,
+      version: 1,
       preset: 'normandy-hinterland',
       size: SIZE,
       coordinates: 'north-west-positive-down',
@@ -416,6 +416,229 @@
       roads,
       markers
     };
+  }
+  // Version 2 is a separate, purely decorative geography pass. The v1
+  // algorithm is kept intact so previously exported landscapes still reopen.
+  function distanceToLine(p, a, b) {
+    const dx = b[0] - a[0],
+      dy = b[1] - a[1];
+    const t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+  }
+  function generate(rawSeed = 107, version = VERSION) {
+    const map = generateV1(rawSeed);
+    if (version === 1) return map;
+    if (version !== VERSION) throw new Error('Unknown landscape version');
+    const seed = map.seed,
+      rng = random(seed ^ 0x458a12b7);
+    const rr = (a, b) => a + (b - a) * rng();
+    const point = (x, y) => [round(clamp(x, 0, SIZE)), round(clamp(y, 0, SIZE))];
+    // Shared continuous distortion: neighbouring parcels retain the same
+    // boundary, but acquire soft curves and a regional mixture of shapes.
+    function warp(p) {
+      const [x, y] = p;
+      const edge = n => Math.min(1, n / 240, (SIZE - n) / 240);
+      return [
+        clamp(
+          x +
+            edge(x) *
+              (96 * (noise(seed ^ 581, x, y, 470) - 0.5) +
+                62 * Math.sin(y / 410 + (seed % 17)) +
+                22 * (noise(seed ^ 23, x, y, 105) - 0.5)),
+          0,
+          SIZE
+        ),
+        clamp(
+          y +
+            edge(y) *
+              (86 * (noise(seed ^ 812, x, y, 490) - 0.5) +
+                54 * Math.sin(x / 460 + (seed % 13)) +
+                22 * (noise(seed ^ 63, x, y, 105) - 0.5)),
+          0,
+          SIZE
+        )
+      ];
+    }
+    function curve(points, closed = false) {
+      const out = [];
+      for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
+        const a = points[i],
+          b = points[(i + 1) % points.length],
+          n = Math.max(1, Math.ceil(dist(a, b) / 18));
+        for (let j = 0; j < n; j++)
+          out.push(warp([a[0] + ((b[0] - a[0]) * j) / n, a[1] + ((b[1] - a[1]) * j) / n]));
+      }
+      if (!closed) out.push(warp(points[points.length - 1]));
+      return out;
+    }
+    for (const p of map.parcels) {
+      p.points = curve(p.points, true);
+      p.bounds = bounds(p.points);
+      const c = center(p.points);
+      // Larger coherent wooded/meadow patches instead of a uniform patchwork.
+      if (noise(seed ^ 827, ...c, 1150) > 0.73) p.kind = 'wood';
+      if (p.kind === 'pasture' && noise(seed ^ 215, ...c, 810) < 0.31) p.kind = 'meadow';
+    }
+    for (const h of map.hedges) {
+      h.points = curve(h.points);
+      h.bounds = bounds(h.points);
+      const c = center(h.points),
+        q = hash(seed ^ 212, Math.round(c[0]), Math.round(c[1]));
+      const region = noise(seed ^ 224, ...c, 550);
+      h.kind = q < 0.18 + 0.2 * region ? 'fence' : q > 0.87 && region > 0.37 ? 'stone' : 'hedge';
+    }
+    // A fictional meandering water landscape, not based on a real location.
+    // The tributaries meet the drawn river at its own sampled vertices.
+    const waterways = [],
+      ponds = [],
+      bridges = [],
+      lanes = [];
+    const flip = rng() < 0.5;
+    const coord = (a, b) => point(...(flip ? [b, a] : [a, b]));
+    const mid = rr(1850, 3150),
+      phase = rr(0, Math.PI * 2);
+    const river = [];
+    for (let i = 0; i <= 220; i++) {
+      const t = i / 220,
+        y = t * SIZE;
+      const x =
+        mid +
+        490 * Math.sin(t * 5.1 + phase) +
+        165 * Math.sin(t * 17 + phase * 0.7) +
+        90 * Math.sin(t * 35 + phase) +
+        24 * Math.sin(t * 71 + phase * 2);
+      river.push(coord(x, y));
+    }
+    const water = (kind, points, width) => ({
+      id: 'water' + waterways.length,
+      kind,
+      points,
+      width,
+      bounds: bounds(points)
+    });
+    waterways.push(water('river', river, round(rr(19, 32))));
+    for (let i = 0; i < 5; i++) {
+      const end = river[38 + i * 34 + Math.floor(rr(-9, 9))];
+      const side = i % 2 === 0 ? -1 : 1;
+      const e = flip ? [end[1], end[0]] : end;
+      const startX = clamp(e[0] + side * rr(1000, 1700), 90, SIZE - 90);
+      const startY = clamp(e[1] + rr(-950, -300), 60, SIZE - 60);
+      const n = 90,
+        pts = [];
+      const ph = rr(0, Math.PI * 2);
+      for (let j = 0; j <= n; j++) {
+        const t = j / n;
+        const dx = e[0] - startX,
+          dy = e[1] - startY,
+          len = Math.hypot(dx, dy) || 1;
+        const wiggle =
+          Math.sin(t * Math.PI) *
+          (145 * Math.sin(t * 8.4 + ph) + 58 * Math.sin(t * 18 + ph) + 19 * Math.sin(t * 39 + ph));
+        pts.push(coord(startX + dx * t - (dy / len) * wiggle, startY + dy * t + (dx / len) * wiggle));
+      }
+      pts[n] = end;
+      waterways.push(water('stream', pts, round(rr(4.4, 8.6))));
+    }
+    function waterDistance(p, padding = 0) {
+      let d = Infinity;
+      for (const w of waterways) {
+        const pad = w.width / 2 + padding;
+        if (
+          p[0] < w.bounds[0] - pad - 60 ||
+          p[0] > w.bounds[2] + pad + 60 ||
+          p[1] < w.bounds[1] - pad - 60 ||
+          p[1] > w.bounds[3] + pad + 60
+        )
+          continue;
+        for (let i = 1; i < w.points.length; i++)
+          d = Math.min(d, distanceToLine(p, w.points[i - 1], w.points[i]) - w.width / 2);
+      }
+      return d;
+    }
+    // Small, irregular pools in the meadow mosaic.
+    for (let i = 0; i < 7; i++) {
+      const p = river[20 + i * 28],
+        c = point(p[0] + rr(-220, 220), p[1] + rr(-220, 220));
+      if (
+        waterDistance(c) < 35 ||
+        map.roads.some(r => r.points.slice(1).some((p, j) => distanceToLine(c, r.points[j], p) < 55))
+      )
+        continue;
+      const radius = rr(18, 38),
+        pts = Array.from({ length: 30 }, (_, j) => {
+          const t = (j * Math.PI * 2) / 30,
+            r = radius * (0.75 + 0.18 * Math.sin(t * 3 + i) + 0.12 * Math.cos(t * 5 + i));
+          return point(c[0] + Math.cos(t) * r * 1.4, c[1] + Math.sin(t) * r);
+        });
+      ponds.push({ id: 'pond' + ponds.length, points: pts, bounds: bounds(pts) });
+    }
+    for (const f of map.parcels) {
+      const d = waterDistance(center(f.points), 120);
+      if (d < 78 && hash(seed ^ 43, Number(f.id.slice(1)), 0) > 0.28) f.kind = 'meadow';
+    }
+    function wet(p, pad = 0) {
+      return waterDistance(p, pad) < pad || ponds.some(w => inside(w.points, ...p));
+    }
+    // Do not draw roofs or orchard trees in the water texture.
+    for (const s of [...map.settlements, ...map.farms]) {
+      s.buildings = s.buildings.filter(b => !wet([b.x, b.y], Math.hypot(b.w, b.h) / 2 + 3));
+      s.orchard = s.orchard.filter(b => !wet([b.x, b.y], b.r + 1));
+    }
+    function intersection(a, b, c, d) {
+      const x = b[0] - a[0],
+        y = b[1] - a[1],
+        u = d[0] - c[0],
+        v = d[1] - c[1];
+      const den = x * v - y * u;
+      if (Math.abs(den) < 1e-8) return null;
+      const q = c[0] - a[0],
+        r = c[1] - a[1],
+        t = (q * v - r * u) / den,
+        z = (q * y - r * x) / den;
+      if (t < 0 || t > 1 || z < 0 || z > 1) return null;
+      return {
+        p: [a[0] + t * x, a[1] + t * y],
+        angle: Math.atan2(y, x),
+        cross: Math.abs(den) / (Math.hypot(x, y) * Math.hypot(u, v))
+      };
+    }
+    // Bridge symbols align to existing decorative road artwork at water
+    // intersections. There is no movement/pathfinding or collision metadata.
+    for (const r of map.roads) {
+      for (const w of waterways) {
+        if (
+          r.bounds[0] > w.bounds[2] ||
+          r.bounds[2] < w.bounds[0] ||
+          r.bounds[1] > w.bounds[3] ||
+          r.bounds[3] < w.bounds[1]
+        )
+          continue;
+        for (let i = 1; i < r.points.length; i++)
+          for (let j = 1; j < w.points.length; j++) {
+            const hit = intersection(r.points[i - 1], r.points[i], w.points[j - 1], w.points[j]);
+            if (!hit || bridges.some(b => dist(hit.p, [b.x, b.y]) < Math.max(12, w.width))) continue;
+            const span = w.width / Math.max(0.35, hit.cross) + 12;
+            bridges.push({
+              id: 'bridge' + bridges.length,
+              x: hit.p[0],
+              y: hit.p[1],
+              angle: hit.angle,
+              length: span,
+              width: r.width + 2,
+              kind: w.kind === 'river' ? 'stone' : 'timber'
+            });
+          }
+      }
+      // Short, discontinuous shaded banks suggest old rural lanes in the
+      // overhead illustration only; terrain elevation and collision are unmodified.
+      if (r.points.length > 14 && hash(seed ^ 914, Number(r.id.slice(1)), 0) > 0.4) {
+        const start = Math.floor(r.points.length * 0.25),
+          end = Math.floor(r.points.length * 0.73);
+        const pts = r.points.slice(start, end + 1);
+        lanes.push({ id: 'lane' + lanes.length, points: pts, width: r.width, bounds: bounds(pts) });
+      }
+    }
+    return { ...map, version: VERSION, waterways, ponds, bridges, lanes };
   }
   // Compact, version-pinned landscape save: all original geography is
   // reproduced exactly by seed; the twelve editable annotations are retained.
@@ -433,14 +656,14 @@
     if (
       !raw ||
       raw.format !== 'braid-landscape' ||
-      raw.version !== VERSION ||
+      ![1, VERSION].includes(raw.version) ||
       raw.preset !== 'normandy-hinterland' ||
       raw.size !== SIZE ||
       !Array.isArray(raw.markers) ||
       raw.markers.length !== 12
     )
-      throw new Error('Choose a Normandy Hinterland landscape, version 1.');
-    const map = generate(raw.seed);
+      throw new Error('Choose a Normandy Hinterland landscape, version 1 or 2.');
+    const map = generate(raw.seed, raw.version);
     raw.markers.forEach((m, i) => {
       if (
         !m ||
