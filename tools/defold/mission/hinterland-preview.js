@@ -24,6 +24,7 @@
     ratio = 1,
     placing = false,
     dirty = false,
+    protectedDraft = false,
     ready = false;
   let lastRender = 0;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -98,6 +99,9 @@
     schedule();
   }
   const pointer = new Map();
+  // A gesture remains multi-touch until its final pointer is gone, even if
+  // that pointer never moved or another pointer was cancelled.
+  let multiGesture = false;
   const msg = (s, show = true) => {
     el('status').textContent = s;
     el('status').hidden = !show;
@@ -105,7 +109,7 @@
   const clamp = (n, l, h) => Math.max(l, Math.min(h, n));
   const fitScale = () => (Math.min(state.width, state.height) * 0.96) / S;
   const readout = s => {
-    el('readout').textContent = s;
+    el('readout').textContent = s + (protectedDraft ? '  ·  Temporary map — saved draft protected' : '');
   };
   function limit() {
     const mx = Math.min(S / 2, state.width / (2 * state.scale)),
@@ -221,13 +225,39 @@
   }
   new ResizeObserver(resize).observe(el('mapArea'));
   function save() {
+    if (protectedDraft) return false;
     try {
       localStorage.setItem(storage, JSON.stringify(H.snapshot(map)));
+      return true;
     } catch {
       readout('Storage unavailable. Export a copy to keep your edits.');
+      return false;
     }
   }
+  function approveReplacement() {
+    if (protectedDraft)
+      return confirm('Replace the saved draft and discard any unsaved edits in this temporary map?');
+    return !dirty || confirm('Replace the current landscape and its marker edits?');
+  }
+  el('keepMap').addEventListener('click', () => {
+    if (
+      !ready ||
+      !protectedDraft ||
+      !confirm('Replace the saved draft with this temporary map and its edits?')
+    )
+      return;
+    protectedDraft = false;
+    const kept = save();
+    if (!kept) protectedDraft = true;
+    refresh();
+    readout(
+      kept
+        ? 'Saved seed ' + map.seed + ' and its marker edits.'
+        : 'Storage unavailable. Export a copy to keep your edits.'
+    );
+  });
   function refresh() {
+    el('keepMap').hidden = !protectedDraft;
     const stats = el('stats');
     stats.replaceChildren();
     const rows = [
@@ -293,8 +323,11 @@
     refresh();
     schedule();
   }
-  async function prepare(next) {
+  async function prepare(next, { persist = true, protect = false } = {}) {
     ready = false;
+    pointer.clear();
+    multiGesture = false;
+    canvas.classList.remove('drag');
     stopMotion();
     clearTimeout(timer);
     if (frame) {
@@ -328,8 +361,9 @@
       el('laneView').disabled = !map.lanes?.length;
       ready = true;
       dirty = !!next.edited;
+      protectedDraft = protect;
       refresh();
-      save();
+      if (persist) save();
       fast();
       readout(
         'Seed ' +
@@ -351,7 +385,7 @@
     }
   }
   async function regenerate(seed) {
-    if (dirty && !confirm('Replace the current landscape and its marker edits?')) return;
+    if (!approveReplacement()) return;
     try {
       msg('Generating seed ' + seed + '…');
       await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
@@ -433,7 +467,7 @@
       readout('Landscape saves must be under 100 KB.');
       return;
     }
-    if (dirty && !confirm('Replace the current landscape and its marker edits?')) return;
+    if (!approveReplacement()) return;
     try {
       await prepare(H.restore(JSON.parse(await f.text())));
     } catch (e) {
@@ -453,7 +487,9 @@
     if (!ready) return;
     canvas.setPointerCapture(e.pointerId);
     const p = position(e);
-    pointer.set(e.pointerId, { ...p, startX: p.x, startY: p.y });
+    if (!pointer.size) multiGesture = false;
+    pointer.set(e.pointerId, { ...p, startX: p.x, startY: p.y, moved: false });
+    if (pointer.size > 1) multiGesture = true;
     canvas.classList.add('drag');
   });
   canvas.addEventListener('pointermove', e => {
@@ -467,21 +503,34 @@
       const before = Math.hypot(prior.x - other.x, prior.y - other.y),
         now = Math.hypot(p.x - other.x, p.y - other.y);
       if (before > 6) setScale((state.scale * now) / before, (p.x + other.x) / 2, (p.y + other.y) / 2);
-    } else if (!placing) {
+    } else if (pointer.size === 1 && !placing) {
       state.x -= dx / state.scale;
       state.y -= dy / state.scale;
       limit();
       schedule();
     }
-    pointer.set(e.pointerId, { ...prior, ...p });
+    pointer.set(e.pointerId, {
+      ...prior,
+      ...p,
+      moved: prior.moved || Math.hypot(p.x - prior.startX, p.y - prior.startY) >= 7 * ratio
+    });
   });
   function release(e, cancelled = false) {
-    const p = pointer.get(e.pointerId),
-      wasSingle = pointer.size === 1;
+    const p = pointer.get(e.pointerId);
+    if (!p) return; // e.g. lost capture after an already handled pointerup
+    const tap = pointer.size === 1 && !multiGesture && !cancelled && !p.moved;
     pointer.delete(e.pointerId);
-    if (!pointer.size) canvas.classList.remove('drag');
-    if (p && wasSingle && !cancelled && Math.hypot(p.x - p.startX, p.y - p.startY) < 7 * ratio) {
-      const q = worldAt(p.x, p.y);
+    if (!pointer.size) {
+      multiGesture = false;
+      canvas.classList.remove('drag');
+    }
+    if (tap) {
+      const end = position(e);
+      if (Math.hypot(end.x - p.startX, end.y - p.startY) >= 7 * ratio) {
+        schedule();
+        return;
+      }
+      const q = worldAt(end.x, end.y);
       if (placing) {
         const m = map.markers.find(m => m.id === state.selected);
         if (m && q.x >= 0 && q.x <= S && q.y >= 0 && q.y <= S) {
@@ -502,6 +551,7 @@
   }
   canvas.addEventListener('pointerup', e => release(e));
   canvas.addEventListener('pointercancel', e => release(e, true));
+  canvas.addEventListener('lostpointercapture', e => release(e, true));
   canvas.addEventListener('keydown', e => {
     if (e.key === 'f' || e.key === 'F') fit();
     else if (e.key === '+' || e.key === '=') setScale(state.scale * 1.5);
@@ -533,16 +583,23 @@
           })
       )
     );
-    let draft;
+    let saved, draft;
     const query = new URLSearchParams(location.search),
-      requested = query.get('seed');
-    if (requested === null)
-      try {
-        const saved = localStorage.getItem(storage);
-        if (saved) draft = H.restore(JSON.parse(saved));
-      } catch {}
+      requested = query.get('seed'),
+      seed = requested === null ? null : Number(requested);
+    // The query selects a view, not permission to replace an existing save.
+    // Always read the saved draft, including through a matching seed link.
     try {
-      await prepare(draft || H.generate(requested === null ? 107 : Number(requested)));
+      saved = localStorage.getItem(storage);
+      if (saved) draft = H.restore(JSON.parse(saved));
+    } catch {}
+    try {
+      if (draft && (seed === null || seed === draft.seed)) {
+        await prepare(draft, { persist: false });
+      } else {
+        const protect = !!saved;
+        await prepare(H.generate(seed === null ? 107 : seed), { persist: !protect, protect });
+      }
       const initial = query.get('view') || globalThis.HinterlandInitialView;
       if (ready && initial === 'river') showRiver();
       else if (ready && initial === 'village') showVillage();

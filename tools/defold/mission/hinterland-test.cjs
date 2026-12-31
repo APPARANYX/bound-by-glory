@@ -143,4 +143,4 @@ async function raster(){
   console.log('Motion raster passed: '+motion.trees.length+' tree crowns and '+motion.water.length+' bounded water glints');
   console.log('Landscape geometry, persistence and all non-browser art rasters passed.');
 }
-raster().catch(e=>{console.error(e);process.exitCode=1;});
+raster().then(()=>require('./hinterland-preview-test.cjs')()).catch(e=>{console.error(e);process.exitCode=1;});

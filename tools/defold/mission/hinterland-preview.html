@@ -26,7 +26,7 @@ footer{color:var(--muted);padding:6px 12px;border-top:1px solid var(--border);di
 <body>
 <header><div><h1>Normandy Hinterland</h1><p>BRAID · Living countryside · 5,000 × 5,000 m</p></div>
 <div class="toolbar"><label for="seed">Seed</label><input id="seed" type="number" min="0" max="4294967295" step="1" inputmode="numeric" value="107">
-<button id="generate" class="primary">Generate</button><button id="random" title="Choose a different seed">Random seed</button><button id="export">Export</button><button id="import">Import</button><input type="file" hidden id="file" accept="application/json,.json"></div></header>
+<button id="generate" class="primary">Generate</button><button id="random" title="Choose a different seed">Random seed</button><button id="export">Export</button><button id="keepMap" hidden title="Replace the saved draft with this temporary map">Keep map</button><button id="import">Import</button><input type="file" hidden id="file" accept="application/json,.json"></div></header>
 <main><section id="mapArea"><canvas id="map" tabindex="0" aria-label="Fictional countryside map. Drag to pan, scroll or pinch to zoom."></canvas>
 <div id="mapTools"><button id="minus" class="zoom" aria-label="Zoom out">−</button><button id="plus" class="zoom" aria-label="Zoom in">+</button><button id="fit">Fit map</button><button id="villageView">Village</button><button id="riverView">River</button><button id="laneView">Lane</button><button id="motion" class="toggle" aria-pressed="true">Motion on</button><button id="labels" class="toggle" aria-pressed="true">Markers</button><button id="drawer">Locations</button></div>
 <div id="mapScale"><b id="distance">1 km</b><div class="bar" id="bar"></div></div>

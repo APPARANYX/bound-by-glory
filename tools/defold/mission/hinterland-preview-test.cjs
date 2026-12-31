@@ -1,0 +1,320 @@
+'use strict';
+// Run the actual map-only preview handlers with disposable DOM and storage.
+// This is a deterministic Node interaction regression, not browser QA.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const H = require('./hinterland.js');
+const script = new vm.Script(fs.readFileSync(path.join(__dirname, 'hinterland-preview.js'), 'utf8'));
+const key = 'bbg.hinterland.preview.v2';
+
+function disposableStorage(saved = null) {
+  const data = new Map(saved === null ? [] : [[key, saved]]);
+  return {
+    writes: 0,
+    getItem(k) {
+      return data.get(k) ?? null;
+    },
+    setItem(k, v) {
+      this.writes++;
+      data.set(k, String(v));
+    }
+  };
+}
+
+async function page(storage, search = '', replies = []) {
+  const nodes = new Map(),
+    prompts = [],
+    blobs = [];
+  let view,
+    nextId = 0;
+  const queue = new Map();
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  function later(fn) {
+    const id = ++nextId;
+    queue.set(
+      id,
+      setImmediate(() => {
+        if (queue.delete(id)) fn(performance.now());
+      })
+    );
+    return id;
+  }
+  function cancel(id) {
+    clearImmediate(queue.get(id));
+    queue.delete(id);
+  }
+  function node(tag = '') {
+    const handlers = new Map(),
+      classes = new Set();
+    return {
+      tag,
+      children: [],
+      style: {},
+      value: '',
+      textContent: '',
+      hidden: false,
+      files: [],
+      classList: {
+        add: x => classes.add(x),
+        remove: x => classes.delete(x),
+        contains: x => classes.has(x),
+        toggle(x, explicit) {
+          const on = explicit === undefined ? !classes.has(x) : !!explicit;
+          if (on) classes.add(x);
+          else classes.delete(x);
+          return on;
+        }
+      },
+      addEventListener(name, fn) {
+        if (!handlers.has(name)) handlers.set(name, []);
+        handlers.get(name).push(fn);
+      },
+      async fire(name, fields = {}) {
+        for (const fn of handlers.get(name) || []) await fn({ preventDefault() {}, ...fields });
+      },
+      click() {
+        return this.fire('click');
+      },
+      append(...items) {
+        this.children.push(...items);
+      },
+      replaceChildren(...items) {
+        this.children = [...items];
+      },
+      remove() {},
+      setAttribute() {},
+      setPointerCapture() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 720, height: 560 }),
+      getContext: () => ({ setTransform() {}, fillRect() {}, drawImage() {} })
+    };
+  }
+  const el = id => {
+    if (!nodes.has(id)) nodes.set(id, node(id));
+    return nodes.get(id);
+  };
+  class PreviewURL extends URL {
+    static createObjectURL(blob) {
+      blobs.push(blob);
+      return 'blob:test-preview';
+    }
+    static revokeObjectURL() {}
+  }
+  const context = {
+    BraidHinterland: H,
+    BraidHinterlandPaint: {
+      sheetFrames: {},
+      draw() {},
+      overlay(_ctx, _map, s) {
+        view = { ...s };
+      },
+      scenery(map) {
+        return { sites: [...map.settlements, ...map.farms] };
+      }
+    },
+    document: {
+      getElementById: el,
+      createElement: node,
+      body: node('body'),
+      hidden: false,
+      addEventListener() {}
+    },
+    window: { devicePixelRatio: 1 },
+    innerWidth: 390,
+    location: { search },
+    localStorage: storage,
+    matchMedia: () => ({ matches: true, addEventListener() {} }),
+    ResizeObserver: class {
+      observe() {}
+    },
+    DOMMatrix: class {},
+    URL: PreviewURL,
+    URLSearchParams,
+    Blob,
+    performance,
+    requestAnimationFrame: later,
+    cancelAnimationFrame: cancel,
+    setTimeout: later,
+    clearTimeout: cancel,
+    confirm(message) {
+      prompts.push(message);
+      return replies.shift() ?? false;
+    },
+    console
+  };
+  script.runInNewContext(context);
+  // Real generator, simulated events/timers; wait for prepare() and initial camera.
+  for (let i = 0; i < 200 && !el('status').hidden; i++) await tick();
+  assert.ok(el('status').hidden, 'preview failed to start: ' + el('status').textContent);
+  await tick();
+  await tick();
+
+  async function fire(id, event, fields) {
+    await el(id).fire(event, fields);
+    await tick();
+    await tick();
+  }
+  async function select(i) {
+    await el('markers').children[i].click();
+    await tick();
+  }
+  async function rename(i, name) {
+    await select(i);
+    el('markerName').value = name;
+    await fire('rename', 'click');
+  }
+  const tap = async (id, x, y) => {
+    await fire('map', 'pointerdown', { pointerId: id, clientX: x, clientY: y });
+    await fire('map', 'pointerup', { pointerId: id, clientX: x, clientY: y });
+  };
+  const event = (type, id, x, y) => fire('map', type, { pointerId: id, clientX: x, clientY: y });
+  const screen = m => [
+    (m.x - view.x) * view.scale + view.width / 2,
+    (m.y - view.y) * view.scale + view.height / 2
+  ];
+  return {
+    el,
+    fire,
+    event,
+    select,
+    rename,
+    tap,
+    screen,
+    prompts,
+    blobs,
+    markerName(i) {
+      return el('markers').children[i].children[1].textContent;
+    },
+    selected() {
+      return el('markers').children.findIndex(b => b.className === 'active');
+    },
+    async export() {
+      await fire('export', 'click');
+      return JSON.parse(await blobs.at(-1).text());
+    },
+    async import(snapshot) {
+      const body = JSON.stringify(snapshot);
+      el('file').files = [{ size: Buffer.byteLength(body), text: async () => body }];
+      await fire('file', 'change');
+    }
+  };
+}
+
+async function pinchRegression() {
+  const storage = disposableStorage(),
+    p = await page(storage);
+  await p.select(0);
+  await p.fire('move', 'click');
+  const saved = storage.getItem(key),
+    writes = storage.writes;
+  // Moving finger released first; last finger stayed stationary throughout.
+  // The old handler treated that last release as a tap and saved a marker move.
+  for (const ending of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    await p.event('pointerdown', 11, 360, 280);
+    await p.event('pointerdown', 12, 411, 280);
+    await p.event('pointermove', 12, 455, 280);
+    await p.event(ending, 12, 455, 280);
+    await p.event('pointerup', 11, 360, 280);
+    assert.equal(storage.getItem(key), saved, ending + ': multi-touch must not move the marker');
+    assert.equal(storage.writes, writes, ending + ': multi-touch must not save');
+    assert.equal(p.el('move').textContent, 'Cancel move', ending + ': Move stays active');
+  }
+  // Other lift order and a third finger still suppress taps until all lift.
+  await p.event('pointerdown', 11, 360, 280);
+  await p.event('pointerdown', 12, 410, 280);
+  await p.event('pointerdown', 13, 425, 315);
+  await p.event('pointerup', 11, 360, 280);
+  await p.event('pointerup', 12, 410, 280);
+  await p.event('pointerup', 13, 425, 315);
+  assert.equal(storage.getItem(key), saved);
+  assert.equal(p.el('move').textContent, 'Cancel move');
+  // A genuine new single tap places exactly once.
+  await p.tap(21, 348, 267);
+  assert.equal(storage.writes, writes + 1);
+  assert.notDeepEqual(JSON.parse(storage.getItem(key)).markers[0], JSON.parse(saved).markers[0]);
+  assert.equal(p.el('move').textContent, 'Move marker');
+  // In browse mode even stationary two-finger contact is not a selection.
+  await p.fire('fit', 'click');
+  const target = JSON.parse(storage.getItem(key)).markers[1];
+  const [x, y] = p.screen(target);
+  assert.equal(p.selected(), 0);
+  await p.event('pointerdown', 31, x, y);
+  await p.event('pointerdown', 32, x + 30, y);
+  await p.event('pointerup', 32, x + 30, y);
+  await p.event('pointerup', 31, x, y);
+  assert.equal(p.selected(), 0, 'multi-touch in browser mode must not select a marker');
+  await p.tap(33, x, y);
+  assert.equal(p.selected(), 1, 'fresh single tap in browse mode still selects');
+  console.log(
+    'Preview gesture regression: both modes, release orders, cancellation/lost capture and fresh tap PASS'
+  );
+}
+
+async function saveRegression() {
+  const storage = disposableStorage(),
+    original = await page(storage);
+  await original.rename(0, 'Dummy orchard draft');
+  const saved = storage.getItem(key),
+    writes = storage.writes;
+  const same = await page(storage, '?seed=107&view=village');
+  assert.equal(same.markerName(0), 'Dummy orchard draft', 'same-seed link must restore edits');
+  assert.equal(storage.getItem(key), saved);
+  assert.equal(storage.writes, writes, 'restoring a draft must not rewrite it');
+  const other = await page(storage, '?seed=108&view=lane', [false, true]);
+  assert.equal(Number(other.el('seed').value), 108);
+  assert.equal(storage.getItem(key), saved, 'different seed must not silently replace existing draft');
+  assert.equal(storage.writes, writes);
+  assert.equal(other.el('keepMap').hidden, false);
+  assert.match(other.el('readout').textContent, /temporary/i);
+  await other.rename(0, 'Temporary edit');
+  assert.equal(storage.getItem(key), saved, 'temporary map edits must not overwrite original');
+  assert.equal((await other.export()).markers[0].name, 'Temporary edit');
+  const bare = await page(storage);
+  assert.equal(Number(bare.el('seed').value), 107);
+  assert.equal(bare.markerName(0), 'Dummy orchard draft', 'bare URL retains saved draft');
+  assert.equal(storage.writes, writes);
+  await other.fire('keepMap', 'click');
+  assert.equal(storage.getItem(key), saved, 'cancel replacement');
+  assert.equal(other.el('keepMap').hidden, false);
+  await other.fire('keepMap', 'click');
+  assert.equal(storage.writes, writes + 1);
+  assert.equal(JSON.parse(storage.getItem(key)).seed, 108);
+  assert.equal(JSON.parse(storage.getItem(key)).markers[0].name, 'Temporary edit');
+  assert.equal(other.el('keepMap').hidden, true);
+  assert.equal(other.prompts.length, 2);
+  const kept = await page(storage);
+  assert.equal(kept.markerName(0), 'Temporary edit');
+  // Generate/import remain intentional replacement paths from a protected view.
+  const preview = await page(storage, '?seed=107', [false, true, false, true]);
+  const protectedBytes = storage.getItem(key);
+  preview.el('seed').value = 109;
+  await preview.fire('generate', 'click');
+  assert.equal(storage.getItem(key), protectedBytes);
+  await preview.fire('generate', 'click');
+  assert.equal(JSON.parse(storage.getItem(key)).seed, 109);
+  await preview.rename(0, 'Current edit');
+  const imported = H.snapshot(H.generate(110));
+  imported.markers[0].name = 'Imported edit';
+  const editedBytes = storage.getItem(key);
+  await preview.import(imported);
+  assert.equal(storage.getItem(key), editedBytes, 'cancel import retains draft');
+  await preview.import(imported);
+  assert.deepEqual(JSON.parse(storage.getItem(key)), imported);
+  assert.deepEqual(await preview.export(), imported);
+  assert.equal((await page(storage, '?seed=110')).markerName(0), 'Imported edit');
+  console.log(
+    'Preview saves regression: matching links, temporary different-seed views, export, explicit keep, generate/import and reload PASS'
+  );
+}
+
+async function run() {
+  await pinchRegression();
+  await saveRegression();
+}
+module.exports = run;
+if (require.main === module)
+  (process.argv[2] === 'save' ? saveRegression() : run()).catch(e => {
+    console.error(e);
+    process.exitCode = 1;
+  });
