@@ -615,6 +615,8 @@
     if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
     // G6 live (spec 006): with G5, unless ?cohesionReports=0.
     if (made.g5Opportunity && !airOff('cohesionReports')) made.cohesionReports = true;
+    // Its use by the general (FR-003) only when asked for, until it is settled with G5: ?cohesionHold=1.
+    if (made.cohesionReports && airOn('cohesionHold')) made.cohesionHold = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
     if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;

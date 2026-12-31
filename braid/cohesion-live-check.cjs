@@ -19,6 +19,9 @@ assert.notEqual(
   true,
   'world: only with G5'
 );
+assert.notEqual(opt(G5).cohesionHold, true, "the general's use waits on G5: off unless asked for");
+assert.equal(opt(G5 + '&cohesionHold=1').cohesionHold, true, '?cohesionHold=1');
+assert.notEqual(opt(G5 + '&cohesionReports=0&cohesionHold=1').cohesionHold, true, 'not without the reports');
 
 // 2. Off is the battle without it.
 function play(search, extra, steps) {
@@ -61,5 +64,13 @@ assert.equal(on.seen.bad, 0, 'every poll is n <= size, unknown = size - n');
 assert.ok(on.seen.unknown > 0, 'men out of earshot are unknown');
 for (const s of ['steady', 'strained', 'recovering']) assert.ok(on.seen.states[s] > 0, 'state ' + s);
 assert.ok((on.seen.states.distress || 0) + (on.seen.states.collapse || 0) > 0, 'some squad cracks');
-assert.ok(on.seen.shaken > 0, 'the general holds a shaken squad back');
+assert.ok(on.seen.shaken > 0, 'the general believes some squads shaken');
+
+// 4. The reports alone change nothing he decides; with his use of them (cohesionHold) he holds shaken squads back.
+const reportsOnly = play(G5, {}, 1500),
+  hold = play(G5 + '&cohesionHold=1', {}, 6000),
+  offLong = play(G5 + '&cohesionReports=0', {}, 6000);
+assert.equal(reportsOnly.summary, omitted.summary, 'reports alone: the same battle');
+assert.equal(hold.flag, true);
+assert.notEqual(hold.summary, offLong.summary, 'cohesionHold: the battle changes');
 console.log('cohesion-live-check ok');

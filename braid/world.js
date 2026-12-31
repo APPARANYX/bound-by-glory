@@ -2167,6 +2167,8 @@
           rt.flags.haltedCourse
         )
           rt.flags.cohesionReports = true;
+        // FR-003, the general's side: kept off unless asked for, to be settled with G5 (Astra 12-31).
+        if (rt.flags.cohesionReports && opts.cohesionHold === true) rt.flags.cohesionHold = true;
         // G5h: say why each review found no comparison. A record beside the review, read by nothing in the battle.
         if (opts.g5Diagnostics === true) rt.flags.g5Diagnostics = true;
         rt.adapter.opportunityAccount = hq => {

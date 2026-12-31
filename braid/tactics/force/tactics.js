@@ -3957,9 +3957,11 @@
      sends it, which keeps it off that objective); filled from the nearest
      other free squads up to its share. A garrison left on a taken
      objective is not free. */
-  /* G6 live (cohesionReports): a squad whose delivered polls show distress, or that the HQ still protects after it,
-     is kept out of a new assault (FR-003). One already in the attack stays (effortFit's first caller). */
+  /* G6 live (cohesionHold, on top of cohesionReports): a squad whose delivered polls show distress, or that the HQ
+     still protects after it, is kept out of a new assault (FR-003). One already in the attack stays (effortFit's
+     first caller). Off unless asked for (?cohesionHold=1): the general's side waits on G5 (Astra 12-31). */
   function shaken(rt, j) {
+    if (!rt.flags.cohesionHold) return false;
     var c = rt.reports.cohesion && rt.reports.cohesion[rt.ext[j]];
     return !!(c && (c.protected || c.distress));
   }
