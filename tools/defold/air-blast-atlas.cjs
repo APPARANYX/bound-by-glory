@@ -110,5 +110,6 @@ module.exports = function blastAtlas() {
       }
     }
   }
-  return png(size, size, out, 4, { adaptive: true, level: 6 });
+  const sheet = Buffer.concat([out, require('./demolition-atlas.cjs')()]);
+  return png(size, size + 256, sheet, 4, { adaptive: true, level: 6 });
 };

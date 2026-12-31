@@ -194,6 +194,9 @@ function M.output(out)
         end
     end
     pump()
+    if page and out.tick then
+        html5.run(("window.__braidSound.tick(%d,%.4f);void 0"):format(out.tick[1], out.tick[2]))
+    end
     if page and out.beach then html5.run("window.__braidSound.beach(" .. out.beach .. ");void 0") end
     play(out.play)
     if out.stop then

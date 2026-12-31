@@ -77,6 +77,14 @@ module.exports = async function atlas(settings) {
       filter(halfCell(bursts, 30 + i), 128, taps(0, x, 128, 96, true), taps(0, y, 128, 96, false))
     );
   }
+  // One padded canvas bag in the unused band below the burst frames.
+  const bag = require('./read-png.cjs')(require('node:fs').readFileSync(require.resolve('./satchel.png')));
+  if (!bag || bag.width !== 208 || bag.height !== 128) throw Error('Invalid satchel artwork');
+  fill(1032, 872, 224, 144, 0);
+  place(1040, 880, 208, bag.rgba);
+  // Thin smoke from the existing destruction sheet. Keep the gutter clear at all zooms.
+  fill(1256, 872, 144, 144, 0);
+  place(1264, 880, 128, straight(halfCell(bursts, 15)));
   // Reuse the empty former AA slot above the hand sheet and the tail beside the new AA rows.
   const crew = require('./read-png.cjs')(
     require('node:fs').readFileSync(require.resolve('./crew-art/crew.png'))

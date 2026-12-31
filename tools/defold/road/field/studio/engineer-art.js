@@ -16,9 +16,9 @@
       g.fillStyle = color;
       g.fillRect(x, y, a, b);
     }
-    function chips(n, colors, scale, edges = false) {
+    function chips(n, colors, scale, edges = false, span = l) {
       for (let i = 0; i < n; i++) {
-        const x = edges ? (i % 2 ? 1 : -1) * h * (0.76 + random() * 0.3) : l * (random() - 0.5);
+        const x = edges ? (i % 2 ? 1 : -1) * h * (0.76 + random() * 0.3) : span * (random() - 0.5);
         const y = w * (random() - 0.5);
         const a = scale * (0.3 + random() * 0.82);
         g.save();
@@ -51,7 +51,28 @@
           g.restore();
         }
     } else if (s.done) {
-      if (s.skin === 'rubble') {
+      if (s.skin === 'teeth') {
+        // Baked only into the completed overlay. Leave a legible, open lane
+        // between two concentrations of broken concrete at its shoulders.
+        for (let i = 0; i < 42; i++) {
+          const x = (random() - 0.5) * (l - 1.8);
+          const y = (random() - 0.5) * w;
+          g.beginPath();
+          g.ellipse(x, y, 0.55 + random() * 1.28, 0.31 + random() * 0.75, random(), 0, 2 * Math.PI);
+          g.fillStyle = '#2a201736';
+          g.fill();
+        }
+        chips(78, stone, 0.23);
+        for (const sign of [-1, 1]) {
+          g.save();
+          g.translate(sign * (h - 1.1), 0);
+          for (let i = 0; i < 3; i++) {
+            g.translate(-sign * 0.48, (random() - 0.5) * 1.25);
+            chips(12, stone, 0.48 + random() * 0.28, false, 2.6);
+          }
+          g.restore();
+        }
+      } else if (s.skin === 'rubble') {
         rect('#93785977', -h, -d, l, w);
         for (let i = 0; i < 2; i++) rect('#372d2130', l * (i ? 0.21 : -0.25), -d, 0.16, w);
         chips(28, stone, 0.22, true);
