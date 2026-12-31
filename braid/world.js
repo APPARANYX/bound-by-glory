@@ -550,6 +550,17 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* seenFriends (Ivan 2026-12-31, logic review item 5): a man holds his fire, or keeps his grenade, only for the
+         friends he knows are there: one within 20 m (he hears him) or one he has a line to. Before, both checks read
+         every friend's true position, seen or not, so nobody ever fired through, or threw onto, a friend he could not
+         have known about. A friend he has no line to is also out of the round's way (the world's rounds strike only men
+         a line reaches), so the honest blue-on-blue this allows is a grenade bursting by a friend he did not know was
+         there. Off here by default; on in the Lab and the game (?seenFriends=0 off). */
+      var SEEN_FRIENDS = opts.seenFriends === true;
+      rt.flags.seenFriends = SEEN_FRIENDS;
+      function knowsFriend(b, m) {
+        return dist(b.x, b.z, m.x, m.z) <= 20 || los(b.x, b.z, m.x, m.z, b.stance, m.stance);
+      }
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
@@ -4282,6 +4293,7 @@
           var qx = b.x + lx * mu - mt.x,
             qz = b.z + lz * mu - mt.z;
           if (qx * qx + qz * qz > 0.36) continue;
+          if (SEEN_FRIENDS && !knowsFriend(b, mt)) continue; // he does not know he is there
           return false;
         }
         return true;
@@ -6201,6 +6213,7 @@
         for (var safeAt = 0; safeAt < friendsAtBurst.length; safeAt++) {
           var friendAtBurst = friendsAtBurst[safeAt];
           if (friendAtBurst === b || dist(friendAtBurst.x, friendAtBurst.z, bx0, bz0) >= 13) continue;
+          if (SEEN_FRIENDS && !knowsFriend(b, friendAtBurst)) continue; // a friend he does not know is there
           /* Behind a wall a friend is safe enough, unless what still reaches
            him would put him down or finish him: a wounded man lying behind
            a window was killed by his own side's grenade bursting outside. */
