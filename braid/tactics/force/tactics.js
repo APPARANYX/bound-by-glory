@@ -4844,7 +4844,7 @@
     trips
       .filter(w => w.gain > 0)
       .sort((a, b) => b.gain - a.gain || a.j - b.j)
-      .slice(0, rt.cfg.issuedLifts || 0)
+      .slice(0, rt.reports.issuedLifts || 0)
       .forEach(w => {
         w.s -= w.gain;
         w.lift = true;

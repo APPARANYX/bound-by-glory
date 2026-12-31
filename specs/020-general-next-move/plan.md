@@ -42,3 +42,28 @@ Battles against the general with the front line alone, seeds 136, 139, 154 and 1
 | They commit until they are there, trucks near his base | 5     | 0      | 3     | 38 v 26    | 534 v 550 |
 
 In the first one 8 of the 12 moves had not arrived after five minutes or by the end of the battle. The squads got out of the fight at 2 m/s. Then they met the enemy again 100 m on, went over to bounds of a few metres, and stayed there. And he counted on trucks for squads 500 m from any truck.
+
+## Against the general with the front line alone
+
+Battles of 1,200 s with the game's own options, each seed fought twice with the sides swapped. Ahead means more objectives at the end. The new seeds were fought once, after the rules were settled.
+
+| Twin Valleys                           | Battles | Ahead | Behind | Level | Objectives | Men lost      |
+| -------------------------------------- | ------- | ----- | ------ | ----- | ---------- | ------------- |
+| Seeds 135, 137, 138, 140               | 8       | 4     | 1      | 3     | 35 v 29    | 563 v 532     |
+| Seeds 136, 139, 154, 155               | 8       | 5     | 0      | 3     | 38 v 26    | 534 v 550     |
+| New seeds 159 to 162                   | 8       | 6     | 1      | 1     | 41 v 23    | 550 v 496     |
+| All of them                            | 24      | 15    | 2      | 7     | 114 v 78   | 1,647 v 1,578 |
+| Two tanks a side, new seeds 159 to 162 | 8       | 3     | 2      | 3     | 33 v 31    | 622 v 574     |
+
+It costs a few more men: 4% more over the 24. With two tanks a side it is level: no gain shown there, in eight battles only.
+
+What he did with his time, on average in the 16 battles of the second and third row:
+
+|                               | With     | Without  |
+| ----------------------------- | -------- | -------- |
+| Attacking                     | 18.4 min | 14.4 min |
+| Recovering after a failed one | 1.6 min  | 5.5 min  |
+
+## The same battle without the option
+
+Man for man, by the digest of every tick: Twin Valleys 139 for 150 s with the front line and without, `nextMove` off, omitted, and on without the front line; Twin Valleys 140 for 330 s with the front line, `nextMove` off. On a map with one row of objectives (bocage 154, 150 s) also with both options on.
