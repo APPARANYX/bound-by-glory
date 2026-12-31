@@ -102,6 +102,9 @@ function action(k, el) {
     case 'new':
       newMission();
       break;
+    case 'hinterland':
+      window.open('hinterland.html', '_blank', 'noopener');
+      break;
     case 'template':
       adopt(example(el.dataset.template));
       break;
@@ -386,3 +389,4 @@ boot().catch(err => {
   $('loading').textContent = 'Unable to load editor. ' + err.message;
   console.error(err);
 });
+

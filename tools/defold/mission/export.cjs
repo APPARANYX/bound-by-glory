@@ -35,4 +35,10 @@ module.exports = function missionBuilder(write) {
       () => '<script>' + code.replace(/<\/script/gi, '<\\/script') + '</script>'
     );
   write('bundle/web/mission-builder.html', page);
+  // Separate map-only landscape preview; existing mission validation and
+  // executable scenario formats stay unchanged.
+  write('bundle/web/hinterland.html', read('hinterland-preview.html'));
+  for (const file of ['hinterland.js', 'hinterland-paint.js', 'hinterland-preview.js'])
+    write('bundle/web/' + file, read(file));
 };
+

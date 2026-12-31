@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft
+**Status**: Active
 
 **Input**: Ivan requested a much larger seeded procedural map in the style of the campaign landscapes: a 5 km by 5 km fictional Norman countryside, dense bocage and foliage, interconnected winding roads, fields, populated places and roughly twelve scattered game objective markers, not one at every town.
 
@@ -117,4 +117,5 @@ A player opens the countryside on desktop or phone and can inspect both the over
 - Prioritize a terrain-only/editor preview first so the owner can judge visual density and scale. No larger unit counts, scripted orders, AI tuning, real geography or actual conflict modeling are part of this request.
 - Map density and town names are design choices; the default of exactly twelve markers and opt-in preset are proposed for owner confirmation.
 - A 5 km map is approximately 17.4 times the area of Twin Valleys. Large-map renderer and editor budgets need evidence, not extrapolation.
-- Owner approved the concept; formal spec review and the implementation-plan gate remain pending under the repository's full-spec workflow. No runtime implementation or merge is authorized by this draft.
+- Ivan approved specification PR #1413 and explicitly authorized building the first map-only preview. Full Mission Builder integration and executable scenario support remain separate validation work. Merges still require exact-head green CI and explicit owner approval.
+

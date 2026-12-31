@@ -629,6 +629,7 @@ function showLibrary() {
 function templatePicker() {
   return (
     titleLine('Starter missions') +
+    '<button class="wide" data-do="hinterland">' + icon('map') + 'Normandy Hinterland · 5 km landscape preview</button>' +
     [
       ['bocage', 'Bocage Crossroads', '3 objectives · 24 vs 24'],
       ['ridge', 'Hold the Ridge', '3 objectives · 32 vs 24'],
@@ -766,3 +767,4 @@ function help() {
       '<p>Save keeps a named copy in this browser. Export creates a portable mission file. Another player can open it through Missions → Import file.</p><button class="wide gold" data-do="dismiss">Back to map</button>'
   );
 }
+
