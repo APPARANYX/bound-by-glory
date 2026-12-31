@@ -4,12 +4,77 @@
     module.exports = factory(
       require('../core/tactics.js'),
       require('../soldier/tactics.js'),
-      require('../squad/tactics.js')
+      require('../squad/tactics.js'),
+      require('../../cohesion.js')
     );
   else
-    root.BraidTacticsPost = factory(root.BraidTacticsCore, root.BraidTacticsSoldier, root.BraidTacticsSquad);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Squad) {
+    root.BraidTacticsPost = factory(
+      root.BraidTacticsCore,
+      root.BraidTacticsSoldier,
+      root.BraidTacticsSquad,
+      root.BraidCohesion
+    );
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Squad, Cohesion) {
   'use strict';
+
+  /* cohesionReports (G6 live, spec 006 FR-001): the sergeant asks the men he can hear (within COHESION_EAR), one
+     reply each. A man who flees out of earshot gives no reply: he is unknown, never counted steady. One he sees
+     running counts a break. Losses are men of his squad down or dead since this assignment (the roll he had when he
+     got it). Only the bounded counts and band of Cohesion.poll cross to the HQ. */
+  var COHESION_EAR = 45, // m: a shout across the squad's frontage
+    COHESION_NEAR = 15; // m: a squadmate this near is support
+  function cohesionPoll(rt, c, assignedAt) {
+    var kids = rt.children[c.i] || [],
+      at = Math.floor(c.t),
+      squad = rt.ext[c.i],
+      up = [],
+      heard = [],
+      underFire = 0;
+    for (var k = 0; k < kids.length; k++) if (rt.i.alive[kids[k]]) up.push(kids[k]);
+    var rolls = rt.cohesionRoll || (rt.cohesionRoll = []),
+      roll = rolls[c.i];
+    if (!roll || roll.at !== assignedAt || up.length > roll.up)
+      roll = rolls[c.i] = { at: assignedAt, up: up.length };
+    for (k = 0; k < up.length; k++) {
+      var m = up[k];
+      if (dist(rt.f.x[m], rt.f.z[m], c.x, c.z) > COHESION_EAR) continue;
+      heard.push(m);
+      if (rt.i.underFire[m]) underFire++;
+    }
+    var replies = heard.map(function (m) {
+      var name = rt.actionName[m],
+        alone = !!rt.i.isolated[m];
+      return {
+        id: rt.ext[m],
+        squad: squad,
+        epoch: rt.epoch,
+        at: at,
+        stress: Math.min(1, Math.max(0, rt.f.stress[m] || 0)),
+        broke: name === 'break' || name === 'panic',
+        isolated: alone,
+        supported:
+          !alone &&
+          heard.some(function (o) {
+            return o !== m && dist(rt.f.x[m], rt.f.z[m], rt.f.x[o], rt.f.z[o]) <= COHESION_NEAR;
+          })
+      };
+    });
+    var pinned = heard.length > 0 && underFire * 2 >= heard.length,
+      close = !!(c.threat && dist(c.threat.x, c.threat.z, c.x, c.z) < 40);
+    return Cohesion.poll(
+      {
+        squad: squad,
+        epoch: rt.epoch,
+        at: at,
+        size: up.length,
+        losses: Math.max(0, roll.up - up.length),
+        transfers: 0,
+        pressure: pinned ? 'pinned' : close ? 'close' : 'none',
+        unable: pinned
+      },
+      replies
+    );
+  }
 
   var K = Core.K;
   var ROLE = Core.ROLE;
@@ -843,6 +908,8 @@
         }
       }
       if (rt.flags.mutualSupport && report.reaction) Squad.shareSupport(c, report);
+      // cohesionReports (G6 live, spec 006 FR-001): the sergeant's poll of his men, carried by this sitrep.
+      if (rt.flags.cohesionReports) report.cohesion = cohesionPoll(rt, c, f.assignedAt[c.i]);
       rt.send(c.i, p, 'sitrep', report, 'radio');
       f.sitrepAt[c.i] = c.t;
     }

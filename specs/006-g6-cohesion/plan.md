@@ -5,3 +5,14 @@
 3. Project advisory fields into one G2/G4 picture. Local leaders retain rally refusal, panic, fire, route and abort. Only accepted G3 covered exits and G2c helper feasibility may support alternatives. Two distressed squads on an axis return it to the existing arbiter. No second scheduler. Opus binds only after G2, CA, G3–5 and cumulative Kit acceptance.
 
 Future observer follows each episode once including early destruction, refused rallies and lost reporters. Track actual changed effect and expiry, shelter and handover retained at next report, delayed return seconds, garrison gaps and casualties separately. Dispatch and victory alone confer no recovery. Require exact CI, Ergo and Kit before promotion.
+
+# Live wiring (G6L, 2026-12-31)
+
+The offline modules move unchanged into `braid/cohesion.js` (one UMD module the Lab, the game and Defold load); `braid/g6-offline/*.cjs` re-export it, so the offline tests run against the live code.
+
+1. **Squad (FR-001)**, `tactics/post/tactics.js`: each sitrep (every 2 s) carries `Cohesion.poll` of the men the sergeant can hear (45 m). A man out of earshot gives no reply and stays unknown; one he sees fleeing counts a break. Stress is each man's own; isolated is the runtime's cut-off mark; supported is a squadmate within 15 m. Losses are men down or dead since this assignment (the roll he had when it came). Pressure is pinned when half the men he hears are under fire, close when his threat is within 40 m. Transfers are 0 (none exist live).
+2. **HQ (FR-002)**, `braid/tactics.js` `forceView`: the HQ keeps the polls its sitreps delivered (30 s) and asks `Cohesion.picture` for each squad on every review, the belief carrying from review to review. Scope: the squad's reported assignment (objective, assignedAt) and `rt.epoch`; transport when over half its men ride. `g2` and `protectedByG2` are passed false: G2's own missions already keep a squad out (effortFit). The picture's gate (g2, ca, g3, g4, g5, kit) is met because the switch is only set with G2, the coordinated assault, G3 and G4 (haltedCourse) and G5 (g5Opportunity) all on; kit stands for this switch.
+3. **General (FR-003)**, `tactics/force/tactics.js`: a squad whose picture shows distress or protection joins no new assault (the second effortFit caller, and nextFrom's fit). A squad already in the attack stays. No order is issued and no reserve is spent.
+
+Off: `?cohesionReports=0`, or G5 off. Off is the battle without it (`braid/cohesion-live-check.cjs`). Acceptance is the Kit comparison above, against G5 with the same switches.
+
