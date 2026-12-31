@@ -376,7 +376,9 @@
 
     /* Fire he only heard goes up the chain too: "shots, over there". The
        squad leader can then turn the squad toward it or send men to look. */
-    if (c.threat && c.threat.src === 2 && c.threat.conf > 0.2 && c.t - f.heardReportAt[c.i] > 3) {
+    // fleeSilence: a man who has broken or panics runs; he reports nothing on the way.
+    var fleeing = !!rt.flags.fleeSilence && (name === 'break' || name === 'panic');
+    if (!fleeing && c.threat && c.threat.src === 2 && c.threat.conf > 0.2 && c.t - f.heardReportAt[c.i] > 3) {
       var hp = I.parent[c.i];
       if (hp >= 0) {
         rt.send(
@@ -524,7 +526,7 @@
       // The world records the cooldown only if the action executes.
     }
 
-    if (c.threat && c.threat.src === 0 && c.threat.sub >= 0) {
+    if (!fleeing && c.threat && c.threat.src === 0 && c.threat.sub >= 0) {
       var p = I.parent[c.i];
       if (p >= 0 && c.t - f.reportAt[c.i] > 1.5) {
         const contact = {
