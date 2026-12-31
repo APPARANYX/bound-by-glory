@@ -111,6 +111,12 @@
     const manned = g => g.men.gunner || g.men.assistant,
       usable = g => !g.wreck && g.belt + g.rounds > 0,
       gunOf = b => (b.gun ? guns.find(g => g.id === b.gun.id) : null);
+    /* Is b at a gun, with the round from (x, z) coming at the nest's front (within 90 degrees of its embrasure)?
+       Then its bags stand between (world.js nestShield). */
+    function shields(b, x, z) {
+      const g = gunOf(b);
+      return !!g && !g.wreck && abs(wrap(atan2(x - g.x, z - g.z) - g.a)) < PI / 2;
+    }
     // Can it be laid on (x, z)?
     function covers(g, x, z, slack = 0) {
       const d = hypot(x - g.x, z - g.z);
@@ -426,7 +432,8 @@
       leave,
       pair,
       manned,
-      covers
+      covers,
+      shields
     };
   }
   return { create, features, at, PLACE, MUZZLE, M, ARC };

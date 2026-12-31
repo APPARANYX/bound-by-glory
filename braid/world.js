@@ -513,6 +513,20 @@
           WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
       };
       rt.flags.weapons = WEAPONS;
+      /* nestShield (Ivan 2026-12-31: "tank machine guns / small arms should only suppress mg nests not kill the
+         gunner but larger weapons can"): a man at a nest's gun (gunner or assistant) whom a rifle, machine gun or
+         pistol round would strike, a tank's machine gun's too, is only pinned by it, while the round comes from in
+         front of the nest (within 90 degrees of its embrasure: nests.shields). Grenades, satchels, shells, mortars,
+         bombs and an aircraft's guns still kill him, and small arms from his flank or rear. Off here by default; on
+         in the Lab and the game (?nestShield=0 off). */
+      var NEST_SHIELD = opts.nestShield === true;
+      rt.flags.nestShield = NEST_SHIELD;
+      // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
+      function nestShields(m, x, z) {
+        if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
+        stats.nestSaves = (stats.nestSaves || 0) + 1;
+        return true;
+      }
       if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
        began on, even after an earlier round of it puts him down or kills
@@ -2575,7 +2589,7 @@
           shows = Math.min(shows, TRUCK_SHOWS);
           if (trucks) trucks.struck(m.aboard, true);
         }
-        if (rng.next() < chance * Math.min(1, shows * 1.25)) {
+        if (rng.next() < chance * Math.min(1, shows * 1.25) && !nestShields(m, x, z)) {
           noteHit(arm, d);
           strike(arm, m, dug ? { part: 'head', damage: 100 } : armed(arm, woundFor(m, shows)));
           return true;
@@ -4254,6 +4268,7 @@
             (b.aimMul || 1) *
             (headOnly ? 1 : Math.min(1, shows * 1.25));
         hit = hit && aligned;
+        if (hit && nestShields(target, b.x, b.z)) hit = false; // nestShield: into the bags; it pins him
         if (hit) {
           showRound(b, target, fire, d, sigma, true, headOnly);
           noteHit(b, d);
@@ -4344,6 +4359,17 @@
       // A round strikes a man: the wound, and what follows from it.
       var lastShot = null; // the last round's shot effect (strike marks it: presentation only)
       function strike(b, target, wound) {
+        /* nestShield, for any round that reaches here without asking (an aircraft's guns excepted): the bags take it
+           and it pins him. The callers above ask first, so their misses read as misses. */
+        if (
+          wound &&
+          target.gun &&
+          !/^air-/.test((b.weapon && b.weapon.model) || '') &&
+          nestShields(target, b.x, b.z)
+        ) {
+          rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
+          return;
+        }
         if (lastShot && lastShot.from === b.id) lastShot.hit = true;
         if (wound) {
           target.hp -= wound.damage;
@@ -4634,6 +4660,10 @@
           }
           // Suppression carries no ground contact for a passing aircraft.
           rt.signal(w.idx, 'suppressed', air ? {} : { x: b.x, z: b.z });
+        }
+        if (hitMan && !air && nestShields(hitMan, b.x, b.z)) {
+          rt.signal(hitMan.idx, 'suppressed', { x: b.x, z: b.z }); // nestShield: into the bags; it pins him
+          hitMan = null;
         }
         if (hitMan) strike(b, hitMan, wound);
         else {
