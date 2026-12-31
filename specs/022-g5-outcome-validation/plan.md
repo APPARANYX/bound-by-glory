@@ -68,3 +68,5 @@ Written before any of them was fought:
 > When a review finds a place weaker than the main objective, he drops one squad on it as soon as he can pay for it, within two minutes, and goes on with his attack.
 
 It holds if it is worth more than what he did over its whole range, over all moments, whether he could pay or not. The same battles answer the five questions above again for the review as it is. The bigger drop is fought beside it, to see whether the second and third squad add anything.
+
+The battles above were fought before [#1406](https://github.com/APPARANYX/bound-by-glory/pull/1406) to [#1409](https://github.com/APPARANYX/bound-by-glory/pull/1409) changed the fighting itself: suppressive fire wounds, men carry a basic load, a comrade's fall shakes them, and a nest's gun is shielded. The fresh battles are fought in the game with those rules, since that is the game he would drop a squad in. If the rule holds there, it holds for more than the battles it came from.
