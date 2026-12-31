@@ -507,6 +507,27 @@ async function raster(){
   for(const value of ['rain','storm','snow','mist']){
     assert.ok(climate('weather',value)!==climate('weather',value,1.2),'moving '+value);
   }
+  // The mobile path must keep terrain visible without any CanvasPattern support.
+  const mobileMap=H.create(107,{size:5000,season:'autumn'});
+  for(const camera of [{width:512,height:512,x:2500,y:2500,scale:512/5000,overview:true},lv]){
+    const {width,height}=camera,surface=createCanvas(width,height),ctx=surface.getContext('2d');
+    ctx.createPattern=()=>assert.fail('unexpected pattern on mobile');
+    P.draw(ctx,mobileMap,{...camera,direct:true,terrainOnly:true},art,createCanvas,DOMMatrix);
+    P.seasonSurface(ctx,width,height,'autumn','normandy');
+    const pixels=ctx.getImageData(0,0,width,height).data;
+    // Deep tree shadows are legitimate. Check opacity separately from the
+    // lane centre, which should have a lit earthen surface under the canopy.
+    for(let i=3;i<pixels.length;i+=4)if(pixels[i]!==255)assert.fail('transparent terrain');
+    if(camera===lv){
+      const mid=4*(width*(height/2)+width/2);
+      assert.ok(pixels[mid]+pixels[mid+1]+pixels[mid+2]>150,'lane centre rendered black');
+    }else{
+      const tones=new Set();
+      for(let i=0;i<pixels.length;i+=256)tones.add(pixels[i]);
+      assert.ok(tones.size>50,'overview needs varied terrain');
+    }
+  }
+  console.log('Mobile autumn overview and lane passed without pattern fills.');
   console.log('Climate pixels and motion passed.');
   console.log('Landscape geometry, persistence and all non-browser art rasters passed.');
 }

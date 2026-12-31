@@ -7,10 +7,15 @@
   const el = id => document.getElementById(id),
     canvas = el('map'),
     ctx = canvas.getContext('2d', { alpha: false });
+  const mobile = innerWidth <= 780 || matchMedia('(pointer: coarse)').matches;
+  function discard(surface) {
+    if (surface) surface.width = surface.height = 1;
+  }
   const makeCanvas = (w, h) => {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
+    if (mobile) c.getContext('2d', { willReadFrequently: true });
     return c;
   };
   const assets = {},
@@ -74,7 +79,12 @@
     motionFrame = 0;
     if (!scene || !ready || document.hidden || !motionEnabled) return;
     if (now - lastMotionTime >= 33) {
-      composeScene(now / 1000);
+      try {
+        composeScene(now / 1000);
+      } catch (e) {
+        recoverDetail(e);
+        return;
+      }
       lastMotionTime = now;
     }
     motionFrame = requestAnimationFrame(animationTick);
@@ -275,17 +285,64 @@
     for (const k of Object.keys(o)) el(k).value = String(o[k]);
     summary();
   }
-  function seasonOverview() {
-    const opts = map.options;
-    overview = rawOverview;
-    if (opts && (opts.season !== 'summer' || opts.region === 'desert')) {
-      const n = rawOverview.width;
-      overview = makeCanvas(n, n);
-      const g = overview.getContext('2d');
-      g.drawImage(rawOverview, 0, 0);
-      Painter.seasonSurface(g, n, n, opts.season, opts.region);
+  function checkSurface(g) {
+    if (!g || g.isContextLost?.()) throw new Error('Drawing surface unavailable');
+  }
+  // Only retire the previous map once both terrain and seasonal art are ready.
+  function seasonOverview(raw, opts) {
+    let next = raw,
+      trees;
+    try {
+      if (opts && (opts.season !== 'summer' || opts.region === 'desert')) {
+        const n = raw.width;
+        next = makeCanvas(n, n);
+        const g = next.getContext('2d');
+        checkSurface(g);
+        g.drawImage(raw, 0, 0);
+        Painter.seasonSurface(g, n, n, opts.season, opts.region);
+        checkSurface(g);
+      }
+      trees = Painter.windSprites(assets, opts, makeCanvas);
+    } catch (e) {
+      if (next !== raw) discard(next);
+      throw e;
     }
-    windArt = Painter.windSprites(assets, opts, makeCanvas);
+    if (overview !== rawOverview) discard(overview);
+    if (rawOverview !== raw) discard(rawOverview);
+    if (windArt && windArt !== assets) discard(windArt['terrain-normandy']);
+    rawOverview = raw;
+    overview = next;
+    windArt = trees;
+  }
+  function drawOverview(next, n, direct) {
+    const raw = makeCanvas(n, n);
+    try {
+      const g = raw.getContext('2d', { alpha: false });
+      checkSurface(g);
+      Painter.draw(
+        g,
+        next,
+        {
+          width: n,
+          height: n,
+          x: next.size / 2,
+          y: next.size / 2,
+          scale: n / next.size,
+          overview: true,
+          direct,
+          labels: false,
+          terrainOnly: true
+        },
+        assets,
+        makeCanvas,
+        DOMMatrix
+      );
+      checkSurface(g);
+      seasonOverview(raw, next.options);
+    } catch (e) {
+      discard(raw);
+      throw e;
+    }
   }
   for (const [key, values] of Object.entries(H.choices)) {
     const control = el(key);
@@ -307,14 +364,36 @@
       }
       // Preserve the layout identity and its cached scenery, even after marker edits.
       const previous = map.options || H.settings();
-      map.options = H.settings({ ...previous, [key]: control.value });
-      map.version = 4;
+      const next = H.settings({ ...previous, [key]: control.value });
+      if (key === 'season') {
+        try {
+          seasonOverview(rawOverview, next);
+        } catch (e) {
+          control.value = previous.season;
+          readout('Kept the previous season. ' + e.message);
+          return;
+        }
+      }
       stopMotion();
-      if (key === 'season') seasonOverview();
+      map.options = next;
+      map.version = 4;
       summary();
       schedule();
       await save();
     });
+  }
+  // Crop before scaling so a street view never requests a map-sized blit.
+  function blit(g) {
+    const { width, height, x, y, scale } = state;
+    const left = width / 2 - x * scale,
+      top = height / 2 - y * scale;
+    const extent = S * scale,
+      k = overview.width / extent;
+    const dx = Math.max(0, left),
+      dy = Math.max(0, top);
+    const w = Math.min(width, left + extent) - dx,
+      h = Math.min(height, top + extent) - dy;
+    if (w > 0 && h > 0) g.drawImage(overview, (dx - left) * k, (dy - top) * k, w * k, h * k, dx, dy, w, h);
   }
   function fast() {
     if (!map || !overview) return;
@@ -323,13 +402,7 @@
     ctx.fillRect(0, 0, state.width, state.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
-    ctx.drawImage(
-      overview,
-      state.width / 2 - state.x * state.scale,
-      state.height / 2 - state.y * state.scale,
-      S * state.scale,
-      S * state.scale
-    );
+    blit(ctx);
     Painter.atmosphere(ctx, map, state);
     Painter.overlay(ctx, map, state);
     scaleLabel();
@@ -348,9 +421,10 @@
     if (!detailCanvas) detailCanvas = makeCanvas(state.width, state.height);
     if (detailCanvas.width !== state.width) detailCanvas.width = state.width;
     if (detailCanvas.height !== state.height) detailCanvas.height = state.height;
-    const view = { ...state, terrainOnly: true };
+    const view = { ...state, terrainOnly: true, direct: mobile };
     const motion = full && moving && map.waterways && state.scale >= 0.57 ? Painter.createMotion() : null;
     const base = detailCanvas.getContext('2d', { alpha: false });
+    checkSurface(base);
     if (full) {
       Painter.draw(base, map, { ...view, motion }, assets, makeCanvas, DOMMatrix);
       if (map.options)
@@ -359,14 +433,9 @@
       base.setTransform(1, 0, 0, 1, 0, 0);
       base.fillStyle = '#171e19';
       base.fillRect(0, 0, state.width, state.height);
-      base.drawImage(
-        overview,
-        state.width / 2 - state.x * state.scale,
-        state.height / 2 - state.y * state.scale,
-        S * state.scale,
-        S * state.scale
-      );
+      blit(base);
     }
+    checkSurface(base);
     scene = { view, motion };
     composeScene(moving ? performance.now() / 1000 : 0);
     if (skyMoves || (motion && (motion.trees.length || motion.water.length || motion.ripples.length)))
@@ -374,6 +443,20 @@
     lastRender = Math.round(performance.now() - start);
     scaleLabel();
   }
+  function dropDetail() {
+    stopMotion();
+    discard(detailCanvas);
+    detailCanvas = null;
+  }
+  function recoverDetail(error) {
+    dropDetail();
+    fast();
+    readout('Showing overview. Pan or zoom to retry detail. ' + error.message);
+  }
+  canvas.addEventListener('contextrestored', () => {
+    dropDetail();
+    schedule();
+  });
   function schedule() {
     if (!ready) return;
     stopMotion();
@@ -384,16 +467,32 @@
       });
     clearTimeout(timer);
     timer = setTimeout(() => {
-      if (pointer.size === 0) detail();
+      if (!ready || pointer.size) return;
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      try {
+        detail();
+      } catch (e) {
+        dropDetail();
+        try {
+          detail();
+        } catch (err) {
+          recoverDetail(err);
+        }
+      }
     }, 150);
   }
   function resize() {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const prior = fitScale();
-    ratio = Math.min(1.5, window.devicePixelRatio || 1);
-    state.width = canvas.width = Math.max(1, Math.round(rect.width * ratio));
-    state.height = canvas.height = Math.max(1, Math.round(rect.height * ratio));
+    ratio = Math.min(mobile ? 1.25 : 1.5, window.devicePixelRatio || 1);
+    state.width = Math.max(1, Math.round(rect.width * ratio));
+    state.height = Math.max(1, Math.round(rect.height * ratio));
+    if (canvas.width !== state.width) canvas.width = state.width;
+    if (canvas.height !== state.height) canvas.height = state.height;
     state.scale = clamp((state.scale / Math.max(prior, 0.00001)) * fitScale(), fitScale(), 8 * ratio);
     limit();
     schedule();
@@ -542,32 +641,18 @@
     await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
     try {
       const start = performance.now();
-      const candidate = next;
-      const n = Math.min(1440, Math.round(next.size * 1.08));
-      const surface = makeCanvas(n, n);
-      const og = surface.getContext('2d', { alpha: false });
-      Painter.draw(
-        og,
-        candidate,
-        {
-          width: n,
-          height: n,
-          x: next.size / 2,
-          y: next.size / 2,
-          scale: n / next.size,
-          overview: true,
-          labels: false,
-          terrainOnly: true
-        },
-        assets,
-        makeCanvas,
-        DOMMatrix
-      );
+      dropDetail();
+      const n = mobile ? 768 : Math.min(1440, Math.round(next.size * 1.08));
+      try {
+        drawOverview(next, n, mobile);
+      } catch (error) {
+        console.warn('Retrying terrain at lower resolution', error);
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        drawOverview(next, 512, true);
+      }
       const ms = Math.round(performance.now() - start);
-      map = candidate;
+      map = next;
       S = map.size;
-      rawOverview = surface;
-      seasonOverview();
       syncChoices();
       saveWarning = '';
       state.selected = null;
@@ -584,8 +669,8 @@
       dirty = !!next.edited;
       protectedDraft = protect;
       refresh();
-      if (persist) await save();
       fast();
+      if (persist) await save();
       if (motionEnabled && map.options?.weather !== 'clear') schedule();
       readout(
         'Seed ' +
@@ -601,6 +686,14 @@
       msg('', false);
     } catch (e) {
       ready = !!map;
+      if (ready && map !== next) {
+        msg('', false);
+        syncChoices();
+        el('seed').value = map.seed;
+        schedule();
+        readout('Could not draw the new map. Kept the current map. ' + e.message);
+        return;
+      }
       msg('Could not draw the landscape: ' + e.message);
       console.error(e);
     } finally {
@@ -736,7 +829,13 @@
   );
   canvas.addEventListener('pointerdown', e => {
     if (!ready) return;
-    canvas.setPointerCapture(e.pointerId);
+    // A touch can end while the main thread is painting the landscape.
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (error) {
+      if (error.name === 'InvalidStateError' || error.name === 'NotFoundError') return;
+      throw error;
+    }
     const p = position(e);
     if (!pointer.size) multiGesture = false;
     pointer.set(e.pointerId, { ...p, startX: p.x, startY: p.y, moved: false });

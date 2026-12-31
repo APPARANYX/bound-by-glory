@@ -23,7 +23,7 @@ function disposableStorage(saved = null) {
   };
 }
 
-async function page(storage, search = '', replies = [], loading = false) {
+async function page(storage, search = '', replies = [], loading = false, draw = () => {}) {
   const nodes = new Map(),
     prompts = [],
     blobs = [];
@@ -112,7 +112,7 @@ async function page(storage, search = '', replies = [], loading = false) {
     BraidHinterland: H,
     BraidHinterlandPaint: {
       sheetFrames: loading ? { 'terrain-normandy': [] } : {},
-      draw() {},
+      draw,
       atmosphere() {},
       windSprites(a) {
         return a;
@@ -404,7 +404,40 @@ async function settingsRegression() {
   assert.deepEqual(JSON.parse(v3.getItem('bbg.hinterland.preview.v3')), old);
   console.log('Live climate, size controls, v3 upgrade and same-seed draft protection PASS');
 }
+async function mobileRecovery(){
+  const storage=disposableStorage(),attempts=[];
+  let failures=0;
+  const p=await page(storage,'?seed=107&size=1000&season=autumn',[],false,(_g,_map,view)=>{
+    if(!view.overview)return;
+    attempts.push([view.width,view.direct]);
+    if(failures>0){
+      failures--;
+      throw new Error('Simulated unavailable surface');
+    }
+  });
+  async function resize(size,errors){
+    failures=errors;
+    p.el('size').value=String(size);
+    await p.fire('generate','click');
+    assert.equal(p.el('status').hidden,true);
+    assert.equal(p.el('generate').disabled,false);
+    assert.equal(failures,0);
+  }
+  await resize(5000,1);
+  assert.deepEqual(attempts,[[768,true],[768,true],[512,true]]);
+  const saved=storage.getItem(key);
+  assert.equal(JSON.parse(saved).size,5000);
+  await resize(2000,2);
+  assert.equal(storage.getItem(key),saved);
+  assert.equal((await p.export()).size,5000);
+  await resize(2000,0);
+  await resize(1000,0);
+  assert.equal(JSON.parse(storage.getItem(key)).size,1000);
+  assert.equal(JSON.parse(storage.getItem(key)).options.season,'autumn');
+  console.log('Mobile overview retry, draft retention and recovery PASS');
+}
 async function run() {
+  await mobileRecovery();
   await settingsRegression();
   await pinchRegression();
   await saveRegression();

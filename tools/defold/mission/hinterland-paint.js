@@ -458,11 +458,9 @@
       return [pattern(g, levels[level], span, Matrix, angle), opacity];
     });
   }
-  function grassDetail(g, layers, strength) {
+  function grassDetail(g, layers, strength, bounds, local = false) {
     for (const [texture, opacity] of layers) {
-      g.fillStyle = texture;
-      g.globalAlpha = opacity * strength;
-      g.fill();
+      textureFill(g, texture, opacity * strength, bounds, local);
     }
     // Do not carry a large pattern through subsequent sprite saves.
     // Native canvas can copy the underlying surface on every restore.
@@ -613,8 +611,63 @@
     materialCache.set(art, mats);
     return mats;
   }
+  // Avoid transformed CanvasPatterns on touch devices. Reuse small blocks of
+  // the original artwork at distant zooms to bound the number of image draws.
+  const blocks = new WeakMap();
+  function directBrush(tile, meters, angle, { v, scale, createCanvas }) {
+    if (meters * scale < 4) return null;
+    const brush = { tile, span: meters, angle, v, scale, source: tile };
+    if (meters * scale >= 32) return brush;
+    if (!blocks.has(tile)) {
+      const n = Math.min(32, tile.width);
+      const block = createCanvas(n * 8, n * 8);
+      const ctx = block.getContext('2d');
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) ctx.drawImage(tile, x * n, y * n, n, n);
+      blocks.set(tile, block);
+    }
+    brush.tile = blocks.get(tile);
+    brush.span *= 8;
+    return brush;
+  }
+  function textureFill(g, brush, opacity, bounds, local = false) {
+    if (!brush) return;
+    if (!brush.tile) {
+      g.fillStyle = brush;
+      g.globalAlpha = opacity;
+      g.fill();
+      g.globalAlpha = 1;
+      return;
+    }
+    const { tile, span, angle, v, scale } = brush;
+    // Clip the original path, then bound the repeat grid in texture coordinates.
+    // Yards already have their own local transform and a small bounding box.
+    let [l, t, r, b] = bounds || v;
+    if (!local) {
+      l = Math.max(l - 6, v[0]);
+      t = Math.max(t - 6, v[1]);
+      r = Math.min(r + 6, v[2]);
+      b = Math.min(b + 6, v[3]);
+    }
+    if (l >= r || t >= b) return;
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
+    const u = ((l + r) * c + (t + b) * s) / 2,
+      w = ((t + b) * c - (l + r) * s) / 2;
+    const du = (Math.abs(c) * (r - l) + Math.abs(s) * (b - t)) / 2;
+    const dw = (Math.abs(s) * (r - l) + Math.abs(c) * (b - t)) / 2;
+    g.save();
+    g.clip();
+    g.rotate(angle);
+    g.globalAlpha = opacity;
+    const width = span + 0.5 / scale;
+    for (let y = Math.floor((w - dw) / span) * span; y < w + dw; y += span)
+      for (let x = Math.floor((u - du) / span) * span; x < u + du; x += span)
+        g.drawImage(tile, x, y, width, width);
+    g.restore();
+  }
   function pattern(g, tile, meters, Matrix, angle = 0) {
     if (!tile) return null;
+    if (Matrix?.direct) return directBrush(tile, meters, angle, Matrix);
     const p = g.createPattern(tile, 'repeat');
     if (p && p.setTransform && Matrix) {
       const s = meters / tile.width;
@@ -1103,10 +1156,7 @@
       g.fillStyle = color;
       g.fill();
       if (texture) {
-        g.fillStyle = texture;
-        g.globalAlpha = 0.32;
-        g.fill();
-        g.globalAlpha = 1;
+        textureFill(g, texture, 0.32, d.bounds);
       }
     }
     strip(0, 5, 'rgba(78,91,41,.42)', grass);
@@ -1145,50 +1195,52 @@
   // is applied to moving crowns before animation, never per animation frame.
   function seasonSurface(g, width, height, season, region) {
     if (season === 'summer' && region !== 'desert') return;
-    const data = g.getImageData(0, 0, width, height),
-      pixels = data.data;
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (!pixels[i + 3]) continue;
-      const r = pixels[i],
-        green = pixels[i + 1],
-        b = pixels[i + 2],
-        value = 0.28 * r + 0.58 * green + 0.14 * b;
-      // Leave cool blue water and the near-black surround intact.
-      if (value < 32 || (b > r + 5 && green < b + 16)) continue;
-      const leaf =
-        Math.min(1, Math.max(0, (green - b - 5) / 26)) * Math.min(1, Math.max(0, (green - r + 13) / 13));
-      const sun = Math.max(0, Math.min(1, (value - 45) / 100));
-      let red = r,
-        gg = green,
-        blue = b;
-      if (region === 'desert') {
-        red += leaf * (33 + 41 * sun);
-        gg += leaf * sun * 17;
-        blue += leaf * (10 + 24 * sun);
+    for (let row = 0; row < height; row += 128) {
+      const data = g.getImageData(0, row, width, Math.min(128, height - row)),
+        pixels = data.data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (!pixels[i + 3]) continue;
+        const r = pixels[i],
+          green = pixels[i + 1],
+          b = pixels[i + 2],
+          value = 0.28 * r + 0.58 * green + 0.14 * b;
+        // Leave cool blue water and the near-black surround intact.
+        if (value < 32 || (b > r + 5 && green < b + 16)) continue;
+        const leaf =
+          Math.min(1, Math.max(0, (green - b - 5) / 26)) * Math.min(1, Math.max(0, (green - r + 13) / 13));
+        const sun = Math.max(0, Math.min(1, (value - 45) / 100));
+        let red = r,
+          gg = green,
+          blue = b;
+        if (region === 'desert') {
+          red += leaf * (33 + 41 * sun);
+          gg += leaf * sun * 17;
+          blue += leaf * (10 + 24 * sun);
+        }
+        if (season === 'autumn') {
+          red += leaf * (22 + 57 * sun);
+          gg -= leaf * (18 - 7 * sun);
+          blue -= leaf * 10;
+        } else if (season === 'spring') {
+          red += leaf * sun * 10;
+          gg += leaf * (9 + 19 * sun);
+          blue += leaf * 12;
+        } else if (season === 'winter') {
+          const frost = Math.min(0.91, Math.max(0, (value - 37) / 89)) * (0.48 + 0.52 * leaf);
+          const snow = 138 + value * 0.55;
+          red += (snow - red) * frost;
+          gg += (snow + 7 - gg) * frost;
+          blue += (snow + 15 - blue) * frost;
+          red += leaf * 6;
+          gg -= leaf * 7;
+          blue += leaf * 13;
+        }
+        pixels[i] = red;
+        pixels[i + 1] = gg;
+        pixels[i + 2] = blue;
       }
-      if (season === 'autumn') {
-        red += leaf * (22 + 57 * sun);
-        gg -= leaf * (18 - 7 * sun);
-        blue -= leaf * 10;
-      } else if (season === 'spring') {
-        red += leaf * sun * 10;
-        gg += leaf * (9 + 19 * sun);
-        blue += leaf * 12;
-      } else if (season === 'winter') {
-        const frost = Math.min(0.91, Math.max(0, (value - 37) / 89)) * (0.48 + 0.52 * leaf);
-        const snow = 138 + value * 0.55;
-        red += (snow - red) * frost;
-        gg += (snow + 7 - gg) * frost;
-        blue += (snow + 15 - blue) * frost;
-        red += leaf * 6;
-        gg -= leaf * 7;
-        blue += leaf * 13;
-      }
-      pixels[i] = red;
-      pixels[i + 1] = gg;
-      pixels[i + 2] = blue;
+      g.putImageData(data, 0, row);
     }
-    g.putImageData(data, 0, 0);
   }
   function windSprites(art, opts, createCanvas) {
     if (!opts || (opts.season === 'summer' && opts.region !== 'desert') || !art['terrain-normandy'])
@@ -1485,7 +1537,7 @@
       for (let band = 4; band >= 0; band--) {
         g.globalAlpha = band ? 0.12 + (4 - band) * 0.105 : 0.83;
         g.lineWidth = r.width * (0.8 + 0.16 * band);
-        g.strokeStyle = earth;
+        g.strokeStyle = earth.tile ? '#917555' : earth;
         g.stroke();
       }
       g.globalAlpha = 1;
@@ -1495,6 +1547,35 @@
       g.stroke();
     }
     if (!detailed) return;
+    if (earth?.tile) {
+      const { source, v } = earth;
+      for (let i = 1; i < r.points.length; i++) {
+        const [x, y] = r.points[i - 1],
+          [xx, yy] = r.points[i];
+        if (!cover([Math.min(x, xx), Math.min(y, yy), Math.max(x, xx), Math.max(y, yy)], v, r.width))
+          continue;
+        const len = Math.hypot(xx - x, yy - y);
+        g.save();
+        g.translate(x, y);
+        g.rotate(Math.atan2(yy - y, xx - x));
+        g.globalAlpha = 0.68;
+        for (let d = 0; d < len - 0.001; d += 12) {
+          const n = Math.min(len - d, 12);
+          g.drawImage(
+            source,
+            0,
+            0,
+            (source.width * n) / 12,
+            source.height,
+            d,
+            -r.width * 0.38,
+            n + 0.02,
+            r.width * 0.76
+          );
+        }
+        g.restore();
+      }
+    }
     for (const side of [-1, 1]) {
       const pts = r.points.map((p, i) => {
         const a = r.points[Math.max(0, i - 1)],
@@ -1567,26 +1648,17 @@
         gravel = pattern(g, mats.shingle, 6, Matrix);
       if (reed) {
         polygon(g, channelShape(w, map.seed, wide * 0.53));
-        g.fillStyle = reed;
-        g.globalAlpha = 0.19;
-        g.fill();
-        g.globalAlpha = 1;
+        textureFill(g, reed, 0.19);
       }
       polygon(g, channelShape(w, map.seed, w.kind === 'river' ? 3.7 : 1.8));
       g.fillStyle = 'rgba(99,105,71,.33)';
       g.fill();
       if (soil) {
-        g.fillStyle = soil;
-        g.globalAlpha = 0.23;
-        g.fill();
-        g.globalAlpha = 1;
+        textureFill(g, soil, 0.23);
       }
       if (gravel) {
         polygon(g, channelShape(w, map.seed, w.kind === 'river' ? 2.2 : 1.0));
-        g.fillStyle = gravel;
-        g.globalAlpha = 0.23;
-        g.fill();
-        g.globalAlpha = 1;
+        textureFill(g, gravel, 0.23);
       }
     }
   }
@@ -1843,10 +1915,7 @@
       ]) {
         const texture = pattern(g, tile, meters, Matrix, angle);
         if (texture) {
-          g.fillStyle = texture;
-          g.globalAlpha = alpha;
-          g.fill();
-          g.globalAlpha = 1;
+          textureFill(g, texture, alpha);
         }
       }
       polygon(g, channelShape(w, map.seed, -w.width * 0.18, -w.width * 0.035));
@@ -1942,10 +2011,7 @@
       ]) {
         const texture = pattern(g, tile, size, Matrix, 0.17);
         if (texture) {
-          g.fillStyle = texture;
-          g.globalAlpha = opacity;
-          g.fill();
-          g.globalAlpha = 1;
+          textureFill(g, texture, opacity, p.bounds);
         }
       }
       const radius = Math.max(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1]) / 2;
@@ -2227,10 +2293,11 @@
     g.clip();
     g.fillStyle = '#677c49';
     g.fillRect(0, 0, S, S);
-    const layers = grassLayers(g, m.relief, scale, Matrix);
-    const grass = pattern(g, m['normandy-grass'], 28, Matrix, 0.19);
-    const earth = pattern(g, m['normandy-earth'], 12, Matrix, -0.31);
-    const wheat = pattern(g, m['normandy-wheat'], 52, Matrix);
+    const repeat = view.direct ? { direct: true, v, scale, createCanvas } : Matrix;
+    const layers = grassLayers(g, m.relief, scale, repeat);
+    const grass = pattern(g, m['normandy-grass'], 28, repeat, 0.19);
+    const earth = pattern(g, m['normandy-earth'], 12, repeat, -0.31);
+    const wheat = pattern(g, m['normandy-wheat'], 52, repeat);
 
     const motion = view.motion && map.waterways && scale >= 0.57 ? view.motion : null;
     if (motion) {
@@ -2257,12 +2324,9 @@
         // Wooded soil is not an image of treetops. Retain texture beneath
         // the canopy at every zoom level without baking sliced crowns in.
         if (grass) {
-          g.fillStyle = grass;
-          g.globalAlpha = 0.24;
-          g.fill();
-          g.globalAlpha = 1;
+          textureFill(g, grass, 0.24, p.bounds);
         }
-        grassDetail(g, layers, 0.54);
+        grassDetail(g, layers, 0.54, p.bounds);
         // Same lattice and crown radii at every zoom. Never reseed on a camera change.
         const spacing = 10;
         const margin = spacing * 2.7;
@@ -2282,10 +2346,7 @@
       } else {
         const tex = p.kind === 'wheat' ? wheat : p.kind === 'soil' ? earth : grass;
         if (tex) {
-          g.globalAlpha = p.kind === 'wheat' ? 0.33 : p.kind === 'soil' ? 0.44 : 0.37;
-          g.fillStyle = tex;
-          g.fill();
-          g.globalAlpha = 1;
+          textureFill(g, tex, p.kind === 'wheat' ? 0.33 : p.kind === 'soil' ? 0.44 : 0.37, p.bounds);
         }
 
         g.fillStyle = '#000';
@@ -2518,22 +2579,18 @@
         g.rotate(b.angle);
         g.fillStyle = b.role === 'garden' ? '#839052' : b.role === 'cottage' ? '#9a8c5c' : '#ae9e79';
         g.fillRect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
-        if (grass) {
-          g.globalAlpha = 0.31;
-          g.fillStyle = grass;
-          g.fillRect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
-          g.globalAlpha = 1;
-        }
+        const yard = [-b.yardW / 2, -b.yardH / 2, b.yardW / 2, b.yardH / 2];
         g.beginPath();
-        g.rect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
-        grassDetail(g, layers, 0.86);
+        g.rect(yard[0], yard[1], b.yardW, b.yardH);
+        textureFill(g, grass, 0.31, yard, true);
+        grassDetail(g, layers, 0.86, yard, true);
         if (detailed && b.role) garden(g, b, m, map.seed);
         // Keep the house shadow under trees and enclosures.
         g.drawImage(m.bridgeShadow, -b.w * 0.62 + 1.6, -b.h * 0.79 + 1.95, b.w * 1.24, b.h * 1.58);
         g.restore();
       }
     }
-    if (map.waterways) paintBanks(g, map, v, m, Matrix);
+    if (map.waterways) paintBanks(g, map, v, m, repeat);
     for (const r of map.roads) {
       if (cover(r.bounds, v, 16)) paintRoad(g, r, earth, detailed);
     }
@@ -2544,7 +2601,7 @@
         for (const r of map.roads)
           if (cover(r.bounds, v, 14)) {
             path(g, r.points);
-            g.strokeStyle = earth || '#897357';
+            g.strokeStyle = earth?.tile ? '#897357' : earth || '#897357';
             g.globalAlpha = 0.46;
             g.lineWidth = r.width * 0.54;
             g.stroke();
@@ -2556,7 +2613,7 @@
           paintRoad(g, { points: s.local, width: 4.5 }, earth, detailed);
       }
       g.strokeStyle = '#000';
-      paintWater(g, map, v, detailed, art, m, motion, Matrix);
+      paintWater(g, map, v, detailed, art, m, motion, repeat);
     }
     if (!map.waterways) {
       for (const s of sites) {
