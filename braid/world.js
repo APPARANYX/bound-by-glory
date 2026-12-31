@@ -550,10 +550,177 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* closeQuarters (Ivan 2026-12-31, logic review item 13): close in, a fight is decided close in.
+         - Point blank: an aimed round at a man within CLOSE_M (8 m) hits more often the nearer he is, up to four
+           tries' worth at arm's length (1 - (1 - p)^k, k from 1 at 8 m to 5 at 0 m). Before, the roll at 2 m was
+           the one at 60 m.
+         - Hand to hand: a man with an empty or reloading weapon and an enemy he sees on his feet within MELEE_M
+           (2.5 m: two men pressed together stand about 2 m apart) goes for him with the butt or the bayonet, once every 1.2 s: 45% of the time a blow to the body or
+           the head (damage as a torso hit, 30-50). He shouts as he goes in.
+         The played man's own trigger is left to him. Off here by default; on in the Lab and the game
+         (?closeQuarters=0 off). */
+      var CLOSE_QUARTERS = opts.closeQuarters === true,
+        CLOSE_M = 8,
+        MELEE_M = 2.5;
+      rt.flags.closeQuarters = CLOSE_QUARTERS;
+      function closeOdds(p, d) {
+        if (!CLOSE_QUARTERS || !(d < CLOSE_M) || !(p > 0)) return p;
+        return 1 - Math.pow(1 - Math.min(p, 1), 1 + 4 * (1 - d / CLOSE_M));
+      }
+      function melee(b) {
+        if (time < (b.meleeAt || 0) || b.idx === rt.player || b.role === ROLE.medic || !b.visible) return;
+        var foe = null,
+          fd = MELEE_M;
+        b.visible.forEach(function (idx) {
+          var o = bodyAt(idx);
+          if (!o || !o.alive || o.downed || o.side === b.side) return;
+          var d = dist(b.x, b.z, o.x, o.z);
+          if (d < fd) {
+            fd = d;
+            foe = o;
+          }
+        });
+        if (!foe) return;
+        b.meleeAt = time + 1.2;
+        stats.melee = (stats.melee || 0) + 1;
+        sound({ kind: 'callout', event: 'melee', x: b.x, z: b.z, side: b.side, from: b.idx });
+        if (rng.next() >= 0.45) {
+          rt.signal(foe.idx, 'suppressed', { x: b.x, z: b.z });
+          return;
+        }
+        stats.meleeHits = (stats.meleeHits || 0) + 1;
+        strike(b, foe, { part: rng.next() < 0.2 ? 'head' : 'torso', damage: 30 + 20 * rng.next() });
+      }
+      /* radioMan (Ivan 2026-12-31, logic review item 12): a squad's radio is its sergeant's. While the squad has a
+         living sergeant on his feet (the one it has, or the man who takes over: braid.js ensureLeader), orders and
+         reports go by radio as before; without one they go as a runner or by voice, by distance, and past the
+         runner's range (180 m) they do not arrive. A radio message is also lost now and then (5%); orders are sent
+         again (core/tactics.js) and reports go on. Before, every squad heard HQ after 1.4 s whoever was left. Off
+         here by default; on in the Lab and the game (?radioMan=0 off). */
+      if (opts.radioMan === true) rt.flags.radioMan = true;
+      /* newCallouts (Ivan 2026-12-31: "We have some voice clips we can use for some of these too"): the men say what
+         the logic review's new rules make happen, with the voice set (Assets/audio/manifest.json callouts; audio.js
+         plays a world callout, with its own per-man and per-squad spacing). Running dry, the last magazine, passing
+         and taking one, taking a fallen man's, a comrade shaken by a fall, the sergeant falling, a nest's gunner
+         pinned. A line the manifest has no clip for yet is simply not heard. Presentation only: the battle is the same
+         either way. Off here by default; on in the Lab and the game (?newCallouts=0 off). */
+      var NEW_CALLOUTS = opts.newCallouts === true;
+      rt.flags.newCallouts = NEW_CALLOUTS;
+      // newCallouts: he says this line, at most once in gap seconds (6 by default).
+      function callout(b, event, gap) {
+        if (!NEW_CALLOUTS || !b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < (gap || 6)) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      /* squadReports (Ivan 2026-12-31, logic review item 8): a squad counts a man lost only once one of its men saw
+         him fall, heard him (within 20 m), or came upon him lying (within 20 m, or with a line to him); and it reads a
+         man's stress only while he is in touch with a squadmate (sees or hears one), keeping the last it knew
+         otherwise (braid.js syncGroup). Before, the squad read every man's true state each think, 150 m off and out
+         of sight too, and its withdraw decision ran on that. Off here by default; on in the Lab and the game
+         (?squadReports=0 off). */
+      var SQUAD_REPORTS = opts.squadReports === true;
+      if (SQUAD_REPORTS) rt.flags.squadReports = true;
+      var unknownLoss = [];
+      // squadReports: does a living man of his squad see or hear him fall (or lie)? The squad then knows.
+      function squadSees(victim, stance, cone) {
+        var all = bodyList(victim.side, true);
+        for (var k = 0; k < all.length; k++) {
+          var w = all[k];
+          if (w === victim || w.downed || w.squad !== victim.squad) continue;
+          var d = dist(w.x, w.z, victim.x, victim.z);
+          if (d <= 20) return w;
+          if (d > 120) continue;
+          if (
+            cone &&
+            d > 12 &&
+            ((victim.x - w.x) * Math.sin(w.heading) + (victim.z - w.z) * Math.cos(w.heading)) / (d || 1) <
+              focusCos(w)
+          )
+            continue;
+          if (los(w.x, w.z, victim.x, victim.z, w.stance, stance)) return w;
+        }
+        return null;
+      }
+      function lossWitnessed(victim, stance) {
+        if (squadSees(victim, stance, true)) {
+          rt.lossKnown(victim.idx, true);
+          var at = unknownLoss.indexOf(victim);
+          if (at >= 0) unknownLoss.splice(at, 1);
+        } else {
+          rt.lossKnown(victim.idx, false);
+          if (unknownLoss.indexOf(victim) < 0) unknownLoss.push(victim);
+        }
+      }
+      /* trackMotion (Ivan 2026-12-31, logic review item 10): a man seen moving is seen with his movement, so the track
+         of him carries it: his contact report says which way he was going, and the belief of him runs on along it
+         for up to 2 s once he is out of sight (bestTrack). Before, every seen track stood still. Off here by default;
+         on in the Lab and the game (?trackMotion=0 off). */
+      var TRACK_MOTION = opts.trackMotion === true;
+      rt.flags.trackMotion = TRACK_MOTION;
+      /* friendSight (Ivan 2026-12-31, logic review item 6; his 12-07 rule that a man has to SEE squadmates run): a
+         man keeps track of a friend within 45 m only if he hears him (within 20 m) or sees him (within 12 m, or in his
+         field of view, with a line to him), and takes him for withdrawing only if he sees him going back on his feet.
+         Before, every friend within 45 m was known through walls, with his intent read directly. Feeds the cut-off
+         checklist and sawWithdraw. Off here by default; on in the Lab and the game (?friendSight=0 off). */
+      var FRIEND_SIGHT = opts.friendSight === true;
+      rt.flags.friendSight = FRIEND_SIGHT;
+      /* seenFriends (Ivan 2026-12-31, logic review item 5): a man holds his fire, or keeps his grenade, only for the
+         friends he knows are there: one within 20 m (he hears him) or one he has a line to. Before, both checks read
+         every friend's true position, seen or not, so nobody ever fired through, or threw onto, a friend he could not
+         have known about. A friend he has no line to is also out of the round's way (the world's rounds strike only men
+         a line reaches), so the honest blue-on-blue this allows is a grenade bursting by a friend he did not know was
+         there. Off here by default; on in the Lab and the game (?seenFriends=0 off). */
+      var SEEN_FRIENDS = opts.seenFriends === true;
+      rt.flags.seenFriends = SEEN_FRIENDS;
+      // seenFriends: he says this line (audio.js plays it), at most once in gap seconds. Presentation only.
+      function sayFriend(b, event, gap) {
+        if (!b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < gap) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      function knowsFriend(b, m) {
+        return dist(b.x, b.z, m.x, m.z) <= 20 || los(b.x, b.z, m.x, m.z, b.stance, m.stance);
+      }
+      /* fleeSilence (Ivan 2026-12-31, logic review item 7): a man who has broken or panics runs; he no longer calls
+         what he sees or hears up to his squad. Before, a man fleeing still sent every contact report. A man falling
+         back on an order still reports. Off here by default; on in the Lab and the game (?fleeSilence=0 off). */
+      if (opts.fleeSilence === true) rt.flags.fleeSilence = true;
+      /* deathSight (Ivan 2026-12-31, logic review item 11): an enemy learns a man is down or dead only if he sees it
+         happen: within 12 m, or in his field of view (the perception cone), with a line to him; the man who shot him
+         always knows. Before, every enemy within 120 m with a line knew it, whichever way he faced. Off here by
+         default; on in the Lab and the game (?deathSight=0 off). */
+      var DEATH_SIGHT = opts.deathSight === true;
+      rt.flags.deathSight = DEATH_SIGHT;
+      // deathSight: he says this line (audio.js plays it), at most once in gap seconds. Presentation only.
+      function sayDeath(b, event, gap) {
+        if (!b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < gap) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      function seesFall(w, victim, stance, attacker) {
+        if (attacker === w) return true;
+        var d = dist(w.x, w.z, victim.x, victim.z);
+        if (d >= 120) return false;
+        if (
+          DEATH_SIGHT &&
+          d > 12 &&
+          ((victim.x - w.x) * Math.sin(w.heading) + (victim.z - w.z) * Math.cos(w.heading)) / (d || 1) <
+            focusCos(w)
+        )
+          return false;
+        return los(w.x, w.z, victim.x, victim.z, w.stance, stance);
+      }
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
         stats.nestSaves = (stats.nestSaves || 0) + 1;
+        callout(m, 'pinned', 8);
         return true;
       }
       if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
@@ -3192,6 +3359,23 @@
             if (o.side === b.side) {
               if (d < 45) {
                 var oi = rt.intent(o.idx);
+                if (FRIEND_SIGHT) {
+                  // He hears him, or sees him; only a man he sees can be seen going back.
+                  var sees =
+                    (d <= 12 ||
+                      ((o.x - b.x) * Math.sin(b.heading) + (o.z - b.z) * Math.cos(b.heading)) / (d || 1) >=
+                        focusCos(b)) &&
+                    los(b.x, b.z, o.x, o.z, b.stance, o.stance);
+                  if (!sees && d >= 20) continue;
+                  friends.push({
+                    id: o.id,
+                    x: o.x,
+                    z: o.z,
+                    heard: d < 20,
+                    withdrawing: sees && !!o.moving && oi.action === 'fallback'
+                  });
+                  continue;
+                }
                 friends.push({
                   id: o.id,
                   x: o.x,
@@ -3215,8 +3399,8 @@
               id: o.id,
               x: o.x,
               z: o.z,
-              vx: 0,
-              vz: 0,
+              vx: TRACK_MOTION ? o.vx || 0 : 0,
+              vz: TRACK_MOTION ? o.vz || 0 : 0,
               stance: o.stance,
               moving: o.moving
             });
@@ -3242,6 +3426,25 @@
           b.downSeen = downEnemy ? downEnemy.sub : -1;
           if (visibleDown) b.visibleDown = new Set(visibleDown);
           if (SIGHT_REACT) sighting(b);
+        }
+        // squadReports: a man lost unseen is found when a squadmate comes upon him lying there.
+        for (var ul = unknownLoss.length - 1, finder; ul >= 0; ul--) {
+          var lost = unknownLoss[ul];
+          if (lost.alive && !lost.downed)
+            unknownLoss.splice(ul, 1); // back on his feet
+          else if ((finder = squadSees(lost, 'prone', false))) {
+            rt.lossKnown(lost.idx, true);
+            // He calls it: "Over here! One of ours is down!" (audio.js plays it). Presentation only.
+            sound({
+              kind: 'callout',
+              event: 'foundBody',
+              x: finder.x,
+              z: finder.z,
+              side: finder.side,
+              from: finder.idx
+            });
+            unknownLoss.splice(ul, 1);
+          }
         }
       }
 
@@ -4084,7 +4287,8 @@
         if (n <= 0) {
           stats.ammo.dry++;
           b.dryAt = time;
-        }
+          callout(b, 'outOfAmmo');
+        } else if (b.spare <= 0) callout(b, 'ammoLow', 30); // his last magazine
         return n;
       }
       /* ammoLoad: a dry man (nothing in his weapon, nothing to load) is passed a magazine by a squadmate within
@@ -4107,6 +4311,8 @@
             o.spare -= mag;
             b.spare += mag;
             stats.ammo.shared++;
+            callout(o, 'ammoShare');
+            callout(b, 'ammoReceived');
           } else {
             if (d > PICK_M) continue;
             var left = spareOf(o) + Math.max(0, o.ammo || 0);
@@ -4115,6 +4321,7 @@
             o.ammo = 0;
             b.spare += left;
             stats.ammo.picked++;
+            callout(b, 'ammoScavenge');
           }
           b.reload = b.weapon.reloadTime;
           b.burstLeft = b.burstDue = b.burstRound = 0;
@@ -4128,6 +4335,8 @@
           if (b.reload <= 0) b.ammo = refill(b);
         }
         if (AMMO_LOAD) resupply(b);
+        // closeQuarters: nothing to fire and an enemy within reach: the butt or the bayonet.
+        if (CLOSE_QUARTERS && (b.reload > 0 || b.ammo <= 0) && b.alive && !b.downed) melee(b);
         b.flash = Math.max(0, b.flash - dt);
         b.hitFlash = Math.max(0, b.hitFlash - dt);
         /* A burst lasts while he keeps firing it: a tick with none of its
@@ -4298,6 +4507,8 @@
           var qx = b.x + lx * mu - mt.x,
             qz = b.z + lz * mu - mt.z;
           if (qx * qx + qz * qz > 0.36) continue;
+          if (SEEN_FRIENDS && !knowsFriend(b, mt)) continue; // he does not know he is there
+          if (SEEN_FRIENDS) sayFriend(b, 'holdFire', 12);
           return false;
         }
         return true;
@@ -4552,17 +4763,20 @@
         }
         var hit =
           rng.next() <
-          (headOnly ? 0.35 : 1) *
-            base *
-            rangeFactor *
-            shooterStance *
-            targetStance *
-            moveFactor *
-            shooterCalm *
-            shooterPinned *
-            settled *
-            (b.aimMul || 1) *
-            (headOnly ? 1 : Math.min(1, shows * 1.25));
+          closeOdds(
+            (headOnly ? 0.35 : 1) *
+              base *
+              rangeFactor *
+              shooterStance *
+              targetStance *
+              moveFactor *
+              shooterCalm *
+              shooterPinned *
+              settled *
+              (b.aimMul || 1) *
+              (headOnly ? 1 : Math.min(1, shows * 1.25)),
+            d
+          );
         hit = hit && aligned;
         if (hit && nestShields(target, b.x, b.z)) hit = false; // nestShield: into the bags; it pins him
         if (hit) {
@@ -5208,7 +5422,8 @@
          nothing at 30 m, half as much for a man of another squad. stance: the victim's as he was hit. */
       var LOSS_NEAR = 0.15; // stress: between a round cracking past him (0.09) and a hit on himself (0.2)
       function lossShock(victim, stance) {
-        var all = bodyList(victim.side, true);
+        var all = bodyList(victim.side, true),
+          cried = false;
         for (var k = 0; k < all.length; k++) {
           var w = all[k];
           if (w === victim || w.downed) continue;
@@ -5224,11 +5439,17 @@
           if (amount <= 0) continue;
           stats.lossShock = (stats.lossShock || 0) + 1;
           rt.signal(w.idx, 'lossSeen', { amount: amount, sub: victim.idx });
+          // newCallouts: the first of his own squad to see it, close by, cries out.
+          if (!cried && w.squad === victim.squad && amount >= LOSS_NEAR * 0.75) {
+            cried = true;
+            callout(w, 'shaken', 10);
+          }
         }
       }
       function downBody(victim, attacker, part) {
         if (!victim.alive || victim.downed) return;
         if (LOSS_SHOCK) lossShock(victim, victim.stance);
+        if (SQUAD_REPORTS) lossWitnessed(victim, victim.stance);
         victim.downed = true;
         victim.downedAt = time;
         victim.downedBy = part;
@@ -5256,7 +5477,11 @@
           if (w.downed || w === victim) continue;
           var d = dist(w.x, w.z, victim.x, victim.z);
           if (w.side !== victim.side) {
-            if (d < 120 && los(w.x, w.z, victim.x, victim.z, w.stance, 'prone'))
+            if (
+              DEATH_SIGHT
+                ? seesFall(w, victim, 'prone', attacker)
+                : d < 120 && los(w.x, w.z, victim.x, victim.z, w.stance, 'prone')
+            )
               rt.signal(w.idx, 'down', { sub: victim.idx });
           } else if (d < nd) {
             nd = d;
@@ -5264,7 +5489,15 @@
           }
         }
         if (near)
-          sound({ kind: 'callout', event: 'manDown', x: near.x, z: near.z, side: near.side, from: near.idx });
+          sound({
+            kind: 'callout',
+            // newCallouts: "Sarge is down!" for the sergeant.
+            event: NEW_CALLOUTS && victim.role === ROLE.sergeant ? 'leaderDown' : 'manDown',
+            x: near.x,
+            z: near.z,
+            side: near.side,
+            from: near.idx
+          });
       }
       // Every tick, for a man down: he bleeds (unless dressed), calls, or dies.
       function careDowned(b, dt) {
@@ -5446,6 +5679,7 @@
         if (!victim.alive) return;
         var wasDown = !!victim.downed;
         if (LOSS_SHOCK && !wasDown) lossShock(victim, victim.stance); // a man down already shook them then
+        if (SQUAD_REPORTS && !wasDown) lossWitnessed(victim, victim.stance);
         release(victim);
         if (part === 'wounds') stats.care.diedOfWounds[sideName(victim.side)]++;
         victim.alive = false;
@@ -5483,6 +5717,9 @@
         victim.look = hash01(victim.idx * 7.31 + time);
         victim.vx = victim.vz = 0;
         victim.moving = false;
+        // Defold still draws the interval in which he fell. Preserve its start
+        // separately so simulation code continues to see no live movement.
+        victim.fallFrom = victim.previous;
         victim.previous = null;
         // A man killed by his own side (a grenade) is not the enemy's kill nor his side's.
         if (killer.side !== victim.side) {
@@ -5492,14 +5729,25 @@
         } else stats.friendlyKills = (stats.friendlyKills || 0) + 1;
         rt.signal(victim.idx, 'death', {});
         effects.push({ kind: 'death', x: victim.x, z: victim.z, side: victim.side, life: 4 });
+        // deathSight: the man who killed him, and saw it, calls it (about a third of the time).
+        if (
+          DEATH_SIGHT &&
+          killer &&
+          killer.idx != null &&
+          killer.side !== victim.side &&
+          hash01(victim.idx + time) < 0.35
+        )
+          sayDeath(killer, 'killConfirm', 8);
         if (wasDown) return; // his enemies saw him go down already
         var witnesses = bodyList(null, true);
         for (var k = 0; k < witnesses.length; k++) {
           var w = witnesses[k];
           if (w.side === victim.side || w.downed) continue;
           if (
-            dist(w.x, w.z, victim.x, victim.z) < 120 &&
-            los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
+            DEATH_SIGHT
+              ? seesFall(w, victim, victim.stance, killer)
+              : dist(w.x, w.z, victim.x, victim.z) < 120 &&
+                los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
           )
             rt.signal(w.idx, 'down', { sub: victim.idx });
         }
@@ -6217,6 +6465,7 @@
         for (var safeAt = 0; safeAt < friendsAtBurst.length; safeAt++) {
           var friendAtBurst = friendsAtBurst[safeAt];
           if (friendAtBurst === b || dist(friendAtBurst.x, friendAtBurst.z, bx0, bz0) >= 13) continue;
+          if (SEEN_FRIENDS && !knowsFriend(b, friendAtBurst)) continue; // a friend he does not know is there
           /* Behind a wall a friend is safe enough, unless what still reaches
            him would put him down or finish him: a wounded man lying behind
            a window was killed by his own side's grenade bursting outside. */
@@ -6375,6 +6624,9 @@
             b.hitAt = time;
             out.hits++;
             if (barrage && b.side === side) barrage.friendlyHits++;
+            // seenFriends: hurt by his own side's burst, he shouts for it to stop.
+            if (SEEN_FRIENDS && b.side === side && damage > 18 && b.hp > INCAPACITATED)
+              sayFriend(b, 'friendlyFire', 10);
             rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', what?.air ? {} : { x: x, z: z });
             bloodAt(b.x, b.z, Math.atan2(b.x - x, b.z - z), damage > 40 ? 1.4 : 0.8);
             var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;

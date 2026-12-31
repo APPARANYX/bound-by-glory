@@ -68,6 +68,9 @@
   Rng.prototype.range = function (a, b) {
     return a + (b - a) * this.next();
   };
+  function radioStream(seed) {
+    return new Rng((seed == null ? 1 : seed) ^ 0x52414449);
+  }
 
   /* Two deadline heaps: thought and mail. Earliest deadline wins; a stale
      thought entry is ignored when its agent has since been woken earlier. */
@@ -126,6 +129,7 @@
     mailBudget: 256,
     reaction: 0.16,
     radioDelay: 1.4,
+    radioLoss: 0.05, // radioMan: the share of radio messages lost
     voiceBase: 0.25,
     voicePerMetre: 0.012,
     runnerRange: 180,
@@ -156,6 +160,7 @@
     this.seq = 0;
     this.epoch = 1;
     this.rng = new Rng(opts.seed == null ? 1 : opts.seed);
+    this.radioRng = radioStream(opts.seed);
     this.adapter = opts.adapter || {};
     this.tactics = null;
     this.ids = new Map();
@@ -1036,27 +1041,74 @@
 
   /* ---- one message stream: orders, reports, contacts, callouts ---- */
 
+  /* radioMan: has this end a radio? HQ always does; a squad while it has a living sergeant (role 3) on his feet; a
+     man only if he is the sergeant. */
+  Runtime.prototype.hasRadio = function (i) {
+    var kind = this.i.kind[i];
+    if (kind === KIND.FORCE) return true;
+    if (kind === KIND.SOLDIER) return this.i.role[i] === 3 && !!this.i.alive[i];
+    var kids = this.children[i];
+    for (var k = 0; k < kids.length; k++)
+      if (this.i.role[kids[k]] === 3 && this.i.alive[kids[k]]) return true;
+    return false;
+  };
   Runtime.prototype.send = function (from, to, kind, data, channel) {
     if (from < 0 || to < 0 || !this.i.alive[to]) return;
     var d = dist(this.f.x[from], this.f.z[from], this.f.x[to], this.f.z[to]);
-    var delay;
-    if (channel === 'radio') delay = this.cfg.radioDelay + this.rng.range(0, 0.4);
-    else if (channel === 'direct') delay = 0;
+    var delay, radio;
+    if (channel === 'radio' && this.flags.radioMan) {
+      const byKind = this.stats.radio || (this.stats.radio = Object.create(null));
+      radio =
+        byKind[kind] ||
+        (byKind[kind] = {
+          attempted: 0,
+          fallback: 0,
+          lost: 0,
+          outOfRange: 0,
+          queued: 0,
+          arrived: 0,
+          adopted: 0
+        });
+      radio.attempted++;
+      if (!this.hasRadio(from) || !this.hasRadio(to)) {
+        channel = 'voice';
+        radio.fallback++;
+        this.stats.radioless = (this.stats.radioless || 0) + 1;
+      }
+    }
+    if (channel === 'radio') {
+      // Spend the original jitter draw even on loss. Only the independent stream decides loss.
+      delay = this.cfg.radioDelay + this.rng.range(0, 0.4);
+      if (radio && this.radioRng.next() < this.cfg.radioLoss) {
+        radio.lost++;
+        this.stats.radioLost = (this.stats.radioLost || 0) + 1;
+        return false;
+      }
+    } else if (channel === 'direct') delay = 0;
     else if (d > 90) {
       if (d > this.cfg.runnerRange) {
         this.stats.dropped++;
+        if (radio) {
+          radio.outOfRange++;
+          return false;
+        }
         return;
       }
       delay = Math.min(16, 2 + d / 12); // runner / hand signals
     } else delay = this.cfg.voiceBase + d * this.cfg.voicePerMetre + this.rng.range(0, 0.08);
-    this.mailHeap.push({
+    var mail = {
       at: this.t + delay,
       seq: ++this.seq,
       from: from,
       to: to,
       kind: kind,
       data: copy(data)
-    });
+    };
+    if (radio) {
+      radio.queued++;
+      mail.viaRadio = true;
+    }
+    this.mailHeap.push(mail);
     this.stats.messages++;
     this.stats.mailPeak = Math.max(this.stats.mailPeak, this.mailHeap.a.length);
     if (kind === 'directive') {
@@ -1288,6 +1340,8 @@
       this.stats.dropped++;
       return;
     }
+    const radio = m.viaRadio && this.stats.radio[m.kind];
+    if (radio) radio.arrived++;
     var f = this.f,
       I = this.i,
       d = m.data || {};
@@ -1450,6 +1504,7 @@
             };
         }
         this.orders[to] = d;
+        if (radio) radio.adopted++;
         I.orderPosture[to] = d.posture === 'defend' ? 1 : 0;
         f.lastOrderAt[to] = this.t;
       } else {
@@ -1775,29 +1830,59 @@
     }
   };
 
+  /* squadReports (world.js): whether a man's squad knows he is down or dead. The world says so when a squadmate
+     sees him fall or comes upon him; until then the squad still counts him. */
+  Runtime.prototype.lossKnown = function (i, known) {
+    if (!this.knownLoss) this.knownLoss = new Uint8Array(this.i.kind.length);
+    this.knownLoss[i] = known ? 1 : 0;
+  };
   Runtime.prototype.syncGroup = function (i) {
     if (this.i.kind[i] === KIND.SOLDIER) return;
     var kids = this.children[i],
       total = 0,
       living = 0,
+      present = 0,
       sx = 0,
       sz = 0,
-      stress = 0;
+      stress = 0,
+      reports = !!this.flags.squadReports;
+    if (reports && !this.knownStress) {
+      this.knownStress = new Float64Array(this.i.kind.length).fill(-1);
+      if (!this.knownLoss) this.knownLoss = new Uint8Array(this.i.kind.length);
+    }
     for (var k = 0; k < kids.length; k++) {
       var j = kids[k];
       total++;
-      if (!this.i.alive[j]) continue;
+      var man = reports && this.i.kind[j] === KIND.SOLDIER;
+      if (!this.i.alive[j]) {
+        // squadReports: a man lost where no squadmate saw it still counts, as the squad last knew him.
+        if (man && !this.knownLoss[j]) {
+          living++;
+          stress += this.knownStress[j] >= 0 ? this.knownStress[j] : 0;
+        }
+        continue;
+      }
       if (this.i.kind[j] !== KIND.SOLDIER) this.syncGroup(j);
       living++;
+      present++;
       sx += this.f.x[j];
       sz += this.f.z[j];
-      stress += this.f.stress[j];
+      if (man) {
+        // His stress as the squad knows it: read while he is in touch with a squadmate, else the last it knew.
+        if (
+          this.knownStress[j] < 0 ||
+          this.t - Math.max(this.f.lastSeenFriend[j], this.f.lastHeardFriend[j]) < 3
+        )
+          this.knownStress[j] = this.f.stress[j];
+        stress += this.knownStress[j];
+      } else stress += this.f.stress[j];
     }
-    if (living) {
-      this.f.x[i] = sx / living;
-      this.f.z[i] = sz / living;
-      this.f.morale[i] = stress / living;
-    } else this.f.morale[i] = 1;
+    if (present) {
+      this.f.x[i] = sx / present;
+      this.f.z[i] = sz / present;
+    }
+    if (living) this.f.morale[i] = stress / living;
+    else this.f.morale[i] = 1;
     this.f.strength[i] = total ? living / total : 0;
   };
 
@@ -2411,6 +2496,7 @@
     this.t = 0;
     this.seq = 0;
     this.rng = new Rng(seed == null ? 1 : seed);
+    this.radioRng = radioStream(seed);
     if (this.resetSpread) this.resetSpread(seed);
     if (this.resetAirSupport) this.resetAirSupport();
     this.thinkHeap = new Heap();
