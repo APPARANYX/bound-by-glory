@@ -1,7 +1,12 @@
-# Preview
+# Hinterland landscape preview
 
-Use Mission Builder → Missions → Starter missions → Normandy Hinterland · 5 km landscape preview, or load `hinterland.html?seed=107` in the built Defold web bundle. On the standalone owner preview, the same six campaign sheets are embedded for offline use.
+Open Mission Builder → Missions → Starter missions → Hinterland · 1–5 km landscape preview. The separate Canvas 2D page ships with the Defold web bundle. It previews scenery and markers only. Executable mission limits and the battle renderer are unchanged.
 
-Use Fit map, wheel or pinch to zoom and drag to pan. Select a location from the list to zoom in. Rename or move a neutral map marker. Export/import the compact landscape JSON, or reload to restore the local draft. The preview is map authoring only and intentionally cannot launch a battle. No production or legacy mission limits have been changed.
+1. On phones, open **Map settings**. On desktop, use the right sidebar.
+2. Pick a region, map size, settlement density, woodland, water and marker count. Choose **Generate landscape**. The same seed and settings reproduce the same geography.
+3. Choose **Village**, **River**, **Lane**, **Fields** or an item in Scenery. Change the season, weather or time of day without regenerating. Motion toggles foliage, water and precipitation. Drag to pan, pinch or scroll to zoom, or use **Fit map**.
+4. Select a marker to rename or move it. Export a JSON copy to keep a particular landscape. Import restores its settings and markers. A temporary preview protects the existing draft until you explicitly keep or replace it.
 
-Run the offline check: `node tools/defold/mission/hinterland-test.cjs` from the repo root (with the Defold npm dependencies installed). It checks five development seeds, round-trip persistence, and two native canvas raster views using the existing campaign art. Request Kit's exact-head browser and phone verification before any merge.
+The built page accepts `hinterland.html?seed=107&size=2000&region=ardennes&season=winter&weather=snow&light=dusk&view=village`. Sizes use metres. The standalone copy embeds the same 17 campaign sheets. Regional presets are fictional and share that artwork.
+
+With the pinned Defold npm dependencies installed, run `node tools/defold/mission/hinterland-test.cjs` from the repository root. It covers the reference landscape, the five extents, import validation, marker edits, climate pixels, motion and preview controls. Request Kit's desktop and phone verification for each pushed revision.

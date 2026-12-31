@@ -73,15 +73,7 @@ const letters = 'ABCDEF',
     select: 'Select',
     pan: 'Pan',
     erase: 'Erase',
-    road: 'Road',
-    tree: 'Tree',
-    field: 'Field',
-    hedge: 'Hedgerow',
-    house: 'House',
-    wall: 'Wall',
-    trench: 'Trench',
-    foxhole: 'Foxhole',
-    crater: 'Crater',
+    ...Object.fromEntries(BraidScenery.missionTypes.map(k => [k, BraidScenery.objects[k].label])),
     nest: 'Nest',
     objective: 'Objective',
     us: 'US squad',
@@ -90,7 +82,7 @@ const letters = 'ABCDEF',
 const lineTypes = ['road', 'wall', 'trench', 'hedge'],
   placements = ['objective', 'us', 'ge'],
   deployTools = [...placements, 'nest'],
-  terrainTypes = ['tree', 'field', 'road', 'house', 'hedge', 'wall', 'trench', 'foxhole', 'crater'];
+  terrainTypes = BraidScenery.missionTypes;
 const defaults = {
   tree: { r: 5.7 },
   field: { w: 65, h: 42, angle: 0, crop: 'wheat' },
@@ -631,7 +623,7 @@ function templatePicker() {
     titleLine('Starter missions') +
     '<button class="wide" data-do="hinterland">' +
     icon('map') +
-    'Normandy Hinterland · 5 km landscape preview</button>' +
+    'Hinterland · 1–5 km landscape preview</button>' +
     [
       ['bocage', 'Bocage Crossroads', '3 objectives · 24 vs 24'],
       ['ridge', 'Hold the Ridge', '3 objectives · 32 vs 24'],

@@ -6,6 +6,24 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const { Image, Path2D, DOMMatrix, createCanvas } = require('@napi-rs/canvas');
 
+const catalog = require('./scenery-library.js');
+assert.deepEqual(catalog.missionTypes, [
+  'tree',
+  'field',
+  'road',
+  'house',
+  'hedge',
+  'wall',
+  'trench',
+  'foxhole',
+  'crater'
+]);
+assert.deepEqual(catalog.missionFrames.slice(0, 3), Object.values(catalog.objects.tree.variants));
+for (const variant of Object.keys(catalog.objects.tree.variants))
+  assert.ok(!Object.hasOwn(catalog.objects, variant));
+assert.equal(catalog.objects.pond.surface, catalog.objects.river.surface);
+assert.equal(catalog.objects.stream.surface, catalog.objects.river.surface);
+assert.throws(() => catalog.sheetUrl('unknown'));
 const emitted = new Map();
 require('./export.cjs')((file, page) => {
   assert.ok(!emitted.has(file), 'Duplicate export: ' + file);
@@ -19,11 +37,39 @@ assert.equal(page.split('<script>')[0].match(/data-do="play"/g).length, 2);
 const script = new vm.Script(page.split('<script>')[1].split('</script>')[0]);
 const landscape = emitted.get('bundle/web/hinterland.html');
 assert.ok(landscape, 'Hinterland output missing');
-for (const file of ['hinterland.js', 'hinterland-paint.js', 'hinterland-preview.js']) {
+const shipped = {};
+for (const file of [
+  'hinterland-game.js',
+  'scenery-library.js',
+  'hinterland.js',
+  'hinterland-paint.js',
+  'hinterland-preview.js'
+]) {
   assert.ok(landscape.includes('src="' + file + '"'), 'Missing script reference: ' + file);
   assert.ok(emitted.has('bundle/web/' + file), 'Missing exported script: ' + file);
-  new vm.Script(emitted.get('bundle/web/' + file));
+  const check = new vm.Script(emitted.get('bundle/web/' + file));
+  if (file !== 'hinterland-preview.js') check.runInNewContext(shipped);
 }
+for (const [key, file] of Object.entries({
+  trucks: '../../../braid/sprites/trucks/trucks.webp',
+  camp: '../fieldworks/camp.webp'
+})) {
+  const resource = 'bundle/web/' + catalog.sheetUrl(key).split('?')[0];
+  assert.deepEqual(emitted.get(resource), fs.readFileSync(path.join(__dirname, file)));
+}
+assert.equal(catalog.missionFrames.length, 8);
+assert.equal(catalog.objects.crater.frame, catalog.missionFrames[6]);
+assert.ok(!catalog.objects.lorry && !catalog.objects.van);
+assert.deepEqual(Object.keys(catalog.objects.truck.variants), ['civilian', 'allies', 'axis']);
+const preview = shipped.BraidHinterland.create(107, { layout: 'city', size: 1000 });
+const block = preview.blocks.find(b => b.kind === 'housing');
+const expected = require('./hinterland-paint.js').urbanBlock(block);
+assert.ok(expected.parcels.some(p => p.roofs.length > 0));
+assert.equal(JSON.stringify(shipped.BraidHinterlandPaint.urbanBlock(block)), JSON.stringify(expected));
+assert.equal(
+  JSON.stringify(shipped.BraidHinterlandGame.stamps),
+  JSON.stringify(catalog.objects.trench.stamps)
+);
 
 const saved = new Map();
 async function editor(pending = null, blocked = false, menu, web) {

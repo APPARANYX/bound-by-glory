@@ -119,3 +119,16 @@ A player opens the countryside on desktop or phone and can inspect both the over
 - A 5 km map is approximately 17.4 times the area of Twin Valleys. Large-map renderer and editor budgets need evidence, not extrapolation.
 - Ivan approved specification PR #1413 and explicitly authorized building the first map-only preview. Full Mission Builder integration and executable scenario support remain separate validation work. Merges still require exact-head green CI and explicit owner approval.
 
+
+### User Story 4 - Explore landscape settings (Priority: P1)
+
+**Requirements**: FR-010, FR-011, FR-012
+**Owner (layer and capability)**: Astra, landscape authoring preview. Ivan approved this extension on 2026-12-31 for #1418.
+
+Generate a fictional region at a chosen size, then inspect the same location under different conditions. The original 5 km Normandy case remains the reference for FR-005. The following options extend it for configurable previews.
+
+- **FR-010**: Offer 1–5 km square maps in kilometre steps with adjustable settlement, woodland, water and marker counts. Preserve metre-scale objects and connected roads. Keep edited markers across save and import, including legacy landscapes.
+- **FR-011**: Switch among four seasons, five lighting presets and six weather types at the current camera without re-rolling the terrain. Respect motion controls.
+- **FR-012**: Offer Normandy, Ardennes, Italian, Dutch and North African landscapes with distinct field, vegetation, water and settlement patterns. Use the shared art library. No real location import.
+
+**Acceptance Evidence**: Compare seed 107 with the previous default, check bounded geometry, dry markers and reproducible JSON at each size, inspect visual changes at a fixed camera and exercise draft protection. Kit verifies phone and desktop interactions. No simulation, physics or benchmark changes. Revert the preview extension together, retaining older saves.

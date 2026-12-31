@@ -5,6 +5,160 @@
   else root.BraidLandscapes = factory(root.BraidTerrain, root.BraidWatercourse);
 })(globalThis, function (Terrain, watercourse) {
   'use strict';
+  // Shared by the existing urban generator and the landscape authoring bundle.
+  // No terrain, renderer or simulation dependencies. The caller owns the random stream.
+  function urbanGeometry() {
+    const delta = (p, q) => [p[0] - q[0], p[1] - q[1]];
+    const dot = (p, q) => p[0] * q[0] + p[1] * q[1];
+    const along = (p, u, t) => [p[0] + u[0] * t, p[1] + u[1] * t];
+    const normal = u => [-u[1], u[0]];
+    const length = p => Math.hypot(...p);
+    const unit = a => [Math.cos(a), Math.sin(a)];
+    const center = poly => poly.reduce((p, q) => along(p, q, 1 / poly.length), [0, 0]);
+    const area = poly =>
+      Math.abs(poly.reduce((sum, p, k) => sum + dot(normal(p), poly[(k + 1) % poly.length]), 0)) / 2;
+    function cut(poly, p, u) {
+      const halves = [[], []],
+        ends = [],
+        n = normal(u);
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i],
+          b = poly[(i + 1) % poly.length];
+        const d = dot(delta(a, p), n),
+          e = dot(delta(b, p), n);
+        halves[d < 0 ? 0 : 1].push(a);
+        if (d < 0 !== e < 0) {
+          const q = along(a, delta(b, a), d / (d - e));
+          halves.forEach(h => h.push(q));
+          ends.push(q);
+        }
+      }
+      return {
+        halves: halves.map(h => h.filter((q, i) => length(delta(q, h[(i + 1) % h.length])) > 1e-6)),
+        ends
+      };
+    }
+    function plan(parcels, target, road, random, int, village, metro, axes, hub, localInset = 7) {
+      const blocks = [];
+      while (parcels.length < target) {
+        parcels.sort((p, q) => area(q) - area(p));
+        const poly = parcels.shift(),
+          mid = center(poly);
+        let span = 0,
+          bearing = 0;
+        for (const a of poly)
+          for (const b of poly) {
+            const d = delta(a, b);
+            if (length(d) > span) {
+              span = length(d);
+              bearing = Math.atan2(d[1], d[0]);
+            }
+          }
+        let best;
+        for (let i = 0; i < 12; i++) {
+          const u = unit(bearing + Math.PI / 2 + (random() - 0.5) * 1.35);
+          const offset = (random() - 0.5) * span * 0.19;
+          const choice = cut(poly, i === 11 && !best ? mid : along(mid, normal(u), offset), u);
+          if (choice.ends.length !== 2) continue;
+          const score = Math.min(...choice.halves.map(area)) / length(delta(...choice.ends));
+          if (!best || score > best.score) best = { ...choice, score };
+        }
+        road(...best.ends, int(5, 8));
+        parcels.push(...best.halves);
+      }
+
+      // Inward edge coordinates let us fit rectangular houses into oblique
+      // lots without warping sprites, moving doors or blocking the street.
+      const edges = poly =>
+        poly
+          .map((p, k) => {
+            const d = delta(poly[(k + 1) % poly.length], p),
+              len = length(d);
+            const u = [d[0] / len, d[1] / len],
+              n = normal(u);
+            const avenue = axes.find(
+              ax => Math.abs(dot(ax.u, n)) < 1e-7 && Math.abs(dot(delta(p, hub), n)) < 1e-6
+            );
+            return { p, u, n, len, inset: avenue ? avenue.w / 2 + 3 : localInset };
+          })
+          .sort((a, b) => b.len - a.len);
+      const project = (box, u) => Math.abs(dot(box.u, u)) * box.hw + Math.abs(dot(box.n, u)) * box.hd;
+      function overlaps(a, b) {
+        const d = delta(a.p, b.p);
+        return [a.u, a.n, b.u, b.n].every(u => Math.abs(dot(d, u)) < project(a, u) + project(b, u) + 1.15);
+      }
+      // Reserve an open market inside a broad parcel, away from the tram.
+      const openSpace = poly =>
+        Math.min(...edges(poly).map(e => dot(delta(center(poly), e.p), e.n) - e.inset));
+      const marketPoly = parcels.slice().sort((a, b) => openSpace(b) - openSpace(a))[0];
+      for (const poly of parcels) {
+        const sides = edges(poly),
+          mid = center(poly);
+        const lots = [],
+          lanes = [],
+          passages = [];
+        for (const edge of sides) {
+          const { p, u, n, len, inset } = edge;
+          const depth = village ? 11 : int(10, 13);
+          let lo = 0,
+            hi = len;
+          // Clip the two long faces to every neighbouring setback line.
+          for (const wall of sides) {
+            if (wall === edge) continue;
+            const rate = dot(u, wall.n);
+            const margin =
+              dot(delta(p, wall.p), wall.n) -
+              wall.inset +
+              Math.min(inset * dot(n, wall.n), (inset + depth) * dot(n, wall.n));
+            if (rate > 1e-7) lo = Math.max(lo, -margin / rate);
+            else if (rate < -1e-7) hi = Math.min(hi, -margin / rate);
+            else if (margin < 0) hi = -1;
+          }
+          const span = hi - lo,
+            gap = village ? 6 : metro ? 1.25 : 2.8;
+          if (span < 10) continue;
+          const count = Math.max(1, Math.floor((span + gap) / (village ? 22 : metro ? 13 : 16)));
+          const extra = count > 1 && !village ? 3 : 0;
+          const width = Math.min(19, (span + gap - extra) / count - gap);
+          const step = (span - width - extra) / Math.max(1, count - 1);
+          for (let i = 0; i < count; i++) {
+            const base = along(
+              p,
+              u,
+              lo + width / 2 + (count === 1 ? (span - width) / 2 : i * step + (i > 0 ? extra : 0))
+            );
+            const lot = { p: along(base, n, inset + depth / 2), u, n, hw: width / 2, hd: depth / 2 };
+            // Reserve the back-door path in addition to the physical footprint.
+            const reservation = { ...lot, p: along(lot.p, n, 1.45), hd: lot.hd + 1.45 };
+            if (poly === marketPoly && length(delta(lot.p, mid)) < Math.hypot(lot.hw, lot.hd) + 10) continue;
+            if (
+              lots.some(b => overlaps(b.reservation, reservation)) ||
+              passages.some(b => overlaps(b, reservation))
+            )
+              continue;
+            lots.push({ ...lot, reservation, edge, base });
+            if (i === 1) {
+              const intercept = along(base, u, -step / 2 - extra / 2);
+              const passage = {
+                p: along(intercept, n, (inset + depth) / 2),
+                u,
+                n,
+                hw: 0.8,
+                hd: (inset + depth) / 2 + 0.8
+              };
+              if (lots.some(b => overlaps(b, passage))) continue;
+              passages.push(passage);
+              lanes.push({ from: intercept, to: along(intercept, n, inset + depth + 0.8), width: 3 });
+            }
+          }
+        }
+        const [x, z] = mid;
+        blocks.push({ x, z, poly, lots, lanes, sides });
+      }
+      return { blocks, edges, overlaps, marketPoly };
+    }
+    return { delta, dot, along, normal, length, unit, area, cut, plan };
+  }
   // One private stream per layout. The renderer consumes geometry, never this stream.
   function settlement(kind, seed, columns, rows) {
     let state = (seed ^ 0x79ba9ef3) >>> 0;
@@ -21,7 +175,6 @@
       roads = [],
       litter = [],
       smoke = [],
-      blocks = [],
       landmarks = [];
     const shops = ['CAFÉ', 'ÉPICERIE', 'PHARMACIE', 'BOULANGERIE', 'TABAC', 'LIBRAIRIE', 'FLEURISTE'];
     // A clipped town boundary, three intersecting avenues, then local
@@ -47,40 +200,11 @@
         c = rim[(i + 1) % rim.length];
       if ((b[0] - a[0]) * (c[1] - b[1]) <= (b[1] - a[1]) * (c[0] - b[0])) rim.splice(i, 1);
     }
-    const delta = (p, q) => [p[0] - q[0], p[1] - q[1]];
-    const dot = (p, q) => p[0] * q[0] + p[1] * q[1];
-    const along = (p, u, t) => [p[0] + u[0] * t, p[1] + u[1] * t];
-    const normal = u => [-u[1], u[0]];
-    const length = p => Math.hypot(...p);
-    const unit = a => [Math.cos(a), Math.sin(a)];
-    const center = poly => poly.reduce((p, q) => along(p, q, 1 / poly.length), [0, 0]);
-    const area = poly =>
-      Math.abs(poly.reduce((sum, p, k) => sum + dot(normal(p), poly[(k + 1) % poly.length]), 0)) / 2;
+    const { delta, dot, along, normal, length, unit, area, cut, plan } = urbanGeometry();
     function road(a, b, w, tram = false) {
       roads.push({ region: 'urban', pts: [a, b], w, tram });
     }
     rim.forEach((p, i) => road(p, rim[(i + 1) % rim.length], 7));
-    function cut(poly, p, u) {
-      const halves = [[], []],
-        ends = [],
-        n = normal(u);
-      for (let i = 0; i < poly.length; i++) {
-        const a = poly[i],
-          b = poly[(i + 1) % poly.length];
-        const d = dot(delta(a, p), n),
-          e = dot(delta(b, p), n);
-        halves[d < 0 ? 0 : 1].push(a);
-        if (d < 0 !== e < 0) {
-          const q = along(a, delta(b, a), d / (d - e));
-          halves.forEach(h => h.push(q));
-          ends.push(q);
-        }
-      }
-      return {
-        halves: halves.map(h => h.filter((q, i) => length(delta(q, h[(i + 1) % h.length])) > 1e-6)),
-        ends
-      };
-    }
     const hub = point(int(-39, 39), int(-35, 35));
     const angle = (int(-26, 26) * Math.PI) / 180;
     let parcels = [rim];
@@ -107,120 +231,17 @@
       road(p, [p[0] + int(-35, 35), z], 9);
     }
     const approachRoads = roads.slice(-2);
-    while (parcels.length < columns * rows) {
-      parcels.sort((p, q) => area(q) - area(p));
-      const poly = parcels.shift(),
-        mid = center(poly);
-      let span = 0,
-        bearing = 0;
-      for (const a of poly)
-        for (const b of poly) {
-          const d = delta(a, b);
-          if (length(d) > span) {
-            span = length(d);
-            bearing = Math.atan2(d[1], d[0]);
-          }
-        }
-      let best;
-      for (let i = 0; i < 12; i++) {
-        const u = unit(bearing + Math.PI / 2 + (random() - 0.5) * 1.35);
-        const offset = (random() - 0.5) * span * 0.19;
-        const choice = cut(poly, i === 11 && !best ? mid : along(mid, normal(u), offset), u);
-        if (choice.ends.length !== 2) continue;
-        const score = Math.min(...choice.halves.map(area)) / length(delta(...choice.ends));
-        if (!best || score > best.score) best = { ...choice, score };
-      }
-      road(...best.ends, int(5, 8));
-      parcels.push(...best.halves);
-    }
-
-    // Inward edge coordinates let us fit rectangular houses into oblique
-    // lots without warping sprites, moving doors or blocking the street.
-    const edges = poly =>
-      poly
-        .map((p, k) => {
-          const d = delta(poly[(k + 1) % poly.length], p),
-            len = length(d);
-          const u = [d[0] / len, d[1] / len],
-            n = normal(u);
-          const avenue = axes.find(
-            ax => Math.abs(dot(ax.u, n)) < 1e-7 && Math.abs(dot(delta(p, hub), n)) < 1e-6
-          );
-          return { p, u, n, len, inset: (avenue ? avenue.w / 2 : 4) + 3 };
-        })
-        .sort((a, b) => b.len - a.len);
-    const project = (box, u) => Math.abs(dot(box.u, u)) * box.hw + Math.abs(dot(box.n, u)) * box.hd;
-    function overlaps(a, b) {
-      const d = delta(a.p, b.p);
-      return [a.u, a.n, b.u, b.n].every(u => Math.abs(dot(d, u)) < project(a, u) + project(b, u) + 1.15);
-    }
-    // Reserve an open market inside a broad parcel, away from the tram.
-    const openSpace = poly => Math.min(...edges(poly).map(e => dot(delta(center(poly), e.p), e.n) - e.inset));
-    const marketPoly = parcels.slice().sort((a, b) => openSpace(b) - openSpace(a))[0];
-    for (const poly of parcels) {
-      const sides = edges(poly),
-        mid = center(poly);
-      const lots = [],
-        lanes = [],
-        passages = [];
-      for (const edge of sides) {
-        const { p, u, n, len, inset } = edge;
-        const depth = village ? 11 : int(10, 13);
-        let lo = 0,
-          hi = len;
-        // Clip the two long faces to every neighbouring setback line.
-        for (const wall of sides) {
-          if (wall === edge) continue;
-          const rate = dot(u, wall.n);
-          const margin =
-            dot(delta(p, wall.p), wall.n) -
-            wall.inset +
-            Math.min(inset * dot(n, wall.n), (inset + depth) * dot(n, wall.n));
-          if (rate > 1e-7) lo = Math.max(lo, -margin / rate);
-          else if (rate < -1e-7) hi = Math.min(hi, -margin / rate);
-          else if (margin < 0) hi = -1;
-        }
-        const span = hi - lo,
-          gap = village ? 6 : metro ? 1.25 : 2.8;
-        if (span < 10) continue;
-        const count = Math.max(1, Math.floor((span + gap) / (village ? 22 : metro ? 13 : 16)));
-        const extra = count > 1 && !village ? 3 : 0;
-        const width = Math.min(19, (span + gap - extra) / count - gap);
-        const step = (span - width - extra) / Math.max(1, count - 1);
-        for (let i = 0; i < count; i++) {
-          const base = along(
-            p,
-            u,
-            lo + width / 2 + (count === 1 ? (span - width) / 2 : i * step + (i > 0 ? extra : 0))
-          );
-          const lot = { p: along(base, n, inset + depth / 2), u, n, hw: width / 2, hd: depth / 2 };
-          // Reserve the back-door path in addition to the physical footprint.
-          const reservation = { ...lot, p: along(lot.p, n, 1.45), hd: lot.hd + 1.45 };
-          if (poly === marketPoly && length(delta(lot.p, mid)) < Math.hypot(lot.hw, lot.hd) + 10) continue;
-          if (
-            lots.some(b => overlaps(b.reservation, reservation)) ||
-            passages.some(b => overlaps(b, reservation))
-          )
-            continue;
-          lots.push({ ...lot, reservation, edge, base });
-          if (i === 1) {
-            const intercept = along(base, u, -step / 2 - extra / 2);
-            const passage = {
-              p: along(intercept, n, (inset + depth) / 2),
-              u,
-              n,
-              hw: 0.8,
-              hd: (inset + depth) / 2 + 0.8
-            };
-            if (lots.some(b => overlaps(b, passage))) continue;
-            passages.push(passage);
-            lanes.push({ from: intercept, to: along(intercept, n, inset + depth + 0.8), width: 3 });
-          }
-        }
-      }
-      const [x, z] = mid;
-      blocks.push({ x, z, poly, lots, lanes, sides });
-    }
+    const { blocks, edges, overlaps, marketPoly } = plan(
+      parcels,
+      columns * rows,
+      road,
+      random,
+      int,
+      village,
+      metro,
+      axes,
+      hub
+    );
     blocks.sort((a, b) => b.lots.length - a.lots.length);
     const crowded = blocks.filter(b => b.lots.length);
     const market = blocks.find(b => b.poly === marketPoly);
@@ -761,7 +782,7 @@
     };
   }
   // options: sunkenLanes (bocage; false: the lane between two straight banks, as it was).
-  return function landscape(kind, seed = 7, options) {
+  function landscape(kind, seed = 7, options) {
     if (kind === 'bocage') return bocage(seed, options);
     if (kind === 'urban-village') return settlement(kind, seed, 3, 3);
     if (kind === 'urban-town') return settlement(kind, seed, 5, 4);
@@ -1097,5 +1118,7 @@
         r: 24
       }))
     };
-  };
+  }
+  landscape.urbanGeometry = urbanGeometry;
+  return landscape;
 });

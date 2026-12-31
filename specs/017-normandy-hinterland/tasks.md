@@ -18,3 +18,10 @@
 - [ ] T011 [US3] [EV] Owner: Astra; Depends: T010. FR-008 FR-009: record exact-head CI results, QA and owner feedback. No tactical behavior benchmark for map-only changes; no unsupported FPS claim.
 
 All checkbox completions require pushed head evidence. First-slice status and exact results are in its PR; later tasks remain open.
+
+## US4: Configure a preview
+- [ ] T012 [US4] Owner: Astra. Depends: T009. FR-010. Thread extent and density through the generator, camera, labels and versioned saves.
+- [ ] T013 [US4] Owner: Astra. Depends: T012. FR-011. Add live visual climate controls and keep camera and markers.
+- [ ] T014 [US4] Owner: Astra. Depends: T013. FR-012. Add regional presets to the same generator and inspector.
+- [ ] T015 [US4] [EV] Owner: Astra. Depends: T014. FR-010 FR-011 FR-012. Test round trips, geometry, climate and legacy equivalence.
+- [ ] T016 [US4] [EV] Owner: Muse/Kit. Depends: T015. FR-010 FR-011 FR-012. Review the built preview on phone and desktop.
