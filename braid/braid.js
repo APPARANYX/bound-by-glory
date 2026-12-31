@@ -126,6 +126,7 @@
     mailBudget: 256,
     reaction: 0.16,
     radioDelay: 1.4,
+    radioLoss: 0.05, // radioMan: the share of radio messages lost
     voiceBase: 0.25,
     voicePerMetre: 0.012,
     runnerRange: 180,
@@ -1036,10 +1037,31 @@
 
   /* ---- one message stream: orders, reports, contacts, callouts ---- */
 
+  /* radioMan: has this end a radio? HQ always does; a squad while it has a living sergeant (role 3) on his feet; a
+     man only if he is the sergeant. */
+  Runtime.prototype.hasRadio = function (i) {
+    var kind = this.i.kind[i];
+    if (kind === KIND.FORCE) return true;
+    if (kind === KIND.SOLDIER) return this.i.role[i] === 3 && !!this.i.alive[i];
+    var kids = this.children[i];
+    for (var k = 0; k < kids.length; k++)
+      if (this.i.role[kids[k]] === 3 && this.i.alive[kids[k]]) return true;
+    return false;
+  };
   Runtime.prototype.send = function (from, to, kind, data, channel) {
     if (from < 0 || to < 0 || !this.i.alive[to]) return;
     var d = dist(this.f.x[from], this.f.z[from], this.f.x[to], this.f.z[to]);
     var delay;
+    if (channel === 'radio' && this.flags.radioMan) {
+      // radioMan (world.js): no set at either end, and it goes by runner or voice; and now and then it is lost.
+      if (!this.hasRadio(from) || !this.hasRadio(to)) {
+        channel = 'voice';
+        this.stats.radioless = (this.stats.radioless || 0) + 1;
+      } else if (this.rng.next() < this.cfg.radioLoss) {
+        this.stats.radioLost = (this.stats.radioLost || 0) + 1;
+        return;
+      }
+    }
     if (channel === 'radio') delay = this.cfg.radioDelay + this.rng.range(0, 0.4);
     else if (channel === 'direct') delay = 0;
     else if (d > 90) {

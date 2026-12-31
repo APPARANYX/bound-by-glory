@@ -550,6 +550,13 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* radioMan (Ivan 2026-12-31, logic review item 12): a squad's radio is its sergeant's. While the squad has a
+         living sergeant on his feet (the one it has, or the man who takes over: braid.js ensureLeader), orders and
+         reports go by radio as before; without one they go as a runner or by voice, by distance, and past the
+         runner's range (180 m) they do not arrive. A radio message is also lost now and then (5%); orders are sent
+         again (core/tactics.js) and reports go on. Before, every squad heard HQ after 1.4 s whoever was left. Off
+         here by default; on in the Lab and the game (?radioMan=0 off). */
+      if (opts.radioMan === true) rt.flags.radioMan = true;
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;

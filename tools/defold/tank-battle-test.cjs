@@ -30,6 +30,8 @@ const options = more => ({
   areaFire: false,
   // Pinned for the same reason: men shaken by a comrade's fall (#1408) change who meets the tanks on these seeds.
   lossShock: false,
+  // Pinned for the same reason: a squad's radio is its sergeant's, and one message in twenty is lost (radioMan).
+  radioMan: false,
   ...more
 });
 const start = more => {
