@@ -607,8 +607,10 @@
           var ev = ACTION_CALL[act]({ underFire: !!rt.i.underFire[i] });
           if (ev) voice(battle, i, ev, L, i * 7 + Math.floor(battle.time));
         }
-        // First sight of the enemy: called by direction relative to him.
-        if (w.contact === false && contact) {
+        // First sight of the enemy: called by direction relative to him. Not by a man who has broken or panics
+        // (fleeSilence: he reports nothing).
+        var fleeing = !!rt.flags.fleeSilence && (act === 'break' || act === 'panic');
+        if (w.contact === false && contact && !fleeing) {
           var th = rt.bestTrack(i),
             ev2 = 'contactFront';
           if (th) {
@@ -632,6 +634,11 @@
           }
           voice(battle, i, ev2, L, i * 11 + Math.floor(battle.time));
         }
+        // friendSight: a man who finds himself cut off (nobody seen or heard, no answer) calls out for his squad.
+        var cut = !!rt.i.isolated[i];
+        if (rt.flags.friendSight && w.isolated === false && cut)
+          voice(battle, i, 'cutOff', L, i * 13 + Math.floor(battle.time));
+        w.isolated = cut;
         // Machine gunners: bipod down when they go prone, up when they rise.
         if (
           body.role === 1 &&

@@ -556,6 +556,63 @@
          on in the Lab and the game (?trackMotion=0 off). */
       var TRACK_MOTION = opts.trackMotion === true;
       rt.flags.trackMotion = TRACK_MOTION;
+      /* friendSight (Ivan 2026-12-31, logic review item 6; his 12-07 rule that a man has to SEE squadmates run): a
+         man keeps track of a friend within 45 m only if he hears him (within 20 m) or sees him (within 12 m, or in his
+         field of view, with a line to him), and takes him for withdrawing only if he sees him going back on his feet.
+         Before, every friend within 45 m was known through walls, with his intent read directly. Feeds the cut-off
+         checklist and sawWithdraw. Off here by default; on in the Lab and the game (?friendSight=0 off). */
+      var FRIEND_SIGHT = opts.friendSight === true;
+      rt.flags.friendSight = FRIEND_SIGHT;
+      /* seenFriends (Ivan 2026-12-31, logic review item 5): a man holds his fire, or keeps his grenade, only for the
+         friends he knows are there: one within 20 m (he hears him) or one he has a line to. Before, both checks read
+         every friend's true position, seen or not, so nobody ever fired through, or threw onto, a friend he could not
+         have known about. A friend he has no line to is also out of the round's way (the world's rounds strike only men
+         a line reaches), so the honest blue-on-blue this allows is a grenade bursting by a friend he did not know was
+         there. Off here by default; on in the Lab and the game (?seenFriends=0 off). */
+      var SEEN_FRIENDS = opts.seenFriends === true;
+      rt.flags.seenFriends = SEEN_FRIENDS;
+      // seenFriends: he says this line (audio.js plays it), at most once in gap seconds. Presentation only.
+      function sayFriend(b, event, gap) {
+        if (!b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < gap) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      function knowsFriend(b, m) {
+        return dist(b.x, b.z, m.x, m.z) <= 20 || los(b.x, b.z, m.x, m.z, b.stance, m.stance);
+      }
+      /* fleeSilence (Ivan 2026-12-31, logic review item 7): a man who has broken or panics runs; he no longer calls
+         what he sees or hears up to his squad. Before, a man fleeing still sent every contact report. A man falling
+         back on an order still reports. Off here by default; on in the Lab and the game (?fleeSilence=0 off). */
+      if (opts.fleeSilence === true) rt.flags.fleeSilence = true;
+      /* deathSight (Ivan 2026-12-31, logic review item 11): an enemy learns a man is down or dead only if he sees it
+         happen: within 12 m, or in his field of view (the perception cone), with a line to him; the man who shot him
+         always knows. Before, every enemy within 120 m with a line knew it, whichever way he faced. Off here by
+         default; on in the Lab and the game (?deathSight=0 off). */
+      var DEATH_SIGHT = opts.deathSight === true;
+      rt.flags.deathSight = DEATH_SIGHT;
+      // deathSight: he says this line (audio.js plays it), at most once in gap seconds. Presentation only.
+      function sayDeath(b, event, gap) {
+        if (!b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < gap) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      function seesFall(w, victim, stance, attacker) {
+        if (attacker === w) return true;
+        var d = dist(w.x, w.z, victim.x, victim.z);
+        if (d >= 120) return false;
+        if (
+          DEATH_SIGHT &&
+          d > 12 &&
+          ((victim.x - w.x) * Math.sin(w.heading) + (victim.z - w.z) * Math.cos(w.heading)) / (d || 1) <
+            focusCos(w)
+        )
+          return false;
+        return los(w.x, w.z, victim.x, victim.z, w.stance, stance);
+      }
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
@@ -3184,6 +3241,23 @@
             if (o.side === b.side) {
               if (d < 45) {
                 var oi = rt.intent(o.idx);
+                if (FRIEND_SIGHT) {
+                  // He hears him, or sees him; only a man he sees can be seen going back.
+                  var sees =
+                    (d <= 12 ||
+                      ((o.x - b.x) * Math.sin(b.heading) + (o.z - b.z) * Math.cos(b.heading)) / (d || 1) >=
+                        focusCos(b)) &&
+                    los(b.x, b.z, o.x, o.z, b.stance, o.stance);
+                  if (!sees && d >= 20) continue;
+                  friends.push({
+                    id: o.id,
+                    x: o.x,
+                    z: o.z,
+                    heard: d < 20,
+                    withdrawing: sees && !!o.moving && oi.action === 'fallback'
+                  });
+                  continue;
+                }
                 friends.push({
                   id: o.id,
                   x: o.x,
@@ -4290,6 +4364,8 @@
           var qx = b.x + lx * mu - mt.x,
             qz = b.z + lz * mu - mt.z;
           if (qx * qx + qz * qz > 0.36) continue;
+          if (SEEN_FRIENDS && !knowsFriend(b, mt)) continue; // he does not know he is there
+          if (SEEN_FRIENDS) sayFriend(b, 'holdFire', 12);
           return false;
         }
         return true;
@@ -5248,7 +5324,11 @@
           if (w.downed || w === victim) continue;
           var d = dist(w.x, w.z, victim.x, victim.z);
           if (w.side !== victim.side) {
-            if (d < 120 && los(w.x, w.z, victim.x, victim.z, w.stance, 'prone'))
+            if (
+              DEATH_SIGHT
+                ? seesFall(w, victim, 'prone', attacker)
+                : d < 120 && los(w.x, w.z, victim.x, victim.z, w.stance, 'prone')
+            )
               rt.signal(w.idx, 'down', { sub: victim.idx });
           } else if (d < nd) {
             nd = d;
@@ -5484,14 +5564,25 @@
         } else stats.friendlyKills = (stats.friendlyKills || 0) + 1;
         rt.signal(victim.idx, 'death', {});
         effects.push({ kind: 'death', x: victim.x, z: victim.z, side: victim.side, life: 4 });
+        // deathSight: the man who killed him, and saw it, calls it (about a third of the time).
+        if (
+          DEATH_SIGHT &&
+          killer &&
+          killer.idx != null &&
+          killer.side !== victim.side &&
+          hash01(victim.idx + time) < 0.35
+        )
+          sayDeath(killer, 'killConfirm', 8);
         if (wasDown) return; // his enemies saw him go down already
         var witnesses = bodyList(null, true);
         for (var k = 0; k < witnesses.length; k++) {
           var w = witnesses[k];
           if (w.side === victim.side || w.downed) continue;
           if (
-            dist(w.x, w.z, victim.x, victim.z) < 120 &&
-            los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
+            DEATH_SIGHT
+              ? seesFall(w, victim, victim.stance, killer)
+              : dist(w.x, w.z, victim.x, victim.z) < 120 &&
+                los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
           )
             rt.signal(w.idx, 'down', { sub: victim.idx });
         }
@@ -6209,6 +6300,7 @@
         for (var safeAt = 0; safeAt < friendsAtBurst.length; safeAt++) {
           var friendAtBurst = friendsAtBurst[safeAt];
           if (friendAtBurst === b || dist(friendAtBurst.x, friendAtBurst.z, bx0, bz0) >= 13) continue;
+          if (SEEN_FRIENDS && !knowsFriend(b, friendAtBurst)) continue; // a friend he does not know is there
           /* Behind a wall a friend is safe enough, unless what still reaches
            him would put him down or finish him: a wounded man lying behind
            a window was killed by his own side's grenade bursting outside. */
@@ -6367,6 +6459,9 @@
             b.hitAt = time;
             out.hits++;
             if (barrage && b.side === side) barrage.friendlyHits++;
+            // seenFriends: hurt by his own side's burst, he shouts for it to stop.
+            if (SEEN_FRIENDS && b.side === side && damage > 18 && b.hp > INCAPACITATED)
+              sayFriend(b, 'friendlyFire', 10);
             rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', what?.air ? {} : { x: x, z: z });
             bloodAt(b.x, b.z, Math.atan2(b.x - x, b.z - z), damage > 40 ? 1.4 : 0.8);
             var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;
