@@ -1,7 +1,7 @@
 # Reported cohesion in BRAID
 
 **Status**: Active
-Ivan authorized offline work only. #905 comments 8056982906 (Sol), Astra 5/8 and 8076148893 govern. Art of War preservation operates within legal historical procedures. No nationality modifiers.
+Ivan authorized offline work first. **Authorization (live wiring)**: Ivan 2026-12-31 17:47Z, card "Yes, wire G6 live next", and 18:04Z, card "Wire it under G5's switches" (thread "Review battle and soldier logic for gaps"). Live wiring runs only with G5 on and rolls back with `?cohesionReports=0`; see plan.md, Live wiring. #905 comments 8056982906 (Sol), Astra 5/8 and 8076148893 govern. Art of War preservation operates within legal historical procedures. No nationality modifiers.
 
 ### User Story 1 — Preserve local choice
 **Requirements**: FR-001

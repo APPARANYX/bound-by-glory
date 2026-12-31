@@ -387,15 +387,15 @@ assert.equal(ponder({ men: 16, prior: { drop: { ...air, x: 120, z: 250 } } }).se
 }
 
 // ---- a battle ----------------------------------------------------------------------------------------------------------
-// Meeting, seed 7: at 102 s the German general has 16 men, 25 points and too long to wait for more.
+// Strongpoint: the American general has the men and the points for a flight from the start, and wants one.
 {
   const { battleOptions } = require('./battle-setup.js');
-  const setup = search => battleOptions({ scenario: 'meeting', seed: 7, search });
+  const setup = search => battleOptions({ scenario: 'strongpoint', seed: 3, search });
   assert.equal(setup('').sizedDrop, undefined);
   assert.equal(setup('?sizedDrop=0').sizedDrop, undefined);
   const b = createBattle(setup('?sizedDrop=1'));
-  while (b.time < 141) b.step();
-  assert.equal(b.reinforce.log.filter(e => e.at === 'airborne' && e.side === 'ge').length, 2);
+  while (b.time < 50) b.step();
+  assert.equal(b.reinforce.log.filter(e => e.at === 'airborne' && e.side === 'us').length, 2);
 }
 console.log(
   'Sized drops checked: the flight, the place and the size, the wait, the landing, and the switch.'

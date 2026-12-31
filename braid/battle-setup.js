@@ -333,6 +333,22 @@
         nestShield: !/[?&]nestShield=(0|false|off)(&|$)/i.test(search),
         // ?fleeSilence=0 (or the token no-flee-silence): a man who has broken or panics still calls every contact to his squad.
         fleeSilence: !/[?&]fleeSilence=(0|false|off)(&|$)/i.test(search),
+        // ?deathSight=0 (or the token no-death-sight): every enemy within 120 m with a line knows a man fell, whichever way he faces.
+        deathSight: !/[?&]deathSight=(0|false|off)(&|$)/i.test(search),
+        // ?seenFriends=0 (or the token no-seen-friends): a man holds fire and keeps grenades for every friend, even ones he cannot know are there.
+        seenFriends: !/[?&]seenFriends=(0|false|off)(&|$)/i.test(search),
+        // ?friendSight=0 (or the token no-friend-sight): every friend within 45 m is known through walls, his intent read directly.
+        friendSight: !/[?&]friendSight=(0|false|off)(&|$)/i.test(search),
+        // ?trackMotion=0 (or the token no-track-motion): every enemy he sees is taken to be standing still.
+        trackMotion: !/[?&]trackMotion=(0|false|off)(&|$)/i.test(search),
+        // ?squadReports=0 (or the token no-squad-reports): the squad reads every man's true state, out of sight too.
+        squadReports: !/[?&]squadReports=(0|false|off)(&|$)/i.test(search),
+        // ?newCallouts=0 (or the token no-new-callouts): the men keep quiet about running dry, sharing ammo, a comrade's fall and a pinned nest gunner.
+        newCallouts: !/[?&]newCallouts=(0|false|off)(&|$)/i.test(search),
+        // ?radioMan=0 (or the token no-radio-man): every squad hears HQ by radio after 1.4 s, whoever is left alive.
+        radioMan: !/[?&]radioMan=(0|false|off)(&|$)/i.test(search),
+        // ?closeQuarters=0 (or the token no-close-quarters): a round at 2 m is rolled like one at 60 m, and an empty rifle does nothing close in.
+        closeQuarters: !/[?&]closeQuarters=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
         // axis ledger through lastOrder. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
         evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(search),
@@ -472,6 +488,14 @@
       else if (v === 'no-loss-shock') flags.lossShock = false;
       else if (v === 'no-nest-shield') flags.nestShield = false;
       else if (v === 'no-flee-silence') flags.fleeSilence = false;
+      else if (v === 'no-death-sight') flags.deathSight = false;
+      else if (v === 'no-seen-friends') flags.seenFriends = false;
+      else if (v === 'no-friend-sight') flags.friendSight = false;
+      else if (v === 'no-track-motion') flags.trackMotion = false;
+      else if (v === 'no-squad-reports') flags.squadReports = false;
+      else if (v === 'no-new-callouts') flags.newCallouts = false;
+      else if (v === 'no-radio-man') flags.radioMan = false;
+      else if (v === 'no-close-quarters') flags.closeQuarters = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     var made = {
@@ -609,7 +633,15 @@
       ammoLoad: flags.ammoLoad,
       lossShock: flags.lossShock,
       nestShield: flags.nestShield,
-      fleeSilence: flags.fleeSilence
+      fleeSilence: flags.fleeSilence,
+      deathSight: flags.deathSight,
+      seenFriends: flags.seenFriends,
+      friendSight: flags.friendSight,
+      trackMotion: flags.trackMotion,
+      squadReports: flags.squadReports,
+      newCallouts: flags.newCallouts,
+      radioMan: flags.radioMan,
+      closeQuarters: flags.closeQuarters
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(search);
     // Normal play offers all missions. An explicit selection isolates a preview or a subset of tools.
@@ -620,6 +652,10 @@
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
     if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
     if (made.g5Diagnostics && airOn('g5Estimates')) made.g5Estimates = true;
+    // G6 live (spec 006): with G5, unless ?cohesionReports=0.
+    if (made.g5Opportunity && !airOff('cohesionReports')) made.cohesionReports = true;
+    // Its use by the general (FR-003) only when asked for, until it is settled with G5: ?cohesionHold=1.
+    if (made.cohesionReports && airOn('cohesionHold')) made.cohesionHold = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
     if (airOn('sizedDrop')) made.sizedDrop = true; // spec 023, off unless asked for: 16 to 32 men in one flight
