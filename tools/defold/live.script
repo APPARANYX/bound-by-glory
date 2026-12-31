@@ -408,6 +408,8 @@ local function reset(self, options)
         local v = value:lower()
         return v == "0" or v == "off" or v == "false"
     end
+    -- The export bakes in the Lab default. Leave authored settings alone unless disabled.
+    if off(s.option("radioMan")) then opts.radioMan = false end
     local general = s.option("general")
     for name in GENERAL_G4B:gmatch("%a%w+") do
         if off(general) or (not options.mission and not options.road and off(s.option(name))) then

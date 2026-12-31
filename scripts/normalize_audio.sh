@@ -228,12 +228,18 @@ fi
 count=0
 skipped=0
 uncovered=0
+music=0
 declare -A seen=()
 while IFS= read -r -d '' file; do
   # Ask the table that actually governs this file. Consulting target_for for everything
   # meant a transient-only category was skipped outright unless it also happened to have an
   # integrated entry - a coupling with nothing to announce it but a file quietly never being
   # mastered.
+  # The soundtrack (music/) is left as its maker mastered it, on purpose (Ivan 2026-12-31): no target, not a gap.
+  if [[ "$file" == */music/* ]]; then
+    music=$((music+1))
+    continue
+  fi
   method="$(method_for "$file")"
   if [[ "$method" == "transient" ]]; then
     target="$(transient_target_for "$file")"
@@ -272,7 +278,7 @@ for path in "${!seen[@]}"; do
   printf '%s\t%s\n' "${seen["$path"]}" "$path"
 done | sort -k2 > "$STATE"
 
-echo "Normalized $count MP3 file(s); $skipped already on target."
+echo "Normalized $count MP3 file(s); $skipped already on target; $music soundtrack file(s) left as mastered."
 if [[ "$uncovered" -gt 0 ]]; then
   echo "$uncovered file(s) had no mastering target and were left untouched." >&2
   exit 1

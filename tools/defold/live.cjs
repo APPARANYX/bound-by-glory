@@ -5,6 +5,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes, { native = false } = {}) 
   const order = [
     'braid',
     'run-gesture',
+    'cohesion',
     'tactics/core/tactics',
     'tactics/fire/tactics',
     'tactics/soldier/tactics',

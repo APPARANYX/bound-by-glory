@@ -106,7 +106,14 @@ function measure(spec) {
     enemySquads: 3,
     perSquad: 8,
     destruction: true,
-    trueFlight: true
+    trueFlight: true,
+    // Pinned: the trench@250 window is measured on the fire it had; a seen man's track carrying his movement (#1426)
+    // moves it.
+    trackMotion: false,
+    // Pinned: the trench@250 window is measured on the fire it had; lost radio messages (radioMan) move it.
+    radioMan: false,
+    // Pinned: the trench@250 window is measured on the fire it had; point-blank fire (closeQuarters) moves it.
+    closeQuarters: false
   };
   // The same realm as the game's worker: vm.runInNewContext is several times slower for this code.
   const tick = vm.runInThisContext(bundle(opts, { sheets, atlases }))('{}');

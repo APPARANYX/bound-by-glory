@@ -167,6 +167,7 @@ const OPTIONS = [
   'mortarFX', // Opt in to mortar presentation only.
   'supportScene', // Explicit staged comparison T1, T2 or T3.
   'pixels',
+  'radioMan', // Squad radio defaults on in the export. 0, off and false restore the legacy channel.
   'respawn', // A3: respect the Lab's no-reinforcement setting for the drop preview
   'safe',
   'scenario',
@@ -409,6 +410,27 @@ console.log(
     `perf guards: the tools' view (${viewKeys.length} keys) and request (${requestKeys.length + 3} keys) match live.script's`
   );
 }
+
+// Run the reset override against the actual query reader and authored defaults.
+const radioOptions = live.match(/local function off\(value\)[\s\S]*?(?=local general = s\.option\("general"\))/)[0];
+assert.equal(
+  run(`
+sys = {get_config_string=function(_, default) return default end}
+local function check(query, initial)
+    html5 = {run=function() return query end}
+    local s = (function() ${read('state.lua')} end)()
+    local opts = {radioMan=initial}
+    ${radioOptions}
+    return opts.radioMan
+end
+assert(check("", nil) == nil and check("", true) == true)
+assert(check("?radioMan=1", false) == false)
+for _, value in ipairs({"0", "off", "FALSE"}) do
+    assert(check("?general=off&radioMan=" .. value, true) == false)
+end
+return "ok"`),
+  'ok'
+);
 
 // Run the real Lua option reader over baked-on defaults, including explicit rollback.
 const airOptions = live.match(/local function air_options\(opts\)[\s\S]*?\nend/)[0];
