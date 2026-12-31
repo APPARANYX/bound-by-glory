@@ -164,7 +164,7 @@
       if (active) active.progress = 0;
       active = worker = null;
     }
-    function complete(s, time) {
+    function complete(s, time, sound) {
       const f = blockers.get(s);
       if (f) {
         f.off = true;
@@ -177,6 +177,8 @@
       left--;
       if (s.kind === 'demo') {
         s.blastAt = time;
+        // One positional cue on completion, independent of the number of rendered frames.
+        if (sound) sound({ kind: 'explosion', demolition: true, x: s.x, z: s.z });
         // Scripted engineering charges only remove this obstruction. They
         // do not inject combat grenades or change casualty or weapon rules.
         effects.push({ kind: 'explosion', demolition: true, x: s.x, z: s.z, r: 5, life: 0.7, max: 0.7 });
@@ -210,12 +212,12 @@
       it.stance = 'crouch';
       candidate = s;
     }
-    function finish(time) {
+    function finish(time, sound) {
       const p = requested,
         s = candidate;
       requested = candidate = null; // holding is renewed by every input tick
       for (const site of list)
-        if (site.armedUntil != null && time + 1e-6 >= site.armedUntil) complete(site, time);
+        if (site.armedUntil != null && time + 1e-6 >= site.armedUntil) complete(site, time, sound);
       if (worker && (worker !== p || active !== s)) {
         cancel();
         return;

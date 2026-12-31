@@ -76,7 +76,9 @@ const fx = vm.compileFunction(read('fx.js') + ';return createFx')()(world, {
   memo: () => null
 });
 const layer = () => fx.frame({ s: 24, cx: 106, cz: 206, reach: 50, pack: true }).s;
-assert(layer().some(r => r[0] === 4));
+const sprite = layer().find(r => r[0] === 0);
+assert.equal(sprite.length, 1 + 5 * 6 * 8);
+assert(Math.abs(sprite[3] - 1040 / 1744) < 1e-5 && Math.abs(sprite[4] - (1 - 880 / 2048)) < 1e-5);
 const beat = (on = true) => clock({ on }, eye);
 assert.deepEqual(beat(), [10, 1]);
 assert.equal(beat(), undefined);
@@ -241,3 +243,51 @@ return "Four lane strips, satchel and ground-only mesh OK. Six simultaneous impa
 `;
 if (lauxlib.luaL_dostring(L, to_luastring(test))) throw Error(to_jsstring(lua.lua_tostring(L, -1)));
 console.log(to_jsstring(lua.lua_tostring(L, -1)));
+
+// Run the game's audio consumer against the Defold host. A repeated frame
+// cannot replay the collapse. A missing local buffer uses one normal clip.
+async function checkCollapse(local) {
+  const host = vm.compileFunction(read('sound.js') + ';return createSoundHost()')();
+  const api = vm.compileFunction(read('../../braid/audio.js') + ';return globalThis.BraidAudio;', [
+    'globalThis',
+    'window',
+    'fetch',
+    'module'
+  ])({}, host.window, host.fetch, undefined);
+  const mix = api.create({ base: host.base });
+  const b = { engineers: { sites: [{ kind: 'demo' }] }, sounds: [], order: [], time: 0 };
+  const ear = { x: 100, z: 206, alt: 7 };
+  host.input(0, { categories: { grenades: { explosion: ['grenades/explosion-01.mp3'] } } });
+  assert(await mix.setEnabled(true, b));
+  mix.update(b, ear, 1);
+  const requests = host.drain().need;
+  assert.equal(requests.filter(x => x.startsWith('audio/mortar/burst-')).length, 3);
+  host.input(
+    1,
+    null,
+    requests.map(k => [k, local || !k.startsWith('audio/mortar/')])
+  );
+  await new Promise(resolve => setImmediate(resolve));
+  b.time = 1;
+  b.sounds.push({ kind: 'explosion', demolition: true, x: 106, z: 206, seq: 1, t: 1 });
+  mix.update(b, ear, 1);
+  mix.update(b, ear, 1);
+  const first = host.drain().play;
+  assert.equal(first.length, 1);
+  const [, clip, gain, pan, rate, delay] = first[0];
+  assert.equal(clip, local ? 'audio/mortar/burst-1' : 'audio/grenades/explosion-01.mp3');
+  assert(gain > 0 && pan > 0 && rate < 1 && delay > 0);
+  b.sounds.push({ kind: 'explosion', x: 106, z: 206, seq: 2, t: 1 });
+  mix.update(b, ear, 1);
+  const normal = host.drain().play;
+  assert.equal(normal.length, 1);
+  assert.equal(normal[0][1], 'audio/grenades/explosion-01.mp3');
+  assert.equal(normal[0][4], 1);
+  await mix.setEnabled(false, b);
+  b.sounds.push({ ...b.sounds[0], seq: 3 });
+  mix.update(b, ear, 1);
+  assert.equal(host.drain().play.length, 0);
+}
+Promise.all([checkCollapse(true), checkCollapse(false)]).then(() =>
+  console.log('One spatial collapse, fallback, mute and ordinary explosion passed.')
+);

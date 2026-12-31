@@ -180,6 +180,12 @@ module.exports = function checkShingle(start) {
         assert(tanks.filter(k => k.lane === site).every(k => !k.released));
       }
     }
+    const blasts = b.sounds.filter(e => e.demolition && e.x === site.x && e.z === site.z);
+    assert.equal(blasts.length, armed ? 1 : 0);
+    if (armed) {
+      assert.equal(blasts[0].kind, 'explosion');
+      assert.equal(blasts[0].t, site.blastAt);
+    }
     assert.deepEqual(beats, armed ? [10, 9, 8, 7, 6, 5, 4, 3, 2, 1] : []);
     assert.equal(lit, site.skin === 'teeth');
     assert.equal(armed, site.kind === 'demo');

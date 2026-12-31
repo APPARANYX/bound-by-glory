@@ -27,6 +27,8 @@ const FX_ATLAS = {
   sites: [0, 1744],
   debris: [1448, 1032],
   burst: [1024, 720],
+  satchel: [1040, 880],
+  wisp: [1264, 880],
   haze: { mist: [1024, 0], other: [1024, 160] }
 };
 FX_ATLAS.white = [1024 + 360, 512]; // between the grenade columns (live.cjs)
@@ -1439,14 +1441,9 @@ function createFx(b, look, climate) {
       puff(p.x, p.y, p.radius ?? p.rx, rgb, color[3], list, p.radius ?? p.ry);
     }
   }
-  const bagColors = [
-    [fxRgb('#b8a067'), fxRgb('#3f3520')],
-    [fxRgb('#9aa088'), fxRgb('#2c3024')],
-    [fxRgb('#d3b788'), fxRgb('#827650')]
-  ];
-  const bagEdge = fxRgb('#17150f'),
-    bagShadow = [0, 0, 0],
-    bagSmoke = fxRgb('#e1e1d7'),
+  const canvasTint = [1, 1, 1],
+    oliveTint = [0.79, 0.95, 1],
+    bagShadow = [0.06, 0.04, 0.02],
     bagRing = fxColor('#eb4628');
   /* The satchel charges (world.js), over men and tanks, as one may lie on a tank's deck: the bag tumbling through
      the air, then lying with its fuse smoking, ringed red as a grenade is. */
@@ -1475,20 +1472,28 @@ function createFx(b, look, climate) {
   function drawBag(gr) {
     const p = xy(gr.x, gr.z),
       lift = (gr.landed ? 0 : gr.h || 0) * scale * 0.55,
-      // (one set down: as big as in his hands, atlas.js 'satchel-place')
-      half = Math.max(3, (gr.placed ? 0.28 : 0.4) * scale),
+      // Keep the straps readable at normal zoom. The footprint is visual only.
+      half = Math.max(4, (gr.objective ? 0.4 : gr.placed ? 0.32 : 0.4) * scale),
       turn = (gr.placed ? gr.a : Math.min(gr.t, gr.flight) * 5) + (gr.on ? gr.on.heading - gr.lie[2] : 0),
       c = Math.cos(turn),
       s = Math.sin(turn);
-    const box = (color, x, y, l, w, from, to, alpha = 1) => {
+    function sprite(x, y, hw, tint, alpha) {
+      const hd = hw * (128 / 208);
       const point = (u, v) => [x + u * c - v * s, y + u * s + v * c];
-      fxSolidQuad(g.lists.s, scale, cam.pack, color, alpha, [
-        point(from * l, -w),
-        point(to * l, -w),
-        point(to * l, w),
-        point(from * l, w)
-      ]);
-    };
+      fxQuad(
+        g.lists.s,
+        scale,
+        cam.pack,
+        alpha,
+        FX_ATLAS.satchel,
+        0,
+        0,
+        208,
+        128,
+        [point(-hw, -hd), point(hw, -hd), point(hw, hd), point(-hw, hd)],
+        tint
+      );
+    }
     if (gr.landed) {
       const left = Math.max(0, gr.fuse - gr.t);
       // The mission marker pulses on each audible beat. Keep the ordinary
@@ -1508,22 +1513,24 @@ function createFx(b, look, climate) {
         )
       );
     }
-    box(bagShadow, p[0] + lift * 0.3 + half * 0.2, p[1] + half * 0.2, half, half * 0.72, -1, 1, 0.35);
-    const rim = gr.placed ? 1.08 : 1.18,
-      [cloth, strap] = bagColors[gr.placed ? 2 : gr.side === 0 ? 0 : 1];
-    box(bagEdge, p[0], p[1] - lift, half * rim, half * (rim - 0.28), -1, 1);
-    box(cloth, p[0], p[1] - lift, half, half * 0.72, -1, 1);
-    box(strap, p[0], p[1] - lift, half, half * 0.72, -0.55, gr.placed ? -0.43 : -0.35);
-    box(strap, p[0], p[1] - lift, half, half * 0.72, gr.placed ? 0.43 : 0.35, 0.55);
+    // Project the same silhouette onto the ground while the bag is airborne.
+    sprite(p[0] + lift * 0.3 + half * 0.11, p[1] + half * 0.15, half * 1.04, bagShadow, 0.52);
+    sprite(p[0], p[1] - lift, half, !gr.placed && gr.side === 1 ? oliveTint : canvasTint, 1);
+    // The first wisp starts at the fabric edge. Fade in before drifting away.
     for (let k = 0; k < 3; k++) {
-      const phase = (gr.t * 1.6 + k / 3) % 1;
-      puff(
-        p[0] + phase * half * 2.2,
-        p[1] - lift - half - phase * half * 2,
-        half * (0.2 + phase * 0.5),
-        bagSmoke,
-        Number((0.8 * (1 - phase)).toFixed(2)),
-        g.lists.s
+      const phase = (gr.t * 1.25 + k / 3) % 1;
+      const x = p[0] + half * (0.14 + phase * (1.12 + 0.29 * Math.sin(gr.t * 2 + k)));
+      const y = p[1] - lift - half * (0.54 + 1.65 * phase);
+      stamp(
+        g.lists.s,
+        FX_ATLAS.wisp,
+        0,
+        0,
+        128,
+        [x, y],
+        half * (0.54 + 1.22 * phase),
+        -0.9 + k * 1.8 + phase,
+        Math.min(1, phase * 8) * (1 - phase) * 0.86
       );
     }
   }
