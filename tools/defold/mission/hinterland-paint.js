@@ -177,10 +177,40 @@
     }
     g.globalAlpha = 1;
   }
+  // A soft contact shadow across the deck fades to nothing at the two
+  // approaches. Bake once so stone and timber share the same falloff at
+  // every zoom, including browsers without Canvas filter support.
+  function bridgeShadow(createCanvas) {
+    const tile = createCanvas(256, 96),
+      g = tile.getContext('2d');
+    const cross = g.createLinearGradient(0, 0, 0, 96);
+    for (const [t, alpha] of [
+      [0, 0],
+      [0.08, 0.035],
+      [0.19, 0.22],
+      [0.3, 0.4],
+      [0.5, 0.44]
+    ]) {
+      const color = 'rgba(16,30,23,' + alpha + ')';
+      cross.addColorStop(t, color);
+      if (t < 0.5) cross.addColorStop(1 - t, color);
+    }
+    g.fillStyle = cross;
+    g.fillRect(0, 0, 256, 96);
+    const ends = g.createLinearGradient(0, 0, 256, 0);
+    ends.addColorStop(0, 'transparent');
+    ends.addColorStop(0.16, 'black');
+    ends.addColorStop(0.84, 'black');
+    ends.addColorStop(1, 'transparent');
+    g.globalCompositeOperation = 'destination-in';
+    g.fillStyle = ends;
+    g.fillRect(0, 0, 256, 96);
+    return tile;
+  }
   const materialCache = new WeakMap();
   function materials(art, createCanvas, Matrix) {
     if (materialCache.has(art)) return materialCache.get(art);
-    const mats = {};
+    const mats = { bridgeShadow: bridgeShadow(createCanvas) };
     for (const k of ['normandy-grass', 'normandy-earth', 'normandy-wheat']) {
       if (!art[k]) continue;
       const c = createCanvas(192, 192),
@@ -524,7 +554,8 @@
       let pts = [],
         length = 0;
       function flush(other) {
-        if (length >= 8)
+        // Let the ground blend handle isolated stubs between setbacks.
+        if (length >= 18)
           ditches.push({ points: pts, bounds: H.bounds(pts), fields: [field.id, other], length });
         pts = [];
         length = 0;
@@ -556,6 +587,101 @@
     }
     return ditches;
   }
+
+  // Mix only the finished ground along field edges, including the gaps left
+  // at gates and ditch ends. Ditches, roads, water and crowns are drawn later.
+  // A distance mask combines touching edges once, even at three-way joins.
+  function featherFields(g, map, v, scale, width, height) {
+    const radius = Math.max(2, 4.5 * scale),
+      pad = radius / scale;
+    const mask = new Uint8Array(width * height);
+    let changed = false;
+    for (const p of map.parcels) {
+      if (!cover(p.bounds, v, pad)) continue;
+      const points = p.points;
+      for (let i = 0; i < points.length; i++) {
+        const a = points[i],
+          b = points[(i + 1) % points.length];
+        // Each interior edge is traversed in opposite directions.
+        if (a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1])) continue;
+        if ((a[0] === b[0] && (a[0] === 0 || a[0] === S)) || (a[1] === b[1] && (a[1] === 0 || a[1] === S)))
+          continue;
+        const ax = (a[0] - v[0]) * scale - 0.5,
+          ay = (a[1] - v[1]) * scale - 0.5;
+        const dx = (b[0] - a[0]) * scale,
+          dy = (b[1] - a[1]) * scale;
+        const x0 = Math.max(0, Math.ceil(ax - radius)),
+          x1 = Math.min(width - 1, Math.floor(ax + dx + radius));
+        const y0 = Math.max(0, Math.ceil(ay + Math.min(0, dy) - radius)),
+          y1 = Math.min(height - 1, Math.floor(ay + Math.max(0, dy) + radius));
+        if (x1 < x0 || y1 < y0) continue;
+        const inv = 1 / (dx * dx + dy * dy);
+        for (let y = y0; y <= y1; y++)
+          for (let x = x0; x <= x1; x++) {
+            const u = x - ax,
+              w = y - ay,
+              t = Math.min(1, Math.max(0, (u * dx + w * dy) * inv));
+            const r = u - t * dx,
+              s = w - t * dy;
+            const strength = 1 - (r * r + s * s) / (radius * radius);
+            if (strength <= 0) continue;
+            const k = y * width + x;
+            mask[k] = Math.max(mask[k], Math.round(255 * strength * strength));
+            changed = true;
+          }
+      }
+    }
+    if (!changed) return;
+    // Sample the actual neighbouring crop colours and rows, never a border
+    // colour. Anchor broken tufts and fine dither to metres so panning stays stable.
+    const pixels = g.getImageData(0, 0, width, height),
+      out = pixels.data,
+      src = out.slice();
+    const left = Math.max(0, Math.ceil(-v[0] * scale)),
+      right = Math.min(width - 1, Math.floor((S - v[0]) * scale) - 1);
+    const top = Math.max(0, Math.ceil(-v[1] * scale)),
+      bottom = Math.min(height - 1, Math.floor((S - v[1]) * scale) - 1);
+    for (let y = top; y <= bottom; y++)
+      for (let x = left; x <= right; x++) {
+        const k = y * width + x;
+        if (!mask[k]) continue;
+        const wx = v[0] + (x + 0.5) / scale,
+          wy = v[1] + (y + 0.5) / scale;
+        const seed = map.seed ^ 1931;
+        const tx = H.noise(seed, wx, wy, 1.35) - 0.5,
+          ty = H.noise(seed ^ 5, wx, wy, 1.35) - 0.5;
+        const nx = Math.floor(wx * 6),
+          ny = Math.floor(wy * 6);
+        const cx = x + scale * (tx * 2.4 + (H.hash(seed, nx, ny) - 0.5) * 1.65);
+        const cy = y + scale * (ty * 2.4 + (H.hash(seed ^ 5, nx, ny) - 0.5) * 1.65);
+        let red = 0,
+          green = 0,
+          blue = 0;
+        for (let j = 0; j < fieldKernel.length; j++) {
+          const sx = Math.min(right, Math.max(left, Math.round(cx + radius * fieldKernel[j][0])));
+          const sy = Math.min(bottom, Math.max(top, Math.round(cy + radius * fieldKernel[j][1])));
+          const idx = 4 * (sy * width + sx);
+          red += src[idx];
+          green += src[idx + 1];
+          blue += src[idx + 2];
+        }
+        const alpha = mask[k] / 255;
+        out[4 * k] += alpha * (red / fieldKernel.length - src[4 * k]);
+        out[4 * k + 1] += alpha * (green / fieldKernel.length - src[4 * k + 1]);
+        out[4 * k + 2] += alpha * (blue / fieldKernel.length - src[4 * k + 2]);
+      }
+    g.putImageData(pixels, 0, 0);
+  }
+  const fieldKernel = [
+    [0.54, 0.18],
+    [-0.54, -0.18],
+    [0.18, -0.54],
+    [-0.18, 0.54],
+    [0.09, 0.16],
+    [-0.09, -0.16],
+    [0.16, -0.09],
+    [-0.16, 0.09]
+  ];
 
   function paintDitch(g, d, v, seed, m, detailed, earth, grass) {
     if (!cover(d.bounds, v, 6)) return;
@@ -1259,10 +1385,14 @@
     for (const b of map.bridges || []) {
       if (!cover([b.x, b.y, b.x, b.y], v, b.length)) continue;
       g.save();
+      // Keep the light direction in world space as the bridge rotates.
+      g.save();
+      g.translate(b.x + 1.65, b.y + 2.15);
+      g.rotate(b.angle);
+      g.drawImage(mats.bridgeShadow, -b.length / 2, -b.width * 0.81, b.length, b.width * 1.62);
+      g.restore();
       g.translate(b.x, b.y);
       g.rotate(b.angle);
-      g.fillStyle = 'rgba(16,33,29,.47)';
-      g.fillRect(-b.length / 2 + 2, -b.width / 2 + 2.5, b.length, b.width);
       const span = art['normandy-spans'];
       if (span) {
         // Source tile's road direction is vertical. Rotate by a quarter turn.
@@ -1540,6 +1670,7 @@
         }
       }
     }
+    if (map.version >= 3) featherFields(g, map, v, scale, width, height);
     // Feather road verges into the parcels. Short uneven runs of scrub
     // fill the gaps between fields without growing into junctions.
     if (map.version >= 3) {

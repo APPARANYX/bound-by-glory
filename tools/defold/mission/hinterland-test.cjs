@@ -158,9 +158,40 @@ async function raster(){
     const h={id:'h',kind,width:5,points:[[2500,1900],[2500,3100]]};
     assert.equal(drains({hedges:[h]}).length,0,kind+' replaces ditch');
   }
+  const gap=drains({hedges:[{id:'h',kind:'hedge',width:6,points:[[2500,1900],[2500,3075]]}]});
+  assert.equal(gap.length,0,'short isolated ditch stubs blend into the ground');
   const split=drains({roads:[{id:'r',width:8,points:[[2300,2500],[2700,2500]]}]});
   assert.equal(split.length,2);
   assert.ok(split.every(d=>d.bounds[3]<2492||d.bounds[1]>2508),'open road crossing');
+  // Hide hedge art to expose the underlying field pixels at a boundary
+  // with no ditch. Version 2 keeps the original unblended ground.
+  const verge={...edge,parcels:[{...crop,kind:'soil',tone:-16},{...field,tone:7}],
+    hedges:[{id:'h',kind:'hedge',width:6,points:[[2500,1900],[2500,3100]]}]};
+  const hidden={...art,'terrain-normandy':createCanvas(1254,1254)};
+  for(const scale of [.288,1,6]){
+    const render=(version,shift=0)=>{
+      const c=createCanvas(256,120),g=c.getContext('2d');
+      P.draw(g,{...verge,version},{width:256,height:120,x:2500+shift/scale,y:2500,scale,terrainOnly:true},hidden,createCanvas,DOMMatrix);
+      return g.getImageData(0,0,256,120).data;
+    };
+    const old=render(2),current=render(3),panned=render(3,19);
+    let before=0,after=0,drift=0,interior=0;
+    for(let y=12;y<108;y++)for(let x=68;x<188;x++){
+      const k=4*(y*256+x);
+      for(let c=k;c<k+3;c++){
+        if(x===128){
+          before+=Math.abs(old[c]-old[c-4]);
+          after+=Math.abs(current[c]-current[c-4]);
+        }
+        if(Math.abs(x-128)>Math.max(3,6*scale))interior+=Math.abs(current[c]-old[c]);
+        drift+=Math.abs(current[c]-panned[c-4*19]);
+      }
+    }
+    console.log('Field seam',scale,'adjacent RGB jump',before,'to',after,'interior',interior,'pan drift',drift);
+    assert.ok(before>3000&&after<before*.8,'soft transition through an unpainted gap');
+    assert.equal(interior,0,'interior retains crop texture');
+    assert.ok(drift/(96*120*3)<1,'dither stays anchored when panning');
+  }
   for(const scale of [.25,2]){
     const view={width:240,height:180,x:2500,y:2500,scale,labels:false,terrainOnly:true};
     const render=parcels=>{
@@ -200,6 +231,30 @@ async function raster(){
     assert.ok(!sample(art,[hedge]).equals(ground),'visible hedge at '+scale);
   }
   console.log('No hedge guide strokes or shadow footprints at overview, mid and close zoom.');
+  // Remove the deck only, then sample the shadow against the identical
+  // ground. Check the long edge and both ends for an abrupt opacity step.
+  const noDeck={...art,'normandy-spans':createCanvas(1261,1247)};
+  const groundMap={...clearing,waterways:[],lanes:[],ponds:[]};
+  const spanPixels=bridges=>{
+    const c=createCanvas(640,240),g=c.getContext('2d');
+    P.draw(g,{...groundMap,bridges},{width:640,height:240,x:2500,y:2500,scale:8,terrainOnly:true},noDeck,createCanvas,DOMMatrix);
+    return g.getImageData(0,0,640,240).data;
+  };
+  const bare=spanPixels([]);
+  for(const kind of ['stone','timber']){
+    const bridge={...a.bridges.find(b=>b.kind===kind),x:2500,y:2500,angle:0};
+    const shaded=spanPixels([bridge]);
+    for(const horizontal of [false,true]){
+      const line=Array.from({length:horizontal?640:240},(_,i)=>{
+        const k=4*(horizontal?138*640+i:i*640+333);
+        return (bare[k+1]-shaded[k+1])/Math.max(1,bare[k+1]-30);
+      });
+      assert.ok(Math.max(...line)>.30&&line[0]===0&&line.at(-1)===0,kind+' shadow depth and clearance');
+      const step=Math.max(...line.slice(1).map((v,i)=>Math.abs(v-line[i])));
+      assert.ok(step<.09,kind+' shadow falloff, largest opacity step '+step);
+    }
+  }
+  console.log('Soft stone and timber deck shadows passed along and across both spans.');
   const lane=a.lanes.find(l=>l.points.length>=5),[lx,ly]=lane.points[Math.floor(lane.points.length/2)];
   const lv={width:760,height:500,x:lx,y:ly,scale:3.4,terrainOnly:true};
   const lc=createCanvas(lv.width,lv.height), lm=P.createMotion();
