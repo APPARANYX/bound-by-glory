@@ -708,7 +708,7 @@
          when nobody shoots, and to call them off left them standing where they were, in contact, for a minute or more. */
       const stalled = !rt.flags.renewedAttack && st.ground < 5 && st.contact >= 0.75;
       // frontLine: with most of his men in it, an attack loses more of them before it has failed. 1.5 is the same share of 20 men.
-      const dear = rt.flags.frontLine ? Math.max(1.5, (LOSING / 2) * (st.men + st.cost)) : 1.5;
+      const dear = rt.plans?.[force]?.line ? Math.max(1.5, (LOSING / 2) * (st.men + st.cost)) : 1.5;
       var stuck = st.ground < 15 && (st.cost >= dear || stalled);
       if (
         !axisCulminated(rt, force, o.id) &&
@@ -2149,8 +2149,7 @@
     // Two squads in distress on one axis: the ledger calls it culminated (the arbiter decides what follows).
     // frontLine: two of four squads or fewer, and half of a bigger attack.
     var L = ledgerOf(rt, force);
-    const many = id =>
-      rt.flags.frontLine && id === P.focus ? Math.max(2, (P.effort.length + onAxis[id]) / 2) : 2;
+    const many = id => (P.line && id === P.focus ? Math.max(2, (P.effort.length + onAxis[id]) / 2) : 2);
     for (var id in onAxis)
       if (onAxis[id] >= many(id) && !axisCulminated(rt, force, id)) {
         var o = rt.objectives.get(id),
@@ -3827,16 +3826,13 @@
           !row.protected &&
           fresh(rt, report, true) &&
           (row.contact === false || beside) &&
-          (alreadyThere ||
-            beside ||
-            usablePassage(route) ||
-            (rt.flags.frontLine && openWay(rt, force, report, fo)))
+          (alreadyThere || beside || usablePassage(route) || (P.line && openWay(rt, force, report, fo)))
         );
         const selected = !!(
           allowed &&
           P.departure?.at !== rt.t &&
           current.denominator > 0 &&
-          (rt.flags.frontLine || coursePower(picture, rt, P.effort).share < EFFORT_SHARE || gain)
+          (P.line || coursePower(picture, rt, P.effort).share < EFFORT_SHARE || gain)
         );
         reinforcement.push({
           squad: rt.ext[j],
@@ -4655,7 +4651,8 @@
   /* frontLine (spec 019): his front line, from the map and from whose he believes each objective is. One of his is behind the
      line when nobody reports an enemy at it and, on the way to it from every objective that is not his, another of his lies
      between (BETWEEN) and as far from his base. His base is behind it too: his fresh squads come in there. The rest of his
-     are on the line. Returns their ids. */
+     are on the line. Returns their ids, or null when he has no rear: on a map with one row of objectives and no base to take
+     none is ever behind another, and he does as he did. */
   const BETWEEN = 1.05; // how far off the straight way still counts: at 1 the way there and the way on make a right angle
   function frontLine(rt, force) {
     const mine = sideOf(rt, force),
@@ -4667,13 +4664,9 @@
       his.some(
         k => k !== o && BETWEEN * sq(base, k) >= sq(base, o) && sq(o, k) + sq(k, e) <= BETWEEN * sq(o, e)
       );
-    return his
-      .filter(
-        o =>
-          enemyReportedAt(rt, force, o) ||
-          (sq(base, o) > o.r ** 2 && (!rest.length || rest.some(e => !between(o, e))))
-      )
-      .map(o => o.id);
+    const front = o => sq(base, o) > o.r ** 2 && (!rest.length || rest.some(e => !between(o, e)));
+    if (his.every(front)) return null;
+    return his.filter(o => front(o) || enemyReportedAt(rt, force, o)).map(o => o.id);
   }
   // He has a map: the way to an attack is open to a squad unless an enemy he knows of, short of the objective, is beside it.
   function openWay(rt, force, r, o) {
@@ -4686,6 +4679,7 @@
      their squads are free, and go to the attack (fillEffort). */
   function postGuards(rt, force, P) {
     P.line = frontLine(rt, force);
+    if (!P.line) return;
     const { garrison } = P,
       errand = P.errand || {},
       reps = rt.reports[force] || {},
@@ -4883,7 +4877,8 @@
       const there =
         rt.flags.freeObjective &&
         Object.entries(P.garrison).some(([j, id]) => id === taken.id && rt.i.alive[j]);
-      if (P.effort.length > 1 && !there && (!rt.flags.frontLine || frontLine(rt, force).includes(taken.id))) {
+      const line = P.line && frontLine(rt, force);
+      if (P.effort.length > 1 && !there && (!line || line.includes(taken.id))) {
         var near = -1,
           nd = Infinity;
         for (var e = 0; e < P.effort.length; e++) {

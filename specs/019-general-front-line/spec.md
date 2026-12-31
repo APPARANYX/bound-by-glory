@@ -10,7 +10,7 @@ Ivan saw towns behind the lines of Twin Valleys with large garrisons on 2026-12-
 
 **Owner (layer and capability)**: Braid Dev. Macro, the general's plan.
 
-- **FR-001** With `frontLine`, the general works out from the map, and from whose he believes each objective is, which of his are on the front line. One is behind it when, on the way to it from every objective that is not his, another of his lies between that is as far from his own base. His base is behind it too: his fresh squads come in there. An objective where his men report an enemy is on it, wherever it lies. What he does not know stays unknown: he uses no position of an enemy that nobody reported.
+- **FR-001** With `frontLine`, the general works out from the map, and from whose he believes each objective is, which of his are on the front line. One is behind it when, on the way to it from every objective that is not his, another of his lies between that is as far from his own base. His base is behind it too: his fresh squads come in there. An objective where his men report an enemy is on it, wherever it lies. What he does not know stays unknown: he uses no position of an enemy that nobody reported. On a map where none of his can be behind another, with one row of objectives and no base to take, he has no rear and does as he does without the option.
 
 ### User Story 2 — One guard on the line, nobody behind it
 
@@ -32,7 +32,7 @@ Ivan saw towns behind the lines of Twin Valleys with large garrisons on 2026-12-
 ## Acceptance Evidence
 
 - SC-001. Regression: `node braid/general-front-line-check.cjs` takes the general through each rule, one report at a time, with and without the option.
-- SC-002. Equivalence: with the option omitted or off, a battle is the same as on the base, man for man.
+- SC-002. Equivalence: with the option omitted or off, a battle is the same as on the base, man for man. With it on, so is one on a map with one row of objectives.
 - SC-003. Paired benchmark: battles against today's general, sides swapped, at the game's full length and with its own options, on development seeds. Report wins, objectives and men lost, whichever way it goes.
 - SC-004. Physical validation: Kit's gate on the exact head. Rollback: omit the option, which is the default.
 

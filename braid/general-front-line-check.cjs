@@ -1,7 +1,7 @@
 'use strict';
 /* frontLine (specs/019-general-front-line): the general works out his front line from the map and from whose he believes each
  * objective is. One squad holds each quiet objective on it, nobody those behind it, and every other squad that can get there
- * joins the attack. Without the option nothing changes. */
+ * joins the attack. Without the option, or where he has no rear, nothing changes. */
 const assert = require('node:assert/strict');
 const { createBattle } = require('./world.js');
 const { KIND } = require('./braid.js');
@@ -98,6 +98,13 @@ for (const [his, line, why] of [
   const c = begin(['US', 'A', 'B', 'C']);
   const p = c.act(5, { 'us-s0': met(c.near('A', 20), 5) });
   assert.deepEqual([...p.line].sort(), ['A', 'B', 'C']);
+}
+
+// One row of objectives, and neither base is one: he has no rear, and nothing changes for him.
+for (const his of [[], ['A'], ['A', 'B'], ['B', 'C'], ['A', 'B', 'C']]) {
+  const c = begin(his, {}, { frontLine: true, scenario: 'meeting', squads: 5, enemySquads: 5 });
+  assert.ok(!c.act(5).line, his.join(' '));
+  assert.ok(!c.traced.some(s => s.startsWith('line')), c.traced.join('\n'));
 }
 
 // ---- the guards --------------------------------------------------------------------------------------------------------
