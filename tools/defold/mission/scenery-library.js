@@ -47,6 +47,21 @@
     foam: [4, 631, 619, 619]
   };
   const laneFrame = [0, 36, 512, 440];
+  // Plan views from climate.js (town and port) and street-life.js.
+  // A cart's cargo and a bale's binding are variations, not object IDs.
+  const props = {
+    bale: { label: 'Hay bale', variants: { bound: ['normandy-port', [22, 689, 279, 280], 3.2, 4.4] } },
+    cart: {
+      label: 'Cart',
+      variants: {
+        straw: ['normandy-town', [330, 625, 274, 298], 3.9, 4.6],
+        produce: ['normandy-life', [0, 639, 312, 288], 4.6, 3.9]
+      }
+    },
+    crates: { label: 'Crates', variants: { wood: ['normandy-town', [646, 24, 278, 277], 2.6, 2.6] } },
+    barrels: { label: 'Barrels', variants: { oak: ['normandy-life', [334, 644, 277, 288], 2.4, 2.5] } },
+    firewood: { label: 'Firewood', variants: { split: ['normandy-life', [937, 345, 316, 247], 3.5, 2.6] } }
+  };
   const sheetFrames = {
     'terrain-normandy': missionFrames,
     'normandy-gardens': Object.values(gardenFrames),
@@ -63,6 +78,8 @@
     'normandy-seasons': [waterFrames.water],
     'normandy-tide': [waterFrames.current, waterFrames.foam, waterFrames.pavers]
   };
+  for (const prop of Object.values(props))
+    for (const [sheet, rect] of Object.values(prop.variants)) (sheetFrames[sheet] ??= []).push(rect);
   const sheetSizes = Object.fromEntries(Object.keys(sheetFrames).map(k => [k, [1254, 1254]]));
   Object.assign(sheetSizes, {
     'normandy-setts': [512, 512],
@@ -98,6 +115,7 @@
   const water = { waterFrames, crossingFrames };
   // Only objects already supported by the mission schema are placeable there.
   const objects = {
+    ...props,
     tree: { label: 'Tree', mission: true, variants: trees },
     field: { label: 'Field', mission: true },
     road: { label: 'Road', mission: true },
@@ -119,6 +137,7 @@
   const missionTypes = Object.keys(objects).filter(k => objects[k].mission);
   return {
     objects,
+    props,
     missionTypes,
     missionSheets,
     missionFrames,

@@ -149,6 +149,314 @@
     g.fillRect(0, 0, 256, 96);
     return tile;
   }
+  function furnishings(map, sites, available) {
+    const props = [],
+      taken = index();
+    const clear = (x, y, r) => !taken.any(x, y, r, o => Math.hypot(o.x - x, o.y - y) <= r + o.radius);
+    function place(kind, variant, x, y, angle) {
+      const [, , w, h] = library.props[kind].variants[variant];
+      const radius = Math.hypot(w, h) / 2 + 0.48;
+      if (
+        x < radius ||
+        y < radius ||
+        x > S - radius ||
+        y > S - radius ||
+        !available(x, y, radius) ||
+        !clear(x, y, radius)
+      )
+        return false;
+      const obj = { kind, variant, x, y, angle, radius };
+      props.push(obj);
+      taken.add([x - radius, y - radius, x + radius, y + radius], obj);
+      return true;
+    }
+    if (map.version >= 3) {
+      for (const s of sites) {
+        const farm = s.kind === 'farm';
+        for (const b of s.buildings) {
+          if (b.role === 'church') continue;
+          const rand = H.random(map.seed ^ Math.round(b.x * 739 + b.y * 43));
+          const market = b.role === 'market';
+          if (!market && rand() > (farm ? 0.64 : 0.21)) continue;
+          // A trading cart and its stock, or a work pile beside a farm gate.
+          const goods = market
+            ? [
+                ['cart', 'produce'],
+                ['crates', 'wood'],
+                ['barrels', 'oak']
+              ]
+            : farm && rand() < 0.55
+              ? [
+                  ['cart', 'straw'],
+                  ['firewood', 'split']
+                ]
+              : [rand() < 0.6 ? ['firewood', 'split'] : ['barrels', 'oak'], ['crates', 'wood']];
+          const side = rand() < 0.5 ? 1 : -1;
+          const c = Math.cos(b.angle),
+            d = Math.sin(b.angle);
+          for (const [kind, variant] of goods) {
+            const front = market || kind === 'cart';
+            for (const sign of [side, -side]) {
+              const u = sign * (front ? b.yardW * 0.4 : b.radius + 3 + rand() * 1.4);
+              const v = front ? b.radius + 2.5 + rand() * 1.5 : (rand() - 0.5) * b.yardH;
+              if (
+                place(
+                  kind,
+                  variant,
+                  b.x + c * u - d * v,
+                  b.y + d * u + c * v,
+                  b.angle + (rand() - 0.5) * 0.68
+                )
+              )
+                break;
+            }
+            if (!market && rand() < 0.36) break;
+          }
+        }
+      }
+      for (const p of map.parcels) {
+        if (p.kind !== 'wheat') continue;
+        const rand = H.random((map.seed ^ (Number(p.id.slice(1)) * 137)) >>> 0);
+        if (rand() > 0.44) continue;
+        const [cx, cy] = H.center(p.points);
+        for (let j = 0; j < 18; j++) {
+          const x = cx + (rand() - 0.5) * 130,
+            y = cy + (rand() - 0.5) * 120;
+          if (!H.inside(p.points, x, y) || sites.some(s => Math.hypot(s.x - x, s.y - y) < s.radius * 0.8))
+            continue;
+          if (p.points.some((a, i) => segmentDistance(x, y, a, p.points[(i + 1) % p.points.length]) < 3.5))
+            continue;
+          place('bale', 'bound', x, y, p.angle + 0.18 * rand());
+        }
+      }
+    }
+    return { props, clear };
+  }
+
+  // Draw bound straw from the campaign haystack. Use its central fibres,
+  // keep a ragged outline, and light the edge facing the field's sun.
+  function boundStraw(image, frame, createCanvas, seed) {
+    const tile = createCanvas(96, 132),
+      g = tile.getContext('2d'),
+      rand = H.random(seed);
+    const pts = [];
+    for (const [ax, ay, bx, by] of [
+      [6, 4, 88, 4],
+      [91, 7, 91, 124],
+      [88, 127, 6, 127],
+      [4, 124, 4, 7]
+    ]) {
+      for (let i = 0; i < 22; i++)
+        pts.push([
+          ax + ((bx - ax) * i) / 22 + rand() * 5 - 2.5,
+          ay + ((by - ay) * i) / 22 + rand() * 5 - 2.5
+        ]);
+    }
+    polygon(g, pts);
+    g.clip();
+    const [x, y, w, h] = frame;
+    g.drawImage(image, x + w * 0.22, y + h * 0.2, w * 0.56, h * 0.6, 0, 0, 96, 132);
+    const light = g.createLinearGradient(0, 0, 96, 0);
+    for (const [at, col] of [
+      [0, '#fff2adbc'],
+      [0.17, '#fada865e'],
+      [0.5, '#efc46735'],
+      [0.78, '#89611d22'],
+      [0.9, '#553411aa'],
+      [1, '#40270edf']
+    ])
+      light.addColorStop(at, col);
+    g.fillStyle = light;
+    g.fillRect(0, 0, 96, 132);
+    const end = g.createLinearGradient(0, 0, 0, 132);
+    end.addColorStop(0, '#ffecaaab');
+    end.addColorStop(0.18, '#ffe69b00');
+    end.addColorStop(0.81, '#5f350600');
+    end.addColorStop(0.9, '#4c2907a0');
+    end.addColorStop(1, '#311c06e3');
+    g.fillStyle = end;
+    g.fillRect(0, 0, 96, 132);
+    for (let i = 0; i < 220; i++) {
+      const a = rand() * 96,
+        b = rand() * 132;
+      g.strokeStyle = rand() < 0.52 ? '#fcebb071' : '#633b115c';
+      g.lineWidth = 0.5 + rand() * 1.6;
+      g.beginPath();
+      g.moveTo(a, b);
+      g.lineTo(a + rand() * 10 - 5, b + 4 + rand() * 16);
+      g.stroke();
+    }
+    for (const ty of [31 + rand() * 6, 87 + rand() * 6]) {
+      g.strokeStyle = '#54320fce';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(0, ty);
+      g.quadraticCurveTo(61, ty - 6, 96, ty + 3);
+      g.stroke();
+      g.strokeStyle = '#f1dda3';
+      g.lineWidth = 1.6;
+      g.translate(0, -2);
+      g.stroke();
+      g.translate(0, 2);
+    }
+    return tile;
+  }
+  function propTiles(art, createCanvas) {
+    const tiles = {};
+    for (const [kind, def] of Object.entries(library.props)) {
+      tiles[kind] = {};
+      for (const [variant, [key, frame, w, h]] of Object.entries(def.variants)) {
+        if (!art[key]) continue;
+        const images =
+          kind === 'bale'
+            ? [17, 53, 107].map(seed => boundStraw(art[key], frame, createCanvas, seed))
+            : [croppedTile(art[key], frame, createCanvas)];
+        tiles[kind][variant] = images.map(image => ({
+          image,
+          w,
+          h,
+          shadow: foliageShadow(image, [0, 0, image.width, image.height], createCanvas)
+        }));
+      }
+    }
+    return tiles;
+  }
+  function paintProps(g, layout, tiles, v) {
+    for (const o of layout.props) {
+      const { x, y, angle, variant } = o,
+        options = tiles[o.kind][variant];
+      if (!options || !cover([x, y, x, y], v, 6)) continue;
+      const { image, shadow, w, h } = options[Math.floor(H.hash(975, x, y) * options.length)];
+      g.save();
+      g.translate(x + 0.76, y + 1.06);
+      g.rotate(angle);
+      g.drawImage(shadow, -w * 0.68, -h * 0.68, w * 1.36, h * 1.36);
+      g.restore();
+      g.save();
+      g.translate(x, y);
+      g.rotate(angle);
+      g.drawImage(shadow, -w * 0.57, -h * 0.52, w * 1.2, h * 1.2);
+      g.drawImage(image, -w / 2, -h / 2, w, h);
+      g.restore();
+    }
+  }
+
+  // Work in the original lane cell. The track stays untouched. Continue
+  // the bank into the transparent margin with mottled, dithered coverage.
+  function laneShoulders(sheet, createCanvas) {
+    if (!sheet) return null;
+    const [sx, sy, w, h] = laneFrame;
+    const tile = createCanvas(w, h),
+      ctx = tile.getContext('2d');
+    ctx.drawImage(sheet, sx, sy, w, h, 0, 0, w, h);
+    const pixels = ctx.getImageData(0, 0, w, h),
+      data = pixels.data;
+    for (let y = 0; y < h; y++)
+      for (const side of [-1, 1]) {
+        const edge = side < 0 ? 136 : w - 137;
+        for (let j = 1; j <= 122; j++) {
+          const x = edge + side * j;
+          const rough = H.noise(879, x, y, 32) - 0.5;
+          const t = Math.max(0, Math.min(1, 1 - j / (98 + rough * 47)));
+          const fade = t * t * (3 - 2 * t);
+          const i = (y * w + x) * 4;
+          const d = H.hash(45, x >> 2, y >> 2);
+          const opacity = fade * 0.52 + (d < fade ? 0.48 : 0);
+          const u = edge - side * (1 + Math.floor(j * 0.28 + H.noise(79, x, y, 12) * 16));
+          const source = (y * w + u) * 4;
+          // A transparent source texel carries no colour. Replace its
+          // entire missing fraction before raising coverage at the bank.
+          const mix = 1 - data[i + 3] / 255;
+          for (let k = 0; k < 3; k++)
+            data[i + k] = Math.round(data[i + k] * (1 - mix) + data[source + k] * mix);
+          data[i + 3] = Math.round(Math.max(data[i + 3], data[source + 3]) * opacity);
+        }
+      }
+    ctx.putImageData(pixels, 0, 0);
+    return tile;
+  }
+  // A few reusable grass masks at different rotations. Broad undulations,
+  // short tufts and single-cell dither break up the outline at different zooms.
+  function meadowPatch(source, seed, createCanvas) {
+    const n = 192,
+      tile = createCanvas(n, n),
+      g = tile.getContext('2d');
+    if (source) g.drawImage(source, 0, 0, n, n);
+    const pixels = g.getImageData(0, 0, n, n),
+      out = pixels.data;
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const i = 4 * (y * n + x),
+          u = Math.abs(x - 96) / 96,
+          v = Math.abs(y - 96) / 96;
+        const broad = H.noise(seed, x, y, 46) - 0.5;
+        const tufts = H.noise(seed ^ 71, x, y, 11) - 0.5;
+        const grain = H.hash(seed ^ 89, x, y) - 0.5;
+        const dist = Math.max(u, v) + 0.19 * Math.min(u, v);
+        const t = Math.min(
+          1,
+          Math.max(0, (0.81 - dist + broad * 0.37 + tufts * 0.24 + grain * 0.14) * 3.3),
+          (1 - Math.max(u, v)) * 9
+        );
+        const tone = H.noise(seed ^ 47, x, y, 25) * 21 + tufts * 17 + grain * 13 - 11;
+        for (let k = 0; k < 3; k++)
+          out[i + k] = [123, 137, 79][k] + tone + (source ? (out[i + k] - [88, 102, 56][k]) * 0.31 : 0);
+        out[i + 3] = Math.round(247 * t * t * (3 - 2 * t));
+      }
+    g.putImageData(pixels, 0, 0);
+    return tile;
+  }
+  function paintGreen(g, s, m, seed) {
+    const rnd = H.random(seed ^ Math.round(s.x * 179 + s.y * 373));
+    const stamp = (x, y, w, h, a, alpha) =>
+      drawBankPatch(g, m.turf[Math.floor(rnd() * m.turf.length)], x, y, w, h, a, alpha);
+    const street = s.local,
+      first = street[0],
+      last = street[street.length - 1];
+    const angle = Math.atan2(last[1] - first[1], last[0] - first[0]);
+    // The grass follows the street and the actual rotated yards, including
+    // lots moved away from a junction by the setback pass.
+    stamp(s.x, s.y, s.radius * 1.03, s.radius * 0.78, angle, 0.91);
+    for (const b of s.buildings) {
+      stamp(b.x, b.y, b.yardW * (1.2 + rnd() * 0.47), b.yardH * (1.3 + rnd() * 0.52), b.angle, 0.91);
+      if (b.drive) {
+        const [a, z] = b.drive;
+        stamp(
+          (a[0] + z[0]) / 2,
+          (a[1] + z[1]) / 2,
+          Math.hypot(a[0] - z[0], a[1] - z[1]) * 0.84 + 4,
+          8 + rnd() * 6,
+          Math.atan2(z[1] - a[1], z[0] - a[0]),
+          0.72
+        );
+      }
+    }
+  }
+  function stonePiers(g, art, at, w, h, angle) {
+    const sheet = art['normandy-village'];
+    if (!sheet) return;
+    const [x, y, , size] = objects.wall.frame;
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1]) {
+        const [px, py] = at(sx * w, sy * h);
+        g.save();
+        g.translate(px, py);
+        g.rotate(angle);
+        // Two courses of the wall's own limestone and a smaller cap above.
+        for (let i = 0; i < 3; i++) {
+          const r = 1.22 - 0.115 * i;
+          g.fillStyle = i === 0 ? '#281e1166' : '#241d15a8';
+          g.fillRect(-r + 0.13, -r + 0.19, r * 2, r * 2);
+          const offset = 86 * Math.floor(H.hash(273 + i, px, py) * 13);
+          g.drawImage(sheet, x + offset, y, size, size, -r, -r, 2 * r, 2 * r);
+          g.strokeStyle = i === 2 ? '#f7e7beaa' : '#645443aa';
+          g.lineWidth = 0.08;
+          g.strokeRect(-r, -r, 2 * r, 2 * r);
+          g.translate(-0.075, -0.08);
+        }
+        g.restore();
+      }
+  }
   const materialCache = new WeakMap();
   function materials(art, createCanvas, Matrix) {
     if (materialCache.has(art)) return materialCache.get(art);
@@ -172,6 +480,11 @@
         return c;
       });
     }
+    mats.lane = laneShoulders(art['normandy-lanes'], createCanvas);
+    mats.turf = [3, 131, 27, 241, 97, 457].map(seed =>
+      meadowPatch(mats['normandy-grass'], seed, createCanvas)
+    );
+    mats.props = propTiles(art, createCanvas);
     mats.flowers = softPatch(art['normandy-gardens'], objects.garden.gardenFrames.flowers, createCanvas);
     mats.setts = croppedTile(art['normandy-setts'], objects.garden.setts, createCanvas);
     mats.pavers = croppedTile(art['normandy-tide'], waterFrames.pavers, createCanvas);
@@ -446,7 +759,14 @@
       map.version >= 3
         ? fieldDitches(map, (x, y, r) => openGround(x, y, r) && !nearPath(occupied, x, y, r))
         : [];
+    for (const ditch of ditches) addPath(occupied, ditch.points, 2.8);
+    const { props, clear } = furnishings(
+      map,
+      [...sites.values()],
+      (x, y, r) => openGround(x, y, r) && !nearPath(occupied, x, y, r)
+    );
     const result = {
+      props,
       ditches,
       sites: [...sites.values()],
       hedges,
@@ -455,7 +775,7 @@
       moved,
       omitted,
       roadClear,
-      treeClear,
+      treeClear: (x, y, r) => treeClear(x, y, r) && clear(x, y, r * 0.92),
       lotClear,
       clearOfAccess,
       openGround
@@ -1436,8 +1756,7 @@
       g.restore();
     }
   }
-  function paintLaneArt(g, map, v, art) {
-    const sheet = art['normandy-lanes'];
+  function paintLaneArt(g, map, v, sheet) {
     if (!sheet) return;
     // Repeat the full campaign straight cell at its natural aspect. Slice
     // along the centreline so gentle curves don't stretch the whole atlas.
@@ -1475,8 +1794,8 @@
             g.globalAlpha = Math.min(1, (walked + d + step / 2) / 7, (total - walked - d - step / 2) / 7);
             g.drawImage(
               sheet,
-              laneFrame[0],
-              laneFrame[1] + (phase / width) * laneFrame[3],
+              0,
+              (phase / width) * laneFrame[3],
               laneFrame[2],
               (step / width) * laneFrame[3],
               -width / 2,
@@ -1805,27 +2124,7 @@
       });
       const clearing = { points: pts, bounds: H.bounds(pts) };
       clearings.add(clearing.bounds, clearing);
-      const green = g.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.radius);
-      green.addColorStop(0, '#898d58');
-      green.addColorStop(0.52, '#7c8b52ed');
-      green.addColorStop(0.93, '#7a8e5500');
-      g.fillStyle = green;
-      g.fillRect(s.x - s.radius, s.y - s.radius, 2 * s.radius, 2 * s.radius);
-      if (detailed) {
-        const rand = H.random((map.seed ^ Math.round(s.x * 97 + s.y * 29)) >>> 0);
-        for (let i = 0; i < 38; i++) {
-          const a = rand() * Math.PI * 2,
-            d = Math.sqrt(rand()) * s.radius * 0.88,
-            r = 16 + rand() * 33;
-          const x = s.x + d * Math.cos(a),
-            y = s.y + d * Math.sin(a);
-          const grad = g.createRadialGradient(x, y, 0, x, y, r);
-          grad.addColorStop(0, i % 2 ? 'rgba(180,166,105,.20)' : 'rgba(51,74,41,.17)');
-          grad.addColorStop(1, 'rgba(120,137,81,0)');
-          g.fillStyle = grad;
-          g.fillRect(x - r, y - r, r * 2, r * 2);
-        }
-      }
+      paintGreen(g, s, m, map.seed);
       if (map.version >= 3) {
         // Old garden trees, scrub and worn ground around the green. Reject
         // whole crowns that would grow into a house, road or driveway.
@@ -1862,12 +2161,7 @@
           const at = (u, v) => [b.x + u * ca - v * sa, b.y + u * sa + v * ca];
           const w = b.yardW / 2,
             h = b.yardH / 2;
-          const wash = g.createRadialGradient(b.x, b.y, 3, b.x, b.y, b.radius + 10);
-          wash.addColorStop(0, '#b89a60ac');
-          wash.addColorStop(0.61, '#998b5b68');
-          wash.addColorStop(1, '#8e7c4300');
-          g.fillStyle = wash;
-          g.fillRect(b.x - 26, b.y - 26, 52, 52);
+          drawBankPatch(g, m.soilPatch, b.x, b.y, w + 6, h + 6, b.angle, 0.58);
           for (const side of [-1, 1]) {
             const sideTree = rand() > 0.56;
             for (let j = 0; j < 7; j++) {
@@ -1896,15 +2190,6 @@
         // Include the street end when culling a yard whose gate is off screen.
         if (!cover([b.x - b.radius, b.y - b.radius, b.x + b.radius, b.y + b.radius], v, b.drive ? 90 : 15))
           continue;
-        if (!H.inside(pts, b.x, b.y)) {
-          const r = b.radius + 6;
-          const lawn = g.createRadialGradient(b.x, b.y, b.radius * 0.55, b.x, b.y, r);
-          lawn.addColorStop(0, 'rgba(111,128,74,.98)');
-          lawn.addColorStop(0.72, 'rgba(111,128,74,.68)');
-          lawn.addColorStop(1, 'rgba(111,128,74,0)');
-          g.fillStyle = lawn;
-          g.fillRect(b.x - r, b.y - r, r * 2, r * 2);
-        }
         g.save();
         g.translate(b.x, b.y);
         g.rotate(b.angle);
@@ -1922,43 +2207,13 @@
         g.restore();
       }
     }
-    if (map.version >= 3 && detailed) {
-      for (const p of map.parcels) {
-        if (!cover(p.bounds, v, 10) || p.kind !== 'wheat') continue;
-        const rand = H.random((map.seed ^ (Number(p.id.slice(1)) * 137)) >>> 0);
-        if (rand() > 0.44) continue;
-        const center = H.center(p.points);
-        for (let j = 0; j < 18; j++) {
-          const x = center[0] + (rand() - 0.5) * 130,
-            y = center[1] + (rand() - 0.5) * 120;
-          if (
-            !H.inside(p.points, x, y) ||
-            !layout.openGround(x, y, 6) ||
-            clearings.any(x, y, 0, c => H.inside(c.points, x, y))
-          )
-            continue;
-          g.save();
-          g.translate(x, y);
-          g.rotate(p.angle + 0.18 * rand());
-          g.fillStyle = 'rgba(49,38,15,.49)';
-          g.fillRect(-1, -1, 4, 5);
-          g.fillStyle = '#84612f';
-          g.fillRect(-1.6, -2.6, 3.2, 4.8);
-          g.fillStyle = '#dbc071';
-          g.fillRect(-1.75, -2.6, 2.9, 4.2);
-          g.fillStyle = '#a57a40';
-          for (const dy of [-1.7, 0.48]) g.fillRect(-1.75, dy, 3, 0.22);
-          g.restore();
-        }
-      }
-    }
     if (map.waterways) paintBanks(g, map, v, m, Matrix);
     for (const r of map.roads) {
       if (cover(r.bounds, v, 16)) paintRoad(g, r, earth, detailed);
     }
     if (map.waterways) {
       if (detailed) {
-        paintLaneArt(g, map, v, art);
+        paintLaneArt(g, map, v, m.lane);
         // Preserve junctions where a side street joins a sunken lane.
         for (const r of map.roads)
           if (cover(r.bounds, v, 14)) {
@@ -1982,6 +2237,7 @@
           paintRoad(g, { points: s.local, width: 4.5 }, earth, detailed);
       }
     }
+    if (detailed) paintProps(g, layout, m.props, v);
     // Whole crowns and their shadows now sit above every field, bank, and
     // clearing ground pass. Only the outer map boundary clips artwork.
     // Stable sorting makes overlaps independent of field iteration order.
@@ -2009,6 +2265,7 @@
             [at(2, h), at(w, h)]
           ])
             paintBoundary(g, { kind: wall ? 'stone' : 'fence', points }, art, v, true);
+          if (wall) stonePiers(g, art, at, w, h, b.angle);
           if (b.role === 'garden' || b.role === 'cottage') {
             const rand = H.random(map.seed ^ Math.round(b.x * 594 + b.y * 13));
             for (let j = -w + 1; j < w; j += 1.8 + rand() * 1.9) {

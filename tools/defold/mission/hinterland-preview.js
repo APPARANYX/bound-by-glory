@@ -130,6 +130,7 @@
       hedge: layout.hedges.filter(h => h.kind === 'hedge'),
       wall: layout.hedges.filter(h => h.kind === 'stone')
     };
+    for (const item of layout.props) (samples[item.kind] ??= []).push(item);
     example = -1;
     const ids = Object.keys(samples).filter(k => samples[k].length);
     finder.innerHTML = ids
@@ -150,7 +151,10 @@
           ? o.points[Math.floor(o.points.length / 2)]
           : [o.x, o.y];
     [state.x, state.y] = point;
-    state.scale = ({ garden: 8, tree: 8, house: 7, field: 2, pond: 3.5 }[k] || 4) * ratio;
+    state.scale =
+      (Object.hasOwn(BraidScenery.props, k)
+        ? 8
+        : { garden: 8, tree: 8, house: 7, field: 2, pond: 3.5 }[k] || 4) * ratio;
     if (innerWidth <= 780) el('sidebar').classList.remove('open');
     limit();
     schedule();

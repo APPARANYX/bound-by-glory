@@ -121,6 +121,7 @@ async function page(storage, search = '', replies = [], loading = false) {
           sites: [...map.settlements, ...map.farms],
           placed: map.settlements.flatMap(s => s.buildings),
           hedges: map.hedges,
+          props: [{ kind: 'cart', x: 1350, y: 430 }],
           ditches: []
         };
       }
@@ -286,6 +287,7 @@ async function saveRegression() {
   const choices = ponds.el('sceneryType');
   assert.equal(choices.value, 'pond');
   assert.equal((choices.innerHTML.match(/>Tree</g) || []).length, 1);
+  assert.equal((choices.innerHTML.match(/>Cart</g) || []).length, 1);
   const first = ponds.camera();
   await ponds.fire('nextScenery', 'click');
   assert.notDeepEqual(ponds.camera(), first);

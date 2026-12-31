@@ -89,6 +89,15 @@ for (const m of [a, H.generate(0), H.generate(1), H.generate(2026), H.generate(4
     assert.ok(left.kind!=='wood'&&right.kind!=='wood'&&(left.kind!==right.kind||left.tone!==right.tone));
     assert.ok(ditch.points.every(([x,y])=>layout.openGround(x,y,2.8-1e-6)),'ditch clearance');
   }
+  const kinds=new Set(layout.props.map(o=>o.kind));
+  assert.deepEqual([...kinds].sort(),Object.keys(require('./scenery-library').props).sort());
+  for(const [i,o] of layout.props.entries()){
+    assert.ok(layout.openGround(o.x,o.y,o.radius),'decoration clear of roads, lots, water and drives');
+    assert.ok(layout.props.slice(0,i).every(q=>Math.hypot(q.x-o.x,q.y-o.y)>q.radius+o.radius),'no overlapping props');
+    if(o.kind==='bale')assert.ok(m.parcels.some(p=>p.kind==='wheat'&&H.inside(p.points,o.x,o.y)));
+  }
+  if(m.seed===107)assert.deepEqual(P.scenery(b).props,layout.props,'repeatable scenery');
+  console.log('Decorations',Object.fromEntries([...kinds].map(k=>[k,layout.props.filter(o=>o.kind===k).length])));
   const totalLots=[...m.settlements,...m.farms].reduce((n,s)=>n+s.buildings.length,0);
   assert.equal(layout.placed.length+layout.omitted,totalLots);
   const orchard=m.markers.find(p=>p.name==='Old Orchard');
@@ -233,6 +242,29 @@ async function raster(){
   console.log('No hedge guide strokes or shadow footprints at overview, mid and close zoom.');
   // Remove the deck only, then sample the shadow against the identical
   // ground. Check the long edge and both ends for an abrupt opacity step.
+  // Measure both dithered margins beyond the old lane artwork. Far
+  // pixels must stay clear and the track must remain in the middle.
+  const laneSample=lanes=>{
+    const c=createCanvas(320,200),g=c.getContext('2d');
+    P.draw(g,{...fixture,waterways:[],ponds:[],lanes,parcels:[]},{width:320,height:200,x:2500,y:2500,scale:10,terrainOnly:true},art,createCanvas,DOMMatrix);
+    return g.getImageData(0,0,320,200).data;
+  };
+  const withoutLane=laneSample([]),track=laneSample([{width:9,bounds:[2500,2400,2500,2600],points:[[2500,2400],[2500,2600]]}]);
+  for(const sign of [-1,1]){
+    const changes=(start,end)=>{
+      let n=0;
+      for(let y=0;y<200;y++)for(let x=start;x<end;x++){
+        const i=(320*y+160+sign*x)*4;
+        if(Math.abs(track[i+1]-withoutLane[i+1])>6)n++;
+      }
+      return n;
+    };
+    const shoulder=changes(97,120);
+    assert.ok(shoulder>380&&shoulder<4450,'lane shoulder has a partial fade '+shoulder);
+    assert.ok(changes(0,25)>3600,'centre texture retained');
+    assert.equal(changes(145,156),0,'outside lane is clear');
+    console.log('Lane shoulder',sign,shoulder,'of 4600 affected samples');
+  }
   const noDeck={...art,'normandy-spans':createCanvas(1261,1247)};
   const groundMap={...clearing,waterways:[],lanes:[],ponds:[]};
   const spanPixels=bridges=>{
@@ -311,6 +343,14 @@ async function raster(){
     assert.ok(!drawPond(0).equals(drawPond(2)),'pond edge moves without trees or wind glints');
   }
   console.log('Pond shoreline and motion passed on',a.ponds.length,'ponds');
+  // Use the original harvest view and inspect actual pixels inside one bale.
+  const bale=P.scenery(a).props.find(o=>o.kind==='bale'&&Math.hypot(o.x-2325,o.y-1199)<20);
+  const detail=createCanvas(100,100),dg=detail.getContext('2d');
+  P.draw(dg,a,{width:100,height:100,x:bale.x,y:bale.y,scale:16,terrainOnly:true},art,createCanvas,DOMMatrix);
+  const fibre=dg.getImageData(36,36,28,28).data,tones=new Set();
+  for(let i=0;i<fibre.length;i+=4)tones.add(fibre[i+1]);
+  assert.ok(tones.size>36,'straw texture inside the bale');
+  console.log('Bale interior tones',tones.size);
   const lane=a.lanes.find(l=>l.points.length>=5),[lx,ly]=lane.points[Math.floor(lane.points.length/2)];
   const lv={width:760,height:500,x:lx,y:ly,scale:3.4,terrainOnly:true};
   const lc=createCanvas(lv.width,lv.height), lm=P.createMotion();
