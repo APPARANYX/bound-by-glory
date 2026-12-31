@@ -1,0 +1,7 @@
+# Offline sequence
+
+1. Local owner supplies flight transitions and observations. Reject replay through the release instant. Squad polls distinct member reports once per observation time. Only bounded aggregate counts and bands cross the boundary. Confirmed losses are separate from transfers, missing men and current reported strength.
+2. Replay delivered squad evidence at decision time. Deduplicate source observations by squad, epoch and source second. Current age ≤15 s, trend ≤30 s. Require sustained high stress ≥0.60 spanning ≥10 s with deterioration, or urgent corroborated failure. Carry the episode through silence. Two supported low reports ≤0.40 spanning ≥15 s with stable strength and no new break can restore suitability after 60 s protection. No timer renewal from silence.
+3. Project advisory fields into one G2/G4 picture. Local leaders retain rally refusal, panic, fire, route and abort. Only accepted G3 covered exits and G2c helper feasibility may support alternatives. Two distressed squads on an axis return it to the existing arbiter. No second scheduler. Opus binds only after G2, CA, G3–5 and cumulative Kit acceptance.
+
+Future observer follows each episode once including early destruction, refused rallies and lost reporters. Track actual changed effect and expiry, shelter and handover retained at next report, delayed return seconds, garrison gaps and casualties separately. Dispatch and victory alone confer no recovery. Require exact CI, Ergo and Kit before promotion.

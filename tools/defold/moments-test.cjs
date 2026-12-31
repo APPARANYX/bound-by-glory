@@ -73,6 +73,8 @@ const FX_VIEW = {
   keepSame: true,
   turnBeam: true,
   grenadeArt: true,
+  crewArt: undefined, // Omit both opt-in fields from JSON, like the default Lua view.
+  crewDemo: undefined,
   gore: true,
   airGpu: true, // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104)
   dustGpu: true // and the desert's dust (fx/dust.vp)

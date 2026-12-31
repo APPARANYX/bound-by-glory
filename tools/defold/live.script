@@ -334,6 +334,11 @@ local function air_options(opts)
         if s.option("g5Opportunity") == "1" then opts.g5Opportunity = true end
         if opts.g5Opportunity and s.option("g5Diagnostics") == "1" then opts.g5Diagnostics = true end
     end
+    -- Spec 019, off unless asked for: guards on his front line only, and the rest in the attack.
+    -- World checks that he has the general's other options.
+    if s.option("frontLine") == "1" then opts.frontLine = true end
+    -- Spec 020, the same, and with frontLine only: he has his next objective ready for when an attack fails.
+    if s.option("nextMove") == "1" then opts.nextMove = true end
     return opts
 end
 
@@ -550,7 +555,7 @@ started = function(self, frame)
     fxl.reset()
     fxl.tick(nil)
     air.reset()
-    air.take(frame.air)
+    air.take(frame.air, frame.demolition, frame.road or frame.armor)
     self.inflight = false
     if self.initial == nil then self.initial = s.frame.men[1][1] end -- before play: nobody is hidden
     self.range_spot = setup.range
@@ -562,6 +567,11 @@ started = function(self, frame)
     trucks.reset()
     trucks.take(frame.trucks)
     set_tanks(self, s.tanks_view)
+    if s.crew_demo and not range.on and s.frame.player == 0 then
+        self.fitted, s.cx, s.cy = false, 512, 512
+        s.zoom = clamp(s.size / (s.crew_demo == -1 and 52 or 14), 1, 48)
+        s.toast, s.toast_until = "Crew art preview", socket.gettime() + 4
+    end
     print("BRAID LIVE", s.scenario, s.seed, #s.roster)
 end
 
@@ -579,6 +589,10 @@ function init(self)
     FX_LITTER = s.flag("fxLitter", true)
     FX_FADE = s.flag("fxFade", true)
     GRENADE_ART = s.flag("grenadeArt", true)
+    -- Optional AA idle art. The gallery is an observer-only graphics fixture, never a battle option.
+    s.crew_art = s.flag("crewArt", false)
+    local demo = s.option("crewDemo")
+    s.crew_demo = demo == "all" and -1 or (demo:match("^[1-9]$") or demo:match("^1[012]$")) and tonumber(demo) or nil
     FX_SAME = s.flag("fxSame", true)
     FOG_EACH, BEAM_TURN = s.flag("fogEach", true), s.flag("beamTurn", true)
     AIR_GPU = s.flag("airGpu", true)
@@ -993,6 +1007,7 @@ local function fx_view()
         keepTraces = FX_TRACES and (FX_FADE and 2 or 1) or nil, keepCrowns = FX_BREEZE or nil,
         keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil,
         turnBeam = BEAM_TURN or nil, airGpu = AIR_GPU or nil, grenadeArt = GRENADE_ART or nil,
+        crewArt = s.crew_art or nil, crewDemo = not range.on and not s.fps and s.crew_demo or nil,
         gore = tanks.gore or nil, dustGpu = DUST_GPU or nil}
 end
 
@@ -1055,7 +1070,7 @@ local function advance(self)
     if f.fogGeo then fogpu.build(f.fogGeo, s.ppm) end
     local t0 = perf.now()
     fxl.tick(f.fx)
-    air.take(f.air)
+    air.take(f.air, f.demolition, f.road or f.armor)
     perf.add("mesh", t0)
     snd.output(f.sound)
     -- Reinforcements: the newcomers' sides, numbered on from the roster (battle.js joined).
@@ -1283,6 +1298,7 @@ end
 local function draw(self, alpha)
     local px, pz, face, heading = camera(alpha)
     local now = s.frame.time + alpha * TICK
+    air.frame(alpha * TICK)
     -- The tanks: the range's, made up, or the battle's own (those he sees, and all of them for the ear).
     local states = range.on and range.states(now, tanks.spec) or nil
     local heard, bursts, booms = states, nil, nil

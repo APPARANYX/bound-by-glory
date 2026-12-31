@@ -83,12 +83,14 @@
       bestScore = -Infinity;
     var belief = rt.objBelief[force] || {};
     var sideName = rt.i.side[force] === 0 ? 'us' : 'ge';
+    const line = rt.plans?.[force]?.line;
     var it = rt.objectives.values();
     for (var step = it.next(); !step.done; step = it.next()) {
       var o = step.value;
       var b = belief[o.id];
       var owner = b ? b.owner : 'neutral';
       if (onlyOwned && owner !== sideName) continue;
+      if (onlyOwned && line?.length && !line.includes(o.id)) continue; // frontLine: nothing behind the line needs more men
       // axisLedger: no squad goes into an axis culminated (the ledger's, or a squad's own estimate).
       if (rt.flags.axisLedger && owner !== sideName && culminatedAny(rt, force, o.id)) continue;
       var d = dist(rt.f.x[squad], rt.f.z[squad], o.x, o.z);
@@ -158,7 +160,7 @@
     });
   }
   // Go to an objective: defend it if the force believes it ours, else assault it.
-  function orderToObjective(rt, force, j, o, wave, salvo, hold) {
+  function orderToObjective(rt, force, j, o, wave, salvo, hold, away) {
     var f = rt.f,
       I = rt.i;
     var belief = rt.objBelief[force] || {};
@@ -193,6 +195,7 @@
           }
         : {}),
       ...(salvo && salvo.axis === o.id && owner !== sideName ? { salvoEnd: salvo.end } : {}),
+      ...(away ? { away: 1 } : {}), // nextMove: out of the fight it is in, and there
       fromX: f.x[j],
       fromZ: f.z[j],
       rallyX: f.safeX[force],
@@ -705,7 +708,9 @@
       /* renewedAttack: an attack that has lost nobody has not failed, however slowly it gains ground. Its squads look for a flank
          when nobody shoots, and to call them off left them standing where they were, in contact, for a minute or more. */
       const stalled = !rt.flags.renewedAttack && st.ground < 5 && st.contact >= 0.75;
-      var stuck = st.ground < 15 && (st.cost >= 1.5 || stalled);
+      // frontLine: with most of his men in it, an attack loses more of them before it has failed. 1.5 is the same share of 20 men.
+      const dear = rt.plans?.[force]?.line ? Math.max(1.5, (LOSING / 2) * (st.men + st.cost)) : 1.5;
+      var stuck = st.ground < 15 && (st.cost >= dear || stalled);
       if (
         !axisCulminated(rt, force, o.id) &&
         st.age <= EVIDENCE_HOT &&
@@ -2143,9 +2148,11 @@
     }
     if (rt.flags.jointRendezvous) assignEyes(rt, force, P, cs);
     // Two squads in distress on one axis: the ledger calls it culminated (the arbiter decides what follows).
+    // frontLine: two of four squads or fewer, and half of a bigger attack.
     var L = ledgerOf(rt, force);
+    const many = id => (P.line && id === P.focus ? Math.max(2, (P.effort.length + onAxis[id]) / 2) : 2);
     for (var id in onAxis)
-      if (onAxis[id] >= 2 && !axisCulminated(rt, force, id)) {
+      if (onAxis[id] >= many(id) && !axisCulminated(rt, force, id)) {
         var o = rt.objectives.get(id),
           op = o ? opposition(rt, force, o) : null;
         L.culm[id] = {
@@ -3711,6 +3718,8 @@
     if (old?.salvo && P.steps.length && P.focus === old.salvo.axis) P.salvo = old.salvo;
     if (old?.march && P.steps.length && P.focus === old.march) P.march = old.march;
     if (old?.errand) P.errand = old.errand;
+    if (old?.line) P.line = old.line;
+    if (same && old?.away) P.away = old.away;
     var fo = P.focus ? rt.objectives.get(P.focus) : null;
     P.threatAt = fo ? believedThreat(rt, force, fo) : 0;
     logPlan(P, { t: +rt.t.toFixed(1), why: why, id: P.id, score: P.score, kept: same });
@@ -4056,13 +4065,13 @@
           !row.protected &&
           fresh(rt, report, true) &&
           (row.contact === false || beside) &&
-          (alreadyThere || beside || usablePassage(route))
+          (alreadyThere || beside || usablePassage(route) || (P.line && openWay(rt, force, report, fo)))
         );
         const selected = !!(
           allowed &&
           P.departure?.at !== rt.t &&
           current.denominator > 0 &&
-          (coursePower(picture, rt, P.effort).share < EFFORT_SHARE || gain)
+          (P.line || coursePower(picture, rt, P.effort).share < EFFORT_SHARE || gain)
         );
         reinforcement.push({
           squad: rt.ext[j],
@@ -4878,6 +4887,93 @@
     }
   }
 
+  /* frontLine (spec 019): his front line, from the map and from whose he believes each objective is. One of his is behind the
+     line when nobody reports an enemy at it and, on the way to it from every objective that is not his, another of his lies
+     between (BETWEEN) and as far from his base. His base is behind it too: his fresh squads come in there. The rest of his
+     are on the line. Returns their ids, or null when he has no rear: on a map with one row of objectives and no base to take
+     none is ever behind another, and he does as he did. */
+  const BETWEEN = 1.05; // how far off the straight way still counts: at 1 the way there and the way on make a right angle
+  function frontLine(rt, force) {
+    const mine = sideOf(rt, force),
+      base = { x: rt.f.safeX[force], z: rt.f.safeZ[force] },
+      sq = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2,
+      his = objectiveList(rt).filter(o => ownerOf(rt, force, o.id) === mine),
+      rest = objectiveList(rt).filter(o => ownerOf(rt, force, o.id) !== mine);
+    const between = (o, e) =>
+      his.some(
+        k => k !== o && BETWEEN * sq(base, k) >= sq(base, o) && sq(o, k) + sq(k, e) <= BETWEEN * sq(o, e)
+      );
+    const front = o => sq(base, o) > o.r ** 2 && (!rest.length || rest.some(e => !between(o, e)));
+    if (his.every(front)) return null;
+    return his.filter(o => front(o) || enemyReportedAt(rt, force, o)).map(o => o.id);
+  }
+  // He has a map: the way to an attack is open to a squad unless an enemy he knows of, short of the objective, is beside it.
+  function openWay(rt, force, r, o) {
+    const short = knownContacts(rt, force).filter(c => dist(c.x, c.z, o.x, o.z) > o.r + SEEN_AT);
+    return !wayBlocked(r.x, r.z, o.x, o.z, short, 0, WAY_CLEAR);
+  }
+  const SEEN_AT = 50; // m past its edge: as far as an enemy counts as at an objective (believedThreat)
+  /* One squad holds each quiet objective on the line, the one that is there or the nearest that is free, and no more than
+     HOLD_SHARE of his line does that. All that are at one where an enemy is reported stay. Those behind the line have nobody:
+     their squads are free, and go to the attack (fillEffort). */
+  function postGuards(rt, force, P) {
+    P.line = frontLine(rt, force);
+    if (!P.line) return;
+    const { garrison } = P,
+      errand = P.errand || {},
+      reps = rt.reports[force] || {},
+      kids = livingChildren(rt, force).filter(j => P.reserveOut || j !== P.reserve),
+      off = (j, id) => {
+        const o = rt.objectives.get(id),
+          at = groupPos(rt, j);
+        return dist(at.x, at.z, o.x, o.z);
+      };
+    const posted = id =>
+      kids.filter(j => garrison[j] === id).sort((a, b) => off(a, id) - off(b, id) || a - b);
+    const free = (j, why) => {
+      delete garrison[j];
+      rt.trace(force, 'line', rt.ext[j] + ' is free of ' + why);
+    };
+    for (const id of heldBy(rt, force)) {
+      const quiet = !enemyReportedAt(rt, force, rt.objectives.get(id));
+      posted(id).forEach((j, k) => {
+        if (errand[j]) return;
+        if (!P.line.includes(id)) free(j, id + ': it is behind the line');
+        else if (quiet && k > 0) free(j, id + ': ' + rt.ext[posted(id)[0]] + ' holds it');
+      });
+    }
+    const cs = knownContacts(rt, force);
+    let left = Math.ceil(kids.length * HOLD_SHARE) - kids.filter(j => garrison[j] != null).length;
+    const spare = j => {
+      const r = reps[rt.ext[j]];
+      return (
+        garrison[j] == null &&
+        !P.effort.includes(j) &&
+        !(P.consolidate && P.holdAt[j]) &&
+        !onMission(rt, P, j) &&
+        !activeLeg(rt, P, j) &&
+        fresh(rt, r, true) &&
+        contactState(rt, r, true) === false &&
+        r.transit === 0 &&
+        r.strength >= 0.3
+      );
+    };
+    for (const id of P.line) {
+      if (left <= 0) return;
+      if (posted(id).length) continue;
+      const o = rt.objectives.get(id),
+        go = kids
+          .filter(
+            j => spare(j) && !wayBlocked(reps[rt.ext[j]].x, reps[rt.ext[j]].z, o.x, o.z, cs, 0, WAY_CLEAR)
+          )
+          .sort((a, b) => off(a, id) - off(b, id) || a - b)[0];
+      if (go == null) continue;
+      garrison[go] = id;
+      left--;
+      rt.trace(force, 'line', rt.ext[go] + ' holds ' + id + ' (' + Math.round(off(go, id)) + ' m)');
+    }
+  }
+
   /* nextObjective: he holds what he took and attacks nowhere. A plan to hold outscores every plan to attack from there: the
      scores were set when the squads outside a defence still went on by themselves, and singleAssault ended that. So a win
      ended the offensive. Now HOLD_SHARE of his line stays as garrisons, one to each objective held before any gets a
@@ -4903,6 +4999,10 @@
         return dist(at.x, at.z, objective(id).x, objective(id).z);
       };
     held.sort((a, b) => threat(b) - threat(a) || objective(b).priority - objective(a).priority);
+    // frontLine: one squad for each on the line that nobody is on his way to, and none for the rest.
+    const guard = P.line
+      ? held.filter(id => P.line.includes(id) && !Object.keys(P.errand || {}).some(j => P.garrison[j] === id))
+      : held;
     let go = kids.filter(
       j =>
         (P.reserveOut || j !== P.reserve) &&
@@ -4910,11 +5010,12 @@
         !(g2On(rt) && onMission(rt, P, j)) &&
         !(reps[rt.ext[j]]?.strength < 0.3)
     );
-    const keep = held.length ? Math.max(1, Math.ceil(go.length * HOLD_SHARE)) : 0,
+    const share = Math.max(1, Math.ceil(go.length * HOLD_SHARE)),
+      keep = P.line ? Math.min(share, guard.length) : held.length ? share : 0,
       garrison = Object.create(null);
     for (const j in P.errand) garrison[j] = P.garrison[j];
     for (let k = 0; k < keep && go.length; k++) {
-      const id = held[k] || held[0];
+      const id = guard[k] || guard[0];
       // freeObjective sends the reserve out to hold an objective. From then on it is a squad like the others: the nearest stays.
       const first = j => !rt.flags.freeObjective && j === P.reserve;
       go.sort((a, b) => first(b) - first(a) || range(a, id) - range(b, id) || a - b);
@@ -4942,6 +5043,154 @@
     return commitPlan(rt, force, 'on to ' + best.steps[0] + unseen + stay.join(''), best);
   }
 
+  /* nextMove (spec 020): while he attacks he has his next move ready, and an attack that failed does not leave him standing in
+     front of the enemy. The squads needed to hold him there stay (HOLD_SHARE of the line, those in contact and the nearest
+     first). The others break away together and go on. What he knows of the way is an estimate, made again at each decision: how
+     long each squad would take by the map, on foot or on one of his trucks. */
+  const PACE = 2, // m/s a squad on foot makes good over 130 to 570 m, stops and all
+    LIFT_M = 140, // m a squad has to go before a truck comes for it (trucks.js)
+    LIFT_S = 50, // s until the truck is there and the men are on it
+    FETCH_M = 240, // m it goes to fetch them (trucks.js). It waits at his base, as far as he knows
+    TRIP_S = 240, // s: the longest trip he sends squads on
+    LOOK_S = 300, // s an enemy seen somewhere still counts
+    ODDS = 1.5; // times the enemy he reckons there: 8 in 10 of those attacks worked (spec 017)
+  // What his men last saw at each objective, and when.
+  function lookUpdate(rt, force) {
+    const looks = (ledgerOf(rt, force).looks ||= Object.create(null));
+    for (const o of objectiveList(rt)) {
+      // Seen from near it, or an enemy reported there from farther off.
+      const near = opposition(rt, force, o),
+        told = believedThreat(rt, force, o) - flagThreat(rt, force, o);
+      if (near != null || told > 0) looks[o.id] = { t: rt.t, enemy: near ?? told };
+    }
+  }
+  /* The enemy he reckons there by that look, as many as stood there on average in eight battles (spec 020): 20 where several
+     groups were seen, 12 where one was, 1 where they saw nobody, and 7 where nobody has looked. */
+  const reckonedMen = look => (!look ? 7 : look.enemy >= 1 ? 20 : look.enemy > 0 ? 12 : 1);
+  /* How long each squad would take to an objective, in s. A truck comes only for one near his base, where they wait. Each carries
+     one squad: those that gain the most by it. */
+  function tripTimes(rt, force, squads, o) {
+    const trips = squads.map(j => {
+      const r = rt.reports[force][rt.ext[j]],
+        far = Math.max(0, dist(r.x, r.z, o.x, o.z) - o.r),
+        home = dist(r.x, r.z, rt.f.safeX[force], rt.f.safeZ[force]),
+        way = rt.reports.trip?.(r.x, r.z, o.x, o.z) || { walk: Infinity, drive: Infinity },
+        foot = Math.max(0, way.walk - o.r) / PACE;
+      return { j, s: foot, gain: far >= LIFT_M && home <= FETCH_M ? foot - LIFT_S - way.drive : 0 };
+    });
+    trips
+      .filter(w => w.gain > 0)
+      .sort((a, b) => b.gain - a.gain || a.j - b.j)
+      .slice(0, rt.reports.issuedLifts || 0)
+      .forEach(w => {
+        w.s -= w.gain;
+        w.lift = true;
+      });
+    return trips;
+  }
+  /* Where he would go from `from` if the attack there failed now: to an objective that two squads or more can reach in TRIP_S s
+     with ODDS times the men he reckons there, with no enemy he knows of beside the way. Of those the best by the score of any
+     plan, with the estimate for the way and what he reckons there. Null when there is none. */
+  function nextFrom(rt, force, P, from) {
+    const report = j => rt.reports[force]?.[rt.ext[j]],
+      there = rt.objectives.get(from),
+      { looks, ready } = ledgerOf(rt, force),
+      cs = knownContacts(rt, force),
+      // A squad told to hold for the recovery itself can go. One in distress has its own mission, and stays.
+      tied = j => {
+        const m = onMission(rt, P, j) && P.g2[j];
+        return m && (m.kind !== 'consolidationHold' || m.eyes || m.reaction);
+      },
+      met = j => contactState(rt, report(j), true) !== false,
+      far = j => dist(report(j).x, report(j).z, there.x, there.z),
+      line = livingChildren(rt, force).filter(
+        j => (P.reserveOut || j !== P.reserve) && P.garrison[j] == null && !P.errand?.[j]
+      ),
+      fit = line
+        .filter(j => {
+          const r = report(j);
+          return !tied(j) && fresh(rt, r, true) && r.transit === 0 && r.strength >= 0.3;
+        })
+        .sort((a, b) => met(b) - met(a) || far(a) - far(b) || a - b),
+      stay = fit.some(met) ? Math.ceil(line.length * HOLD_SHARE) - line.filter(tied).length : 0,
+      free = fit.slice(Math.max(0, stay));
+    let best = null;
+    for (const option of planOptions(rt, force)) {
+      const id = option.steps[0],
+        o = id == null ? null : rt.objectives.get(id);
+      if (!o || id === from || culminatedAny(rt, force, id)) continue;
+      const look = rt.t - looks[id]?.t <= LOOK_S ? looks[id] : null,
+        foe = reckonedMen(look),
+        short = cs.filter(c => dist(c.x, c.z, o.x, o.z) > o.r + SEEN_AT),
+        go = tripTimes(rt, force, free, o).filter(
+          ({ j, s }) => s <= TRIP_S && !wayBlocked(report(j).x, report(j).z, o.x, o.z, short, 30, WAY_CLEAR)
+        ),
+        members = go.map(w => w.j),
+        men = members.reduce((n, j) => n + believedMen(report(j)), 0);
+      if (go.length < 2 || men < ODDS * foe) continue;
+      const s = Math.max(...go.map(w => w.s)),
+        at = meanPos(rt, force, members),
+        // The way counts as it does in any plan (scorePlan), but as long as the estimate says.
+        way = (s * PACE - dist(at.x, at.z, o.x, o.z)) / 250,
+        kept = id === ready ? PLAN_MARGIN : 0, // the one he has ready, unless another is clearly better
+        score = scorePlan(rt, force, option, members).score + kept - way - 0.5 * (foe / men);
+      if (best && score <= best.score) continue;
+      const lifts = go.filter(w => w.lift).length;
+      best = { id, steps: option.steps, score, members, s, lifts, men, foe, look };
+    }
+    return best;
+  }
+  const nextSays = (rt, n) =>
+    `${n.id}: ${n.members.length} squads, about ${Math.round(n.s / 10) * 10} s` +
+    (n.lifts ? `, ${n.lifts} by truck` : '') +
+    `, ${Math.round(n.men)} men against about ${n.foe} ` +
+    (n.look ? `(seen ${Math.round(rt.t - n.look.t)} s ago)` : '(not seen)');
+  function moveOn(rt, force, P) {
+    const L = ledgerOf(rt, force),
+      from = P.consolidate || (P.steps.length ? P.focus : null);
+    lookUpdate(rt, force);
+    // As with his front line: not on a map where he has no rear.
+    const next = P.line && from ? nextFrom(rt, force, P, from) : null;
+    if (!next) return P;
+    if (!P.consolidate) {
+      if (next.id !== L.ready) rt.trace(force, 'next', 'after ' + from + ' ' + nextSays(rt, next));
+      L.ready = next.id;
+      return P;
+    }
+    // He commits: no other move within AXIS_DWELL s.
+    if (rt.t - L.movedAt < AXIS_DWELL) return P;
+    L.movedAt = rt.t;
+    for (const j of next.members) if (P.g2?.[j]) releaseMission(rt, force, P, j, 'goes on to ' + next.id);
+    rt.trace(
+      force,
+      'next',
+      from + ' failed: ' + next.members.map(j => rt.ext[j]).join(',') + ' go on to ' + nextSays(rt, next)
+    );
+    const N = commitPlan(rt, force, 'next after ' + from + ' ' + nextSays(rt, next), {
+      steps: next.steps,
+      members: next.members,
+      garrison: P.garrison
+    });
+    // Those that stay hold their ground while they are in contact (axisElse).
+    N.departure = { at: rt.t, axis: next.id, members: next.members.map(j => rt.ext[j]) };
+    N.away = Object.fromEntries(next.members.map(j => [j, rt.t]));
+    return N;
+  }
+  /* They commit: a squad that goes on does not stop for a fight on the way. The enemy it leaves would hold it again 100 m on
+     (spec 020). It fights when it or the enemy it meets is within AT_IT m of the objective, and after TRIP_S s whatever happens. */
+  const AT_IT = 100;
+  function breakingAway(rt, force, P, j) {
+    const since = P.away?.[j];
+    if (since == null || !P.effort.includes(j)) return false;
+    const r = rt.reports[force]?.[rt.ext[j]],
+      o = rt.objectives.get(P.focus),
+      at = p => dist(p.x, p.z, o.x, o.z) <= o.r + AT_IT;
+    if (rt.t - since < TRIP_S && !(fresh(rt, r) && (at(r) || (contactState(rt, r) && at(r.contact)))))
+      return true;
+    delete P.away[j];
+    return false;
+  }
+
   function intendRun(c) {
     var rt = c.rt,
       force = c.i;
@@ -4958,6 +5207,7 @@
       endErrands(rt, force, P);
       relieve();
     }
+    if (rt.flags.frontLine) postGuards(rt, force, P);
     if (rt.flags.axisLedger) ledgerUpdate(rt, force);
     if (g2On(rt)) distressUpdate(rt, force, P);
     const pending = rt.flags.boundedProbe ? { plan: P } : null;
@@ -5014,7 +5264,8 @@
       const there =
         rt.flags.freeObjective &&
         Object.entries(P.garrison).some(([j, id]) => id === taken.id && rt.i.alive[j]);
-      if (P.effort.length > 1 && !there) {
+      const line = P.line && frontLine(rt, force);
+      if (P.effort.length > 1 && !there && (!line || line.includes(taken.id))) {
         var near = -1,
           nd = Infinity;
         for (var e = 0; e < P.effort.length; e++) {
@@ -5049,6 +5300,7 @@
     }
     if (P.steps.length && P.step >= P.steps.length) P = commitPlan(rt, force, 'plan done');
     if (rt.flags.nextObjective) P = goOn(rt, force, P);
+    if (rt.flags.nextMove) P = moveOn(rt, force, P);
     if (!P.steps.length) {
       var nf = planFocus(rt, force, P);
       /* axisLedger: the defence moving to another objective held is a decision too, traced as one, and not
@@ -5203,7 +5455,16 @@
         holdGround(rt, force, P, j);
         continue;
       }
-      orderToObjective(rt, force, j, o, wave, P.effort.includes(j) ? salvoFor(P) : null, !!P.errand?.[j]);
+      orderToObjective(
+        rt,
+        force,
+        j,
+        o,
+        wave,
+        P.effort.includes(j) ? salvoFor(P) : null,
+        !!P.errand?.[j],
+        breakingAway(rt, force, P, j)
+      );
     }
   }
   /* axisLedger: a squad outside the main effort, the garrisons and the reserve. No secondary assault:

@@ -346,8 +346,14 @@
                                               rt.flags.tankEffort = true;
                                               if (opts.freeObjective === true) {
                                                 rt.flags.freeObjective = true;
-                                                if (opts.renewedAttack === true)
+                                                if (opts.renewedAttack === true) {
                                                   rt.flags.renewedAttack = true;
+                                                  // Off by default, everywhere (spec 019).
+                                                  if (opts.frontLine === true) {
+                                                    rt.flags.frontLine = true;
+                                                    if (opts.nextMove === true) rt.flags.nextMove = true; // spec 020
+                                                  }
+                                                }
                                               }
                                             }
                                           }
@@ -1377,6 +1383,57 @@
           }
         };
       }
+      /* nextMove (spec 020): how long a way is by the map. walk: the m of open field that take a man as long; drive: the s a truck
+         needs, 7 m/s on a road and 4.5 beside it. Null where there is no way. It reads the ground alone, in squares of TRIP_M m: no
+         man, no enemy and no report is in it. Worked out once for each place to go to. */
+      const TRIP_M = 20,
+        TRIP_N = Math.ceil(size / TRIP_M),
+        tripsTo = new Map();
+      function ways(to, going) {
+        const cost = new Float64Array(TRIP_N * TRIP_N).fill(Infinity),
+          open = new Set([to]);
+        cost[to] = 0;
+        while (open.size) {
+          let i = -1;
+          for (const k of open) if (i < 0 || cost[k] < cost[i]) i = k;
+          open.delete(i);
+          const x = i % TRIP_N,
+            z = (i - x) / TRIP_N;
+          for (let v = Math.max(0, z - 1); v <= Math.min(TRIP_N - 1, z + 1); v++)
+            for (let u = Math.max(0, x - 1); u <= Math.min(TRIP_N - 1, x + 1); u++) {
+              const k = v * TRIP_N + u;
+              if (k === i || !(going[k] > 0)) continue;
+              const c = cost[i] + (TRIP_M * Math.hypot(u - x, v - z) * (1 / going[k] + 1 / going[i])) / 2;
+              if (c < cost[k] - 1e-9) {
+                cost[k] = c;
+                open.add(k);
+              }
+            }
+        }
+        return cost;
+      }
+      rt.adapter.trip = function (ax, az, bx, bz) {
+        const square = v => Math.max(0, Math.min(TRIP_N - 1, Math.floor(v / TRIP_M))),
+          a = square(az) * TRIP_N + square(ax),
+          b = square(bz) * TRIP_N + square(bx);
+        if (!tripsTo.has(b)) {
+          const walk = [],
+            drive = [];
+          for (let k = 0; k < TRIP_N * TRIP_N; k++) {
+            const x = ((k % TRIP_N) + 0.5) * TRIP_M,
+              z = (Math.floor(k / TRIP_N) + 0.5) * TRIP_M,
+              going = terrain.moveCost(x, z); // 0 where nobody can go
+            walk.push(going);
+            drive.push(going > 0 ? (terrain.onRoad(x, z) ? 7 : 4.5) : 0);
+          }
+          // The place itself is one he can be at, whatever is in the middle of its square.
+          walk[b] ||= 1;
+          drive[b] ||= 4.5;
+          tripsTo.set(b, { walk: ways(b, walk), drive: ways(b, drive) });
+        }
+        const { walk, drive } = tripsTo.get(b);
+        return walk[a] < Infinity ? { walk: walk[a], drive: drive[a] } : null;
+      };
       /* How many of the given enemy positions could see a crouched man at
        (x, z): the fire lanes a squad leader reads off the ground. */
       rt.adapter.exposure = function (x, z, pts) {
@@ -2592,7 +2649,7 @@
          and from where (rt.adapter.satchelFor), the throw, and the burst. */
       var SATCHEL = armor && opts.satchel !== false,
         BAG = { damage: 200, core: 3, reach: 15 }, // to men, as GRENADE's figures
-        BAG_FUSE = 5, // s from his hand
+        BAG_FUSE = 10, // s from his hand
         BAG_THROW = 13, // m, the farthest
         BAG_WINDUP = 1.3, // s from starting the throw to letting go (his pictures': braid/atlas.js)
         BAG_AFTER = 0.3, // s more before he may run
@@ -2600,7 +2657,7 @@
            to set it, within PLACE_M, and PLACE_FUSE to get clear. */
         PLACE_S = 2,
         PLACE_M = 1.6,
-        PLACE_FUSE = 7;
+        PLACE_FUSE = BAG_FUSE;
       function issueSatchels(list) {
         var had = {};
         list.forEach(function (b) {
@@ -6526,7 +6583,7 @@
             }
             effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
           }
-          if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t >= g.fuse) {
+          if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t + (g.kind === 'satchel' ? 1e-6 : 0) >= g.fuse) {
             if (g.kind === 'satchel') explodeSatchel(g);
             else if (g.kind !== 'smoke') explodeGrenade(g);
             grenades.splice(k, 1);

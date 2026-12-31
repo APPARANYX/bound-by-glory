@@ -27,10 +27,10 @@
       '\nWASM capacity ' +
       (heap ? mib(heap.buffer.byteLength) : 'n/a');
   }
-  window.braidMemory = (bytes, budget, tiles, limit, luaKB) => {
+  window.braidMemory = (bytes, budget, tiles, limit, luaKB, actorBytes, tileBytes) => {
     luaPeak = Math.max(luaPeak, luaKB);
     detail =
-      'Actors ' +
+      'Actors (RGBA) ' +
       mib(bytes) +
       '/' +
       Math.round(budget / 1048576) +
@@ -38,6 +38,10 @@
       tiles +
       '/' +
       limit +
+      '\nPayload MiB: actors ' +
+      mib(actorBytes) +
+      '  tiles ' +
+      mib(tileBytes) +
       '\nLua ' +
       mib(luaKB * 1024) +
       '  peak ' +

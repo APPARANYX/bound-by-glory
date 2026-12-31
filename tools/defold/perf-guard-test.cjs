@@ -16,7 +16,7 @@ const { parse, FIELDS } = require('./perf-summary.cjs');
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 
 // 1. ---------------------------------------------------------------------------------------------------------
-const DEFAULT_OFF = ['beachPollen', 'cropRuns', 'menu', 'perf', 'play', 'sheetStart'];
+const DEFAULT_OFF = ['beachPollen', 'crewArt', 'cropRuns', 'leanActors', 'menu', 'perf', 'play', 'sheetStart', 'trimTiles'];
 const DEFAULT_ON = [
   'actorCache',
   'adapterClean',
@@ -141,6 +141,7 @@ const OPTIONS = [
   'armor',
   'breakableMesh', // #1190: preview over-layer coverage, only with worldMesh=1
   'coneSkip',
+  'crewDemo', // Observer gallery selection, absent in normal play.
   // #1116: ?dustLag=1, diagnostics only (off by default): the GPU dust a tick behind, for paused parity with ?dustGpu=0.
   'dustLag',
   'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)
@@ -153,6 +154,8 @@ const OPTIONS = [
   'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
   'g5Diagnostics', // Opt in to the G5h record of why a G5g review compared nothing.
+  'frontLine', // Spec 019, opt in only: guards on his front line only, and the rest in the attack.
+  'nextMove', // Spec 020, opt in only, with frontLine: his next objective ready for when an attack fails.
   'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
   'aaSites', // Default on in normal Defold play.
@@ -441,6 +444,10 @@ assert(not normal.g5Diagnostics and not check({g5Assessment="1",g5Opportunity="1
 assert(not check({g5Assessment="1",g5Diagnostics="1"},true).g5Diagnostics)
 assert(not check({g5Opportunity="1",g5Diagnostics="1"},true).g5Diagnostics)
 assert(check({g5Assessment="1",g5Opportunity="1",g5Diagnostics="1"},true).g5Diagnostics)
+assert(not normal.frontLine and not check({frontLine="0"},true).frontLine)
+assert(check({frontLine="1"},true).frontLine)
+assert(not normal.nextMove and not check({nextMove="0"},true).nextMove)
+assert(check({nextMove="1"},true).nextMove)
 local assessment=check({g5Assessment="1"},true)
 assert(assessment.strongpointEvidence and assessment.strongpointCourses and assessment.strongpointLinks)
 assert(assessment.strongpointComparison and assessment.strongpointShelter and assessment.strongpointCosts)

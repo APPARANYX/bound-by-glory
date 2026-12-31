@@ -38,7 +38,7 @@ module.exports = function check(start) {
     Object.assign(actor, { x: s.x, z, heading: Math.PI, aimHeading: Math.PI, vx: 0, vz: 0 });
     rt.f.x[actor.idx] = s.x;
     rt.f.z[actor.idx] = z;
-    for (let i = 0; i < 57; i++) {
+    for (let i = 0; i < 127; i++) {
       step({ engineer: true });
       observe();
     }

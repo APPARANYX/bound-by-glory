@@ -52,7 +52,7 @@ function M.take(armor, time)
     end
     for _, e in ipairs(armor.e or {}) do
         hits[#hits + 1] = {n = e[1], at = e[2], x = e[3], z = e[4], kind = e[5], a = math.pi / 2 - e[6], on = e[7],
-            seen = e[8] == 1, size = e[9]}
+            seen = e[8] == 1, size = e[9], satchel = e[10] == 1}
         if e[8] == 1 and e[5] == "he" then blasts[#blasts + 1] = {at = e[2], x = e[3], z = e[4], r = BLAST_R * e[9]} end
     end
 end

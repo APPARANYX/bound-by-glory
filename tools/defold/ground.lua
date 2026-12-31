@@ -125,6 +125,8 @@ function M.init(view_root, tile_factory, top_factory, is_mobile)
     DIAG.keep = tonumber(st.option("tileKeep") or "")
     DIAG.hide_overview = not st.flag("overviewUnder", true)
     DIAG.tint = st.option("tileTint") == "1"
+    -- ?trimTiles=1 stores sparse worker overlays at their painted bounds. Preserve full diagnostic tints.
+    DIAG.trim = st.flag("trimTiles", false) and not DIAG.tint
     DIAG.log = (st.option("tileLog") == "1" and true) or (st.option("tileLog") == "all" and "all") or false
     STALE = st.flag("tileStale", true)
     FALLBACK = st.flag("tileFallback", true)
@@ -348,15 +350,22 @@ local function arrived(header, pixels)
     if redo[k] == "discard" or (redo[k] and tiles[k]) then return forget() end
     asked[k] = nil
     local span = TILE / q.L
-    -- A repaint never needs a new game object. Keep the exact transform,
-    -- visibility, atlas and draw order, even on a frame with a camera turn.
+    -- Cache keys cover the full cell. Only its stored image is smaller.
+    -- The worker gives a bottom-left pixel offset, also after a camera turn.
+    local x, z, sx, sz = q.tx * span, q.tz * span, span, span
+    if q.crop then
+        x, z = x + q.crop[1] / q.L, z + q.crop[2] / q.L
+        sx, sz = w / q.L, hh / q.L
+    end
+    -- Reuse a repaint only if its footprint stayed fixed. Equal-sized
+    -- crops can move, invalidating any zoom patches borrowing their UVs.
     local t = tiles[k]
-    if t and t.w == w and t.h == hh then
+    if t and t.w == w and t.h == hh and t.x0 == x and t.z0 == z and t.sx == sx and t.sz == sz then
         resource.set_texture(t.tex, texture_info(w,hh), pixels)
         t.stale, t.old_work = nil, nil
     else
         if t then drop(t, "resized") end
-        t = make_sprite(pixels, w, hh, q.tx * span, q.tz * span, span, span, Z[q.layer], TOP[q.layer])
+        t = make_sprite(pixels, w, hh, x, z, sx, sz, Z[q.layer], TOP[q.layer])
     end
     t.layer, t.L, t.tx, t.tz, t.used, t.rev = q.layer, q.L, q.tx, q.tz, stamp, rev
     tint(t, TINTS[q.L])
@@ -627,7 +636,7 @@ fetch_blobs = function()
         local id, url = m[1], m[2]
         local w = blob_wait[id]
         blob_wait[id] = nil
-        if w and m[3] then w.rev = m[3] end
+        if w and m[3] then w.rev, w.q.crop = m[3], m[5] end
         if w and m[4] and m[4].cropRuns then arrived({cropRuns = m[4].cropRuns, q = w.q})
         elseif w and m[4] then arrived({wait = m[4], q = w.q})
         elseif w and url == "" then browser_png(w.q, w.rev, nil)
@@ -684,10 +693,13 @@ local function cover_holes(holes, L, standins, full_over)
                 local p = patches[k]
                 if not p or p.source ~= source then
                     if p then drop(p) end
-                    local w = math.min(side, source.x0+source.sx-xx)
-                    local d = math.min(side, source.z0+source.sz-zz)
+                    -- Outside a trimmed parent the missing area is transparent.
+                    -- Clip all four sides so its edges never get stretched.
+                    local left, bottom = math.max(xx, source.x0), math.max(zz, source.z0)
+                    local w = math.min(xx+side, source.x0+source.sx) - left
+                    local d = math.min(zz+side, source.z0+source.sz) - bottom
                     if w<=0 or d<=0 then patches[k]=nil return end
-                    p = make_sprite(nil, TILE, TILE, xx, zz, w, d, Z[layer]-.001, TOP[layer], source)
+                    p = make_sprite(nil, TILE, TILE, left, bottom, w, d, Z[layer]-.001, TOP[layer], source)
                     patches[k] = p
                 end
                 p.used = stamp
@@ -947,9 +959,8 @@ function M.update(quad, dev, steady)
             for k in pairs(wanted) do
                 local t = tiles[k]
                 if t and wanted[k] == true then
-                    local s = TILE / t.L
                     local p, sc = go.get_position(t.id), go.get_scale(t.id)
-                    local ex, ez = (t.tx * s + s / 2) * ppm - 512, (t.tz * s + s / 2) * ppm - 512
+                    local ex, ez = (t.x0 + t.sx / 2) * ppm - 512, (t.z0 + t.sz / 2) * ppm - 512
                     local off = math.abs(p.x - ex) + math.abs(p.y - ez) > .5
                     if DIAG.log == "all" or off or not t.shown then
                         print(("BRAID tile ? %s shown %s at %.1f,%.1f (want %.1f,%.1f) scale %.3f"):format(k,
@@ -981,7 +992,7 @@ function M.update(quad, dev, steady)
             asked[q.k] = asks
             if QUEUE then sent[asks] = {k = q.k, layer = q.layer, L = q.L, tx = q.tx, tz = q.tz, at = now} end
             flying = flying + 1
-            ask({layer = q.layer, L = q.L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
+            ask({layer = q.layer, trim = DIAG.trim and q.layer ~= "ground" or nil, L = q.L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
         end
     end
     local detail = quad and dev > overview.scale * 1.2

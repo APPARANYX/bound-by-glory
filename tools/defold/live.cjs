@@ -66,6 +66,10 @@ function bundle(opts, { sheets, atlases } = {}, sizes, { native = false } = {}) 
     local('web-canvas.js') +
     // fx.js (the effects' recorder) first: where the battle runs, the Lab's modules draw onto it.
     local('fx.js') +
+    '\nconst CREW_CELLS=' +
+    local('crew-art/cells.json') +
+    ';\n' +
+    local('crew-art/draw.js') +
     '\nconst ART_SIZES=' +
     JSON.stringify(sizes || {}) +
     ';\n' +
@@ -298,6 +302,7 @@ function install(write, tmp, world, q, packed) {
     'scenery.lua',
     'fx.lua',
     'air.lua',
+    'air_blast.lua',
     'water.lua',
     'crops.lua',
     'listen.lua',

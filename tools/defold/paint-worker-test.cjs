@@ -107,6 +107,7 @@ function browser({ broken = 0, bare = false, blocked = false } = {}) {
         fetch: async url => ({ ok: true, blob: async () => new FakeBlob([fs.readFileSync(sheetFile(url))]) }),
         postMessage: data => {
           if (overviews.delete(data.id) && data.png) stats.overviews++;
+          if (data.out.trim) data.png.data.offset = data.out.trim;
           setImmediate(() => this.on && this.onmessage && this.onmessage({ data }));
         }
       };
@@ -191,7 +192,7 @@ CALLS = {}
 http = {request = function(url, _, done) CALLS[#CALLS + 1] = {url, done} end}
 json = {decode = DECODE, encode = ENCODE}
 package.preload.state = function()
-    return {flag = function(_, default) return default end, option = function() return "" end}
+    return {flag = function(k, default) return (k=="trimTiles" and TRIM) or default end, option = function() return "" end}
 end
 package.preload.perf = function() return {now = function() return 0 end, add = function() end} end
 print = function() end
@@ -273,7 +274,8 @@ async function play(mode, how = {}, factory = candidate) {
     setup = JSON.parse(battle(JSON.stringify({ peek: true }))).setup;
   push(L, setup.houses);
   lua.lua_setglobal(L, to_luastring('HOUSES'));
-  run(`html5.run = RUN
+  run(`TRIM = ${!!how.trim}
+    html5.run = RUN
     G = assert(load(SOURCE, "ground.lua"))()
     package.loaded.ground = G
     G.init(1, "tiles", "tops", false)
@@ -287,10 +289,30 @@ async function play(mode, how = {}, factory = candidate) {
         G.ask_art({name = "normandy-woodland", grade = "foliage", args = {3, .5}, size = 682}) end
       if WATER == nil or WET then WATER, WET = true, nil G.ask_water({k = 1}) end`);
   // The browser's fetches answered, each picture as its size and its bytes' hash.
+  // Reconstruct the original tile at the receiver to compare pixels AND world position.
+  const expanded = new Map();
+  const digest = bytes => crypto.createHash('sha1').update(bytes).digest('hex');
   const fetches = () => {
     for (const [i, [url]] of Object.entries(get('CALLS_URLS'))) {
       const p = web.urls.get(url).data;
-      const text = `${p.w}x${p.h}:` + crypto.createHash('sha1').update(p.png).digest('hex');
+      let text = `${p.w}x${p.h}:` + digest(p.png);
+      if (p.offset) {
+        const [x, z] = p.offset;
+        const full = createCanvas(512, 512);
+        const pixels = require('./read-png.cjs')(p.png);
+        const g = full.getContext('2d'),
+          image = g.createImageData(p.w, p.h);
+        image.data.set(pixels.rgba);
+        g.putImageData(image, x, 512 - z - p.h);
+        text += '-' + expanded.size;
+        expanded.set(text, {
+          x,
+          z,
+          w: p.w,
+          h: p.h,
+          original: '512x512:' + digest(full.toBuffer('image/png'))
+        });
+      }
       run(`PENDING[${+i + 1}][2](nil, nil, {status = 200, response = "${text}"})`);
     }
   };
@@ -318,7 +340,16 @@ async function play(mode, how = {}, factory = candidate) {
   const shown = () => {
     const tex = get('TEXTURES');
     return Object.values(get('SPRITES'))
-      .map(s => [s.at, s.scale, s.turn, tex[s.tex]].map(v => JSON.stringify(v)).join(' '))
+      .map(s => {
+        const tile = expanded.get(tex[s.tex]);
+        if (tile) {
+          s.at.x += (256 - tile.x - tile.w / 2) * s.scale.x;
+          s.at.y += (256 - tile.z - tile.h / 2) * s.scale.y;
+        }
+        return [s.at, s.scale, s.turn, tile ? tile.original : tex[s.tex]]
+          .map(v => JSON.stringify(v))
+          .join(' ');
+      })
       .sort();
   };
   const house = setup.houses[0],
@@ -381,13 +412,20 @@ async function play(mode, how = {}, factory = candidate) {
     await turn();
     assert.equal(web.urls.size, 0, 'unclaimed page pictures after reset');
   }
-  return { where, start, end, got, cropRows, stats: web.stats, leftovers };
+  return { trimmed: expanded.size, where, start, end, got, cropRows, stats: web.stats, leftovers };
 }
 
 (async () => {
   await require('./web-image-test.cjs')();
   const page = await play('page'),
     worker = await play('worker');
+  if (scenario === 'port') {
+    const lean = await play('worker', { trim: true });
+    assert(lean.trimmed > 0);
+    assert.deepEqual(lean.stats.warnings, []);
+    for (const key of ['start', 'end', 'got', 'cropRows']) assert.deepEqual(lean[key], worker[key], key);
+    console.log('Trimmed worker replies matched the untrimmed view before and after damage:', lean.trimmed);
+  }
   if (process.env.GROUND_CONTROL) {
     const ground = fs.readFileSync(process.env.GROUND_CONTROL, 'utf8');
     const control = await play('worker', { ground });

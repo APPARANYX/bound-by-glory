@@ -2530,6 +2530,7 @@
         x,
         z,
         ammo: 'he',
+        satchel: true, // Presentation tag on the existing event.
         heading: bearer ? bearer.heading : 0,
         on: bearer ? 'armor' : 'ground',
         reach: BAG_REACH

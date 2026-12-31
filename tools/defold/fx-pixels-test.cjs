@@ -20,9 +20,34 @@ async function check(bytes) {
   const { width, height, rgba } = read(bytes);
   assert.equal(width, 1744);
   assert.equal(height, 2048);
-  // Decoded sheet includes both AA bands, the alpha gutters and every filtered cell.
+  // The two crew regions replace unused white and transparent padding. Check their
+  // bytes separately and reconstruct the previous padding to guard all other texels.
+  const old = Buffer.from(rgba);
+  const crew = read(require('node:fs').readFileSync(require.resolve('./crew-art/crew.png')));
+  const sampleCrew = sampler(crew),
+    sampleAtlas = sampler({ width, height, rgba });
+  for (const [x, y, w, h, row, pad] of [
+    [1360, 4, 336, 336, 0, 255],
+    [1216, 1744, 528, 304, 336, 0]
+  ]) {
+    assert.deepEqual(sampleAtlas(x, y, w, h), sampleCrew(0, row, w, h));
+    for (let i = y; i < y + h; i++) old.fill(pad, (i * width + x) * 4, (i * width + x + w) * 4);
+  }
+  // Confirm the texture, including its empty gutter, then restore the old
+  // padding so the original whole-sheet check still covers every other pixel.
+  const bag = read(require('node:fs').readFileSync(require.resolve('./satchel.png')));
+  assert.deepEqual(sampleAtlas(1040, 880, 208, 128), bag.rgba);
+  const smoke = sampleAtlas(1264, 880, 128, 128);
+  assert(smoke.some((v, i) => i % 4 === 3 && v > 50));
+  for (let y = 872; y < 1016; y++) {
+    for (let x = 1032; x < 1400; x++) {
+      if (x < 1040 || (x >= 1248 && x < 1264) || x >= 1392 || y < 880 || y >= 1008)
+        assert.equal(rgba[(y * width + x) * 4 + 3], 0);
+    }
+    old.fill(255, (y * width + 1032) * 4, (y * width + 1400) * 4);
+  }
   assert.equal(
-    createHash('sha256').update(rgba).digest('hex'),
+    createHash('sha256').update(old).digest('hex'),
     'ca673c9fa4d1debefe5bd81de73a544ced8c99bf60b4e2e40866a1233c2d67ee'
   );
   const at = sampler({ width, height, rgba: require('./pixel-readback.cjs')({ rgba }) });
