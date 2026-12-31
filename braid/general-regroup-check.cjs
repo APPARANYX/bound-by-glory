@@ -167,14 +167,17 @@ const attack = (c, end, make, from = 2) => {
   for (let t = from; t <= end; t += 2) p = c.act(t, ...make(t));
   return p;
 };
-// With 8 each behind they are 32 together: he breaks off, and all four gather out of sight and out of reach.
+// With 16 each behind they are 48 together, one and a half times his: he breaks off, and all four gather out of sight and out of reach.
 {
   const c = begin({ regroup: true });
-  let p = attack(c, 10, t => short(t, 8));
+  let p = attack(c, 10, t => short(t, 16));
   assert.deepEqual([p.focus, p.consolidate, c.names(p.effort)], ['B', null, LINE], 'not before 10 s');
-  p = attack(c, 14, t => short(t, 8), 12);
+  p = attack(c, 14, t => short(t, 16), 12);
   assert.equal(p.consolidate, 'B', c.traced.join('\n'));
-  assert.ok(c.traced.includes('regroup: break off at B: 16 men against about 32 (27 seen)'), c.traced.join('\n'));
+  assert.ok(
+    c.traced.includes('regroup: break off at B: 16 men against about 32 (27 seen)'),
+    c.traced.join('\n')
+  );
   const { rally } = p,
     since = rally.at;
   assert.equal(rally.use.id, 'B');
@@ -186,7 +189,7 @@ const attack = (c, end, make, from = 2) => {
   }
   // Nothing else reaches them on the way, however badly they are doing.
   const hard = t => {
-    const [all, reports] = short(t, 8);
+    const [all, reports] = short(t, 16);
     return [{ ...all, stress: 0.9, strength: 0.6 }, reports];
   };
   p = attack(c, since + 30, hard, 16);
@@ -194,29 +197,31 @@ const attack = (c, end, make, from = 2) => {
   assert.deepEqual(Object.keys(p.g2 || {}), []);
   // Three of them are there: they wait for the fourth, 90 s at most.
   const there = (t, ids) => {
-    const [, reports] = short(t, 8);
-    for (const id of ids) Object.assign((reports[id] ||= {}), { x: rally.x + 20, z: rally.z, enemies: [], contact: null });
+    const [, reports] = short(t, 16);
+    for (const id of ids)
+      Object.assign((reports[id] ||= {}), { x: rally.x + 20, z: rally.z, enemies: [], contact: null });
     return [facing(t, 27), reports];
   };
   p = attack(c, since + 88, t => there(t, LINE.slice(1)), since + 32);
   assert.deepEqual([p.consolidate, !!p.rally.gone], ['B', false]);
   // Then they go in together, and the word of a squad on the attack before does not hold them back.
   p = attack(c, since + 92, t => there(t, LINE.slice(1)), since + 90);
-  assert.ok(c.traced.some(s => /^plan: gathered, 3 of 4 squads: on to B/.test(s)), c.traced.join('\n'));
+  assert.ok(
+    c.traced.some(s => /^plan: gathered, 3 of 4 squads: on to B/.test(s)),
+    c.traced.join('\n')
+  );
   assert.deepEqual([p.focus, p.consolidate, c.names(p.effort)], ['B', null, LINE]);
   for (const id of LINE) assert.ok(!c.sent.get(id).away, id);
 }
 // All there: at once.
 {
   const c = begin({ regroup: true });
-  const { rally } = attack(c, 14, t => short(t, 8));
-  const p = attack(
-    c,
-    20,
-    t => [facing(t, 27, { x: rally.x, z: rally.z })],
-    16
+  const { rally } = attack(c, 14, t => short(t, 16));
+  const p = attack(c, 20, t => [facing(t, 27, { x: rally.x, z: rally.z })], 16);
+  assert.ok(
+    c.traced.some(s => /^plan: gathered, 4 of 4 squads: on to B/.test(s)),
+    c.traced.join('\n')
   );
-  assert.ok(c.traced.some(s => /^plan: gathered, 4 of 4 squads: on to B/.test(s)), c.traced.join('\n'));
   assert.deepEqual([p.focus, c.names(p.effort)], ['B', LINE]);
 }
 // 32 men in all are too few for B with 28 seen. At C 3 are seen, and he reckons 8: they gather and go there.
@@ -228,25 +233,39 @@ const attack = (c, end, make, from = 2) => {
   for (const j of p.rally.use.members) assert.equal(c.sent.get(c.rt.ext[j]).away, 1);
 }
 // Each condition missing in its turn: the option, hopeless odds, a count, and something better to do with the men.
-for (const [why, changes, make] of [
-  ['the option', { regroup: false }, t => short(t, 8)],
-  ['the option', {}, t => short(t, 8)],
-  ['numbers: 16 against 21 is over three quarters', { regroup: true }, t => short(t, 8, 16)],
-  ['a count: nobody seen', { regroup: true }, t => short(t, 8, 0)],
-  ['a better use: 32 men in all against 33', { regroup: true }, t => short(t, 8, 28)],
-  ['a better use: C is as strong', { regroup: true }, t => short(t, 8, 28, 28)]
+for (const [why, changes, make, his] of [
+  ['the option', { regroup: false }, t => short(t, 16)],
+  ['the option', {}, t => short(t, 16)],
+  ['numbers: 16 against 21 is over three quarters', { regroup: true }, t => short(t, 16, 16)],
+  ['a count: nobody seen', { regroup: true }, t => short(t, 16, 0)],
+  ['a better use: 46 men in all against 32', { regroup: true }, t => short(t, 15)],
+  ['a better use: C is as strong', { regroup: true }, t => short(t, 8, 28, 28)],
+  [
+    'a trial: one squad of four is there, the others are on their way',
+    { regroup: true },
+    t => {
+      const [all, reports] = short(t, 16);
+      return [all, { ...reports, 'us-s2': { ...reports['us-s0'], x: 260 } }];
+    }
+  ],
+  // C is his, 12 are seen at it and nobody holds it: the two squads within 200 m of it are not free, and the others too few.
+  ['squads to spare', { regroup: true }, t => short(t, 16, 27, 12), 'C']
 ]) {
-  const c = begin(changes),
-    p = attack(c, 30, make);
+  const c = begin(changes);
+  if (his) c.his.add(his);
+  const p = attack(c, 30, make);
   assert.ok(!p.rally && !c.traced.some(s => /break off|rally/.test(s)), why + '\n' + c.traced.join('\n'));
-  assert.ok([...c.sent.values()].every(d => !('away' in d)), why);
+  assert.ok(
+    [...c.sent.values()].every(d => !('away' in d)),
+    why
+  );
 }
 // An attack broken off for its losses gathers too when the enemy is the stronger there and it helps. With the odds even or better
 // it holds where it stands, as before.
 for (const [seen, behind, away] of [
-  [12, 8, true],
-  [12, 1, false],
-  [5, 8, false]
+  [12, 9, true],
+  [12, 6, false],
+  [5, 9, false]
 ]) {
   const c = begin({ regroup: true });
   // Three men lost in a minute and no ground gained.
@@ -263,12 +282,20 @@ for (const [seen, behind, away] of [
 
 // ---- an objective of his ---------------------------------------------------------------------------------------------------
 // He holds A with us-s3 on it, and 11 of the enemy are seen coming for it: 8 men against about 16. The other four squads attack
-// B, where 6 are seen. us-s0 is the nearest of them to A, 135 m off.
+// B, where 5 are seen, and have three times his men there without it. us-s0 is the nearest of them to A, 135 m off.
 const at = (x, z, t, n) => ({
   enemies: n ? [{ x, z, n }] : [],
   contact: n ? { x, z, conf: 1, observedAt: t - 1 } : null
 });
-function saving({ option = { saveObjective: true }, coming = 11, there = 6, end = 6, others = () => ({}), spot = [100, 270], his = ['A'] } = {}) {
+function saving({
+  option = { saveObjective: true },
+  coming = 11,
+  there = 5,
+  end = 6,
+  others = () => ({}),
+  spot = [100, 270],
+  his = ['A']
+} = {}) {
   const c = begin(option);
   for (const id of his) c.his.add(id);
   const step = (t, seen = coming, more = others(t)) =>
@@ -291,7 +318,11 @@ function saving({ option = { saveObjective: true }, coming = 11, there = 6, end 
   );
   const { objectiveId, posture, away } = c.sent.get('us-s0');
   assert.deepEqual([objectiveId, posture, away], ['A', 'defend', 1]);
-  assert.deepEqual([c.p.focus, c.names(c.p.effort)], ['B', ['us-s1', 'us-s2', 'us-s4']], 'the attack goes on without it');
+  assert.deepEqual(
+    [c.p.focus, c.names(c.p.effort)],
+    ['B', ['us-s1', 'us-s2', 'us-s4']],
+    'the attack goes on without it'
+  );
   // It keeps going, whatever plan is made meanwhile and however it fares, until it is there.
   const hard = { 'us-s0': { stress: 0.9, ...at(262, 170, 40, 6) } };
   for (let t = 8; t <= 40; t += 2) c.step(t, 11, hard);
@@ -322,7 +353,8 @@ for (const [why, set] of [
   ['past the enemy', { others: t => ({ 'us-s4': at(170, 205, t, 6) }), there: 16 }],
   ['spent', { others: () => Object.fromEntries(LINE.map(id => [id, { strength: 0.29 }])) }],
   ['riding', { others: () => Object.fromEntries(LINE.map(id => [id, { transit: 0.5 }])) }],
-  ['the attack is even, 40 against 38', { there: 33 }],
+  ['the attack has not three to one without it, 32 against 11', { there: 6 }],
+  ['the attack is short of men but not hopeless, 40 against 53', { there: 48 }],
   ['hopeless there', { coming: 60 }]
 ]) {
   const c = saving(set);
@@ -338,7 +370,16 @@ for (const [seen, goes] of [
     Object.assign(reports['us-s4'], at(400, 260, t, seen));
     return reports;
   };
-  assert.equal(Object.keys(saving({ his: ['A', 'C'], there: 0, others: near }).errands()).length, goes, seen + ' seen at C');
+  assert.equal(
+    Object.keys(saving({ his: ['A', 'C'], there: 0, others: near }).errands()).length,
+    goes,
+    seen + ' seen at C'
+  );
 }
-// An attack that is short of men anyway gives one up.
-assert.deepEqual(saving({ there: 41 }).errands(), { 'us-s0': 'A' });
+// A hopeless attack gives one up, and so does one that has not met the enemy yet.
+assert.deepEqual(saving({ there: 49 }).errands(), { 'us-s0': 'A' });
+const far = {
+  ...Object.fromEntries(LINE.map((id, k) => [id, { x: 220 + 20 * k, z: 100 }])),
+  'us-s3': { x: 108, z: 240 }
+};
+assert.deepEqual(saving({ there: 6, others: () => far }).errands(), { 'us-s0': 'A' });

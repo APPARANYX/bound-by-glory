@@ -350,7 +350,8 @@
                                                   rt.flags.renewedAttack = true;
                                                   // Both off by default, everywhere (spec 018).
                                                   if (opts.regroup === true) rt.flags.regroup = true;
-                                                  if (opts.saveObjective === true) rt.flags.saveObjective = true;
+                                                  if (opts.saveObjective === true)
+                                                    rt.flags.saveObjective = true;
                                                 }
                                               }
                                             }
