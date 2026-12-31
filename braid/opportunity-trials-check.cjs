@@ -232,14 +232,11 @@ for (const size of [1, 4]) {
 // Watching alone changes nothing, and held-out seeds are refused.
 assert.throws(() => T.play(['meeting', 5, []], 1), /held out/);
 
-// The game does not know it.
-for (const file of [
-  'index.html',
-  'lab.html',
-  'world.js',
-  'tactics.js',
-  'battle-setup.js',
-  'tactics/force/tactics.js'
-])
+// The game does not know it: neither its page nor any script a page can load.
+const shipped = fs
+  .readdirSync(__dirname, { recursive: true })
+  .filter(f => f === 'index.html' || f.endsWith('.js'));
+assert.ok(shipped.includes('world.js') && shipped.some(f => /force.tactics\.js$/.test(f)));
+for (const file of shipped)
   assert.ok(!fs.readFileSync(__dirname + '/' + file, 'utf8').includes('opportunity-trials'), file);
 console.log('Opportunity comparisons fought both ways: passed.');
