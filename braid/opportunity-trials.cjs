@@ -6,10 +6,12 @@
 // Offline only: nothing in the game loads this file, and neither way is ever counted as what he would have done.
 //   node braid/opportunity-trials.cjs meeting:132                       up to two reviews a side, in words
 //   node braid/opportunity-trials.cjs meeting:132 --with=frontLine=1    with another option of the address
+//   node braid/opportunity-trials.cjs meeting:132 --skip=via,bigDrop    without some of the ways: each is a battle more
 //   node braid/opportunity-trials.cjs meeting:132 --json > a.jsonl      one line for each review, to be judged together
 //   node braid/opportunity-trials.cjs --merge a.jsonl b.jsonl           what they say together
 const { options } = require('./opportunity-census.cjs');
 const { createBattle } = require('./world.js');
+const Air = require('./air-support.js');
 
 const SIDES = ['us', 'ge'];
 const AFTER = 360; // s each way is followed
@@ -17,7 +19,10 @@ const APART = 240; // s between two reviews of one side, so that they are not th
 const EACH = 2; // reviews of one side at most
 const EVERY = 5; // s between two notes
 const NEAR_M = 100; // m beyond the circle: who stands at an objective
+const CLOSE_M = 50; // m. On many maps the circles of two objectives are less than 200 m apart: these stand at one of them
 const UNDONE = /culminated at|spent at|assault stopped at/; // the attack failed, by his own rules
+const COMMIT = 240; // s a committed way holds out against those rules: the longest trip he sends squads on (spec 020)
+const WAIT = 120; // s he may wait for the points, the men or the place in the queue of a drop
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const round = n => +n.toFixed(1);
 
@@ -74,16 +79,22 @@ function census(b) {
   return {
     t: round(b.time),
     men: [0, 1].map(side => men.filter(m => m.side === side).length),
+    reserve: Object.values(b.summary().reinforce?.pool || {}),
     owner: Object.fromEntries(b.objectives.map(o => [o.id, o.owner]))
   };
 }
-const standing = (b, o, side) =>
-  b.fightingList(null).filter(m => m.side === side && gap(m, o) - o.r <= NEAR_M).length;
+const standing = (b, o, side, within = NEAR_M) =>
+  b.fightingList(null).filter(m => m.side === side && gap(m, o) - o.r <= within).length;
 
 /* One battle to `until`. With a trial, from its moment on that side goes that way until the last objective of the way is
    taken, his own rules say that the attack failed, or nobody of it is left. */
 function play(config, until, trial, watch) {
+  let air;
+  let world;
+  const { create } = Air;
+  Air.create = made => ((world = made), (air = create(made)));
   const b = createBattle(options(...config));
+  Air.create = create;
   const { rt } = b;
   const notes = [];
   const out = { notes, captures: b.stats.captures };
@@ -95,12 +106,17 @@ function play(config, until, trial, watch) {
   function start() {
     hq = rt.idOf(trial.side + '-hq');
     enemy = trial.side === 'us' ? 1 : 0;
-    out.there = Object.fromEntries([...rt.objectives.values()].map(o => [o.id, standing(b, o, enemy)]));
+    const each = within =>
+      Object.fromEntries([...rt.objectives.values()].map(o => [o.id, standing(b, o, enemy, within)]));
+    out.there = each(NEAR_M);
+    out.close = each(CLOSE_M);
     out.arrived = {};
     out.again = {};
+    if (trial.drop) return;
     plan = impose(b, hq, steps, trial.squads);
     out.end = plan ? null : { t: b.time, why: 'nobody left' };
   }
+  const committed = () => !!(trial.commit || trial.drop) && b.time - trial.at < COMMIT;
   function follow() {
     const mine = b.objectives.find(o => o.id === steps[0]).owner === trial.side;
     const now = rt.plans[hq];
@@ -109,11 +125,62 @@ function play(config, until, trial, watch) {
       steps = steps.slice(1);
       if (!steps.length) out.end = { t: b.time, why: 'taken' };
     } else if (now === plan) return;
-    else if (UNDONE.test(now.why)) out.end = { t: b.time, why: 'failed at ' + steps[0] };
+    else if (UNDONE.test(now.why) && !committed()) out.end = { t: b.time, why: 'failed at ' + steps[0] };
     else out.again[now.why.replace(/ [\w-]+$/, '')] = (out.again[now.why.replace(/ [\w-]+$/, '')] || 0) + 1;
     if (out.end) return;
     plan = left.length && impose(b, hq, steps, left);
     if (!plan) out.end = { t: b.time, why: 'nobody left' };
+  }
+  /* A drop: he goes on as he was, and squads of his reinforcements jump on the other objective as soon as the ordinary rules
+     for a drop let him pay for it. There is one squad to a drop in the game. A bigger one is an idea of Ivan's (2026-12-31):
+     here the others come down with the first, as many as he has the men for, for the price of one. What he sends them until the place is taken, or for COMMIT s, is an order to take it: his own plan has
+     no such errand, and would call them away. */
+  const jump = { asked: null, landed: null, squads: [], lacks: null };
+  function drop() {
+    const o = place(trial.steps[0]);
+    if (jump.asked == null) {
+      if (b.time - trial.at > WAIT) return;
+      const side = rt.i.side[hq];
+      const men = b.summary().reinforce.pool[trial.side];
+      jump.lacks = !world.support.available(side, 'drop') ? 'points' : men < 8 ? 'men' : 'a free slot';
+      const receipt = air?.request(hq, { id: 'trial', kind: 'drop', epoch: rt.epoch, x: o.x, z: o.z });
+      if (receipt) Object.assign(jump, { asked: round(b.time - trial.at), before: rt.children[hq].slice() });
+      return;
+    }
+    if (jump.landed != null) return;
+    const near = k => !jump.before.includes(k) && gap({ x: rt.f.x[k], z: rt.f.z[k] }, o) < o.r + NEAR_M;
+    if (!rt.children[hq].some(near)) return;
+    jump.landed = round(b.time - trial.at);
+    const side = rt.i.side[hq];
+    for (let k = 1; k < trial.drop; k++) {
+      const stick = world.reserveDrop(side);
+      const points = stick?.sites(o.x + (k % 2 ? 1 : -1) * 28 * Math.ceil(k / 2), o.z, 1);
+      if (!points) stick?.release();
+      else stick.land(points);
+    }
+    const jumped = rt.children[hq].filter(near);
+    jump.squads = jumped.map(j => rt.ext[j]);
+    const { send } = rt;
+    const taken = () => b.objectives.find(q => q.id === o.id).owner === trial.side;
+    rt.send = function (from, to, kind, data, channel) {
+      if (from !== hq || !jumped.includes(to) || kind !== 'directive' || !committed() || taken())
+        return send.call(this, from, to, kind, data, channel);
+      const [fromX, fromZ] = [rt.f.x[to], rt.f.z[to]];
+      const far = Math.hypot(o.x - fromX, o.z - fromZ) || 1;
+      const [rallyX, rallyZ] = [rt.f.safeX[hq], rt.f.safeZ[hq]];
+      const way = { dx: (o.x - fromX) / far, dz: (o.z - fromZ) / far, fromX, fromZ, rallyX, rallyZ };
+      const order = { objectiveId: o.id, x: o.x, z: o.z, r: o.r, posture: 'assault', ...way };
+      return send.call(this, from, to, kind, { ...order, issuedAt: data.issuedAt }, channel);
+    };
+  }
+  /* Committed: the squads really leave the fight they are in. His own order says so only until a squad, or the enemy it meets,
+     is within 100 m of where it goes, and on most maps two objectives are nearer to each other than that. Here it says so until
+     the squad is there. */
+  function commit() {
+    for (const s of trial.squads) {
+      const order = rt.orders[rt.idOf(s)];
+      if (order?.objectiveId === steps[0] && order.posture === 'assault') order.away = 1;
+    }
   }
   // For each squad and each objective of the way: when its middle was first inside, how near it came (m from the edge),
   // and what stood there when the first of them came.
@@ -140,7 +207,9 @@ function play(config, until, trial, watch) {
     b.step();
     if (trial && b.time + 1e-9 >= trial.at) {
       if (hq == null) start();
+      else if (trial.drop) drop();
       else if (!out.end) follow();
+      if (trial.commit && committed() && !out.end) commit();
     }
     watch?.(b);
     if (b.time + 1e-9 < next) continue;
@@ -150,6 +219,10 @@ function play(config, until, trial, watch) {
   }
   out.traces = SIDES.map(side => rt.opportunityLogs?.[rt.idOf(side + '-hq')]?.estimates?.traces || []);
   out.time = b.time;
+  if (trial?.drop) {
+    const { asked, landed, squads, lacks } = jump;
+    out.jump = { asked, landed, squads, lacks: asked == null ? lacks : null };
+  }
   return out;
 }
 
@@ -170,6 +243,7 @@ function worth(run, side, at, after = AFTER) {
     lead: held,
     lost: before.men[me] - last.men[me],
     killed: before.men[1 - me] - last.men[1 - me],
+    reserve: (last.reserve?.[me] ?? 0) - (before.reserve?.[me] ?? 0), // men who can still come. A drop takes them from here
     owner: last.owner
   };
 }
@@ -177,7 +251,7 @@ const takenAt = (run, side, id, at) =>
   run.captures.filter(c => c.id === id && c.owner === side && c.t >= at).map(c => round(c.t - at))[0] ?? null;
 
 // One review after the other: each takes two more battles.
-function* trials(scenario, seed, { until = 1200, extra = [], each = pick } = {}) {
+function* trials(scenario, seed, { until = 1200, extra = [], each = pick, skip = [] } = {}) {
   const config = [scenario, seed, ['g5Estimates=1', ...extra]];
   const base = play(config, until);
   for (const [k, side] of SIDES.entries()) {
@@ -188,17 +262,23 @@ function* trials(scenario, seed, { until = 1200, extra = [], each = pick } = {})
         [first]: takenAt(base, side, first, at),
         [main]: takenAt(base, side, main, at)
       };
-      for (const [name, steps] of [
-        ['straight', [main]],
-        ['via', [first, main]]
-      ]) {
-        const run = play(config, at + AFTER + EVERY, { side, at, steps, squads: movers });
+      for (const [name, how] of Object.entries({
+        straight: { steps: [main] },
+        via: { steps: [first, main] },
+        committed: { steps: [first, main], commit: true },
+        drop: { steps: [first], drop: 1 },
+        bigDrop: { steps: [first], drop: 4 }
+      })) {
+        if (skip.includes(name)) continue;
+        const run = play(config, at + AFTER + EVERY, { side, at, squads: movers, ...how });
         row.there = run.there;
+        row.close = run.close;
         row.ways[name] = {
           ...worth(run, side, at),
           taken: { [first]: takenAt(run, side, first, at), [main]: takenAt(run, side, main, at) },
           arrived: run.arrived,
           again: run.again,
+          jump: run.jump,
           end: run.end && { t: round(run.end.t - at), why: run.end.why }
         };
       }
@@ -250,16 +330,18 @@ function range(rows, measure, draws = 2000) {
   return [middle(got, 0.025), middle(got, 0.975)];
 }
 const lead = (r, way) => r.ways[way].lead;
-const balance = (r, way) => r.ways[way].killed - r.ways[way].lost;
+const balance = (r, way) => r.ways[way].killed - r.ways[way].lost + (r.ways[way].reserve ?? 0);
 
 // All moments together. Rates and differences with their range; nothing here is a chance for one moment.
 function judge(rows) {
   const compare = (a, b) => {
-    const of = (what, unit = 1) => {
+    const both = rows.filter(r => r.ways[a] && r.ways[b]);
+    if (!both.length) return null;
+    const of = what => {
       const m = q => mean(q.map(r => what(r, a) - what(r, b)));
-      return [m(rows), ...range(rows, m)].map(n => round(n / unit));
+      return [m(both), ...range(both, m)].map(round);
     };
-    const d = rows.map(r => lead(r, a) - lead(r, b));
+    const d = both.map(r => lead(r, a) - lead(r, b));
     return {
       lead: of(lead),
       men: of(balance),
@@ -271,7 +353,7 @@ function judge(rows) {
   // The way to the first objective of each: what he reckoned, and what the squads that were still there made of it.
   const marches = (way, id, reckoned) => {
     const all = rows.flatMap(r =>
-      Object.values(r.ways[way].arrived?.[id(r)]?.squads || {}).map(s => ({ ...s, by: reckoned(r) }))
+      Object.values(r.ways[way]?.arrived?.[id(r)]?.squads || {}).map(s => ({ ...s, by: reckoned(r) }))
     );
     const there = all.filter(s => s.in != null);
     return {
@@ -289,40 +371,69 @@ function judge(rows) {
       leftOver: middle(all.filter(s => s.in == null).map(s => s.nearest))
     };
   };
-  const taken = (way, id) =>
-    rows.filter(r => r.ways[way].taken[id(r)] != null && r.ways[way].taken[id(r)] <= AFTER).length;
+  const taken = (way, id) => rows.filter(r => (r.ways[way]?.taken[id(r)] ?? Infinity) <= AFTER).length;
   const first = r => r.first;
   const main = r => r.main;
-  const fewer = rows.map(r => r.there[r.main] - r.there[r.first]);
+  const enemies = count => {
+    const q = rows.filter(r => r[count]);
+    const fewer = q.map(r => r[count][r.main] - r[count][r.first]);
+    return {
+      right: fewer.filter(n => n > 0).length,
+      same: fewer.filter(n => n === 0).length,
+      wrong: fewer.filter(n => n < 0).length,
+      men: { first: middle(q.map(r => r[count][r.first])), main: middle(q.map(r => r[count][r.main])) }
+    };
+  };
   const pairs = q => q.map(r => [promise(r), lead(r, 'via') - lead(r, 'straight')]);
   return {
     moments: rows.length,
     battles: new Set(rows.map(r => r.scenario + ':' + r.seed)).size,
     marches: {
       toFirst: marches('via', first, r => r.row.seconds.first),
+      committed: marches('committed', first, r => r.row.seconds.first),
       straight: marches('straight', main, r => r.straight)
     },
-    weaker: {
-      right: fewer.filter(n => n > 0).length,
-      same: fewer.filter(n => n === 0).length,
-      wrong: fewer.filter(n => n < 0).length,
-      men: { first: middle(rows.map(r => r.there[r.first])), main: middle(rows.map(r => r.there[r.main])) }
-    },
+    weaker: enemies('there'),
+    weakerClose: enemies('close'),
     taken: {
       firstByWay: taken('via', first),
       mainByWay: taken('via', main),
+      firstCommitted: taken('committed', first),
+      mainCommitted: taken('committed', main),
       mainStraight: taken('straight', main),
+      firstByDrop: taken('drop', first),
+      mainWithDrop: taken('drop', main),
+      firstByBigDrop: taken('bigDrop', first),
+      mainWithBigDrop: taken('bigDrop', main),
       firstAsWas: taken('asWas', first),
       mainAsWas: taken('asWas', main)
     },
     wayAgainstStraight: compare('via', 'straight'),
     wayAgainstAsWas: compare('via', 'asWas'),
     straightAgainstAsWas: compare('straight', 'asWas'),
+    committedAgainstStraight: compare('committed', 'straight'),
+    committedAgainstAsWas: compare('committed', 'asWas'),
+    dropAgainstAsWas: compare('drop', 'asWas'),
+    bigDropAgainstAsWas: compare('bigDrop', 'asWas'),
+    drops: rows.filter(r => r.ways.drop?.jump?.landed != null).length,
     promise: [together(pairs(rows)), ...range(rows, q => together(pairs(q)))].map(n => +n.toFixed(2))
   };
 }
 
-module.exports = { pick, impose, play, worth, trials, promise, together, range, judge, AFTER, APART, EACH };
+module.exports = {
+  pick,
+  impose,
+  play,
+  worth,
+  trials,
+  promise,
+  together,
+  range,
+  judge,
+  AFTER,
+  APART,
+  EACH
+};
 
 if (require.main === module) {
   const args = process.argv.slice(2);
@@ -341,7 +452,9 @@ if (require.main === module) {
       args.find(a => a.startsWith('--' + name + '='))?.slice(name.length + 3) ?? fallback;
     const [scenario, seed] = plain[0].split(':');
     const extra = value('with', '').split('&').filter(Boolean);
-    for (const row of trials(scenario, Number(seed), { until: Number(value('until', 1200)), extra })) {
+    const skip = value('skip', '').split(',');
+    const until = Number(value('until', 1200));
+    for (const row of trials(scenario, Number(seed), { until, extra, skip })) {
       if (args.includes('--json')) console.log(JSON.stringify(row));
       else {
         console.log(

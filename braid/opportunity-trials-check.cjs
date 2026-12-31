@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const T = require('./opportunity-trials.cjs');
+const { createBattle } = require('./world.js');
+const { options } = require('./opportunity-census.cjs');
 
 // Which reviews are fought out: the first with a comparison, the next one 240 s later, two at most, none too late to follow.
 {
@@ -42,8 +44,20 @@ const T = require('./opportunity-trials.cjs');
   const run = {
     notes: [note(0, 50, 50, 'ge', 'neutral'), note(5, 48, 50, 'ge', 'us'), note(10, 47, 41, 'us', 'us')]
   };
-  assert.deepEqual(T.worth(run, 'us', 0, 10), { lead: 10, lost: 3, killed: 9, owner: { A: 'us', B: 'us' } });
-  assert.deepEqual(T.worth(run, 'ge', 0, 10), { lead: -10, lost: 9, killed: 3, owner: { A: 'us', B: 'us' } });
+  assert.deepEqual(T.worth(run, 'us', 0, 10), {
+    lead: 10,
+    lost: 3,
+    killed: 9,
+    reserve: 0,
+    owner: { A: 'us', B: 'us' }
+  });
+  assert.deepEqual(T.worth(run, 'ge', 0, 10), {
+    lead: -10,
+    lost: 9,
+    killed: 3,
+    reserve: 0,
+    owner: { A: 'us', B: 'us' }
+  });
   assert.equal(T.worth(run, 'us', 0, 20).lead, 30, 'the end of the battle goes on');
   assert.equal(T.worth(run, 'us', 10, 10), null, 'nothing to go by');
 }
@@ -105,7 +119,13 @@ assert.equal(
     straight: 100,
     row: { seconds: { first: 60, onward: 100 } },
     there,
-    ways: { asWas: { ...way(0, 5, { A: null, B: null }), arrived: undefined }, via, straight }
+    ways: {
+      asWas: { ...way(0, 5, { A: null, B: null }), arrived: undefined },
+      via,
+      straight,
+      committed: via,
+      drop: { ...via, jump: { landed: 39 } }
+    }
   });
   const got = T.judge([
     row(
@@ -164,6 +184,16 @@ assert.equal(
   const way = steps => ({ side: 'us', at: found.at, steps, squads: movers });
   const via = T.play(config, 86, way(['C', 'B']), keep('via'));
   const straight = T.play(config, 86, way(['B']), keep('straight'));
+  const away = {};
+  for (const commit of [false, true])
+    T.play(config, 86, { ...way(['C', 'B']), commit }, b => {
+      if (b.time > 84 && !away[commit]) away[commit] = movers.map(s => !!b.rt.orders[b.rt.idOf(s)].away);
+    });
+  assert.deepEqual(away[true], [true, true, true], 'committed, they are told to leave the fight');
+  assert.ok(away[false].includes(false), 'by his own rule not those that are near C already');
+  const plain = createBattle(options(...config));
+  while (plain.time <= 84) plain.step();
+  assert.equal(state(plain), at.get('base later'), 'looking on changes nothing');
   assert.equal(at.get('via'), at.get('base'), 'the same battle up to the review');
   assert.equal(at.get('straight'), at.get('base'));
   assert.deepEqual(at.get('via plan'), ['C', movers, 75], 'asked once, and then left to him');
@@ -173,6 +203,31 @@ assert.equal(
   assert.notEqual(at.get('via later'), at.get('straight later'));
   assert.deepEqual(Object.keys(via.arrived), ['C', 'B']);
   assert.ok(via.there.B > 0 && via.there.C >= 0);
+}
+// A drop on it: he goes on with his own plan, pays for it and lets the squads take the place where they land.
+for (const size of [1, 4]) {
+  const told = new Set();
+  let own = true;
+  let before;
+  let after;
+  const how = { side: 'us', at: 48, steps: ['A'], squads: ['us-s0'], drop: size };
+  const run = T.play(['landing', 132, ['g5Estimates=1']], 105, how, b => {
+    const { rt } = b;
+    own &&= rt.plans[rt.idOf('us-hq')]?.why !== 'trial';
+    const men = b.fightingList(0).length;
+    const j = rt.idOf('us-r1');
+    if (j == null || j < 0) before = men;
+    else {
+      after ??= men;
+      if (rt.orders[j]) told.add(rt.orders[j].objectiveId);
+    }
+  });
+  assert.ok(own);
+  assert.ok(run.jump.landed > 30 && run.jump.landed < 45, 'the flight and the way down');
+  assert.deepEqual(run.jump.squads, size === 1 ? ['us-r1'] : ['us-r1', 'us-r2'], 'two squads are all he has');
+  assert.equal(after - before, 8 * run.jump.squads.length);
+  assert.equal([...told][0], 'A');
+  assert.ok(run.captures.some(c => c.id === 'A' && c.owner === 'us'));
 }
 // Watching alone changes nothing, and held-out seeds are refused.
 assert.throws(() => T.play(['meeting', 5, []], 1), /held out/);
