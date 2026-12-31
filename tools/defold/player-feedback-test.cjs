@@ -21,7 +21,14 @@ const options = scenario => ({
   destruction: true,
   trueFlight: true,
   // Pinned for the same reason: rounds into a beaten zone that can wound (#1406) move when he goes down.
-  areaFire: false
+  areaFire: false,
+  // Pinned for the same reason: the logic review's second round (12-31) changes when he goes down.
+  fleeSilence: false,
+  deathSight: false,
+  seenFriends: false,
+  friendSight: false,
+  trackMotion: false,
+  squadReports: false
 });
 const start = (scenario, more) => {
   const tick = vm.runInNewContext(bundle({ ...options(scenario), ...more }))('{}');

@@ -550,6 +550,12 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* trackMotion (Ivan 2026-12-31, logic review item 10): a man seen moving is seen with his movement, so the track
+         of him carries it: his contact report says which way he was going, and the belief of him runs on along it
+         for up to 2 s once he is out of sight (bestTrack). Before, every seen track stood still. Off here by default;
+         on in the Lab and the game (?trackMotion=0 off). */
+      var TRACK_MOTION = opts.trackMotion === true;
+      rt.flags.trackMotion = TRACK_MOTION;
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
@@ -3199,8 +3205,8 @@
               id: o.id,
               x: o.x,
               z: o.z,
-              vx: 0,
-              vz: 0,
+              vx: TRACK_MOTION ? o.vx || 0 : 0,
+              vz: TRACK_MOTION ? o.vz || 0 : 0,
               stance: o.stance,
               moving: o.moving
             });
