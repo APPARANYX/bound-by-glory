@@ -149,10 +149,11 @@
 
   /* sizedDrop (spec 023). The force says where it wants men, how many and why (v.wish), from its own reports. Here his own
      means decide: his points, his reserve and what he earns. A flight of the size he wants goes at once when he can have it.
-     Otherwise he saves up, WAIT_S s at the most, and none for a smaller one that he would have to wait for longer than that.
-     At the end of the wait he goes with what he has. Never fewer than LEAST men: eight of them took nothing (spec 022).
+     Otherwise he saves up for it, WAIT_S s at the most, or takes the biggest he can have in that time. While his men at the
+     front are a squad short the reserve goes there by road, and he waits for no more of it. At the end of the wait he goes with
+     what he has. Never fewer than LEAST men: eight of them took nothing (spec 022).
      Returns { squads } to send now, { squads, until } to wait for, or null. */
-  const WAIT_S = 120,
+  const WAIT_S = 60, // two minutes lost him battles he would have won: the enemy had filled the place by then (plan.md)
     LEAST = 16,
     MOST = 32,
     FLIGHT_S = 100; // s of the battle it takes them to come down and do something there
@@ -167,6 +168,7 @@
     const wait = squads => {
       const men = Math.max(0, squads * perSquad - means.men),
         points = Math.max(0, means.price - means.points);
+      if (men && means.called) return Infinity;
       // One man and perObjective points for each objective of his, every period.
       const rounds = Math.ceil(Math.max(men, points / perObjective) / wish.held);
       return Math.max(means.ready, rounds > 0 ? means.next + (rounds - 1) * period : 0);

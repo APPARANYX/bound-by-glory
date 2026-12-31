@@ -30,8 +30,8 @@ It is all behind `?sizedDrop=1`, off by default. Without it every drop is a squa
 
 **Owner (layer and capability)**: Braid Dev. Macro, the general's one support decision. World, the account.
 
-- **FR-005** He knows his points, his reserve and what the objectives he believes his bring in. From that he reckons how long he has to wait for the flight he wants. Up to two minutes he waits. If that is too long he takes the biggest flight he can have within two minutes, and none below two squads. When the two minutes are over he goes with what he has, if that is two squads or more.
-- **FR-006** While he waits, no other support may take the points the flight costs, and no fresh squad is sent by road if the flight needs the men. The wait ends as soon as the place is his, or is no longer the weaker one.
+- **FR-005** He knows his points, his reserve and what the objectives he believes his bring in. From that he reckons how long he has to wait for the flight he wants. Up to a minute he waits. If that is too long he takes the biggest flight he can have within a minute, and none below two squads. While his men at the front are a squad short, or a fresh squad is on its way to them, the reserve goes there, and he does not wait for more of it. When the minute is over he goes with what he has, if that is two squads or more.
+- **FR-006** While he waits, no other support may take the points the flight costs. His fresh squads go to the front by road all the same. The wait ends as soon as the place is his, or when for 15 s it has no longer been the weaker one.
 
 ### User Story 4 — They take the place they were dropped for
 

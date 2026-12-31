@@ -266,19 +266,28 @@ const plans = given => {
   const { sent, flight } = ponder(given);
   return [sent.map(r => r.squads)[0], flight && flight.until > 300 ? flight.squads : 0];
 };
+const short = { men: 16, called: true };
 assert.deepEqual(
-  plans({ men: 24, means: { men: 16 } }),
+  plans({ men: 24, held: 3, means: { men: 16 } }),
   [undefined, 3],
-  '8 men at 2 a round: 80 s, he waits'
+  '8 men at 3 a round: a minute'
 );
-assert.deepEqual(plans({ men: 24, held: 1, means: { men: 16 } }), [2, 0], '160 s: he goes with two');
-assert.deepEqual(
-  plans({ men: 32, held: 3, means: { men: 8 } }),
-  [undefined, 3],
-  'the biggest he can have in time'
-);
+assert.deepEqual(plans({ men: 24, held: 2, means: { men: 16 } }), [2, 0], '80 s: he goes with two');
+assert.deepEqual(plans({ men: 24, held: 3, means: short }), [2, 0], 'and so when those men go to the front');
+assert.deepEqual(plans({ men: 32, held: 3, means: { men: 8 } }), [undefined, 2], 'the biggest in time');
 assert.deepEqual(plans({ men: 32, held: 1, means: { men: 8 } })[1], 0, 'or none');
-assert.deepEqual(plans({ men: 16, means: { points: 5 } }), [undefined, 2], '20 points at 4 a round: 100 s');
+const poor = { points: 5 };
+assert.deepEqual(
+  plans({ men: 16, held: 4, means: poor }),
+  [undefined, 2],
+  '20 points at 8 a round: a minute'
+);
+assert.deepEqual(
+  plans({ men: 16, held: 4, means: { ...poor, called: true } }),
+  [undefined, 2],
+  'he has the men'
+);
+assert.deepEqual(plans({ men: 16, held: 3, means: poor })[1], 0);
 assert.deepEqual(plans({ men: 16, means: { ready: 130 } })[1], 0);
 assert.deepEqual(plans({ men: 16, held: 0, means: { points: 5 } })[1], 0, 'he earns nothing');
 assert.deepEqual(plans({ men: 32, means: { left: 80 } })[1], 0, 'too late in the battle');
@@ -317,7 +326,7 @@ assert.equal(ponder({ men: 16, prior: { drop: { ...air, x: 120, z: 250 } } }).se
 // ---- saving ------------------------------------------------------------------------------------------------------------
 {
   const w = battle({ ...on, airBombing: true, vehicleDemand: false }),
-    { rt, b } = w;
+    { rt } = w;
   runTo(w, 1);
   const L = (rt.ledgers[w.us] ||= {});
   const open = kind => w.made.support.available(0, kind);
@@ -329,11 +338,12 @@ assert.equal(ponder({ men: 16, prior: { drop: { ...air, x: 120, z: 250 } } }).se
     !open('mortar') && !open('truck') && open('drop'),
     'the price of the flight is not to be touched'
   );
-  assert.ok(w.made.support.lacksMen(0) && !w.made.support.lacksMen(1), 'nor the men');
-  b.reinforce.sides[0].pool = 32;
-  assert.ok(!w.made.support.lacksMen(0), 'he has enough for both');
+  // While he waits the front still gets its fresh squad by road, and he knows that it was called for.
+  assert.equal(w.made.support.means(0).called, false);
+  for (const m of w.b.fightingList(0).slice(0, 8)) m.alive = false;
+  assert.equal(w.made.support.means(0).called, true);
   L.flight.until = 0.5;
-  assert.ok(open('mortar') && !w.made.support.lacksMen(0), 'until the wait is over');
+  assert.ok(open('mortar'), 'until the wait is over');
 }
 
 // ---- those who landed --------------------------------------------------------------------------------------------------

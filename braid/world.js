@@ -5574,11 +5574,6 @@
           const f = rt.ledgers?.[rt.idOf(sideName(side) + '-hq')]?.flight;
           return f && f.epoch === rt.epoch && rt.t < f.until ? f : null;
         }
-        // Its men too: no fresh squad goes by road if the flight would lack them.
-        function lacksMen(side) {
-          const f = awaited(side);
-          return !!f && reinforce.sides[side].pool < (f.squads + 1) * perSquad;
-        }
         // A reservation is a spending floor, never a debit or a second queue.
         // It disappears immediately when demand, readiness or the report expires.
         // Ordinary air vs mortar priority stays with the existing single HQ decision.
@@ -5661,19 +5656,21 @@
         return {
           available,
           replacement,
-          lacksMen,
           pay,
           income,
           // What an HQ knows of its own means to send a flight (sizedDrop).
           means(side) {
             sync();
-            const a = accounts[side];
+            const a = accounts[side],
+              S = reinforce.sides[side];
             const free = rt.cap - rt.n - (perSquad + 1);
             return {
               price: costs.drop,
               points: a.points,
               ready: Math.max(0, +((a.ready.drop || 0) - time).toFixed(6)),
-              men: reinforce.sides[side]?.pool ?? RF.POOL0 * perSquad,
+              men: S?.pool ?? RF.POOL0 * perSquad,
+              // A fresh squad is on its way by road, or goes as soon as there are the men for it.
+              called: !!S && (S.due != null || S.start + S.arrived - fightingList(side).length >= perSquad),
               perSquad,
               room: Math.max(0, Math.floor(free / (perSquad + 1))),
               period: incomePeriod,
@@ -6069,8 +6066,7 @@
         for (var side = 0; side < 2; side++) {
           var S = R.sides[side],
             deficit = S.start + S.arrived - fightingList(side).length;
-          if (S.due == null && deficit >= perSquad && canPay(side) && !support?.lacksMen(side))
-            S.due = time + RF.DELAY_S;
+          if (S.due == null && deficit >= perSquad && canPay(side)) S.due = time + RF.DELAY_S;
           if (S.due != null && time >= S.due) {
             S.due = null;
             if (canPay(side)) arrive(side);
