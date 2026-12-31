@@ -93,6 +93,37 @@ async function raster(){
     const samples=new Set();for(let i=0;i<bytes.length;i+=400)samples.add(bytes[i]+','+bytes[i+1]+','+bytes[i+2]);
     assert.ok(samples.size>100,'map raster has visible variation');
   }
+  // Regression for the field-over-tree clipping bug: the field is drawn
+  // second, but true atlas crowns must extend into it. Reversing parcel
+  // order cannot remove those pixels at either overview or local zoom.
+  const parcel=(id,kind,x0,x1)=>({id,kind,tone:0,angle:0,
+    points:[[x0,1900],[x1,1900],[x1,3100],[x0,3100]],
+    bounds:[x0,1900,x1,3100]});
+  const woodland=parcel('p0','wood',1800,2500), field=parcel('p1','pasture',2500,3200);
+  const fixture={version:1,seed:107,parcels:[woodland,field],roads:[],hedges:[],settlements:[],farms:[],markers:[]};
+  for(const scale of [.25,2]){
+    const view={width:240,height:180,x:2500,y:2500,scale,labels:false,terrainOnly:true};
+    const render=parcels=>{
+      const c=createCanvas(view.width,view.height),g=c.getContext('2d');
+      P.draw(g,{...fixture,parcels},view,art,createCanvas,DOMMatrix);
+      return g.getImageData(0,0,view.width,view.height).data;
+    };
+    const joined=render([woodland,field]), reverse=render([field,woodland]),
+      plain=render([parcel('p0','pasture',1800,2500),field]);
+    let overhang=0, orderDifference=0, farDifference=0;
+    const cx=view.width/2;
+    for(let y=5;y<view.height-5;y++)for(let x=cx+2;x<view.width-5;x++){
+      const i=(y*view.width+x)*4;
+      const diff=(a,b)=>Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]);
+      if(x<=cx+Math.ceil(19*scale)&&diff(joined,plain)>12)overhang++;
+      if(diff(joined,reverse)>3)orderDifference++;
+      if(x>cx+Math.ceil(30*scale)&&diff(joined,plain)>3)farDifference++;
+    }
+    assert.ok(overhang>5,'uncropped crowns extend across the field edge at scale '+scale+': '+overhang);
+    assert.equal(orderDifference,0,'field order must not change canopy overhang');
+    assert.equal(farDifference,0,'unrelated field surface remains unchanged');
+    console.log('Canopy layer:',scale,'zoom,',overhang,'visible overhang pixels, no field-order difference');
+  }
   const crossing=a.bridges.find(b=>b.kind==='stone'&&b.x>300&&b.y>300&&b.x<4700&&b.y<4700);
   const view={width:900,height:600,x:crossing.x,y:crossing.y,scale:2.3,labels:false,terrainOnly:true};
   const base=createCanvas(view.width,view.height),motion=P.createMotion();

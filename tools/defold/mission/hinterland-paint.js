@@ -152,19 +152,6 @@
       g.drawImage(art[k], 0, 0, 192, 192);
       mats[k] = c;
     }
-    const forest = createCanvas(256, 256),
-      fg = forest.getContext('2d');
-    fg.fillStyle = '#2a472b';
-    fg.fillRect(0, 0, 256, 256);
-    const r = H.random(4798);
-    for (let j = -1; j <= 12; j++)
-      for (let i = -1; i <= 12; i++) {
-        const x = i * 23 + 9 * r(),
-          y = j * 23 + 9 * r(),
-          size = 14 + r() * 12;
-        paintTree(fg, art, x, y, size, Math.floor(r() * 3));
-      }
-    mats.forest = forest;
     mats.water = croppedTile(art['normandy-seasons'], waterFrames.water, createCanvas);
     mats.current = croppedTile(art['normandy-tide'], waterFrames.current, createCanvas);
     for (const [k, f] of Object.entries(crossingFrames))
@@ -229,6 +216,7 @@
   function scenery(map) {
     if (sceneryCache.has(map)) return sceneryCache.get(map);
     const roads = index(),
+      treeRoads = index(),
       water = index(),
       lots = index(),
       sites = new Map();
@@ -250,10 +238,16 @@
         if (list) list.push(item);
       }
     }
-    for (const r of map.roads) addPath(roads, r.points, r.width * 0.72, roadSegments);
+    for (const r of map.roads) {
+      addPath(roads, r.points, r.width * 0.72, roadSegments);
+      addPath(treeRoads, r.points, r.width * 0.48);
+    }
     for (const lane of map.lanes || []) addPath(roads, lane.points, laneWidth(lane) / 2 + 1, roadSegments);
     const allSites = [...map.settlements, ...map.farms];
-    for (const site of allSites) addPath(roads, site.local, 4.5 * 0.72, roadSegments);
+    for (const site of allSites) {
+      addPath(roads, site.local, 4.5 * 0.72, roadSegments);
+      addPath(treeRoads, site.local, 4.5 * 0.48);
+    }
     for (const w of map.waterways || []) addPath(water, w.points, w.width * 0.74 + 8);
     for (const p of map.ponds || []) {
       const c = H.center(p.points),
@@ -346,7 +340,22 @@
       }
       flush();
     }
-    const result = { sites: [...sites.values()], hedges, placed, roadSegments, moved, omitted, roadClear };
+    const treeClear = (x, y, r) =>
+      // Canopies may shade the illustrated lane's outer foliage, unlike
+      // garden lots which must clear its whole textured shoulder.
+      !nearPath(treeRoads, x, y, r * 0.68 + 1) &&
+      lotClear(x, y, r * 1.24 + 1) &&
+      !nearPath(water, x, y, r * 0.7);
+    const result = {
+      sites: [...sites.values()],
+      hedges,
+      placed,
+      roadSegments,
+      moved,
+      omitted,
+      roadClear,
+      treeClear
+    };
     sceneryCache.set(map, result);
     return result;
   }
@@ -936,7 +945,7 @@
     const grass = pattern(g, m['normandy-grass'], 28, Matrix, 0.19);
     const earth = pattern(g, m['normandy-earth'], 12, Matrix, -0.31);
     const wheat = pattern(g, m['normandy-wheat'], 52, Matrix);
-    const forest = pattern(g, m.forest, 92, Matrix);
+
     const motion = view.motion && map.waterways && scale >= 0.57 ? view.motion : null;
     if (motion) {
       motion.woodExclude = [...map.roads, ...map.waterways, ...map.lanes]
@@ -955,36 +964,43 @@
     }
     const detailed = scale >= 0.57;
     const near = scale >= 1.25;
+    const crowns = [],
+      clearings = index();
+    // All parcel fills and crop strokes are ground artwork. The crown queue
+    // is selected by tree centres, never by clipping the sprite to a parcel.
+    const addCrown = (x, y, r, n, wood = false) => {
+      if (cover([x, y, x, y], v, r * 1.32 + 1)) crowns.push({ x, y, r, n, wood });
+    };
     g.lineJoin = 'round';
     for (const p of map.parcels) {
-      if (!cover(p.bounds, v, 3)) continue;
+      if (!cover(p.bounds, v, 26)) continue;
       polygon(g, p.points);
       g.fillStyle = rgb(colors[p.kind], p.tone);
       g.fill();
       if (p.kind === 'wood') {
-        if (forest) {
-          g.fillStyle = forest;
-          g.globalAlpha = scale > 0.38 ? 0.85 : 0.68;
+        // Wooded soil is not an image of treetops. Retain texture beneath
+        // the canopy at every zoom level without baking sliced crowns in.
+        if (grass) {
+          g.fillStyle = grass;
+          g.globalAlpha = 0.24;
           g.fill();
           g.globalAlpha = 1;
         }
-        if (detailed) {
-          g.save();
-          g.clip();
-          const spacing = near ? 10 : 15;
-          const x0 = Math.floor(Math.max(v[0] - 18, p.bounds[0] - 18) / spacing) * spacing;
-          const y0 = Math.floor(Math.max(v[1] - 18, p.bounds[1] - 18) / spacing) * spacing;
-          for (let yy = y0; yy <= Math.min(v[3] + 18, p.bounds[3] + 18); yy += spacing)
-            for (let xx = x0; xx <= Math.min(v[2] + 18, p.bounds[2] + 18); xx += spacing) {
-              const a = H.hash(map.seed + 31, xx, yy),
-                b = H.hash(map.seed + 17, xx, yy);
-              const px = xx + (a - 0.5) * spacing,
-                py = yy + (b - 0.5) * spacing;
-              if (H.inside(p.points, px, py))
-                sceneTree(g, art, px, py, 5.8 + 6.3 * a, Math.floor(b * 3), motion);
+        const spacing = near ? 10 : detailed ? 15 : 19;
+        const margin = spacing * 1.45;
+        const x0 = Math.floor(Math.max(v[0] - margin, p.bounds[0] - spacing) / spacing) * spacing;
+        const y0 = Math.floor(Math.max(v[1] - margin, p.bounds[1] - spacing) / spacing) * spacing;
+        for (let yy = y0; yy <= Math.min(v[3] + margin, p.bounds[3] + spacing); yy += spacing)
+          for (let xx = x0; xx <= Math.min(v[2] + margin, p.bounds[2] + spacing); xx += spacing) {
+            const a = H.hash(map.seed + 31, xx, yy),
+              b = H.hash(map.seed + 17, xx, yy);
+            const px = xx + (a - 0.5) * spacing,
+              py = yy + (b - 0.5) * spacing;
+            if (H.inside(p.points, px, py)) {
+              const r = near ? 5.8 + 6.3 * a : spacing * (0.51 + 0.34 * a);
+              addCrown(px, py, r, Math.floor(b * 3), true);
             }
-          g.restore();
-        }
+          }
       } else {
         const tex = p.kind === 'wheat' ? wheat : p.kind === 'soil' ? earth : grass;
         if (tex) {
@@ -1031,7 +1047,7 @@
               gr.addColorStop(1, 'rgba(100,123,76,0)');
               g.fillStyle = gr;
               g.fillRect(x - d, y - d, d * 2, d * 2);
-              if (i < 2 && n > 0.94 && H.inside(p.points, x, y)) paintTree(g, art, x, y, 4 + rand() * 4, i);
+              if (i < 2 && n > 0.94 && H.inside(p.points, x, y)) addCrown(x, y, 4 + rand() * 4, i, true);
             }
             g.restore();
           }
@@ -1079,8 +1095,8 @@
               yy = a[1] + (dy * k) / len;
             if (xx < v[0] - 10 || xx > v[2] + 10 || yy < v[1] - 10 || yy > v[3] + 10) continue;
             const j = H.hash(map.seed, Math.round(xx), Math.round(yy));
-            paintTree(g, art, xx, yy, h.width * (0.6 + 0.34 * j), 3 + (j > 0.5 ? 1 : 0));
-            if (j > 0.9) paintTree(g, art, xx + 1, yy + 1, 4.5 + j * 3, Math.floor(j * 2));
+            addCrown(xx, yy, h.width * (0.6 + 0.34 * j), 3 + (j > 0.5 ? 1 : 0));
+            if (j > 0.9) addCrown(xx + 1, yy + 1, 4.5 + j * 3, Math.floor(j * 2));
           }
         }
       }
@@ -1095,6 +1111,8 @@
           r = s.radius * (0.7 + 0.2 * H.hash(map.seed + 17, Math.round(s.x), j));
         return [s.x + Math.cos(a) * r, s.y + Math.sin(a) * r];
       });
+      const clearing = { points: pts, bounds: H.bounds(pts) };
+      clearings.add(clearing.bounds, clearing);
       polygon(g, pts);
       g.fillStyle = '#82925f';
       g.fill();
@@ -1159,18 +1177,23 @@
       }
       paintWater(g, map, v, detailed, art, m, motion, Matrix);
     }
+    if (!map.waterways) {
+      for (const s of sites) {
+        if (cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120))
+          paintRoad(g, { points: s.local, width: 4.5 }, earth, detailed);
+      }
+    }
+    // Whole crowns and their shadows now sit above every field, bank, and
+    // clearing ground pass. Only the outer map boundary clips artwork.
+    // Stable sorting makes overlaps independent of field iteration order.
+    crowns.sort((a, b) => a.y - b.y || a.x - b.x || a.r - b.r || a.n - b.n);
+    for (const t of crowns) {
+      if (!layout.treeClear(t.x, t.y, t.r)) continue;
+      if (t.wood && clearings.any(t.x, t.y, 0, c => H.inside(c.points, t.x, t.y))) continue;
+      sceneTree(g, art, t.x, t.y, t.r, t.n, motion);
+    }
     for (const s of sites) {
       if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120)) continue;
-      // Preserve the original layer ordering for version 1 saves.
-      if (!map.waterways) {
-        path(g, s.local);
-        g.strokeStyle = '#887a5a';
-        g.lineWidth = 4.5;
-        g.stroke();
-        g.strokeStyle = '#c8ba96';
-        g.lineWidth = 3.6;
-        g.stroke();
-      }
       if (detailed) {
         for (const b of s.buildings) {
           const c = Math.cos(b.angle),
