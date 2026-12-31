@@ -111,7 +111,7 @@ for (let i = 1; i <= 6; i++) {
     step(b, p, true);
     assert(!p.engineering && !s.progress, 'working while turned away');
     let samples = 0;
-    for (let tick = 0; tick < 65 && !s.done; tick++) {
+    for (let tick = 0; tick < 135 && !s.done; tick++) {
       if (s.armedUntil !== null) assert(!F.status(p).ready && !p.engineering && !clearTerrain(t, s));
       step(b, p, s.armedUntil === null);
       if (p.engineering) {
@@ -135,6 +135,7 @@ for (let i = 1; i <= 6; i++) {
     if (s.kind === 'demo') {
       assert(b.effects.some(e => e.kind === 'explosion' && e.x === s.x && e.z === s.z));
       assert(Math.abs(Math.hypot(s.charge.x - at.x, s.charge.z - at.z) - 62 / 80) < 1e-6);
+      assert(Math.abs(s.completedAt - s.charge.at - 10) < 1e-6);
       assert(Math.cos(s.charge.heading - required) > 0.99999);
     } else assert.equal(s.charge, null);
     statuses.push(s.id + ' ' + s.label + ' ' + samples + ' ticks');

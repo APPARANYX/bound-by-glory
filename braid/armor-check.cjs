@@ -377,7 +377,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   near(wind, 13, 1, 'the wind-up, ticks');
   assert.equal(man.satchels, 0);
   assert.ok(ge.wreck && thrown.g.on === ge, 'on its deck it burns');
-  near(b.time - thrown.at, 5, 0.25, 'the fuse');
+  near(b.time - thrown.at, 10, 0.25, 'the fuse');
   assert.deepEqual(b.armor.stats.satchels, { thrown: 1, on: 1, lost: 1 });
   assert.ok(man.alive && Math.hypot(man.x - thrown.g.tx, man.z - thrown.g.tz) > 8, 'he got away from it');
   assert.equal(b.rt.f.grenades[man.idx], had, 'not one of his grenades');
@@ -450,18 +450,18 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     assert.ok(n >= 19 && n <= 23 && g.placed && him.satchels === 0, 'set down in ' + n);
     assert.ok(Math.hypot(g.x - him.x, g.z - him.z) < 1.3 && g.x < ge.x - ge.spec.half[1] + 0.1);
     put(b, him, him.x - 30, him.z);
-    for (n = 0; n < 90 && b.grenades.includes(g); n++) b.step();
-    near(n * b.dt, 7, 0.3, 'its fuse');
+    for (n = 0; n < 115 && b.grenades.includes(g); n++) b.step();
+    near(n * b.dt, 10, 0.3, 'its fuse');
     assert.ok(ge.wreck || !ge.tracks);
   }
   /* Downed in mid-wind-up: it was primed, so it falls at his feet and goes off when it would have (the rest of the
-     wind-up and its five seconds) while he is still down; nothing more when he gets up. ?tossLive=0: he lies there
+     wind-up and its ten seconds) while he is still down; nothing more when he gets up. ?tossLive=0: he lies there
      holding it, and throws it the tick he gets up. */
   for (const tossLive of [true, false]) {
     ({ b, man, bags } = set({ tossLive }));
     for (let i = 0; i < 100 && !(man.toss && !man.toss.gone); i++) b.step();
     assert.ok(man.toss && !man.toss.gone && man.satchels === 1, 'winding up');
-    const due = man.toss.at + 1.3 + 5;
+    const due = man.toss.at + 1.3 + 10;
     man.downed = man.stabilized = true;
     man.stance = 'prone';
     b.step();
@@ -485,7 +485,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     assert.equal(man.satchels, 0, 'none left on getting up');
     assert.equal(his().length, tossLive ? 0 : 1, 'his bags on getting up');
   }
-  // The same for one he was setting down: it lies where he is, set, on the rest of his two seconds and its seven.
+  // The same for one he was setting down: it lies where he is, set, on the rest of his two seconds and its ten.
   {
     let him;
     ({ b, ge } = set({}, 12));
@@ -496,7 +496,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     b.rt.playerInput({ stance: 0, aim: PI / 2, satchelAt: { x: him.x + 1.1, z: him.z, place: true } });
     for (let i = 0; i < 10; i++) b.step();
     assert.ok(him.toss && him.toss.place && !him.toss.gone, 'setting it');
-    const due = him.toss.at + 2 + 7;
+    const due = him.toss.at + 2 + 10;
     him.downed = him.stabilized = true;
     b.step();
     const [g] = b.grenades;
@@ -505,7 +505,9 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     while (b.grenades.includes(g)) b.step();
     near(b.time, due, 0.15, 'on its time');
   }
-  console.log('Satchels: run in, throw, ride the deck, five seconds; off flag; deck, side and player');
+  console.log(
+    'Satchels: ten-second timers for thrown, placed and dropped bags, plus player and off-flag checks'
+  );
 }
 
 {

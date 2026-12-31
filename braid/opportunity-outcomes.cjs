@@ -2,20 +2,28 @@
 
 // Development measurements only. No imports into the game. Keep the decision
 // inputs frozen before joining them to independent World capture records.
-function episode(brief) {
+function chosenRow(brief) {
+  return brief?.courseChoice?.candidates.find(c => c.plan === brief.plan && c.axis === brief.focus);
+}
+// Why a commitment is no sample, or null. The conditions and their order are G5g's.
+function skipped(brief) {
   const choice = brief?.courseChoice;
-  const row = choice?.candidates.find(c => c.plan === brief.plan && c.axis === brief.focus);
-  if (
-    !choice?.opportunity ||
-    choice.at !== brief.committedAt ||
-    !row?.legal ||
-    !row.members.length ||
-    !(row.power.power > 0 && row.power.share >= 0.6) ||
-    !Number.isFinite(row.opposition) ||
-    brief.held.includes(row.axis) ||
-    choice.selected === 'next'
-  )
-    return null;
+  if (!choice?.opportunity) return 'no review';
+  if (choice.at !== brief.committedAt) return 'review of an earlier commitment';
+  const row = chosenRow(brief);
+  if (!row) return 'no attack chosen';
+  if (!row.legal) return 'chosen course vetoed';
+  if (!row.members.length || !(row.power.power > 0 && row.power.share >= 0.6))
+    return 'concentration unproven';
+  if (!Number.isFinite(row.opposition)) return 'opposition unknown';
+  if (brief.held.includes(row.axis)) return 'objective believed held';
+  if (choice.selected === 'next') return 'follow-on attack';
+  return null;
+}
+function episode(brief) {
+  if (skipped(brief)) return null;
+  const choice = brief.courseChoice;
+  const row = chosenRow(brief);
   return {
     side: brief.side,
     axis: row.axis,
@@ -76,7 +84,10 @@ function summarize(rows) {
     powerBand,
     oppositionCeiling,
     capture: rate(rows, 'captured'),
-    retention: rate(rows.filter(r => r.captured), 'retained')
+    retention: rate(
+      rows.filter(r => r.captured),
+      'retained'
+    )
   }));
 }
 // Offline only. An entire development battle stays on one side of the split.
@@ -90,7 +101,9 @@ function estimate(batches, target, minimum) {
     return JSON.stringify([b.scenario, b.seed]);
   }
   function band(row) {
-    if (!(Number.isFinite(row.power) && row.power > 0 && Number.isFinite(row.opposition) && row.opposition >= 0))
+    if (
+      !(Number.isFinite(row.power) && row.power > 0 && Number.isFinite(row.opposition) && row.opposition >= 0)
+    )
       throw Error('Missing reported evidence');
     return [Math.floor(row.power / 8), Math.ceil(row.opposition)].join('/');
   }
@@ -115,4 +128,4 @@ function estimate(batches, target, minimum) {
   };
   return { capture: read('capture'), retentionGivenCapture: read('retention') };
 }
-module.exports = { episode, outcomes, summarize, estimate };
+module.exports = { episode, skipped, outcomes, summarize, estimate };

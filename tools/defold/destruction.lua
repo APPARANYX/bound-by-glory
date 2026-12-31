@@ -52,7 +52,10 @@ function M.rounds(out, pool, now)
                 if hit.on == "ground" or hit.on == "man" then burst(out, id, "frag", age, hit.x, hit.z, hit.a, 1.6, .4)
                 else burst(out, id, "ap", age, hit.x, hit.z, hit.a, 3.2, .36) end
             else
-                burst(out, id, "he", age, hit.x, hit.z, hit.a, 7 * (hit.size or 1), .86)
+                -- Satchels keep their ground mark, with the moving burst in the shared blast mesh.
+                if not hit.satchel then
+                    burst(out, id, "he", age, hit.x, hit.z, hit.a, 7 * (hit.size or 1), .86)
+                end
                 if hit.on == "ground" or hit.on == "man" then
                     put(out, id .. "hole", "crater", 0, hit.x, hit.z, hit.a, 3 * (hit.size or 1), math.min(.96, 12 - age), .2)
                 end

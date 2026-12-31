@@ -120,6 +120,24 @@
   }
   window.__braidSound = {
     beach,
+    // Short clockwork clicks. Raise the pitch for the final three beats.
+    tick(second, level) {
+      if (ac.state !== 'running') return;
+      const hz = second <= 3 ? 1230 : 830;
+      const buf = ac.createBuffer(1, 2160, 24000);
+      const samples = buf.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) {
+        const t = i / 24000,
+          w = 2 * Math.PI * hz * t;
+        const env = Math.min(1, t * 750) * Math.exp(-64 * t) * (1 - i / samples.length);
+        samples[i] =
+          level * env * (0.32 * Math.sin(w) + 0.18 * Math.sin(w * 2.72) + 0.1 * Math.sin(w * 4.17));
+      }
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      src.connect(out);
+      src.start();
+    },
     load(name, url) {
       if (name.startsWith('audio/mortar/')) {
         try {

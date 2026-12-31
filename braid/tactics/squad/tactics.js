@@ -764,6 +764,9 @@
     return best;
   }
 
+  // nextMove: the general has called it out of its fight, and it is not yet where he wants it.
+  const calledOff = c => !!(c.order?.away && !c.inOrder && (c.contact || c.danger || c.underFire));
+
   function chooseRally(c, pts) {
     var rt = c.rt,
       f = rt.f,
@@ -1052,18 +1055,26 @@
       hard: true,
       when: function (c) {
         var f = c.rt.f;
+        if (calledOff(c)) return true;
         return estimateOn(c.rt) && f.culminatedAt[c.i] > 0 && c.t - f.culminatedAt[c.i] < 30;
       },
       score: function () {
         return 1.35;
       },
-      why: function () {
-        return 'attack-culminated';
+      why: function (c) {
+        return calledOff(c) ? 'called-off' : 'attack-culminated';
       },
       run: function (c) {
         var rt = c.rt,
           f = rt.f;
         rt.i.boundState[c.i] = 0;
+        if (calledOff(c)) {
+          f.safeX[c.i] = c.order.x;
+          f.safeZ[c.i] = c.order.z;
+          f.rallyAt[c.i] = c.t;
+          issueSquadTask(c, TASK.withdraw);
+          return;
+        }
         if (!(f.rallyAt[c.i] >= f.culminatedAt[c.i])) {
           var rally = chooseRally(c, enemyPoints(rt, c.i));
           f.safeX[c.i] = rally.x;
