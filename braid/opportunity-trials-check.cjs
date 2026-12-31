@@ -154,7 +154,8 @@ assert.equal(
   assert.equal(got.wayAgainstStraight.men[0], 2);
 }
 
-// A real one. Meeting 132 at 75 s: three American squads in a fight at B, and C the weaker place.
+// A real one. Meeting 132 after 75 s or so: American squads in a fight at B, and C the weaker place. The moment and the names come
+// from the review itself, so that a change to the battle does not fail a check of the tool.
 {
   const config = ['meeting', 132, ['g5Estimates=1']];
   const state = b => {
@@ -162,10 +163,16 @@ assert.equal(
     for (const m of b.bodyList()) hash.update([m.id, m.x, m.z, m.hp, m.alive, m.downed].join());
     return hash.digest('hex');
   };
+  const [found] = T.pick(T.play(config, 120).traces[0], 1200);
+  assert.ok(found, 'a review with a comparison');
+  const { movers, main, first } = found;
+  assert.ok(movers.length > 1 && main !== first);
+  const later = found.at + 9;
+  const end = found.at + 11;
   const at = new Map();
   const keep = name => b => {
-    if (b.time < 75 - 1e-9 && b.time > 74.9) at.set(name, state(b));
-    if (b.time > 84 && !at.has(name + ' later')) {
+    if (b.time < found.at - 1e-9 && b.time > found.at - 0.15) at.set(name, state(b));
+    if (b.time > later && !at.has(name + ' later')) {
       const hq = b.rt.idOf('us-hq');
       at.set(name + ' later', state(b));
       at.set(
@@ -176,33 +183,37 @@ assert.equal(
       at.set(name + ' plan', [focus, effort.map(j => b.rt.ext[j]), Math.round(committedAt)]);
     }
   };
-  let movers = ['us-s1', 'us-s2', 'us-s4'];
-  const base = T.play(config, 86, null, keep('base'));
-  const [found] = T.pick(base.traces[0], 1200);
-  assert.deepEqual([found.at, found.main, found.first, found.movers], [75, 'B', 'C', movers]);
-  movers = found.movers;
+  T.play(config, end, null, keep('base'));
+  assert.ok(at.get('base') && at.get('base later'));
   const way = steps => ({ side: 'us', at: found.at, steps, squads: movers });
-  const via = T.play(config, 86, way(['C', 'B']), keep('via'));
-  const straight = T.play(config, 86, way(['B']), keep('straight'));
+  const via = T.play(config, end, way([first, main]), keep('via'));
+  const straight = T.play(config, end, way([main]), keep('straight'));
   const away = {};
   for (const commit of [false, true])
-    T.play(config, 86, { ...way(['C', 'B']), commit }, b => {
-      if (b.time > 84 && !away[commit]) away[commit] = movers.map(s => !!b.rt.orders[b.rt.idOf(s)].away);
+    T.play(config, end, { ...way([first, main]), commit }, b => {
+      if (b.time > later && !away[commit]) away[commit] = movers.map(s => !!b.rt.orders[b.rt.idOf(s)].away);
     });
-  assert.deepEqual(away[true], [true, true, true], 'committed, they are told to leave the fight');
-  assert.ok(away[false].includes(false), 'by his own rule not those that are near C already');
+  assert.ok(
+    away[true].every(x => x),
+    'committed, they are told to leave the fight'
+  );
+  assert.ok(away[false].includes(false), 'by his own rule not those that are near already');
   const plain = createBattle(options(...config));
-  while (plain.time <= 84) plain.step();
+  while (plain.time <= later) plain.step();
   assert.equal(state(plain), at.get('base later'), 'looking on changes nothing');
   assert.equal(at.get('via'), at.get('base'), 'the same battle up to the review');
   assert.equal(at.get('straight'), at.get('base'));
-  assert.deepEqual(at.get('via plan'), ['C', movers, 75], 'asked once, and then left to him');
-  assert.deepEqual(at.get('straight plan'), ['B', movers, 75]);
-  assert.deepEqual(at.get('via orders'), ['C', 'C', 'C'], 'by his own orders');
-  assert.deepEqual(at.get('straight orders'), ['B', 'B', 'B']);
+  assert.deepEqual(
+    at.get('via plan'),
+    [first, movers, Math.round(found.at)],
+    'asked once, and then left to him'
+  );
+  assert.deepEqual(at.get('straight plan'), [main, movers, Math.round(found.at)]);
+  assert.deepEqual(new Set(at.get('via orders')), new Set([first]), 'by his own orders');
+  assert.deepEqual(new Set(at.get('straight orders')), new Set([main]));
   assert.notEqual(at.get('via later'), at.get('straight later'));
-  assert.deepEqual(Object.keys(via.arrived), ['C', 'B']);
-  assert.ok(via.there.B > 0 && via.there.C >= 0);
+  assert.deepEqual(Object.keys(via.arrived), [first, main]);
+  assert.ok(via.there[main] > 0 && via.there[first] >= 0);
 }
 // A drop on it: he goes on with his own plan, pays for it and lets the squads take the place where they land.
 for (const size of [1, 4]) {
