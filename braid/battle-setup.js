@@ -343,6 +343,8 @@
         trackMotion: !/[?&]trackMotion=(0|false|off)(&|$)/i.test(search),
         // ?squadReports=0 (or the token no-squad-reports): the squad reads every man's true state, out of sight too.
         squadReports: !/[?&]squadReports=(0|false|off)(&|$)/i.test(search),
+        // ?newCallouts=0 (or the token no-new-callouts): the men keep quiet about running dry, sharing ammo, a comrade's fall and a pinned nest gunner.
+        newCallouts: !/[?&]newCallouts=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
         // axis ledger through lastOrder. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
         evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(search),
@@ -487,6 +489,7 @@
       else if (v === 'no-friend-sight') flags.friendSight = false;
       else if (v === 'no-track-motion') flags.trackMotion = false;
       else if (v === 'no-squad-reports') flags.squadReports = false;
+      else if (v === 'no-new-callouts') flags.newCallouts = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     var made = {
@@ -629,7 +632,8 @@
       seenFriends: flags.seenFriends,
       friendSight: flags.friendSight,
       trackMotion: flags.trackMotion,
-      squadReports: flags.squadReports
+      squadReports: flags.squadReports,
+      newCallouts: flags.newCallouts
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(search);
     // Normal play offers all missions. An explicit selection isolates a preview or a subset of tools.

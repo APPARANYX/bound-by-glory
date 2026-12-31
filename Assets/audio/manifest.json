@@ -2357,6 +2357,34 @@
         "fallBackByTeams": [
           "voices/us/fall-back-teams-01.mp3",
           "voices/us/fall-back-teams-02.mp3"
+        ],
+        "ammoShare": [
+          "voices/us/ammo-share-01.mp3",
+          "voices/us/ammo-share-02.mp3"
+        ],
+        "ammoReceived": [
+          "voices/us/ammo-received-01.mp3",
+          "voices/us/ammo-received-02.mp3"
+        ],
+        "ammoScavenge": [
+          "voices/us/ammo-scavenge-01.mp3",
+          "voices/us/ammo-scavenge-02.mp3"
+        ],
+        "shaken": [
+          "voices/us/shaken-01.mp3",
+          "voices/us/shaken-02.mp3"
+        ],
+        "foundBody": [
+          "voices/us/found-body-01.mp3",
+          "voices/us/found-body-02.mp3"
+        ],
+        "friendlyFire": [
+          "voices/us/friendly-fire-01.mp3",
+          "voices/us/friendly-fire-02.mp3"
+        ],
+        "cutOff": [
+          "voices/us/cut-off-01.mp3",
+          "voices/us/cut-off-02.mp3"
         ]
       },
       "generation": [
@@ -3506,6 +3534,76 @@
           "event": "fallBackByTeams",
           "file": "voices/us/fall-back-teams-02.mp3",
           "text": "Pull back, I'll cover!"
+        },
+        {
+          "event": "ammoShare",
+          "file": "voices/us/ammo-share-01.mp3",
+          "text": "Here, take a mag!"
+        },
+        {
+          "event": "ammoShare",
+          "file": "voices/us/ammo-share-02.mp3",
+          "text": "Catch! Make it count!"
+        },
+        {
+          "event": "ammoReceived",
+          "file": "voices/us/ammo-received-01.mp3",
+          "text": "Got it, thanks!"
+        },
+        {
+          "event": "ammoReceived",
+          "file": "voices/us/ammo-received-02.mp3",
+          "text": "Loaded. I'm back in!"
+        },
+        {
+          "event": "ammoScavenge",
+          "file": "voices/us/ammo-scavenge-01.mp3",
+          "text": "Taking his ammo!"
+        },
+        {
+          "event": "ammoScavenge",
+          "file": "voices/us/ammo-scavenge-02.mp3",
+          "text": "He won't need these anymore."
+        },
+        {
+          "event": "shaken",
+          "file": "voices/us/shaken-01.mp3",
+          "text": "They got him! Oh God, they got him!"
+        },
+        {
+          "event": "shaken",
+          "file": "voices/us/shaken-02.mp3",
+          "text": "He's dead! He's dead!"
+        },
+        {
+          "event": "foundBody",
+          "file": "voices/us/found-body-01.mp3",
+          "text": "Over here! One of ours is down!"
+        },
+        {
+          "event": "foundBody",
+          "file": "voices/us/found-body-02.mp3",
+          "text": "We lost one back here!"
+        },
+        {
+          "event": "friendlyFire",
+          "file": "voices/us/friendly-fire-01.mp3",
+          "text": "Watch your fire! That's us!"
+        },
+        {
+          "event": "friendlyFire",
+          "file": "voices/us/friendly-fire-02.mp3",
+          "text": "Friendly! Cease fire, cease fire!"
+        },
+        {
+          "event": "cutOff",
+          "file": "voices/us/cut-off-01.mp3",
+          "text": "Where'd everybody go?"
+        },
+        {
+          "event": "cutOff",
+          "file": "voices/us/cut-off-02.mp3",
+          "text": "I'm cut off! Anybody there?"
         }
       ]
     },
@@ -3934,6 +4032,34 @@
         "fallBackByTeams": [
           "voices/ge/abschnittsweise-01.mp3",
           "voices/ge/abschnittsweise-02.mp3"
+        ],
+        "ammoShare": [
+          "voices/ge/munition-geben-01.mp3",
+          "voices/ge/munition-geben-02.mp3"
+        ],
+        "ammoReceived": [
+          "voices/ge/munition-erhalten-01.mp3",
+          "voices/ge/munition-erhalten-02.mp3"
+        ],
+        "ammoScavenge": [
+          "voices/ge/munition-nehmen-01.mp3",
+          "voices/ge/munition-nehmen-02.mp3"
+        ],
+        "shaken": [
+          "voices/ge/erschuettert-01.mp3",
+          "voices/ge/erschuettert-02.mp3"
+        ],
+        "foundBody": [
+          "voices/ge/gefallener-gefunden-01.mp3",
+          "voices/ge/gefallener-gefunden-02.mp3"
+        ],
+        "friendlyFire": [
+          "voices/ge/eigene-leute-01.mp3",
+          "voices/ge/eigene-leute-02.mp3"
+        ],
+        "cutOff": [
+          "voices/ge/abgeschnitten-01.mp3",
+          "voices/ge/abgeschnitten-02.mp3"
         ]
       },
       "generation": [
@@ -5083,6 +5209,76 @@
           "event": "fallBackByTeams",
           "file": "voices/ge/abschnittsweise-02.mp3",
           "text": "Zurück, ich decke!"
+        },
+        {
+          "event": "ammoShare",
+          "file": "voices/ge/munition-geben-01.mp3",
+          "text": "Hier, nimm ein Magazin!"
+        },
+        {
+          "event": "ammoShare",
+          "file": "voices/ge/munition-geben-02.mp3",
+          "text": "Fang! Und spar damit!"
+        },
+        {
+          "event": "ammoReceived",
+          "file": "voices/ge/munition-erhalten-01.mp3",
+          "text": "Hab's, danke!"
+        },
+        {
+          "event": "ammoReceived",
+          "file": "voices/ge/munition-erhalten-02.mp3",
+          "text": "Geladen. Ich bin wieder dabei!"
+        },
+        {
+          "event": "ammoScavenge",
+          "file": "voices/ge/munition-nehmen-01.mp3",
+          "text": "Ich nehm seine Munition!"
+        },
+        {
+          "event": "ammoScavenge",
+          "file": "voices/ge/munition-nehmen-02.mp3",
+          "text": "Der braucht sie nicht mehr."
+        },
+        {
+          "event": "shaken",
+          "file": "voices/ge/erschuettert-01.mp3",
+          "text": "Sie haben ihn erwischt! Mein Gott!"
+        },
+        {
+          "event": "shaken",
+          "file": "voices/ge/erschuettert-02.mp3",
+          "text": "Er ist tot! Er ist tot!"
+        },
+        {
+          "event": "foundBody",
+          "file": "voices/ge/gefallener-gefunden-01.mp3",
+          "text": "Hier! Einer von uns liegt hier!"
+        },
+        {
+          "event": "foundBody",
+          "file": "voices/ge/gefallener-gefunden-02.mp3",
+          "text": "Wir haben hier hinten einen verloren!"
+        },
+        {
+          "event": "friendlyFire",
+          "file": "voices/ge/eigene-leute-01.mp3",
+          "text": "Nicht schießen! Wir sind's!"
+        },
+        {
+          "event": "friendlyFire",
+          "file": "voices/ge/eigene-leute-02.mp3",
+          "text": "Eigene Leute! Feuer einstellen!"
+        },
+        {
+          "event": "cutOff",
+          "file": "voices/ge/abgeschnitten-01.mp3",
+          "text": "Wo sind die alle hin?"
+        },
+        {
+          "event": "cutOff",
+          "file": "voices/ge/abgeschnitten-02.mp3",
+          "text": "Ich bin abgeschnitten! Ist da wer?"
         }
       ]
     }
