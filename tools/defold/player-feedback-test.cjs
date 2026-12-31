@@ -19,7 +19,9 @@ const options = scenario => ({
   scenario,
   seed: 7,
   destruction: true,
-  trueFlight: true
+  trueFlight: true,
+  // Pinned for the same reason: rounds into a beaten zone that can wound (#1406) move when he goes down.
+  areaFire: false
 });
 const start = (scenario, more) => {
   const tick = vm.runInNewContext(bundle({ ...options(scenario), ...more }))('{}');

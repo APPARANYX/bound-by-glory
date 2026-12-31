@@ -334,7 +334,8 @@ async function convert({
       runtime.install(write, tmp, world, quickjs, packed);
       write('data/fx.png', await runtime.fxAtlas());
       // Export optional textures separately; the native client uploads only on opt-in.
-      for (const name of ['aircraft', 'bomb', 'jumpers', 'parachutes']) {
+      write('data/air-bomb.png', require('./air-blast-atlas.cjs')());
+      for (const name of ['aircraft', 'jumpers', 'parachutes']) {
         const art = await wholeSheet(path.join(root, 'sprites/air', name + '.webp'));
         write('data/air-' + name + '.png', art.bytes);
       }

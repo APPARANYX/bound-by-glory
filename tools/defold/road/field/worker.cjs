@@ -60,6 +60,11 @@ module.exports = function roadFactory(source) {
     ].join('\n')
   );
 
+  replace(
+    'water: movingWater(),',
+    'water: authored ? movingWater() : beachArt.water(roadChapter, movingWater()),'
+  );
+
   // Field snapshot uses the original ownership and intelligence checks.
   replace('let team = null,', 'let team = authored ? null : 0,');
   after('function fieldMenu(b, ctl, life) {', 'if(authored)b.customMission=true;');

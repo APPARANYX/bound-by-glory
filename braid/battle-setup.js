@@ -323,6 +323,12 @@
         reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(search),
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
         popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(search),
+        // ?areaFire=0 (or the token no-area-fire): a round into a beaten zone, or a tank's sweep, only frightens.
+        areaFire: !/[?&]areaFire=(0|false|off)(&|$)/i.test(search),
+        // ?ammoLoad=0 (or the token no-ammo-load): every reload is a full magazine from nowhere; nobody runs dry.
+        ammoLoad: !/[?&]ammoLoad=(0|false|off)(&|$)/i.test(search),
+        // ?lossShock=0 (or the token no-loss-shock): seeing a comrade fall near him does not shake a man.
+        lossShock: !/[?&]lossShock=(0|false|off)(&|$)/i.test(search),
         // ?nestShield=0 (or the token no-nest-shield): a rifle or machine-gun round can kill a man at a nest's gun.
         nestShield: !/[?&]nestShield=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
@@ -458,6 +464,9 @@
       else if (v === 'no-trench-ahead') flags.trenchAhead = false;
       else if (v === 'no-reacquire') flags.reacquire = false;
       else if (v === 'no-pop-settle') flags.popSettle = false;
+      else if (v === 'no-area-fire') flags.areaFire = false;
+      else if (v === 'no-ammo-load') flags.ammoLoad = false;
+      else if (v === 'no-loss-shock') flags.lossShock = false;
       else if (v === 'no-nest-shield') flags.nestShield = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
@@ -591,6 +600,9 @@
       trenchAhead: flags.trenchAhead,
       reacquire: flags.reacquire,
       popSettle: flags.popSettle,
+      areaFire: flags.areaFire,
+      ammoLoad: flags.ammoLoad,
+      lossShock: flags.lossShock,
       nestShield: flags.nestShield
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(search);
@@ -600,6 +612,9 @@
     const scene = /[?&]supportScene=(T[123])(&|$)/.exec(search);
     made.supportPoints = !airOff('supportPoints');
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
+    if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
+    if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
+    if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
     if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);

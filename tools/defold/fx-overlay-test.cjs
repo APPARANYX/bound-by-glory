@@ -54,7 +54,18 @@ function sample(build, s, pack, t, gore, view) {
   };
   const out = build(battle, look).frame({ s, pack, gore, cx: 0, cz: 0, reach: 100 });
   assert.equal(out.e.length, gore ? 18 : 0);
-  assert.equal(out.s.filter(r => r[0] === 1).length, view ? 3 : 9);
+  // Each visible bag has a shadow, a canvas sprite, and three smoke wisps.
+  const vertices = out.s.filter(r => r[0] === 0).flatMap(r => r.slice(1));
+  assert.equal(vertices.length, (view ? 1 : 3) * 5 * 6 * 8);
+  for (let j = 0; j < vertices.length; j += 8) {
+    const u = vertices[j + 2] * 1744,
+      v = (1 - vertices[j + 3]) * 2048;
+    const smoke = Math.floor(j / 48) % 5 >= 2;
+    const x = smoke ? 1264 : 1040,
+      width = smoke ? 128 : 208;
+    assert(Math.min(Math.abs(u - x), Math.abs(u - x - width)) < 1);
+    assert(Math.min(Math.abs(v - 880), Math.abs(v - 1008)) < 1.1);
+  }
   return JSON.stringify([out.e, out.s]);
 }
 for (const scale of [0.25, 1, 3, 8, 13.6, 32])
@@ -71,6 +82,6 @@ for (const scale of [0.25, 1, 3, 8, 13.6, 32])
           frames.update(now);
           total++;
         }
-// Reference vertices remapped to the 1744 x 2048 atlas, including the white sample.
-assert.equal(frames.digest('hex'), '82ab5743422416450b92bdb5ec764455f58d476ff6857e088b1bcadd0dd0f8ec');
-console.log(total, 'overlay frames matched the remapped R7g control');
+// Pinned canvas bag, wisp, countdown ring and hit vertices across both packet modes.
+assert.equal(frames.digest('hex'), 'aa58a9df8f824fa763102b0854bb2da83eca3f3f2b9fc783a1fb7c2751b7ba4e');
+console.log(total, 'textured satchel overlay frames matched');
