@@ -349,7 +349,10 @@
                                                 if (opts.renewedAttack === true) {
                                                   rt.flags.renewedAttack = true;
                                                   // Off by default, everywhere (spec 019).
-                                                  if (opts.frontLine === true) rt.flags.frontLine = true;
+                                                  if (opts.frontLine === true) {
+                                                    rt.flags.frontLine = true;
+                                                    if (opts.nextMove === true) rt.flags.nextMove = true; // spec 020
+                                                  }
                                                 }
                                               }
                                             }
@@ -1380,6 +1383,57 @@
           }
         };
       }
+      /* nextMove (spec 020): how long a way is by the map. walk: the m of open field that take a man as long; drive: the s a truck
+         needs, 7 m/s on a road and 4.5 beside it. Null where there is no way. It reads the ground alone, in squares of TRIP_M m: no
+         man, no enemy and no report is in it. Worked out once for each place to go to. */
+      const TRIP_M = 20,
+        TRIP_N = Math.ceil(size / TRIP_M),
+        tripsTo = new Map();
+      function ways(to, going) {
+        const cost = new Float64Array(TRIP_N * TRIP_N).fill(Infinity),
+          open = new Set([to]);
+        cost[to] = 0;
+        while (open.size) {
+          let i = -1;
+          for (const k of open) if (i < 0 || cost[k] < cost[i]) i = k;
+          open.delete(i);
+          const x = i % TRIP_N,
+            z = (i - x) / TRIP_N;
+          for (let v = Math.max(0, z - 1); v <= Math.min(TRIP_N - 1, z + 1); v++)
+            for (let u = Math.max(0, x - 1); u <= Math.min(TRIP_N - 1, x + 1); u++) {
+              const k = v * TRIP_N + u;
+              if (k === i || !(going[k] > 0)) continue;
+              const c = cost[i] + (TRIP_M * Math.hypot(u - x, v - z) * (1 / going[k] + 1 / going[i])) / 2;
+              if (c < cost[k] - 1e-9) {
+                cost[k] = c;
+                open.add(k);
+              }
+            }
+        }
+        return cost;
+      }
+      rt.adapter.trip = function (ax, az, bx, bz) {
+        const square = v => Math.max(0, Math.min(TRIP_N - 1, Math.floor(v / TRIP_M))),
+          a = square(az) * TRIP_N + square(ax),
+          b = square(bz) * TRIP_N + square(bx);
+        if (!tripsTo.has(b)) {
+          const walk = [],
+            drive = [];
+          for (let k = 0; k < TRIP_N * TRIP_N; k++) {
+            const x = ((k % TRIP_N) + 0.5) * TRIP_M,
+              z = (Math.floor(k / TRIP_N) + 0.5) * TRIP_M,
+              going = terrain.moveCost(x, z); // 0 where nobody can go
+            walk.push(going);
+            drive.push(going > 0 ? (terrain.onRoad(x, z) ? 7 : 4.5) : 0);
+          }
+          // The place itself is one he can be at, whatever is in the middle of its square.
+          walk[b] ||= 1;
+          drive[b] ||= 4.5;
+          tripsTo.set(b, { walk: ways(b, walk), drive: ways(b, drive) });
+        }
+        const { walk, drive } = tripsTo.get(b);
+        return walk[a] < Infinity ? { walk: walk[a], drive: drive[a] } : null;
+      };
       /* How many of the given enemy positions could see a crouched man at
        (x, z): the fire lanes a squad leader reads off the ground. */
       rt.adapter.exposure = function (x, z, pts) {

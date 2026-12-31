@@ -160,7 +160,7 @@
     });
   }
   // Go to an objective: defend it if the force believes it ours, else assault it.
-  function orderToObjective(rt, force, j, o, wave, salvo, hold) {
+  function orderToObjective(rt, force, j, o, wave, salvo, hold, away) {
     var f = rt.f,
       I = rt.i;
     var belief = rt.objBelief[force] || {};
@@ -195,6 +195,7 @@
           }
         : {}),
       ...(salvo && salvo.axis === o.id && owner !== sideName ? { salvoEnd: salvo.end } : {}),
+      ...(away ? { away: 1 } : {}), // nextMove: out of the fight it is in, and there
       fromX: f.x[j],
       fromZ: f.z[j],
       rallyX: f.safeX[force],
@@ -3481,6 +3482,7 @@
     if (old?.march && P.steps.length && P.focus === old.march) P.march = old.march;
     if (old?.errand) P.errand = old.errand;
     if (old?.line) P.line = old.line;
+    if (same && old?.away) P.away = old.away;
     var fo = P.focus ? rt.objectives.get(P.focus) : null;
     P.threatAt = fo ? believedThreat(rt, force, fo) : 0;
     logPlan(P, { t: +rt.t.toFixed(1), why: why, id: P.id, score: P.score, kept: same });
@@ -4804,6 +4806,154 @@
     return commitPlan(rt, force, 'on to ' + best.steps[0] + unseen + stay.join(''), best);
   }
 
+  /* nextMove (spec 020): while he attacks he has his next move ready, and an attack that failed does not leave him standing in
+     front of the enemy. The squads needed to hold him there stay (HOLD_SHARE of the line, those in contact and the nearest
+     first). The others break away together and go on. What he knows of the way is an estimate, made again at each decision: how
+     long each squad would take by the map, on foot or on one of his trucks. */
+  const PACE = 2, // m/s a squad on foot makes good over 130 to 570 m, stops and all
+    LIFT_M = 140, // m a squad has to go before a truck comes for it (trucks.js)
+    LIFT_S = 50, // s until the truck is there and the men are on it
+    FETCH_M = 240, // m it goes to fetch them (trucks.js). It waits at his base, as far as he knows
+    TRIP_S = 240, // s: the longest trip he sends squads on
+    LOOK_S = 300, // s an enemy seen somewhere still counts
+    ODDS = 1.5; // times the enemy he reckons there: 8 in 10 of those attacks worked (spec 017)
+  // What his men last saw at each objective, and when.
+  function lookUpdate(rt, force) {
+    const looks = (ledgerOf(rt, force).looks ||= Object.create(null));
+    for (const o of objectiveList(rt)) {
+      // Seen from near it, or an enemy reported there from farther off.
+      const near = opposition(rt, force, o),
+        told = believedThreat(rt, force, o) - flagThreat(rt, force, o);
+      if (near != null || told > 0) looks[o.id] = { t: rt.t, enemy: near ?? told };
+    }
+  }
+  /* The enemy he reckons there by that look, as many as stood there on average in eight battles (spec 020): 20 where several
+     groups were seen, 12 where one was, 1 where they saw nobody, and 7 where nobody has looked. */
+  const reckonedMen = look => (!look ? 7 : look.enemy >= 1 ? 20 : look.enemy > 0 ? 12 : 1);
+  /* How long each squad would take to an objective, in s. A truck comes only for one near his base, where they wait. Each carries
+     one squad: those that gain the most by it. */
+  function tripTimes(rt, force, squads, o) {
+    const trips = squads.map(j => {
+      const r = rt.reports[force][rt.ext[j]],
+        far = Math.max(0, dist(r.x, r.z, o.x, o.z) - o.r),
+        home = dist(r.x, r.z, rt.f.safeX[force], rt.f.safeZ[force]),
+        way = rt.reports.trip?.(r.x, r.z, o.x, o.z) || { walk: Infinity, drive: Infinity },
+        foot = Math.max(0, way.walk - o.r) / PACE;
+      return { j, s: foot, gain: far >= LIFT_M && home <= FETCH_M ? foot - LIFT_S - way.drive : 0 };
+    });
+    trips
+      .filter(w => w.gain > 0)
+      .sort((a, b) => b.gain - a.gain || a.j - b.j)
+      .slice(0, rt.cfg.issuedLifts || 0)
+      .forEach(w => {
+        w.s -= w.gain;
+        w.lift = true;
+      });
+    return trips;
+  }
+  /* Where he would go from `from` if the attack there failed now: to an objective that two squads or more can reach in TRIP_S s
+     with ODDS times the men he reckons there, with no enemy he knows of beside the way. Of those the best by the score of any
+     plan, with the estimate for the way and what he reckons there. Null when there is none. */
+  function nextFrom(rt, force, P, from) {
+    const report = j => rt.reports[force]?.[rt.ext[j]],
+      there = rt.objectives.get(from),
+      { looks, ready } = ledgerOf(rt, force),
+      cs = knownContacts(rt, force),
+      // A squad told to hold for the recovery itself can go. One in distress has its own mission, and stays.
+      tied = j => {
+        const m = onMission(rt, P, j) && P.g2[j];
+        return m && (m.kind !== 'consolidationHold' || m.eyes || m.reaction);
+      },
+      met = j => contactState(rt, report(j), true) !== false,
+      far = j => dist(report(j).x, report(j).z, there.x, there.z),
+      line = livingChildren(rt, force).filter(
+        j => (P.reserveOut || j !== P.reserve) && P.garrison[j] == null && !P.errand?.[j]
+      ),
+      fit = line
+        .filter(j => {
+          const r = report(j);
+          return !tied(j) && fresh(rt, r, true) && r.transit === 0 && r.strength >= 0.3;
+        })
+        .sort((a, b) => met(b) - met(a) || far(a) - far(b) || a - b),
+      stay = fit.some(met) ? Math.ceil(line.length * HOLD_SHARE) - line.filter(tied).length : 0,
+      free = fit.slice(Math.max(0, stay));
+    let best = null;
+    for (const option of planOptions(rt, force)) {
+      const id = option.steps[0],
+        o = id == null ? null : rt.objectives.get(id);
+      if (!o || id === from || culminatedAny(rt, force, id)) continue;
+      const look = rt.t - looks[id]?.t <= LOOK_S ? looks[id] : null,
+        foe = reckonedMen(look),
+        short = cs.filter(c => dist(c.x, c.z, o.x, o.z) > o.r + SEEN_AT),
+        go = tripTimes(rt, force, free, o).filter(
+          ({ j, s }) => s <= TRIP_S && !wayBlocked(report(j).x, report(j).z, o.x, o.z, short, 30, WAY_CLEAR)
+        ),
+        members = go.map(w => w.j),
+        men = members.reduce((n, j) => n + believedMen(report(j)), 0);
+      if (go.length < 2 || men < ODDS * foe) continue;
+      const s = Math.max(...go.map(w => w.s)),
+        at = meanPos(rt, force, members),
+        // The way counts as it does in any plan (scorePlan), but as long as the estimate says.
+        way = (s * PACE - dist(at.x, at.z, o.x, o.z)) / 250,
+        kept = id === ready ? PLAN_MARGIN : 0, // the one he has ready, unless another is clearly better
+        score = scorePlan(rt, force, option, members).score + kept - way - 0.5 * (foe / men);
+      if (best && score <= best.score) continue;
+      const lifts = go.filter(w => w.lift).length;
+      best = { id, steps: option.steps, score, members, s, lifts, men, foe, look };
+    }
+    return best;
+  }
+  const nextSays = (rt, n) =>
+    `${n.id}: ${n.members.length} squads, about ${Math.round(n.s / 10) * 10} s` +
+    (n.lifts ? `, ${n.lifts} by truck` : '') +
+    `, ${Math.round(n.men)} men against about ${n.foe} ` +
+    (n.look ? `(seen ${Math.round(rt.t - n.look.t)} s ago)` : '(not seen)');
+  function moveOn(rt, force, P) {
+    const L = ledgerOf(rt, force),
+      from = P.consolidate || (P.steps.length ? P.focus : null);
+    lookUpdate(rt, force);
+    // As with his front line: not on a map where he has no rear.
+    const next = P.line && from ? nextFrom(rt, force, P, from) : null;
+    if (!next) return P;
+    if (!P.consolidate) {
+      if (next.id !== L.ready) rt.trace(force, 'next', 'after ' + from + ' ' + nextSays(rt, next));
+      L.ready = next.id;
+      return P;
+    }
+    // He commits: no other move within AXIS_DWELL s.
+    if (rt.t - L.movedAt < AXIS_DWELL) return P;
+    L.movedAt = rt.t;
+    for (const j of next.members) if (P.g2?.[j]) releaseMission(rt, force, P, j, 'goes on to ' + next.id);
+    rt.trace(
+      force,
+      'next',
+      from + ' failed: ' + next.members.map(j => rt.ext[j]).join(',') + ' go on to ' + nextSays(rt, next)
+    );
+    const N = commitPlan(rt, force, 'next after ' + from + ' ' + nextSays(rt, next), {
+      steps: next.steps,
+      members: next.members,
+      garrison: P.garrison
+    });
+    // Those that stay hold their ground while they are in contact (axisElse).
+    N.departure = { at: rt.t, axis: next.id, members: next.members.map(j => rt.ext[j]) };
+    N.away = Object.fromEntries(next.members.map(j => [j, rt.t]));
+    return N;
+  }
+  /* They commit: a squad that goes on does not stop for a fight on the way. The enemy it leaves would hold it again 100 m on
+     (spec 020). It fights when it or the enemy it meets is within AT_IT m of the objective, and after TRIP_S s whatever happens. */
+  const AT_IT = 100;
+  function breakingAway(rt, force, P, j) {
+    const since = P.away?.[j];
+    if (since == null || !P.effort.includes(j)) return false;
+    const r = rt.reports[force]?.[rt.ext[j]],
+      o = rt.objectives.get(P.focus),
+      at = p => dist(p.x, p.z, o.x, o.z) <= o.r + AT_IT;
+    if (rt.t - since < TRIP_S && !(fresh(rt, r) && (at(r) || (contactState(rt, r) && at(r.contact)))))
+      return true;
+    delete P.away[j];
+    return false;
+  }
+
   function intendRun(c) {
     var rt = c.rt,
       force = c.i;
@@ -4913,6 +5063,7 @@
     }
     if (P.steps.length && P.step >= P.steps.length) P = commitPlan(rt, force, 'plan done');
     if (rt.flags.nextObjective) P = goOn(rt, force, P);
+    if (rt.flags.nextMove) P = moveOn(rt, force, P);
     if (!P.steps.length) {
       var nf = planFocus(rt, force, P);
       /* axisLedger: the defence moving to another objective held is a decision too, traced as one, and not
@@ -5067,7 +5218,16 @@
         holdGround(rt, force, P, j);
         continue;
       }
-      orderToObjective(rt, force, j, o, wave, P.effort.includes(j) ? salvoFor(P) : null, !!P.errand?.[j]);
+      orderToObjective(
+        rt,
+        force,
+        j,
+        o,
+        wave,
+        P.effort.includes(j) ? salvoFor(P) : null,
+        !!P.errand?.[j],
+        breakingAway(rt, force, P, j)
+      );
     }
   }
   /* axisLedger: a squad outside the main effort, the garrisons and the reserve. No secondary assault:

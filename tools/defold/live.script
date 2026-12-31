@@ -336,6 +336,8 @@ local function air_options(opts)
     -- Spec 019, off unless asked for: guards on his front line only, and the rest in the attack.
     -- World checks that he has the general's other options.
     if s.option("frontLine") == "1" then opts.frontLine = true end
+    -- Spec 020, the same, and with frontLine only: he has his next objective ready for when an attack fails.
+    if s.option("nextMove") == "1" then opts.nextMove = true end
     return opts
 end
 
