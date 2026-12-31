@@ -147,7 +147,64 @@
     );
   }
 
+  /* sizedDrop (spec 023). The force says where it wants men, how many and why (v.wish), from its own reports. Here his own
+     means decide: his points, his reserve and what he earns. A flight of the size he wants goes at once when he can have it.
+     Otherwise he saves up for it, WAIT_S s at the most, or takes the biggest he can have in that time. While his men at the
+     front are a squad short the reserve goes there by road, and he waits for no more of it. At the end of the wait he goes with
+     what he has. Never fewer than LEAST men: eight of them took nothing (spec 022).
+     Returns { squads } to send now, { squads, until } to wait for, or null. */
+  const WAIT_S = 60, // two minutes lost him battles he would have won: the enemy had filled the place by then (plan.md)
+    LEAST = 16,
+    MOST = 32,
+    FLIGHT_S = 100; // s of the battle it takes them to come down and do something there
+  function flightFor(flags, v) {
+    const { wish, means, flight } = v;
+    if (flags.sizedDrop !== true || !wish || !means || !inMap(wish.axis ?? {}, v.size)) return null;
+    if (outstanding(v.prior?.byKind.drop) || restricted(flags, v, wish.axis) || means.left < FLIGHT_S)
+      return null;
+    const { perSquad, period, perObjective } = means;
+    const least = Math.ceil(LEAST / perSquad);
+    const most = Math.min(Math.ceil(wish.men / perSquad), Math.floor(MOST / perSquad), means.room);
+    const wait = squads => {
+      const men = Math.max(0, squads * perSquad - means.men),
+        points = Math.max(0, means.price - means.points);
+      if (men && means.called) return Infinity;
+      // One man and perObjective points for each objective of his, every period.
+      const rounds = Math.ceil(Math.max(men, points / perObjective) / wish.held);
+      return Math.max(means.ready, rounds > 0 ? means.next + (rounds - 1) * period : 0);
+    };
+    const saving = flight?.epoch === v.epoch ? flight : null;
+    // After a wait he saves for no other flight for a while. One that he can have at once he takes.
+    const patience = !saving ? WAIT_S : Math.max(0, saving.until - v.t);
+    for (let squads = most; squads >= least; squads--) {
+      const s = wait(squads);
+      if (!s) return { squads };
+      if (s <= patience) return { squads, until: saving ? saving.until : v.t + WAIT_S };
+    }
+    return null;
+  }
+  // The flight is an ordinary pick of the one support decision, with the report that shows the place as its evidence.
+  function sized(flags, v) {
+    const go = flightFor(flags, v);
+    if (!go || go.until != null) return null;
+    const { axis, source, seen } = v.wish;
+    const r = source != null && v.reports?.[source];
+    if (!r || !evidence.fresh({ t: v.t, flags: { evidenceAge: true } }, r) || !(seen <= v.t)) return null;
+    return { kind: 'drop', squads: go.squads, source, r, seen, point: axis, axis, response: 'landing' };
+  }
+  // No bomb and no strafing run where his own men are coming down, or have come down and not reported yet.
+  function underChutes(flags, v, p) {
+    const m = flags.sizedDrop === true && v.prior?.byKind.drop;
+    return !!m && m.squads != null && outstanding(m) && Math.hypot(p.x - m.x, p.z - m.z) <= 120;
+  }
+
   function choose(flags, v, rows) {
+    const flight = sized(flags, v);
+    if (flight) return flight;
+    if (!rows) return;
+    // He saves up for a flight: the next drop is that one, not the refill of a holder.
+    if (flags.sizedDrop === true && v.flight?.epoch === v.epoch && v.t < v.flight.until)
+      v = { ...v, available: { ...v.available, drop: false } };
     if (!flags.airResponse || !flags.supportPoints) return chooseAt(flags, v, rows);
     if (!v.prior || !Array.isArray(v.markers) || !v.available) return;
     const available = { ...v.available };
@@ -244,7 +301,7 @@
     contacts.sort((a, b) => b.r.contact.observedAt - a.r.contact.observedAt);
     for (const row of contacts) {
       const point = row.r.contact;
-      if (restricted(flags, v, point)) continue;
+      if (restricted(flags, v, point) || underChutes(flags, v, point)) continue;
       // Conservative game-space veto covering the authored pass and edge clamp.
       if (rows.some(({ r }) => Math.hypot(r.x - point.x, r.z - point.z) <= 65)) continue;
       const bomb = flags.airBombing === true && a.bomb === true;
@@ -324,6 +381,7 @@
         return;
       m.status = ack.status;
       m.finishedAt = ack.time;
+      if (m.squads != null && ack.squads) m.landed = ack.squads.length;
     }
     // A terminal acknowledgement alone says nothing about the objective.
     if (m.status !== 'completed' || m.observedAt != null || v.t <= m.finishedAt) return;
@@ -373,12 +431,12 @@
       req.id !== requestId(flags, trusted, req.kind)
     )
       return false;
-    const rows = fixes(trusted);
-    const pick = rows && choose(flags, trusted, rows);
+    const pick = choose(flags, trusted, fixes(trusted));
     if (!pick) return false;
     const p = req.provenance;
     return (
       req.kind === pick.kind &&
+      req.squads === pick.squads &&
       req.bearing === pick.bearing &&
       ['second', 'secondSeen', 'secondSent', 'secondDelivered', 'cover'].every(
         k => p[k] === pick.evidence?.[k]
@@ -411,18 +469,16 @@
       for (const m of Object.values(byKind)) follow(v, m, c);
     } else if (previous && previous.status !== 'rejected') return follow(v, previous, c);
     const barrage = ledger.barrage;
-    if (
-      barrage &&
-      !(
-        Number.isFinite(barrage.end) &&
-        Number.isFinite(barrage.observedAt) &&
-        barrage.end < barrage.observedAt &&
-        barrage.observedAt <= v.t
-      )
-    )
+    // sizedDrop: the wait begins here, and nothing else is bought in the same breath. The world keeps the price aside from then on.
+    const go = flightFor(flags, v);
+    if (go?.until != null && ledger.flight?.epoch !== v.epoch) {
+      ledger.flight = { epoch: v.epoch, axis: v.wish.axis.id, at: v.t, until: go.until, squads: go.squads };
       return;
-    const rows = fixes(v);
-    const pick = rows && choose(flags, v, rows);
+    }
+    if (go && ledger.flight?.epoch === v.epoch) ledger.flight.squads = go.squads;
+    const flight = sized(flags, v);
+    if (flight ? barrage && !(barrage.end < v.t) : awaiting(barrage, v.t)) return;
+    const pick = flight || choose(flags, v, fixes(v));
     if (!pick || (previous && pick.seen <= previous.at)) return;
     const { kind, source, point, seen, r } = pick;
     if (byKind && outstanding(byKind[kind])) return;
@@ -434,6 +490,7 @@
       kind,
       x: point.x,
       z: point.z,
+      ...(pick.squads != null ? { squads: pick.squads } : {}),
       ...(pick.bearing != null ? { bearing: pick.bearing } : {}),
       provenance: { axis, source, seen, sent: r.src, delivered: r.t, ...pick.evidence }
     };
@@ -447,6 +504,7 @@
       at: v.t,
       status: 'unconfirmed',
       ...(pick.response ? { response: pick.response } : {}),
+      ...(pick.squads != null ? { squads: pick.squads } : {}),
       axis: { id: axis, x, z, r: radius },
       x: req.x,
       z: req.z,
@@ -458,6 +516,16 @@
     });
     if (byKind) byKind[kind] = m;
     const receipt = c.requestAirSupport(req);
+    // sizedDrop: sent or refused, he saves for no other for a while (ledger.flight is over from now on).
+    if (pick.squads != null)
+      ledger.flight = {
+        epoch: v.epoch,
+        axis,
+        at: v.t,
+        until: v.t,
+        squads: pick.squads,
+        ...(receipt === null ? { refused: true } : {})
+      };
     if (receipt === null) m.status = 'rejected';
     else if (
       receipt?.accepted === true &&
@@ -473,6 +541,19 @@
       m.launch = receipt.launch;
       m.end = receipt.end;
     }
+  }
+
+  // A salvo of his that has not ended, or that nobody has reported on since.
+  function awaiting(barrage, t) {
+    return (
+      !!barrage &&
+      !(
+        Number.isFinite(barrage.end) &&
+        Number.isFinite(barrage.observedAt) &&
+        barrage.end < barrage.observedAt &&
+        barrage.observedAt <= t
+      )
+    );
   }
 
   // Reciprocal check for the existing arbiter before it considers artillery.

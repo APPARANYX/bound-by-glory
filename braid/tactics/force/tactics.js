@@ -4944,6 +4944,108 @@
       );
     }
   }
+  /* sizedDrop (spec 023): men by air where he needs them. What he is up against is the objective he attacks, or the main one,
+     whichever he sees more of the enemy at. Where his men see fewer at another that is not his, he wants a flight there: the one
+     nobody holds first, then the weakest. Out of sight is unknown, never weak. How many men: by who holds the place, which he
+     knows, and what stood there on average (spec 022). The air general (air-general.js) knows his means, and decides when it
+     goes and how big it is. While he waits for one he stays with its place, until that is his or for EVIDENCE_HOT s no longer the
+     weaker one. */
+  const DROP_MEN = { free: 16, held: 24, seen: 32 },
+    DROP_REST = 180, // s after a flight or a wait before he saves up for the next
+    DROP_STAY = 240; // s the men of a flight stay with the place they were sent to
+  function wantDrop(rt, force, P) {
+    const L = ledgerOf(rt, force),
+      mine = sideOf(rt, force),
+      inbox = rt.reports[force] || {},
+      main = mainObjective(rt);
+    if (L.flight && rt.t >= L.flight.until + DROP_REST) delete L.flight;
+    L.wish = null;
+    const notHis = o => !!o && ownerOf(rt, force, o.id) !== mine,
+      seen = o => {
+        const n = opposition(rt, force, o);
+        return n == null ? null : +n.toFixed(2);
+      };
+    let up = null; // what he is up against
+    for (const o of [P.steps.length ? rt.objectives.get(P.focus) : null, main].filter(notHis)) {
+      const n = seen(o);
+      if (n > 0 && !(up && up.n >= n)) up = { o, n };
+    }
+    const wish = o => {
+      let source = null,
+        at = -1;
+      for (const key in inbox) {
+        const t = eyesTime(rt, inbox[key], o);
+        if (t != null && t > at) [source, at] = [key, t];
+      }
+      const n = seen(o),
+        kind = ownerOf(rt, force, o.id) === 'neutral' ? 'free' : n >= 1 ? 'seen' : 'held';
+      return {
+        axis: { id: o.id, x: o.x, z: o.z, r: o.r },
+        men: DROP_MEN[kind],
+        held: heldBy(rt, force).length,
+        ...(source != null && n != null && up ? { source, seen: at } : {})
+      };
+    };
+    const { flight } = L;
+    if (flight && rt.t < flight.until) {
+      const o = rt.objectives.get(flight.axis);
+      const weaker = !(up && (o === up.o || seen(o) >= up.n));
+      if (notHis(o) && weaker) {
+        delete flight.doubt;
+        L.wish = wish(o);
+        return;
+      }
+      // One look is not enough to call it off: what his men see there changes by the second.
+      flight.doubt ??= rt.t;
+      if (notHis(o) && rt.t - flight.doubt < EVIDENCE_HOT) return;
+      flight.until = rt.t;
+      rt.trace(force, 'drop', 'no longer for ' + flight.axis);
+      return;
+    }
+    if (!up) return;
+    const rows = objectiveList(rt)
+      .filter(o => o !== up.o && notHis(o) && !(flight?.refused && flight.axis === o.id))
+      .filter(o => !Object.values(P.errand || {}).some(e => e.id === o.id))
+      .map((o, k) => ({ o, k, n: seen(o), free: ownerOf(rt, force, o.id) === 'neutral' }))
+      .filter(({ n }) => n != null && n < up.n)
+      .sort((a, b) => b.free - a.free || a.n - b.n || a.k - b.k);
+    if (rows.length) L.wish = wish(rows[0].o);
+  }
+  /* Those who are down take the place they were sent for: an errand of their own (sendToFree), but an attack. He knows who
+     jumped. It is over when the place is his, and one of them stays there, or after DROP_STAY s. */
+  function landings(c, P) {
+    const { rt, i: force } = c,
+      L = ledgerOf(rt, force),
+      errand = (P.errand ||= Object.create(null)),
+      down = c.landedSquads?.();
+    if (down && L.landed !== down.id) {
+      L.landed = down.id;
+      for (const id of down.squads) {
+        const j = livingChildren(rt, force).find(k => rt.ext[k] === id);
+        if (j == null) continue;
+        errand[j] = { id: down.axis, drop: true, until: rt.t + DROP_STAY };
+        P.garrison[j] = down.axis;
+      }
+      rt.trace(force, 'drop', down.squads.join(', ') + ' down at ' + down.axis);
+    }
+    const mine = sideOf(rt, force),
+      posted = new Set();
+    for (const j of Object.keys(errand)) {
+      const { drop, id, until } = errand[j];
+      if (!drop) continue;
+      const his = ownerOf(rt, force, id) === mine;
+      if (rt.i.alive[j] && !his && rt.t < until) continue;
+      delete errand[j];
+      const stays = his && rt.i.alive[j] && !posted.has(id);
+      if (stays) posted.add(id);
+      else delete P.garrison[j];
+      rt.trace(
+        force,
+        'drop',
+        rt.ext[j] + ' at ' + id + ': ' + (stays ? 'taken, stays' : his ? 'taken' : 'over')
+      );
+    }
+  }
   /* An errand is over when the objective is his, when the enemy has taken it or has stood on it for EVIDENCE_HOT s with none of
      his there, or when the squad is in distress. To one that the enemy holds it is over as soon as anybody reports an enemy
      there: taking it would be an attack. After one that failed he sends nobody until a squad of his sees the place without an
@@ -4953,6 +5055,7 @@
       lost = (ledgerOf(rt, force).lostErrand ||= Object.create(null)), // objective -> when an errand there failed
       mine = sideOf(rt, force);
     for (const j of Object.keys(errand)) {
+      if (errand[j].drop) continue; // landings
       const { id, since, owner: was } = errand[j],
         o = rt.objectives.get(id),
         owner = ownerOf(rt, force, id);
@@ -5289,6 +5392,7 @@
         if (ownerOf(rt, force, P.garrison[j]) !== mine && !P.errand?.[j]) delete P.garrison[j];
     };
     // freeObjective: before he decides anything. A squad that held what he lost is the nearest to it.
+    if (rt.flags.sizedDrop) landings(c, P);
     if (rt.flags.freeObjective) {
       endErrands(rt, force, P);
       relieve();
@@ -5331,10 +5435,13 @@
     else if (newest > P.lastKid) {
       var newcomers = [];
       for (var nk = 0; nk < kidsAll.length; nk++)
-        if (kidsAll[nk] > P.lastKid) newcomers.push(rt.ext[kidsAll[nk]]);
+        // sizedDrop: the men of a flight have a place of their own. They are no part of the plan until it is taken.
+        if (kidsAll[nk] > P.lastKid && !P.errand?.[kidsAll[nk]]?.drop) newcomers.push(rt.ext[kidsAll[nk]]);
       P.lastKid = newest;
-      if (rt.flags.renewedAttack) ledgerOf(rt, force).freshAt = rt.t;
-      P = commitPlan(rt, force, 'reinforced by ' + newcomers.join(', '));
+      if (newcomers.length) {
+        if (rt.flags.renewedAttack) ledgerOf(rt, force).freshAt = rt.t;
+        P = commitPlan(rt, force, 'reinforced by ' + newcomers.join(', '));
+      }
     }
     /* Its objective taken (believed ours): the next step. The main-effort
        squad nearest it stays to hold it, if the main effort has another.
@@ -5459,6 +5566,7 @@
     }
     if (rt.flags.freeObjective) sendToFree(rt, force, P);
     if (pending) updateProbe(rt, force, P, pending);
+    if (rt.flags.sizedDrop) wantDrop(rt, force, P);
     // One support decision. Observe an existing barrage before requesting air.
     if (!c.considerAir?.()) {
       if (rt.flags.approachBarrage) approachSupport(c, P);
@@ -5558,7 +5666,7 @@
         o,
         wave,
         P.effort.includes(j) ? salvoFor(P) : null,
-        !!P.errand?.[j],
+        !!P.errand?.[j] && !P.errand[j].drop,
         breakingAway(rt, force, P, j)
       );
     }

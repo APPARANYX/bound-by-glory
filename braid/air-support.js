@@ -19,7 +19,10 @@
     EXIT_TIME = 0.4,
     OPEN_TIME = 2,
     FLARE_TIME = 0.6,
-    SILK_TIME = 3.2;
+    SILK_TIME = 3.2,
+    // sizedDrop (spec 023): a flight of more than 16 men needs a second plane. The two fly side by side, this far apart (m).
+    PER_PLANE = 16,
+    WING = 22;
   const copy = v => JSON.parse(JSON.stringify(v));
   const cap = (v, a, b) => Math.max(a, Math.min(b, v));
   const round = t => +t.toFixed(6);
@@ -150,13 +153,18 @@
         req.kind === 'drop' ? (req.altitudeFt === undefined ? STANDARD_FT : req.altitudeFt) : undefined;
       if (req.kind === 'drop' && (!Number.isFinite(altitudeFt) || altitudeFt < 300 || altitudeFt > 1000))
         return null;
+      // sizedDrop (spec 023): how many squads he asked for. reserveDrop has the last word.
+      const { squads } = req;
+      if (squads !== undefined && (req.kind !== 'drop' || !Number.isSafeInteger(squads) || squads < 1))
+        return null;
       const previous = missions.find(m => m.side === side && m.id === req.id);
       if (previous)
         return previous.receipt.kind === req.kind &&
           previous.x === req.x &&
           previous.z === req.z &&
           previous.bearing === bearing &&
-          previous.altitudeFt === altitudeFt
+          previous.altitudeFt === altitudeFt &&
+          previous.squads === squads
           ? copy(previous.receipt)
           : null;
       if (denied && denied(side, req.x, req.z)) return null;
@@ -173,14 +181,24 @@
       const fighter = req.kind === 'strafe';
       const dense = fighter && battery;
       const margin = dense ? Math.min(size / 2, 1.5 * SPEED) : fighter ? 20 : 12;
-      const center = cap(req.x, margin, size - margin);
+      let center = cap(req.x, margin, size - margin),
+        track = req.z;
       // A bearing rotates the authored pass about the requested map point.
       // Generate it in local coordinates first, before any map-edge clipping.
       const line = bearing === undefined ? null : fighterLine(req.x, req.z, bearing, size, dense);
       const origin = line ? size / 2 : center,
         lateral = line ? size / 2 : req.z;
-      const drop = req.kind === 'drop' ? reserveDrop(side) : null;
+      const drop = req.kind === 'drop' ? reserveDrop(side, squads) : null;
       if (req.kind === 'drop' && !drop) return null;
+      // A sized flight goes to the nearest clear ground. With none there it is refused, and costs nothing.
+      if (squads !== undefined) {
+        const field = drop.field(center, track, dir);
+        if (!field) {
+          drop.release();
+          return null;
+        }
+        [center, track] = field;
+      }
       const bombs =
         req.kind === 'bomb'
           ? [-12, 0, 12].map((offset, i) => ({
@@ -239,6 +257,8 @@
         side,
         x: req.x,
         z: req.z,
+        track,
+        squads,
         center,
         bearing,
         line,
@@ -320,7 +340,7 @@
     function once(m, key, at, x, now) {
       if (!cue || m[key] || now < at || now - at > 0.4) return;
       m[key] = true;
-      cue(key, x, m.line ? fighterAt(m, now).z : m.z, m.side);
+      cue(key, x, m.line ? fighterAt(m, now).z : m.track, m.side);
     }
     function step() {
       sync();
@@ -341,7 +361,7 @@
         // Emit only on the first active tick. A skipped flight never plays on catch-up.
         if (cue && m.receipt.kind === 'bomb' && !m.passSent && now >= m.launch && now < m.exit) {
           m.passSent = true;
-          cue('bomberPass', flightX(m, now), m.z, m.side);
+          cue('bomberPass', flightX(m, now), m.track, m.side);
         }
         if (m.rounds.length && cue && now >= m.launch && now < m.exit) {
           const x = fighterAt(m, now).x;
@@ -376,19 +396,25 @@
         // Choose a complete formation before release. Flight paths stay private
         // to the world; rendering a snapshot never changes the landing plan.
         if (m.drop && !m.points) {
-          m.points = m.drop.sites(m.center, m.z, m.dir);
+          if (m.squads !== undefined) {
+            // Somebody may stand there since the request. The field beside it does as well.
+            const field = m.drop.field(m.center, m.track, m.dir);
+            if (field) [m.center, m.track] = field;
+          }
+          m.points = m.drop.sites(m.center, m.track, m.dir);
           if (!m.points) {
             cancel(m);
             continue;
           }
-          m.glide = m.points.map((_, i) => {
+          m.glide = m.points.map((_, k) => {
+            const i = m.squads === undefined ? k : k % PER_PLANE;
             const at = round(m.launch + FIRST_EXIT + 0.4 * (i % 4) + 0.1 * Math.floor(i / 4));
             return {
               at,
               side: m.side,
               dir: m.dir,
               x: flightX(m, at) - m.dir * 5,
-              z: m.z + DOOR_SIDE[m.side] * m.dir
+              z: laneOf(m, k) + DOOR_SIDE[m.side] * m.dir
             };
           });
           m.nextCheck = round(m.launch + 6.5); // all canopies fully open
@@ -396,7 +422,11 @@
         if (m.drop && now < m.receipt.end) {
           const touch = round(m.receipt.end - FLARE_TIME);
           playerGlide(m, now, touch);
-          if (now >= touch && !m.drop.clear(m.points)) {
+          if (m.squads !== undefined) {
+            // Somebody may have stepped in the way since the last look. A squad that still has no clear ground when it touches
+            // down does not land (land()), the others do.
+            if (now >= touch) m.points = m.drop.steer(m.points, 4);
+          } else if (now >= touch && !m.drop.clear(m.points)) {
             cancel(m);
             continue;
           }
@@ -421,16 +451,30 @@
           }
           continue;
         }
-        if (m.drop && !m.drop.land(m.points, !!m.pilot)) {
+        if (m.squads !== undefined) m.points = m.drop.steer(m.points, 4);
+        const landed = m.drop && m.drop.land(m.points, !!m.pilot);
+        if (m.drop && !landed) {
           cancel(m);
           continue;
         }
-        m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.receipt.end };
+        m.terminal = {
+          id: m.id,
+          epoch: current,
+          status: 'completed',
+          time: m.receipt.end,
+          // Who jumped. The one who sent them may know it, whatever became of them.
+          ...(m.squads !== undefined ? { squads: landed } : {})
+        };
         if (m.drop) once(m, 'touchdown', m.receipt.end, m.center, now);
       }
     }
     function positionOfPlane(m, t) {
-      return m.receipt.kind === 'strafe' ? fighterAt(m, t) : { x: flightX(m, t), z: m.z };
+      return m.receipt.kind === 'strafe' ? fighterAt(m, t) : { x: flightX(m, t), z: m.track };
+    }
+    // Where the plane that man k jumps from flies. One plane flies over the middle.
+    function laneOf(m, k) {
+      if (m.squads === undefined || m.drop.men <= PER_PLANE) return m.track;
+      return m.track + (k < PER_PLANE ? -WING / 2 : WING / 2);
     }
     function fighterAt(m, t) {
       if (!m.line) return { x: flightX(m, t) - m.dir * 20, z: m.z };
@@ -503,7 +547,7 @@
           heading,
           age,
           ...(age < OPEN_TIME
-            ? { doorX: flightX(m, t) - m.dir * 5, doorZ: m.z + DOOR_SIDE[m.side] * m.dir }
+            ? { doorX: flightX(m, t) - m.dir * 5, doorZ: laneOf(m, i) + DOOR_SIDE[m.side] * m.dir }
             : {}),
           phase,
           progress,
@@ -528,14 +572,17 @@
         // Fictional visual movement only. No aircraft collision/ground unit.
         if (!m.aborted && t >= m.launch && t < m.exit) {
           const fighter = m.receipt.kind === 'strafe';
-          planes.push({
+          const plane = {
             side: m.side,
             ...(m.receipt.kind !== 'bomb' ? { kind: m.receipt.kind } : {}),
             ...positionOfPlane(m, t),
             heading,
             altitude: fighter ? 0.5 : 1,
             alpha: Math.min(1, (t - m.launch) * 2, (m.exit - t) * 2)
-          });
+          };
+          if (m.squads !== undefined && m.drop.men > PER_PLANE)
+            for (const k of [0, PER_PLANE]) planes.push({ ...plane, z: laneOf(m, k) });
+          else planes.push(plane);
         }
         if (!m.aborted && m.points && t < m.receipt.end) {
           const start = jumpers.length;

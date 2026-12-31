@@ -299,6 +299,7 @@
         if (c.rt.flags.recoveryBarrage && c.rt.adapter?.requestBarrage)
           plan.requestBarrage = (x, z) => c.rt.adapter.requestBarrage(c.i, x, z);
         if (c.rt.adapter?.considerAir) plan.considerAir = () => c.rt.adapter.considerAir(c.i);
+        if (c.rt.adapter?.landedSquads) plan.landedSquads = () => c.rt.adapter.landedSquads(c.i);
         return action.run(plan);
       };
       return entry;

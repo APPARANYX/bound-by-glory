@@ -5830,11 +5830,19 @@
           if (kind === 'recon' && !rt.flags.airRecon) return false;
           return !!a && a.points >= costs[kind] && time >= (a.ready[kind] || 0);
         }
+        // sizedDrop (spec 023): the flight this side saves up for, or null. The wait has an end of its own.
+        function awaited(side) {
+          if (!rt.flags.sizedDrop) return null;
+          const f = rt.ledgers?.[rt.idOf(sideName(side) + '-hq')]?.flight;
+          return f && f.epoch === rt.epoch && rt.t < f.until ? f : null;
+        }
         // A reservation is a spending floor, never a debit or a second queue.
         // It disappears immediately when demand, readiness or the report expires.
         // Ordinary air vs mortar priority stays with the existing single HQ decision.
         function available(side, kind) {
           if (!funded(side, kind)) return false;
+          const flight = kind !== 'drop' && awaited(side) ? costs.drop : 0;
+          if (flight && accounts[side].points - costs[kind] < flight) return false;
           if (!rt.flags.supportBudget) return true;
           const tankDue = armor?.replacementDue(side, time);
           const truckDue = trucks?.replacementDue(side, time);
@@ -5843,7 +5851,7 @@
           const keepTank = tankDue && needs.tank === 'reported armor';
           const keepTruck = truckDue && needs.truck === 'reinforcement lift';
           if (kind === 'tank' && keepTank) return true;
-          let floor = keepTank ? costs.tank : 0;
+          let floor = flight + (keepTank ? costs.tank : 0);
           if (keepTruck && kind !== 'truck') floor += costs.truck;
           if (kind === 'truck' && !keepTruck && tankDue && needs.tank && !keepTank) floor += costs.tank;
           return accounts[side].points - costs[kind] >= floor;
@@ -5912,6 +5920,27 @@
           replacement,
           pay,
           income,
+          // What an HQ knows of its own means to send a flight (sizedDrop).
+          means(side) {
+            sync();
+            const a = accounts[side],
+              S = reinforce.sides[side];
+            const free = rt.cap - rt.n - (perSquad + 1);
+            return {
+              price: costs.drop,
+              points: a.points,
+              ready: Math.max(0, +((a.ready.drop || 0) - time).toFixed(6)),
+              men: S?.pool ?? RF.POOL0 * perSquad,
+              // A fresh squad is on its way by road, or goes as soon as there are the men for it.
+              called: !!S && (S.due != null || S.start + S.arrived - fightingList(side).length >= perSquad),
+              perSquad,
+              room: Math.max(0, Math.floor(free / (perSquad + 1))),
+              period: incomePeriod,
+              next: Math.max(0, next - time),
+              perObjective,
+              left: duration - time
+            };
+          },
           snapshot(side) {
             // Match lazy initialization without changing the payment clock.
             const active = epoch === rt.epoch;
@@ -6102,36 +6131,61 @@
         }
         return canWalkOut;
       }
-      function reserveDrop(side) {
+      const FLIGHT_MEN = 32; // sizedDrop (spec 023): two planes of 16
+      function reserveDrop(side, squads) {
         if (perSquad < 1 || perSquad > 16) return null;
+        if (squads !== undefined && !(rt.flags.sizedDrop && squads * perSquad <= FLIGHT_MEN)) return null;
         initReinforcements();
-        const S = reinforce.sides[side];
+        const S = reinforce.sides[side],
+          sticks = squads ?? 1,
+          men = sticks * perSquad,
+          slots = men + sticks;
         if (S.airHeld || !canPay(side)) return null;
-        S.pool -= perSquad;
-        S.airHeld = perSquad;
-        airSlots += perSquad + 1;
+        if (S.pool < men || rt.n + airSlots + slots > rt.cap) return null;
+        S.pool -= men;
+        S.airHeld = men;
+        airSlots += slots;
         let held = true;
         function release() {
           if (!held) return;
           held = false;
-          airSlots -= perSquad + 1;
+          airSlots -= slots;
           S.pool += S.airHeld;
           delete S.airHeld;
         }
-        function sites(x, z, dir) {
+        // Each squad comes down in two rows of four. With more than one, the first two side by side, the others beside them.
+        function sites(x, z, dir, radius) {
           const points = [],
             cols = Math.min(4, perSquad),
-            rows = Math.ceil(perSquad / cols);
+            rows = Math.ceil(perSquad / cols),
+            lanes = Math.ceil(sticks / 2);
           const legal = (px, pz) =>
             openLanding(px, pz) && points.every(([a, b]) => (px - a) ** 2 + (pz - b) ** 2 >= CLAIM_R2);
-          for (let i = 0; i < perSquad; i++) {
-            const px = clamp(x + dir * ((i % cols) - (cols - 1) / 2) * 6, 2, size - 2);
-            const pz = clamp(z + (Math.floor(i / cols) - (rows - 1) / 2) * 7, 2, size - 2);
-            const site = freeNear(px, pz, legal);
-            if (!site) return null;
-            points.push(site);
+          for (let k = 0; k < sticks; k++) {
+            const lane = Math.floor(k / 2),
+              inLane = Math.min(2, sticks - lane * 2),
+              sx = x + dir * ((k % 2) - (inLane - 1) / 2) * 28,
+              sz = z + (lane - (lanes - 1) / 2) * 22;
+            for (let i = 0; i < perSquad; i++) {
+              const px = clamp(sx + dir * ((i % cols) - (cols - 1) / 2) * 6, 2, size - 2);
+              const pz = clamp(sz + (Math.floor(i / cols) - (rows - 1) / 2) * 7, 2, size - 2);
+              const site = freeNear(px, pz, legal, radius);
+              if (!site) return null;
+              points.push(site);
+            }
           }
           return points;
+        }
+        // The nearest ground to a point where all of them can come down, out of the flak's range. From the map, and who
+        // stands in the way there. [x, z], or null.
+        function field(x, z, dir) {
+          for (let r = 0; r <= 60; r += 15)
+            for (let a = 0; a < (r ? 8 : 1); a++) {
+              const cx = clamp(x + Math.sin((a / 4) * Math.PI) * r, 12, size - 12),
+                cz = clamp(z + Math.cos((a / 4) * Math.PI) * r, 12, size - 12);
+              if (!aa?.denied?.(side, cx, cz) && sites(cx, cz, dir, 6)) return [cx, cz];
+            }
+          return null;
         }
         // Preserve every other man's place. Limit corrections to what can be
         // reached before the flare. A temporary obstruction can clear on its own.
@@ -6177,11 +6231,29 @@
           if (player && controlled && rt.player < 0 && rt.possess(first.idx)) landed = first;
           return true;
         }
+        // sizedDrop: squad by squad. One without clear ground stays in the reserve. Returns the names of those that landed.
+        function landSticks(points, controlled) {
+          if (!held || rt.n + airSlots > rt.cap) return null;
+          const down = [];
+          for (let k = 0; k < sticks; k++) {
+            const own = points.slice(k * perSquad, (k + 1) * perSquad);
+            if (clear(own)) down.push([k, own]);
+          }
+          if (!down.length) return null;
+          release();
+          return down.map(([k, own]) => {
+            const first = arrive(side, own);
+            if (!k && player && controlled && rt.player < 0 && rt.possess(first.idx)) landed = first;
+            return rt.ext[rt.i.parent[first.idx]];
+          });
+        }
         return {
           sites,
+          field,
+          men,
           steer,
           clear,
-          land,
+          land: squads === undefined ? land : landSticks,
           release,
           guide,
           available: () => player && rt.player < 0,
@@ -6783,8 +6855,12 @@
           airStrafe: opts.airStrafe === true,
           respawn: RESPAWN,
           airBattery: opts.airBattery === true,
-          airBearing: opts.airBearing === true
+          airBearing: opts.airBearing === true,
+          sizedDrop:
+            opts.sizedDrop === true && !!support && dropEnabled && !scene && !opts.aaDemo && !opts.road
         });
+        // Off by default, everywhere (spec 023): he sends 16 to 32 men in one flight, where he needs them.
+        if (policy.sizedDrop) rt.flags.sizedDrop = true;
         // Snapshot the map at setup, never the damage, occupants or cover at decision time.
         const segments =
           opts.airBearing === true
@@ -6832,11 +6908,9 @@
             axis,
             belief: rt.objBelief[hq]?.[focus],
             ...(issued
-              ? {
-                  markers: issued.map(axis => ({ axis, belief: rt.objBelief[hq]?.[axis.id] })),
-                  prior
-                }
+              ? { markers: issued.map(axis => ({ axis, belief: rt.objBelief[hq]?.[axis.id] })) }
               : {}),
+            ...(issued || policy.sizedDrop ? { prior } : {}),
             mappedCover: { side, epoch, segments },
             ...(aa?.reports ? { aaReports: aa.reports(index) } : {}),
             available: {
@@ -6849,7 +6923,14 @@
               drop: dropEnabled && (!support || support.available(index, 'drop')),
               replacementAvailable: !!pool && pool.pool >= perSquad && !pool.airHeld,
               respawnPending: pool?.due != null
-            }
+            },
+            ...(rt.flags.sizedDrop
+              ? {
+                  wish: rt.ledgers?.[hq]?.wish,
+                  flight: rt.ledgers?.[hq]?.flight,
+                  means: support.means(index)
+                }
+              : {})
           };
         }
         // Only a synchronous claim in the existing HQ ledger can spend this slot.
@@ -6908,17 +6989,25 @@
           });
           return true;
         }
+        // sizedDrop: the squads of his last flight, once they are down. He put them on the plane.
+        if (rt.flags.sizedDrop)
+          rt.adapter.landedSquads = hq => {
+            const m = rt.ledgers?.[hq]?.airByKind?.drop;
+            const squads = m && airSupport.result(hq, m.id, m.epoch)?.squads;
+            return squads ? { id: m.id, axis: m.axis.id, squads } : null;
+          };
         rt.adapter.considerAir = hq => {
           const ledger = rt.ledgers?.[hq];
           if (!ledger || claimant !== null) return false;
           // Follow updates these same receipt objects before choosing. Keep
           // the old slots for the synchronous recheck after the new claim.
-          const prior = policy.airResponse && {
+          const prior = (policy.airResponse || policy.sizedDrop) && {
             at: ledger.air?.at ?? -1,
             byKind: { ...ledger.airByKind }
           };
           const view = picture(hq, prior);
           if (!view) return false;
+          const { flight } = ledger;
           AirGeneral.consider(policy, view, ledger, {
             requestAirSupport(req) {
               claimant = hq;
@@ -6932,6 +7021,12 @@
             },
             airSupportResult: (id, epoch) => airSupport.result(hq, id, epoch)
           });
+          const now = ledger.flight;
+          if (now && now !== flight) {
+            const what = now.squads * perSquad + ' men at ' + now.axis;
+            const how = now.until > rt.t ? 'saves up for ' : now.refused ? 'refused: ' : 'sends ';
+            rt.trace(hq, 'drop', how + what);
+          }
           return AirGeneral.holdsSupport(policy, ledger) || considerRecon(hq, ledger);
         };
       }
