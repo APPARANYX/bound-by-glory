@@ -1073,7 +1073,7 @@ function startBattle(options) {
         (air.jumpers?.length || air.silks?.length) && (m || data.lost)
           ? (x, z, stance) => m && sees(m, x, z, stance)
           : null;
-      data.air = globalThis.BraidAirArt.sampleBattle(AIR_MANIFEST, air, sight);
+      data.air = globalThis.BraidAirArt.sampleBattle(AIR_MANIFEST, air, sight, true);
       if (drop) {
         // Keep the camera and the marker on the drawn man, above his shadow.
         const drawn = data.air.soldier?.find(row => row[0] === drop.x && row[2] > 0);
