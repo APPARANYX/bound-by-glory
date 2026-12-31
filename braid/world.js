@@ -346,8 +346,14 @@
                                               rt.flags.tankEffort = true;
                                               if (opts.freeObjective === true) {
                                                 rt.flags.freeObjective = true;
-                                                if (opts.renewedAttack === true)
+                                                if (opts.renewedAttack === true) {
                                                   rt.flags.renewedAttack = true;
+                                                  // Off by default, everywhere (spec 019).
+                                                  if (opts.frontLine === true) {
+                                                    rt.flags.frontLine = true;
+                                                    if (opts.nextMove === true) rt.flags.nextMove = true; // spec 020
+                                                  }
+                                                }
                                               }
                                             }
                                           }
@@ -513,6 +519,14 @@
           WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
       };
       rt.flags.weapons = WEAPONS;
+      /* areaFire (Ivan 2026-12-31): a round fired into a beaten zone (no seen target), and a tank machine gun's sweep,
+         can strike a man it actually passes: one within a man's half width of the round's line, short of the zone's
+         far edge, with nothing in between, at a height his body shows. The line is the round's own (its weapon's
+         group, showRound); the height is the same group about the aim, a standing man's head over the believed spot.
+         Before, those rounds only frightened men near the zone and never wounded anyone. Needs weapons and the AI
+         spread stream (the group). Off here by default; on in the Lab and the game (?areaFire=0 off). */
+      var AREA_FIRE = opts.areaFire === true && WEAPONS && !!spreadRng;
+      rt.flags.areaFire = AREA_FIRE;
       /* ammoLoad (Ivan 2026-12-31): a man carries his weapon's basic load, and a reload takes a magazine (a clip, a
          belt) from it. Before, every reload was a full magazine from nowhere and nobody ever ran out. A man with
          his last magazine spent is dry (his ammo stays 0, which every tactic already reads as not able to fire):
@@ -1387,6 +1401,57 @@
           }
         };
       }
+      /* nextMove (spec 020): how long a way is by the map. walk: the m of open field that take a man as long; drive: the s a truck
+         needs, 7 m/s on a road and 4.5 beside it. Null where there is no way. It reads the ground alone, in squares of TRIP_M m: no
+         man, no enemy and no report is in it. Worked out once for each place to go to. */
+      const TRIP_M = 20,
+        TRIP_N = Math.ceil(size / TRIP_M),
+        tripsTo = new Map();
+      function ways(to, going) {
+        const cost = new Float64Array(TRIP_N * TRIP_N).fill(Infinity),
+          open = new Set([to]);
+        cost[to] = 0;
+        while (open.size) {
+          let i = -1;
+          for (const k of open) if (i < 0 || cost[k] < cost[i]) i = k;
+          open.delete(i);
+          const x = i % TRIP_N,
+            z = (i - x) / TRIP_N;
+          for (let v = Math.max(0, z - 1); v <= Math.min(TRIP_N - 1, z + 1); v++)
+            for (let u = Math.max(0, x - 1); u <= Math.min(TRIP_N - 1, x + 1); u++) {
+              const k = v * TRIP_N + u;
+              if (k === i || !(going[k] > 0)) continue;
+              const c = cost[i] + (TRIP_M * Math.hypot(u - x, v - z) * (1 / going[k] + 1 / going[i])) / 2;
+              if (c < cost[k] - 1e-9) {
+                cost[k] = c;
+                open.add(k);
+              }
+            }
+        }
+        return cost;
+      }
+      rt.adapter.trip = function (ax, az, bx, bz) {
+        const square = v => Math.max(0, Math.min(TRIP_N - 1, Math.floor(v / TRIP_M))),
+          a = square(az) * TRIP_N + square(ax),
+          b = square(bz) * TRIP_N + square(bx);
+        if (!tripsTo.has(b)) {
+          const walk = [],
+            drive = [];
+          for (let k = 0; k < TRIP_N * TRIP_N; k++) {
+            const x = ((k % TRIP_N) + 0.5) * TRIP_M,
+              z = (Math.floor(k / TRIP_N) + 0.5) * TRIP_M,
+              going = terrain.moveCost(x, z); // 0 where nobody can go
+            walk.push(going);
+            drive.push(going > 0 ? (terrain.onRoad(x, z) ? 7 : 4.5) : 0);
+          }
+          // The place itself is one he can be at, whatever is in the middle of its square.
+          walk[b] ||= 1;
+          drive[b] ||= 4.5;
+          tripsTo.set(b, { walk: ways(b, walk), drive: ways(b, drive) });
+        }
+        const { walk, drive } = tripsTo.get(b);
+        return walk[a] < Infinity ? { walk: walk[a], drive: drive[a] } : null;
+      };
       /* How many of the given enemy positions could see a crouched man at
        (x, z): the fire lanes a squad leader reads off the ground. */
       rt.adapter.exposure = function (x, z, pts) {
@@ -2070,6 +2135,8 @@
         !opts.supportScene
       ) {
         rt.flags.g5Opportunity = true;
+        // G5h: say why each review found no comparison. A record beside the review, read by nothing in the battle.
+        if (opts.g5Diagnostics === true) rt.flags.g5Diagnostics = true;
         rt.adapter.opportunityAccount = hq => {
           for (const side of [0, 1]) {
             if (hq >= 0 && hq === rt.idOf(sideName(side) + '-hq')) return support.snapshot(side);
@@ -2557,10 +2624,31 @@
         lastShot.stance = 'stand';
         effects.push(lastShot);
         if (!loud) return;
-        bodyList(1 - tank.side, true).forEach(function (m) {
-          if (dist(m.x, m.z, tx, tz) < 7) rt.signal(m.idx, 'suppressed', { x: x, z: z });
+        var foes = bodyList(1 - tank.side, true);
+        foes.forEach(function (m) {
+          if (dist(m.x, m.z, tx, tz) < BEATEN) rt.signal(m.idx, 'suppressed', { x: x, z: z });
         });
         sound({ kind: 'impact', x: tx, z: tz, sx: x, sz: z, surface: surfaceAt(tx, tz), from: -1 });
+        /* areaFire: the counted round of the sweep, through its gun's group (the side's machine gun, braced), may
+           strike a man on its line. Only the loud round counts, as only it frightens. */
+        if (AREA_FIRE) {
+          var gun = Weapons.issue(tank.side, ROLE.gunner),
+            d = dist(x, z, tx, tz),
+            sigma = gun && d > 0 ? Weapons.sigmaAt(gun, d, 0, true) : 0;
+          if (sigma > 0) {
+            var off = gauss(rng) * sigma,
+              ax = tx + ((tz - z) * off) / d,
+              az = tz - ((tx - x) * off) / d;
+            areaStrike(
+              { id: tank.id, idx: -1, side: tank.side, x: x, z: z, weapon: TANK_MG, stance: 'stand' },
+              gun,
+              ax,
+              az,
+              sigma,
+              foes
+            );
+          }
+        }
       }
       /* One round of a tank's machine gun at a man, from (x, z): the chance, cut by his posture, his moving and what
          stands in front of him, and the wound, are a rifle round's (fireRound). True if it struck him. */
@@ -2600,7 +2688,7 @@
          and from where (rt.adapter.satchelFor), the throw, and the burst. */
       var SATCHEL = armor && opts.satchel !== false,
         BAG = { damage: 200, core: 3, reach: 15 }, // to men, as GRENADE's figures
-        BAG_FUSE = 5, // s from his hand
+        BAG_FUSE = 10, // s from his hand
         BAG_THROW = 13, // m, the farthest
         BAG_WINDUP = 1.3, // s from starting the throw to letting go (his pictures': braid/atlas.js)
         BAG_AFTER = 0.3, // s more before he may run
@@ -2608,7 +2696,7 @@
            to set it, within PLACE_M, and PLACE_FUSE to get clear. */
         PLACE_S = 2,
         PLACE_M = 1.6,
-        PLACE_FUSE = 7;
+        PLACE_FUSE = BAG_FUSE;
       function issueSatchels(list) {
         var had = {};
         list.forEach(function (b) {
@@ -4214,6 +4302,105 @@
       }
       /* A round on its way at (tx, tz), d m off: at the target he aims at, or
        into the beaten zone (no target). quiet: not the tick's first round. */
+      var BEATEN = 7; // m: the beaten zone's radius about the mark (suppression; areaFire's far edge)
+      /* areaFire: the odds of an aimed round from b (with weapon w) at t, d m off, showing `shows` of himself: the
+         same factors as fireRound's hit roll (kept beside it; change both). */
+      function aimedOdds(b, w, t, d, shows, headOnly) {
+        var braced = (b.stance === 'prone' || !!b.gun) && !b.moving,
+          base = w
+            ? 0.29 * Weapons.hitScale(w, d, b.burstRound || 0, braced)
+            : b.role === ROLE.gunner
+              ? 0.32
+              : 0.29,
+          rangeFactor = clamp(1 - d / 170, 0.28, 1),
+          targetStance = t.stance === 'prone' ? 0.45 : t.stance === 'crouch' ? 0.7 : 1,
+          shooterStance = b.stance === 'prone' ? 1.12 : b.stance === 'crouch' ? 1 : 0.82,
+          moveFactor = (b.moving ? 0.62 : 1) * (t.moving ? 0.76 : 1),
+          calm = b.idx >= 0 ? 1 - 0.45 * clamp(rt.f.stress[b.idx], 0, 1) : 1,
+          pinned = b.idx >= 0 && rt.i.underFire[b.idx] ? 0.74 : 1,
+          settled = Math.max(0.55, 1 - (b.turned || 0) * 3);
+        if (b.armHits) settled *= b.armHits > 1 ? 0.45 : 0.7;
+        return (
+          (headOnly ? 0.35 : 1) *
+          base *
+          rangeFactor *
+          shooterStance *
+          targetStance *
+          moveFactor *
+          calm *
+          pinned *
+          settled *
+          (b.aimMul || 1) *
+          (headOnly ? 1 : Math.min(1, shows * 1.25))
+        );
+      }
+      /* areaFire: a round fired from arm through (tx, tz) (its line after its group, showRound) strikes the first
+         enemy it passes within a man's half width (0.25 m, Weapons' silhouette), out to BEATEN past the mark, with
+         the line clear to him (walls, houses, comrades). Given the line on him, it strikes as often as an aimed
+         round at him would over the share of its group that passes him (erf(0.25 / (sqrt2 sigma))): so a man where
+         the fire is laid is struck no more often than if he were aimed at, and a man off the line never. The trench
+         and foxhole rules are the aimed round's. w: the weapon whose odds apply. True if it struck. Draws from the
+         combat RNG only for a man on the line. */
+      function areaStrike(arm, w, tx, tz, sigma, foes) {
+        var lx = tx - arm.x,
+          lz = tz - arm.z,
+          d = Math.hypot(lx, lz);
+        if (d < 1e-6 || !(sigma > 0)) return false;
+        var ux = lx / d,
+          uz = lz / d,
+          onLine = Weapons.erf(0.25 / (Math.SQRT2 * sigma)),
+          on = [];
+        for (var k = 0; k < foes.length; k++) {
+          var m = foes[k];
+          if (!m.alive || m.downed) continue;
+          var px = m.x - arm.x,
+            pz = m.z - arm.z,
+            along = px * ux + pz * uz;
+          if (along < 1.5 || along > d + BEATEN) continue;
+          if (Math.abs(px * uz - pz * ux) > 0.25) continue;
+          on.push({ m: m, along: along });
+        }
+        on.sort(function (p, q) {
+          return p.along - q.along;
+        });
+        for (var j = 0; j < on.length; j++) {
+          var t = on[j].m,
+            dt = on[j].along;
+          if (!los(arm.x, arm.z, t.x, t.z, arm.stance, t.stance)) continue;
+          if (arm.idx >= 0 && !clearLane(arm, t, t.x, t.z, dt)) return false; // a comrade before him: he held
+          var hole = terrain.featureAt ? terrain.featureAt(t.x, t.z) : null,
+            dug = !!(hole && (hole.type === 'trench' || hole.type === 'foxhole')),
+            sameHole = dug && terrain.featureAt(arm.x, arm.z) === hole,
+            headOnly = false;
+          if (dug && hole.type === 'foxhole' && t.stance !== 'prone') dug = false;
+          if (dug && !sameHole && dt > 5) {
+            if (t.stance !== 'stand') continue; // below the parapet: it passes over him
+            headOnly = true;
+          }
+          var TOP = { stand: 1.75, crouch: 1.2, prone: 0.5 },
+            top = TOP[t.stance] || 1.75,
+            maskH = terrain.maskAt
+              ? terrain.maskAt(
+                  arm.x,
+                  arm.z,
+                  t.x,
+                  t.z,
+                  terrain.eye(arm.x, arm.z, arm.stance),
+                  terrain.eye(t.x, t.z, t.stance),
+                  2.5
+                )
+              : 0,
+            shows = maskH > 0 ? clamp((top - maskH) / top, 0.15, 1) : 1;
+          if (t.aboard) shows = Math.min(shows, TRUCK_SHOWS);
+          var p = Math.min(1, aimedOdds(arm, w, t, dt, shows, headOnly) / Math.max(onLine, 1e-6));
+          if (rng.next() >= p) continue; // past him: over his head, or into the ground before him
+          stats.areaHits = (stats.areaHits || 0) + 1;
+          noteHit(arm, dt);
+          strike(arm, t, headOnly ? { part: 'head', damage: 100 } : armed(arm, woundFor(t, shows)));
+          return true;
+        }
+        return false;
+      }
       function fireRound(b, target, tx, tz, d, quiet) {
         var round = b.burstRound; // spending the last round resets the burst counter
         var fire = spendRound(b, target, tx, tz, quiet);
@@ -4236,11 +4423,13 @@
           /* Suppressive fire still frightens anyone near the beaten zone. */
           var foes = bodyList(1 - b.side, true);
           for (var k = 0; k < foes.length; k++)
-            if (dist(foes[k].x, foes[k].z, tx, tz) < 7) {
+            if (dist(foes[k].x, foes[k].z, tx, tz) < BEATEN) {
               rt.signal(foes[k].idx, 'suppressed', { x: b.x, z: b.z });
               weaponStat(b).suppressed++;
             }
           showRound(b, target, fire, d, sigma, false);
+          // areaFire: and may strike a man on the round's line (its path after showRound).
+          if (AREA_FIRE && sigma > 0) areaStrike(b, b.weapon, fire.tx, fire.tz, sigma, foes);
           // Into a truck there (trucks.js shotAt): it may be struck.
           if (trucks && TRUCK_TARGETS) trucks.shotAt(tx, tz, d, b.role === ROLE.gunner);
           return;
@@ -6609,7 +6798,7 @@
             }
             effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
           }
-          if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t >= g.fuse) {
+          if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t + (g.kind === 'satchel' ? 1e-6 : 0) >= g.fuse) {
             if (g.kind === 'satchel') explodeSatchel(g);
             else if (g.kind !== 'smoke') explodeGrenade(g);
             grenades.splice(k, 1);

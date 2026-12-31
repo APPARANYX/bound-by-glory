@@ -26,6 +26,8 @@ const options = more => ({
   tankInside: false,
   roofGun: false,
   hedgerows: false,
+  // Pinned for the same reason: rounds into a beaten zone that can wound (#1406) change who meets the tanks here.
+  areaFire: false,
   ...more
 });
 const start = more => {

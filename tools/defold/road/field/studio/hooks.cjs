@@ -104,7 +104,7 @@ function addEngineerSites(source, worker) {
     '          if (engineers && b.idx === rt.player) engineers.before(b,it);\n'
   );
   insert('        if (m.gun) return false;', '        if (m.engineering) return false;\n');
-  insert('        execute(dt);', '', '\n        if (engineers) engineers.finish(time);');
+  insert('        execute(dt);', '', '\n        if (engineers) engineers.finish(time, sound);');
   insert(
     '        const attacker = ',
     `        // Securing all flags cannot complete a campaign work order. A

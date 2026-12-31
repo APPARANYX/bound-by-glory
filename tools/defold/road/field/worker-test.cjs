@@ -168,6 +168,15 @@ function checkChapter(i) {
     byType('objective').map(({ x, z }, j) => ['ABCDEF'[j], x, z])
   );
   const p = peek();
+  if (i === 1) {
+    const tide = mission(i)
+      .objects.filter(o => o.skin === 'tide')
+      .map(o => [o.x, o.z, o.x2, o.z2]);
+    assert.equal(tide.length, 80);
+    assert.deepEqual(p.setup.water.surf, tide);
+    assert.equal(p.setup.water.size, mission(i).size);
+    assert(!p.setup.water.shore);
+  } else assert(!p.setup.water?.surf);
   assert.equal(p.setup.scenario, 'mission');
   assert.equal(p.setup.houses.length, byType('house').length);
   assert.equal(p.setup.seed, raw.seed);
@@ -242,7 +251,7 @@ function work(i, site) {
     frames = new Set(),
     updates = [];
   let state;
-  for (let j = 0; j < 65; j++) {
+  for (let j = 0; j < (demo ? 135 : 65); j++) {
     state = hold();
     if (state.road.working) {
       const p = state.views.at(-1).m.find(v => v[0] === state.player);
@@ -257,9 +266,8 @@ function work(i, site) {
   assert(frames.size > 5);
   assert.equal(state.road.done, 1);
   assert.equal(menu().jobs.find(j => j.flag === site.flag).done, true);
-  assert.equal(updates.length, demo ? 2 : 1);
+  assert.equal(updates.length, 1);
   assert(updates.every(row => row[3].extent === site.length / 2 + 3));
-  if (demo) assert.equal(updates[0][3].placed, site.id);
   assert.equal(updates.at(-1)[3].road, site.id);
   return updates;
 }

@@ -198,8 +198,8 @@
     // page to build them and acknowledges them through the normal clip queue.
     var lastFall = 0,
       mortarEpoch = -1;
-    function prepareMortar() {
-      for (const kind of ['fall', 'burst'])
+    function prepareMortar(burstsOnly = false) {
+      for (const kind of burstsOnly ? ['burst'] : ['fall', 'burst'])
         for (let i = 0; i < 3; i++) {
           const key = 'mortar/' + kind + '-' + i;
           if (buffers[base + key]) continue;
@@ -512,8 +512,14 @@
       if (path) play(path, gain * MIX.combat * linear(d, reach, 1), src, L, { d: d, air: true });
     }
     function explosion(e, L, n) {
-      var d = distTo(L, e.x, e.z);
-      play(pick(list('grenades', 'explosion'), n), 0.9 * MIX.combat * linear(d, 800, 1), e, L, { d: d });
+      const d = distTo(L, e.x, e.z);
+      const gain = 0.9 * MIX.combat * linear(d, 800, 1);
+      const options = { d, rate: e.demolition ? 0.8 : 1 };
+      // Pick one clip before playback. Native and still-loading mixers use the standard blast.
+      const key = 'mortar/burst-' + (n % 3);
+      const burst = e.demolition && buffers[base + key];
+      const clip = burst && burst !== 'bad' && !burst.then ? key : pick(list('grenades', 'explosion'), n);
+      play(clip, gain, e, L, options);
     }
     function reload(e, L, n, speed) {
       var model = WEAPON[e.side][e.role] || WEAPON[e.side][0],
@@ -782,6 +788,9 @@
         seen.battle !== battle ||
         (airEnabled && airEpoch !== battle.rt.epoch) ||
         (battle.mortar && mortarEpoch !== battle.mortar.epoch);
+      // Campaign demolition can use the local impacts even without a mortar scene.
+      if (reset && !battle.mortar && battle.engineers?.sites.some(site => site.kind === 'demo'))
+        prepareMortar(true);
       if (reset && battle.mortar) {
         prepareMortar();
         mortarEpoch = battle.mortar.epoch;

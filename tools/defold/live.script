@@ -332,7 +332,13 @@ local function air_options(opts)
         opts.strongpointEvidence, opts.strongpointCourses, opts.strongpointLinks = true, true, true
         opts.strongpointComparison, opts.strongpointShelter, opts.strongpointCosts = true, true, true
         if s.option("g5Opportunity") == "1" then opts.g5Opportunity = true end
+        if opts.g5Opportunity and s.option("g5Diagnostics") == "1" then opts.g5Diagnostics = true end
     end
+    -- Spec 019, off unless asked for: guards on his front line only, and the rest in the attack.
+    -- World checks that he has the general's other options.
+    if s.option("frontLine") == "1" then opts.frontLine = true end
+    -- Spec 020, the same, and with frontLine only: he has his next objective ready for when an attack fails.
+    if s.option("nextMove") == "1" then opts.nextMove = true end
     return opts
 end
 
@@ -549,7 +555,7 @@ started = function(self, frame)
     fxl.reset()
     fxl.tick(nil)
     air.reset()
-    air.take(frame.air)
+    air.take(frame.air, frame.demolition, frame.road or frame.armor)
     self.inflight = false
     if self.initial == nil then self.initial = s.frame.men[1][1] end -- before play: nobody is hidden
     self.range_spot = setup.range
@@ -1064,7 +1070,7 @@ local function advance(self)
     if f.fogGeo then fogpu.build(f.fogGeo, s.ppm) end
     local t0 = perf.now()
     fxl.tick(f.fx)
-    air.take(f.air)
+    air.take(f.air, f.demolition, f.road or f.armor)
     perf.add("mesh", t0)
     snd.output(f.sound)
     -- Reinforcements: the newcomers' sides, numbered on from the roster (battle.js joined).
@@ -1292,6 +1298,7 @@ end
 local function draw(self, alpha)
     local px, pz, face, heading = camera(alpha)
     local now = s.frame.time + alpha * TICK
+    air.frame(alpha * TICK)
     -- The tanks: the range's, made up, or the battle's own (those he sees, and all of them for the ear).
     local states = range.on and range.states(now, tanks.spec) or nil
     local heard, bursts, booms = states, nil, nil

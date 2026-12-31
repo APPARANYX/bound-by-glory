@@ -143,7 +143,7 @@ module.exports = function worker(src) {
       crossingMusic.toString() +
       '\n' +
       missionWork.toString() +
-      '\n  const roadPainted = new Set(), roadCharges = new Set();\n' +
+      '\n  const roadPainted = new Set();\n' +
       frame
   );
   const impacts = '    if (impacts.length) data.impacts = impacts.splice(0);';
@@ -153,10 +153,6 @@ module.exports = function worker(src) {
       data.road = missionWork(b, m);
       // Notify the local painter through the native tile invalidation path.
       // The tagged event never causes combat damage or explosion stats.
-      for (const site of b.engineers.sites) if (site.armedUntil && site.charge && !roadCharges.has(site.id)) {
-        impacts.push([site.x,site.z,b.time,{placed:site.id,bag:site.charge,extent:site.length/2+3}]);
-        roadCharges.add(site.id);
-      }
       for (const site of b.engineers.sites) if (site.done && !roadPainted.has(site.id)) {
         impacts.push([site.x,site.z,b.time,{road:site.id,extent:site.length/2+3}]);
         roadPainted.add(site.id);
@@ -176,10 +172,7 @@ module.exports = function worker(src) {
   replace(
     '    if (q.impacts) for (const i of q.impacts) impact.apply(T, i);',
     `    if (q.impacts) for (const i of q.impacts) {
-      if (i[3]?.placed && b.engineers) {
-        const job=b.engineers.sites.find(s=>s.id===i[3].placed);
-        if (job) job.charge=i[3].bag;
-      } else if (i[3]?.road && b.engineers) {
+      if (i[3]?.road && b.engineers) {
         const job=b.engineers.sites.find(s=>s.id===i[3].road);
         if (job) {job.done=true; job.completedAt=i[2]; job.progress=1;}
       } else impact.apply(T, i);
@@ -199,19 +192,6 @@ module.exports = function worker(src) {
         g.rotate(-site.a);
         if (!persistentScenery || site.skin!=='teeth' || site.done) globalThis.BraidEngineerArt.draw(g,site);
         g.restore();
-        if (site.charge && !site.done) {
-          const bag=site.charge;
-          g.save();
-          g.translate(...xy(bag.x,bag.z));
-          g.scale(L,L);
-          g.rotate(bag.heading);
-          g.fillStyle='#251e13';g.fillRect(-.23,-.14,.47,.32);
-          g.fillStyle='#b6965f';g.fillRect(-.22,-.15,.44,.27);
-          g.fillStyle='#60492e';
-          for (const strap of [-.16,.12]) g.fillRect(strap,-.15,.04,.27);
-          g.fillStyle='#ffdda3';g.fillRect(.17,-.22,.06,.09);
-          g.restore();
-        }
       }
     }
 ` + layer
