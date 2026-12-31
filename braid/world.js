@@ -556,6 +556,14 @@
          default; on in the Lab and the game (?deathSight=0 off). */
       var DEATH_SIGHT = opts.deathSight === true;
       rt.flags.deathSight = DEATH_SIGHT;
+      // deathSight: he says this line (audio.js plays it), at most once in gap seconds. Presentation only.
+      function sayDeath(b, event, gap) {
+        if (!b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < gap) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
       function seesFall(w, victim, stance, attacker) {
         if (attacker === w) return true;
         var d = dist(w.x, w.z, victim.x, victim.z);
@@ -5499,6 +5507,15 @@
         } else stats.friendlyKills = (stats.friendlyKills || 0) + 1;
         rt.signal(victim.idx, 'death', {});
         effects.push({ kind: 'death', x: victim.x, z: victim.z, side: victim.side, life: 4 });
+        // deathSight: the man who killed him, and saw it, calls it (about a third of the time).
+        if (
+          DEATH_SIGHT &&
+          killer &&
+          killer.idx != null &&
+          killer.side !== victim.side &&
+          hash01(victim.idx + time) < 0.35
+        )
+          sayDeath(killer, 'killConfirm', 8);
         if (wasDown) return; // his enemies saw him go down already
         var witnesses = bodyList(null, true);
         for (var k = 0; k < witnesses.length; k++) {
