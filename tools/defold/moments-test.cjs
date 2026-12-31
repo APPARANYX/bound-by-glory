@@ -25,8 +25,9 @@ const vm = require('node:vm');
 const { bundle, roleBooks } = require('./live.cjs');
 
 // name or name@tick: the battle is played to that tick with nothing asked for, then checked, so the window can
-// be one with fire, explosions and destruction (trench@250), not only men walking in.
-const SCENARIOS = (process.env.SCENARIOS || 'meeting,metropolitan,trench@250').split(',');
+// be one with fire and explosions, not only men walking in. With independent radio loss the
+// first seed-7 trench explosions are at ticks 315–322. Keep tick 310 and all four in the window.
+const SCENARIOS = (process.env.SCENARIOS || 'meeting,metropolitan,trench@270').split(',');
 const TICKS = Number(process.env.TICKS || 60);
 const SEED = Number(process.env.SEED || 7);
 

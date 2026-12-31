@@ -5474,6 +5474,9 @@
         victim.look = hash01(victim.idx * 7.31 + time);
         victim.vx = victim.vz = 0;
         victim.moving = false;
+        // Defold still draws the interval in which he fell. Preserve its start
+        // separately so simulation code continues to see no live movement.
+        victim.fallFrom = victim.previous;
         victim.previous = null;
         // A man killed by his own side (a grenade) is not the enemy's kill nor his side's.
         if (killer.side !== victim.side) {

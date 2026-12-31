@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { createBattle } = require('./world.js');
 const { battleOptions } = require('./battle-setup.js');
+const { sendOrder } = require('./tactics/core/tactics.js');
 
 function rig(radioMan) {
   const b = createBattle({ scenario: 'meeting', seed: 3, ...(radioMan == null ? {} : { radioMan }) });
@@ -19,6 +20,93 @@ function rig(radioMan) {
   return { b, rt, sarge, squad, hq, sendAt };
 }
 
+// A loss roll must not shift delivery jitter or later decisions. Reset replays loss independently.
+{
+  const off = rig(false);
+  const on = rig(true);
+  on.rt.cfg.radioLoss = 0;
+  for (let i = 0; i < 10; i++) assert.equal(on.sendAt(), off.sendAt(), 'intact radio jitter');
+  assert.equal(on.rt.rng.next(), off.rt.rng.next());
+  const { rt, sendAt } = rig(true);
+  rt.cfg.radioLoss = 0.5;
+  function outcomes() {
+    return Array.from({ length: 32 }, () => sendAt() !== null);
+  }
+  const first = outcomes();
+  assert.ok(first.includes(true) && first.includes(false));
+  rt.reset(3);
+  rt.rng.next();
+  assert.deepEqual(outcomes(), first);
+}
+
+// Only the current HQ decision may retry. A failed send cannot suppress it or resurrect a superseded order.
+{
+  const { rt, hq, squad } = rig(true);
+  const order = objectiveId => sendOrder(rt, hq, squad, { objectiveId, x: 1, z: 1, posture: 'defend' });
+  rt.t = 1;
+  rt.cfg.radioLoss = 1;
+  order('A');
+  assert.equal(rt.metrics.forceOrders, 0);
+  rt.t = 2;
+  rt.cfg.radioLoss = 0;
+  order('A');
+  assert.equal(rt.metrics.forceOrders, 1);
+  rt.t = 3;
+  order('A');
+  assert.equal(rt.metrics.forceOrders, 1, 'accepted send still throttled');
+  rt.cfg.radioLoss = 1;
+  order('B');
+  rt.t = 4;
+  rt.cfg.radioLoss = 0;
+  order('C');
+  const messages = rt.mailHeap.a.filter(m => m.kind === 'directive').sort((a, b) => a.at - b.at);
+  assert.deepEqual(messages.map(m => m.data.objectiveId), ['A', 'C']);
+  rt.t = 7;
+  for (const m of messages.reverse()) rt.deliver(m);
+  assert.equal(rt.orders[squad].objectiveId, 'C');
+  assert.deepEqual(rt.stats.radio.directive, {
+    attempted: 4,
+    fallback: 0,
+    lost: 2,
+    outOfRange: 0,
+    queued: 2,
+    arrived: 2,
+    adopted: 1
+  });
+}
+
+// Two-way fallback and restoration use the existing succession clock.
+{
+  const { rt, hq, squad, sarge } = rig(true);
+  rt.signal(sarge.idx, 'death', {});
+  rt.t = 10;
+  assert.equal(rt.ensureLeader(squad), false);
+  rt.f.z[squad] = rt.f.z[hq];
+  for (const distance of [90, 91, 180, 181]) {
+    rt.f.x[squad] = rt.f.x[hq] + distance;
+    for (const [from, to] of [[hq, squad], [squad, hq]]) {
+      const seq = rt.seq;
+      rt.send(from, to, 'note', {}, 'radio');
+      const mail = rt.mailHeap.a.find(m => m.seq > seq);
+      if (distance > 180) assert.equal(mail, undefined);
+      else if (distance > 90) assert.equal(mail.at, rt.t + Math.min(16, 2 + distance / 12));
+      else assert.ok(mail.at - rt.t >= 1.33 && mail.at - rt.t < 1.42);
+    }
+  }
+  assert.equal(rt.stats.radio.note.fallback, 8);
+  assert.equal(rt.stats.radio.note.outOfRange, 2);
+  rt.t = 15.99;
+  assert.equal(rt.ensureLeader(squad), false);
+  const attempt = () => sendOrder(rt, hq, squad, { objectiveId: 'A', x: 1, z: 1, posture: 'defend' });
+  attempt();
+  assert.equal(rt.stats.radio.directive.outOfRange, 1);
+  rt.t = 16;
+  assert.equal(rt.ensureLeader(squad), true);
+  assert.equal(rt.hasRadio(squad), true);
+  rt.cfg.radioLoss = 0;
+  attempt();
+  assert.equal(rt.stats.radio.directive.queued, 1, 'range rejection cannot throttle the new leader');
+}
 // Off: radio whoever is left.
 {
   const { rt, sarge, sendAt } = rig(false);
@@ -41,7 +129,7 @@ function rig(radioMan) {
       assert.ok(d >= 1.4 && d <= 1.8, 'on, sergeant alive: radio');
     }
   }
-  console.log('on: 200 radio messages, delivered', sent, 'lost', rt.stats.radioLost || 0);
+  console.log('on: 200 radio messages, queued', sent, 'lost', rt.stats.radioLost || 0);
   assert.ok(sent > 170 && sent < 200, 'on: about one in twenty is lost');
   rt.signal(sarge.idx, 'death', {});
   assert.equal(rt.hasRadio(squad), false, 'on: his set went with him');
