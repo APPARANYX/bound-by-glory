@@ -550,6 +550,45 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* squadReports (Ivan 2026-12-31, logic review item 8): a squad counts a man lost only once one of its men saw
+         him fall, heard him (within 20 m), or came upon him lying (within 20 m, or with a line to him); and it reads a
+         man's stress only while he is in touch with a squadmate (sees or hears one), keeping the last it knew
+         otherwise (braid.js syncGroup). Before, the squad read every man's true state each think, 150 m off and out
+         of sight too, and its withdraw decision ran on that. Off here by default; on in the Lab and the game
+         (?squadReports=0 off). */
+      var SQUAD_REPORTS = opts.squadReports === true;
+      if (SQUAD_REPORTS) rt.flags.squadReports = true;
+      var unknownLoss = [];
+      // squadReports: does a living man of his squad see or hear him fall (or lie)? The squad then knows.
+      function squadSees(victim, stance, cone) {
+        var all = bodyList(victim.side, true);
+        for (var k = 0; k < all.length; k++) {
+          var w = all[k];
+          if (w === victim || w.downed || w.squad !== victim.squad) continue;
+          var d = dist(w.x, w.z, victim.x, victim.z);
+          if (d <= 20) return true;
+          if (d > 120) continue;
+          if (
+            cone &&
+            d > 12 &&
+            ((victim.x - w.x) * Math.sin(w.heading) + (victim.z - w.z) * Math.cos(w.heading)) / (d || 1) <
+              focusCos(w)
+          )
+            continue;
+          if (los(w.x, w.z, victim.x, victim.z, w.stance, stance)) return true;
+        }
+        return false;
+      }
+      function lossWitnessed(victim, stance) {
+        if (squadSees(victim, stance, true)) {
+          rt.lossKnown(victim.idx, true);
+          var at = unknownLoss.indexOf(victim);
+          if (at >= 0) unknownLoss.splice(at, 1);
+        } else {
+          rt.lossKnown(victim.idx, false);
+          if (unknownLoss.indexOf(victim) < 0) unknownLoss.push(victim);
+        }
+      }
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
@@ -3227,6 +3266,16 @@
           if (visibleDown) b.visibleDown = new Set(visibleDown);
           if (SIGHT_REACT) sighting(b);
         }
+        // squadReports: a man lost unseen is found when a squadmate comes upon him lying there.
+        for (var ul = unknownLoss.length - 1; ul >= 0; ul--) {
+          var lost = unknownLoss[ul];
+          if (lost.alive && !lost.downed)
+            unknownLoss.splice(ul, 1); // back on his feet
+          else if (squadSees(lost, 'prone', false)) {
+            rt.lossKnown(lost.idx, true);
+            unknownLoss.splice(ul, 1);
+          }
+        }
       }
 
       /* A grenade that has landed near him: he sees it land or hears the thud
@@ -5213,6 +5262,7 @@
       function downBody(victim, attacker, part) {
         if (!victim.alive || victim.downed) return;
         if (LOSS_SHOCK) lossShock(victim, victim.stance);
+        if (SQUAD_REPORTS) lossWitnessed(victim, victim.stance);
         victim.downed = true;
         victim.downedAt = time;
         victim.downedBy = part;
@@ -5430,6 +5480,7 @@
         if (!victim.alive) return;
         var wasDown = !!victim.downed;
         if (LOSS_SHOCK && !wasDown) lossShock(victim, victim.stance); // a man down already shook them then
+        if (SQUAD_REPORTS && !wasDown) lossWitnessed(victim, victim.stance);
         release(victim);
         if (part === 'wounds') stats.care.diedOfWounds[sideName(victim.side)]++;
         victim.alive = false;
