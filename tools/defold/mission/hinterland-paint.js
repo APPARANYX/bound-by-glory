@@ -375,6 +375,79 @@
     ctx.putImageData(pixels, 0, 0);
     return tile;
   }
+  // Draw light-catching blades and cool hollows over the parcel tint.
+  // Build a seamless relief tile once from the same campaign grass sheet.
+  function grassMaterial(image, createCanvas) {
+    if (!image) return [];
+    const n = 512,
+      tile = createCanvas(n, n),
+      g = tile.getContext('2d');
+    g.drawImage(image, 0, 0, n, n);
+    const pixels = g.getImageData(0, 0, n, n),
+      p = pixels.data;
+    // Crossfade the two pairs of opposing margins before extracting detail.
+    for (const stride of [1, n]) {
+      for (let row = 0; row < n; row++) {
+        for (let j = 0; j < 20; j++) {
+          const a = 4 * (row * (n / stride) + stride * j),
+            b = a + 4 * stride * (n - 1 - 2 * j);
+          const t = 0.5 * (1 - j / 20) ** 2;
+          for (let k = 0; k < 3; k++) {
+            const delta = (p[b + k] - p[a + k]) * t;
+            p[a + k] += delta;
+            p[b + k] -= delta;
+          }
+        }
+      }
+    }
+    let total = 0;
+    for (let i = 0; i < p.length; i += 4) total += p[i] + 2 * p[i + 1] + p[i + 2];
+    const mean = total / (4 * n * n);
+    for (let i = 0; i < p.length; i += 4) {
+      const light = (p[i] + 2 * p[i + 1] + p[i + 2]) * 0.25 - mean;
+      const straw = p[i] - p[i + 1] + 8;
+      p[i] = light > 0 ? 195 + straw * 2 : 22;
+      p[i + 1] = light > 0 ? 207 : 39;
+      p[i + 2] = light > 0 ? 119 - straw : 19;
+      p[i + 3] = Math.min(220, Math.abs(light) * 6.25);
+    }
+    g.putImageData(pixels, 0, 0);
+    // Pre-filter for distant cameras. No per-frame readback or new randomness.
+    const levels = [tile];
+    for (let size = n / 2; size >= 8; size /= 2) {
+      const next = createCanvas(size, size);
+      next.getContext('2d').drawImage(levels[levels.length - 1], 0, 0, size, size);
+      levels.push(next);
+    }
+    return levels;
+  }
+  function grassLayers(g, levels, scale, Matrix) {
+    if (!levels.length) return [];
+    // Match the campaign's two rotated grass scales. The large layer
+    // carries lighter and darker clumps through the wide views.
+    return [
+      [28, 0.19, 0.77],
+      [43, -0.67, 0.6],
+      [117, 0.92, 0.38]
+    ].map(([span, angle, opacity]) => {
+      const level = Math.max(
+        0,
+        Math.min(levels.length - 1, Math.floor(Math.log2(levels[0].width / (span * scale))))
+      );
+      return [pattern(g, levels[level], span, Matrix, angle), opacity];
+    });
+  }
+  function grassDetail(g, layers, strength) {
+    for (const [texture, opacity] of layers) {
+      g.fillStyle = texture;
+      g.globalAlpha = opacity * strength;
+      g.fill();
+    }
+    // Do not carry a large pattern through subsequent sprite saves.
+    // Native canvas can copy the underlying surface on every restore.
+    g.fillStyle = '#000';
+    g.globalAlpha = 1;
+  }
   // A few reusable grass masks at different rotations. Broad undulations,
   // short tufts and single-cell dither break up the outline at different zooms.
   function meadowPatch(source, seed, createCanvas) {
@@ -406,10 +479,13 @@
     g.putImageData(pixels, 0, 0);
     return tile;
   }
-  function paintGreen(g, s, m, seed) {
+  function paintGreen(g, s, m, seed, view) {
     const rnd = H.random(seed ^ Math.round(s.x * 179 + s.y * 373));
-    const stamp = (x, y, w, h, a, alpha) =>
-      drawBankPatch(g, m.turf[Math.floor(rnd() * m.turf.length)], x, y, w, h, a, alpha);
+    const stamp = (x, y, w, h, a, alpha) => {
+      // Consume the draw before culling so the next yard keeps its texture.
+      const tile = m.turf[Math.floor(rnd() * m.turf.length)];
+      if (cover([x, y, x, y], view, Math.hypot(w, h) + 1)) drawBankPatch(g, tile, x, y, w, h, a, alpha);
+    };
     const street = s.local,
       first = street[0],
       last = street[street.length - 1];
@@ -481,6 +557,7 @@
       });
     }
     mats.lane = laneShoulders(art['normandy-lanes'], createCanvas);
+    mats.relief = grassMaterial(art['normandy-grass'], createCanvas);
     mats.turf = [3, 131, 27, 241, 97, 457].map(seed =>
       meadowPatch(mats['normandy-grass'], seed, createCanvas)
     );
@@ -1916,6 +1993,16 @@
     }
     entrance(g, b, m, rand);
   }
+  // A rotated lot can cast a shadow or overhang the viewport. Include
+  // the whole approach for side trees even if its house is offscreen.
+  function visibleLot(b, v, pad = 9) {
+    return cover([b.x, b.y, b.x, b.y], v, b.radius + pad);
+  }
+  function visibleApproach(b, v) {
+    if (!b.drive) return false;
+    const [x, y] = b.drive[1];
+    return cover([Math.min(b.x, x), Math.min(b.y, y), Math.max(b.x, x), Math.max(b.y, y)], v, 20);
+  }
   function draw(ctx, map, view, art, createCanvas, Matrix) {
     const g = ctx,
       { width, height, x, y, scale } = view;
@@ -1939,6 +2026,7 @@
     g.clip();
     g.fillStyle = '#677c49';
     g.fillRect(0, 0, S, S);
+    const layers = grassLayers(g, m.relief, scale, Matrix);
     const grass = pattern(g, m['normandy-grass'], 28, Matrix, 0.19);
     const earth = pattern(g, m['normandy-earth'], 12, Matrix, -0.31);
     const wheat = pattern(g, m['normandy-wheat'], 52, Matrix);
@@ -1973,6 +2061,7 @@
           g.fill();
           g.globalAlpha = 1;
         }
+        grassDetail(g, layers, 0.54);
         // Same lattice and crown radii at every zoom. Never reseed on a camera change.
         const spacing = 10;
         const margin = spacing * 2.7;
@@ -1997,6 +2086,8 @@
           g.fill();
           g.globalAlpha = 1;
         }
+
+        g.fillStyle = '#000';
         // Distinct plough and crop stripes, clipped to each irregular field.
         if (p.kind === 'wheat' || p.kind === 'soil' || (p.kind === 'pasture' && p.tone > 8)) {
           g.save();
@@ -2030,11 +2121,7 @@
               const x = cx + (rand() - 0.5) * radius * 2,
                 y = cy + (rand() - 0.5) * radius * 1.5;
               const d = 8 + rand() * 13;
-              const gr = g.createRadialGradient(x, y, 0, x, y, d);
-              gr.addColorStop(0, 'rgba(131,150,92,.30)');
-              gr.addColorStop(1, 'rgba(100,123,76,0)');
-              g.fillStyle = gr;
-              g.fillRect(x - d, y - d, d * 2, d * 2);
+              drawBankPatch(g, m.turf[i], x, y, d * 1.25, d * 0.81, p.angle + i, 0.24);
               if (i < 2 && n > 0.94 && H.inside(p.points, x, y)) addCrown(x, y, 4 + rand() * 4, i, true);
             }
             g.restore();
@@ -2054,6 +2141,16 @@
       }
     }
     if (map.version >= 3) featherFields(g, map, v, scale, width, height);
+    // Lay continuous detail across the blended colours. A single fill for
+    // adjoining meadows prevents the transition from blurring the blades.
+    g.beginPath();
+    for (const p of map.parcels) {
+      if ((p.kind !== 'meadow' && p.kind !== 'pasture') || !cover(p.bounds, v, 1)) continue;
+      g.moveTo(...p.points[0]);
+      for (let j = 1; j < p.points.length; j++) g.lineTo(...p.points[j]);
+      g.closePath();
+    }
+    grassDetail(g, layers, 1);
     // Feather road verges into the parcels. Short uneven runs of scrub
     // fill the gaps between fields without growing into junctions.
     if (map.version >= 3) {
@@ -2112,9 +2209,31 @@
         if (j > 0.9) addCrown(cx + 1, cy + 1, 4.5 + j * 3, Math.floor(k * 2));
       }
     }
-    // Settlement clearings are visual field breaks, with gardens and roofs.
-    for (const s of sites) {
-      if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120)) continue;
+    // Each lawn's footprint follows the buildings. Its texture stays fixed
+    // in metres, even when the same mask covers a village or a cottage.
+    const visibleSites = sites.filter(s =>
+      cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120)
+    );
+    if (visibleSites.length && detailed && layers.length) {
+      const surface = (m.greens ??= createCanvas(width, height));
+      if (surface.width !== width) surface.width = width;
+      if (surface.height !== height) surface.height = height;
+      const green = surface.getContext('2d');
+      green.save();
+      green.clearRect(0, 0, width, height);
+      green.setTransform(scale, 0, 0, scale, width / 2 - x * scale, height / 2 - y * scale);
+      for (const site of visibleSites) paintGreen(green, site, m, map.seed, v);
+      green.globalCompositeOperation = 'source-atop';
+      green.beginPath();
+      green.rect(0, 0, S, S);
+      grassDetail(green, layers, 0.96);
+      green.restore();
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(surface, 0, 0);
+      g.restore();
+    } else for (const site of visibleSites) paintGreen(g, site, m, map.seed, v);
+    for (const s of visibleSites) {
       // Irregular grass around the small village, with less clearing away
       // from houses. Use the same ground art instead of a blank circular halo.
       const pts = Array.from({ length: 16 }, (_, j) => {
@@ -2124,7 +2243,7 @@
       });
       const clearing = { points: pts, bounds: H.bounds(pts) };
       clearings.add(clearing.bounds, clearing);
-      paintGreen(g, s, m, map.seed);
+
       if (map.version >= 3) {
         // Old garden trees, scrub and worn ground around the green. Reject
         // whole crowns that would grow into a house, road or driveway.
@@ -2135,7 +2254,8 @@
           const x = s.x + Math.cos(a) * d,
             y = s.y + Math.sin(a) * d,
             r = 2.2 + rng() * 5.7;
-          if (!layout.openGround(x, y, r)) continue;
+          // Include rotated moss and the outermost companion shrubs.
+          if (!cover([x, y, x, y], v, r * 2.5 + 6) || !layout.openGround(x, y, r)) continue;
           addCrown(x, y, r, i % 5);
           if (detailed) {
             drawBankPatch(g, m.mossPatch, x, y, r * 1.8, r * 1.6, a, 0.64);
@@ -2146,12 +2266,13 @@
             }
           }
         }
-        if (detailed) {
+        if (detailed && cover([s.x, s.y, s.x, s.y], v, 30)) {
           drawBankPatch(g, m.shinglePatch, s.x, s.y, s.kind === 'village' ? 22 : 14, 13, s.x, 0.48);
           drawBankPatch(g, m.mossPatch, s.x - 8, s.y + 8, 14, 10, s.y, 0.52);
         }
       }
       for (const b of s.buildings) {
+        if (!visibleLot(b, v, 16) && !visibleApproach(b, v)) continue;
         if (b.role && detailed) {
           // Blend the house into its surroundings with a trampled apron,
           // scattered fruit trees and broken runs of shrubs beside the path.
@@ -2187,9 +2308,6 @@
             }
           }
         }
-        // Include the street end when culling a yard whose gate is off screen.
-        if (!cover([b.x - b.radius, b.y - b.radius, b.x + b.radius, b.y + b.radius], v, b.drive ? 90 : 15))
-          continue;
         g.save();
         g.translate(b.x, b.y);
         g.rotate(b.angle);
@@ -2201,6 +2319,9 @@
           g.fillRect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
           g.globalAlpha = 1;
         }
+        g.beginPath();
+        g.rect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
+        grassDetail(g, layers, 0.86);
         if (detailed && b.role) garden(g, b, m, map.seed);
         // Keep the house shadow under trees and enclosures.
         g.drawImage(m.bridgeShadow, -b.w * 0.62 + 1.6, -b.h * 0.79 + 1.95, b.w * 1.24, b.h * 1.58);
@@ -2229,6 +2350,7 @@
         if (cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120))
           paintRoad(g, { points: s.local, width: 4.5 }, earth, detailed);
       }
+      g.strokeStyle = '#000';
       paintWater(g, map, v, detailed, art, m, motion, Matrix);
     }
     if (!map.waterways) {
@@ -2237,6 +2359,7 @@
           paintRoad(g, { points: s.local, width: 4.5 }, earth, detailed);
       }
     }
+    g.strokeStyle = '#000';
     if (detailed) paintProps(g, layout, m.props, v);
     // Whole crowns and their shadows now sit above every field, bank, and
     // clearing ground pass. Only the outer map boundary clips artwork.
@@ -2247,10 +2370,10 @@
       if (t.wood && clearings.any(t.x, t.y, 0, c => H.inside(c.points, t.x, t.y))) continue;
       sceneTree(g, art, t.x, t.y, t.r, t.n, motion);
     }
-    for (const s of sites) {
-      if (!cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120)) continue;
+    for (const s of visibleSites) {
       if (detailed) {
         for (const b of s.buildings) {
+          if (!visibleLot(b, v)) continue;
           const c = Math.cos(b.angle),
             si = Math.sin(b.angle),
             w = b.yardW / 2,
@@ -2291,8 +2414,10 @@
           }
         }
       }
-      for (const t of s.orchard) sceneTree(g, art, t.x, t.y, t.r, 0, motion, true);
+      for (const t of s.orchard)
+        if (cover([t.x, t.y, t.x, t.y], v, t.r * 1.64 + 1)) sceneTree(g, art, t.x, t.y, t.r, 0, motion, true);
       for (const b of s.buildings) {
+        if (!visibleLot(b, v)) continue;
         g.save();
         g.translate(b.x, b.y);
         g.rotate(b.angle);

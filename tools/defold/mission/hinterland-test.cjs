@@ -157,6 +157,48 @@ async function raster(){
     bounds:[x0,1900,x1,3100]});
   const woodland=parcel('p0','wood',1800,2500), field=parcel('p1','pasture',2500,3200);
   const fixture={version:1,seed:107,parcels:[woodland,field],roads:[],hedges:[],settlements:[],farms:[],markers:[]};
+  // Flat test plots isolate the campaign grass from the field wash and
+  // vegetation. Check actual light/dark detail rather than palette changes.
+  // Decode the blank sheet once. Repeatedly sampling a full mutable canvas
+  // copies the entire atlas for every canopy in the native renderer.
+  const muted={...art,'terrain-normandy':await loadImage(createCanvas(1254,1254).toBuffer('image/png'))};
+  for(const kind of ['meadow','pasture','wood']){
+    const clean={...fixture,parcels:[parcel('p5',kind,1500,3500)]};
+    for(const scale of [.288,2,7]){
+      const grassSample=(shift)=>{
+        const canvas=createCanvas(224,160),g=canvas.getContext('2d');
+        P.draw(g,clean,{x:2500+shift/scale,y:2500,scale,width:224,height:160,terrainOnly:true},muted,createCanvas,DOMMatrix);
+        return g.getImageData(0,0,224,160).data;
+      };
+      const still=grassSample(0),shifted=grassSample(13);
+      let delta=0,sum=0,sq=0,count=0,drift=0;
+      for(let y=12;y<148;y++)for(let x=24;x<200;x++){
+        const i=4*(y*224+x)+1;
+        sum+=still[i];sq+=still[i]**2;
+        delta+=Math.abs(still[i]-still[i-4]);
+        drift+=Math.abs(still[i]-shifted[i-4*13]);
+        count++;
+      }
+      const sd=Math.sqrt(sq/count-(sum/count)**2);
+      assert.ok(drift/count<.5,kind+' detail must stay in place when panning');
+      if(scale>=2){
+        assert.ok(sd>(kind==='wood'?3:5)&&sd<19,kind+' visible grass contrast without clipping');
+        assert.ok(delta/count>2.4,kind+' short-range texture');
+      }else assert.ok(sd<7,'grass must soften in the overview');
+      console.log(kind,scale,'mean',(sum/count).toFixed(1),'contrast',sd.toFixed(2),'detail',(delta/count).toFixed(2),'pan drift',(drift/count).toFixed(2));
+    }
+  }
+
+  // Both halves of a meadow must retain texture when painted together.
+  const joinedGrass=createCanvas(320,160).getContext('2d');
+  P.draw(joinedGrass,{...fixture,parcels:[parcel('p5','meadow',1800,2500),field]},
+    {width:320,height:160,x:2500,y:2500,scale:5,terrainOnly:true},art,createCanvas,DOMMatrix);
+  for (const x of [20,190]){
+    const half=joinedGrass.getImageData(x,20,110,120).data;
+    let delta=0;
+    for(let i=5;i<half.length;i+=4)delta+=Math.abs(half[i]-half[i-4]);
+    assert.ok(delta*4/half.length>3,'continuous texture across neighbouring plots');
+  }
   const crop=parcel('p2','wheat',1800,2500);
   const edge={...fixture,version:3,parcels:[crop,field]};
   const drains=overrides=>P.scenery({...edge,...overrides}).ditches;
@@ -176,7 +218,7 @@ async function raster(){
   // with no ditch. Version 2 keeps the original unblended ground.
   const verge={...edge,parcels:[{...crop,kind:'soil',tone:-16},{...field,tone:7}],
     hedges:[{id:'h',kind:'hedge',width:6,points:[[2500,1900],[2500,3100]]}]};
-  const hidden={...art,'terrain-normandy':createCanvas(1254,1254)};
+  const hidden=muted;
   for(const scale of [.288,1,6]){
     const render=(version,shift=0)=>{
       const c=createCanvas(256,120),g=c.getContext('2d');
@@ -226,7 +268,7 @@ async function raster(){
   }
   // A transparent atlas must leave no shadow disks, hedge strokes or end caps.
   // The same placement with real art must still paint foliage at every zoom.
-  const emptyArt={...art,'terrain-normandy':createCanvas(1254,1254)};
+  const emptyArt=muted;
   const hedge={id:'h1',kind:'hedge',width:6,points:[[2470,2500],[2530,2500]],bounds:[2470,2500,2530,2500]};
   const clearing={...fixture,parcels:[parcel('p2','pasture',2000,3000)]};
   for(const scale of [.25,.8,5]){
@@ -289,16 +331,25 @@ async function raster(){
   console.log('Soft stone and timber deck shadows passed along and across both spans.');
   // Tint the source sheets to distinguish rail pixels from leaves along
   // the exact back edge of a real rotated garden on seed 107.
-  const plot=P.scenery(a).sites.find(s=>s.id==='s9').buildings.find(b=>b.role==='garden');
+  const lots=P.scenery(a).sites.find(s=>s.id==='s9').buildings;
+  const plot=lots.find(b=>b.role==='garden');
+  const roofFrames=Object.values(require('./scenery-library.js').objects.house.variants);
   const yardView={width:320,height:320,scale:9,x:plot.x,y:plot.y,terrainOnly:true};
   const solid=async color=>{
     const t=createCanvas(1254,1254),g=t.getContext('2d');
     g.fillStyle=color;g.fillRect(0,0,t.width,t.height);
     return loadImage(t.toBuffer('image/png'));
   };
-  const gardenRaster=assets=>{
+  const gardenRaster=(assets,view=yardView)=>{
     const c=createCanvas(320,320),g=c.getContext('2d');
-    P.draw(g,a,yardView,assets,createCanvas,DOMMatrix);
+    const draw=g.drawImage.bind(g);
+    let roofs=0;
+    g.drawImage=(img,...args)=>{
+      if(img===assets['normandy-village']&&args.length===8&&roofFrames.some(f=>f.every((n,i)=>n===args[i])))roofs++;
+      return draw(img,...args);
+    };
+    P.draw(g,a,view,assets,createCanvas,DOMMatrix);
+    assert.ok(roofs>0&&roofs<lots.length,'close-up should skip distant roofs, drew '+roofs+' of '+lots.length);
     return g.getImageData(0,0,320,320).data;
   };
   const fenceArt={...art,'normandy-village':await solid('#ff0000')};
@@ -319,6 +370,15 @@ async function raster(){
   }
   assert.ok(fenceCount>80&&overlap>fenceCount*.65,'back fence must sit below crowns '+overlap+'/'+fenceCount);
   const plain=gardenRaster(art),missing=gardenRaster({...art,'normandy-tide':createCanvas(1254,1254)});
+  // Put the centre of the same roof outside the left edge. The visible
+  // part must match the central view; allow subpixel sampler rounding.
+  const shifted=gardenRaster(art,{...yardView,x:plot.x+166/yardView.scale});
+  let drift=0;
+  for(let y=150;y<170;y++)for(let x=0;x<12;x++)for(let k=0;k<3;k++){
+    const i=4*(320*y+x)+k;
+    drift+=Math.abs(shifted[i]-plain[i+166*4]);
+  }
+  assert.ok(drift/(20*12*3)<2,'partially visible roof changed on pan');
   let paving=0;
   for(let y=plot.h/2+.2;y<plot.yardH/2;y+=.12){
     const i=gardenPixel(0,y);
