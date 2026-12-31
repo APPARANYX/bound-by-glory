@@ -19,7 +19,13 @@
     weather: 'clear'
   };
   const density = ['low', 'normal', 'high'];
+  const extras = { layout: 'country', bases: 'off', trenches: 'off', defenses: 'off' };
+  const sides = ['off', 'allies', 'axis', 'both'];
   const choices = {
+    layout: ['country', 'city', 'port', 'beach', 'wasteland'],
+    bases: sides,
+    trenches: sides,
+    defenses: sides,
     size: sizes,
     settlement: density,
     woodland: density,
@@ -35,6 +41,11 @@
     for (const key of Object.keys(defaults)) {
       const value = Object.hasOwn(input, key) ? input[key] : strict ? undefined : defaults[key];
       if (!choices[key].includes(value)) throw new Error('Invalid landscape setting: ' + key);
+      result[key] = value;
+    }
+    for (const [key, fallback] of Object.entries(extras)) {
+      const value = Object.hasOwn(input, key) ? input[key] : fallback;
+      if (!choices[key].includes(value)) throw Error('Invalid landscape setting: ' + key);
       result[key] = value;
     }
     return result;
@@ -534,10 +545,385 @@
     const t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
     return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
   }
+  // The optional v5 layers are authored scenery and spawn anchors. They have
+  // their own random stream and never change a legacy countryside snapshot.
+  function shorelineY(map, x) {
+    const { size, seed, options } = map;
+    if (options.layout === 'port') return size * 0.29;
+    return (
+      size * (0.24 + 0.035 * Math.sin((x * 9) / size + seed) + 0.036 * (noise(seed ^ 391, x, 0, 175) - 0.5))
+    );
+  }
+  function cityPlan(map, port, rng) {
+    const { size: S, seed, options: o } = map;
+    map.settlements = [];
+    map.farms = [];
+    map.hedges = [];
+    map.waterways = [];
+    map.bridges = [];
+    map.lanes = [];
+    map.ponds = [];
+    map.roads = [];
+    map.parcels = [];
+    const top = port ? shorelineY(map, 0) + 16 : 0;
+    const cols = Math.max(7, Math.round(S / amount(o.settlement, 166, 140, 115)));
+    const rows = Math.max(5, Math.round((S - top) / amount(o.settlement, 154, 126, 106)));
+    const split = Math.floor(cols * (0.4 + 0.2 * rng()));
+    // Shared junctions produce gently skewed blocks with distinct neighbourhoods.
+    const step = (i, n) => (i === 0 || i === n ? i : i + (rng() - 0.5) * 0.22);
+    const xs = Array.from({ length: cols + 1 }, (_, i) => (S * step(i, cols)) / cols);
+    const ys = Array.from({ length: rows + 1 }, (_, i) => top + ((S - top) * step(i, rows)) / rows);
+    const grid = ys.map((y, j) =>
+      xs.map((x, i) => [
+        i === 0 || i === cols ? x : x + (noise(seed ^ 172, x, y, 432) - 0.5) * 74,
+        j === 0 || j === rows ? y : y + (noise(seed ^ 862, x, y, 390) - 0.5) * 67
+      ])
+    );
+    const road = (points, width) =>
+      map.roads.push({ id: 'r' + map.roads.length, points, width, bounds: bounds(points) });
+    for (let i = 1; i < cols; i++)
+      road(
+        grid.map(row => row[i]),
+        i % 4 === 0 ? 14 : 8
+      );
+    if (!port) {
+      const points = [];
+      for (let j = 0; j < rows; j++) {
+        const a = center([grid[j][split], grid[j][split + 1]]),
+          b = center([grid[j + 1][split], grid[j + 1][split + 1]]);
+        for (let k = 0; k < 10; k++)
+          points.push([a[0] + ((b[0] - a[0]) * k) / 10, a[1] + ((b[1] - a[1]) * k) / 10]);
+      }
+      points.push(center([grid[rows][split], grid[rows][split + 1]]));
+      map.waterways.push({
+        id: 'water0',
+        points,
+        bounds: bounds(points),
+        width: amount(o.water, 18, 28, 36),
+        kind: 'river'
+      });
+    }
+    for (let j = port ? 0 : 1; j < rows; j++) {
+      const row = grid[j],
+        width = j % 3 === 0 ? 14 : 9;
+      if (port || j % 3 === 1) {
+        road(row, width);
+        if (!port) {
+          const a = row[split],
+            b = row[split + 1],
+            [x, y] = center([a, b]);
+          map.bridges.push({
+            id: 'bridge' + map.bridges.length,
+            x,
+            y,
+            angle: Math.atan2(b[1] - a[1], b[0] - a[0]),
+            length: map.waterways[0].width * 1.45 + 12,
+            width: width + 2,
+            kind: 'stone'
+          });
+        }
+      } else {
+        road(row.slice(0, split + 1), width);
+        road(row.slice(split + 1), width);
+      }
+    }
+    map.blocks = [];
+    for (let j = 0; j < rows; j++)
+      for (let i = 0; i < cols; i++) {
+        if (!port && i === split) continue;
+        const points = [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]];
+        const [x, y] = center(points);
+        const kind =
+          port && j === 0
+            ? 'warehouse'
+            : (i + 2 * j) % 13 === 3
+              ? 'square'
+              : rng() < amount(o.woodland, 0.04, 0.1, 0.2)
+                ? 'park'
+                : 'housing';
+        map.blocks.push({ x, y, points, bounds: bounds(points), kind, seed: Math.floor(rng() * 0xffffffff) });
+      }
+    if (port) {
+      map.docks = [];
+      for (let i = 1; i < cols; i++) {
+        const x = grid[0][i][0],
+          y = top - 16,
+          length = Math.min(y - 28, 54 + rng() * 113);
+        map.docks.push({ x, y, length, width: i % 3 ? 12 : 22 });
+      }
+    }
+  }
+  function landscapeLayers(map, o) {
+    const { size: S, seed } = map;
+    const rng = random((seed ^ 0x518f71) >>> 0),
+      layout = o.layout;
+    const port = layout === 'port',
+      beach = layout === 'beach',
+      waste = layout === 'wasteland';
+    map.version = 5;
+    map.options = o;
+    if (layout === 'city' || port) cityPlan(map, port, rng);
+    if (port || beach) {
+      map.coast = Array.from({ length: S / 5 + 1 }, (_, i) => [i * 5, shorelineY(map, i * 5)]);
+      if (beach) {
+        // Cut inland routes at the dunes. Keep distinct surviving runs
+        // separate so a road never takes a shortcut across an inlet.
+        function segments(lines, pad) {
+          const pieces = [];
+          for (const line of lines) {
+            let points = [];
+            function flush() {
+              if (points.length >= 2)
+                pieces.push({ ...line, id: line.id + '-' + pieces.length, points, bounds: bounds(points) });
+              points = [];
+            }
+            for (const p of line.points) {
+              if (p[1] >= shorelineY(map, p[0]) + pad) points.push(p);
+              else flush();
+            }
+            flush();
+          }
+          return pieces;
+        }
+        map.roads = segments(map.roads, 28);
+        map.lanes = segments(map.lanes, 36);
+        map.hedges = segments(map.hedges, Math.min(S * 0.078, 113) + 13);
+        map.waterways = segments(map.waterways, -8);
+        const inland = s => s.y > shorelineY(map, s.x) + Math.min(125, S * 0.093) + s.radius;
+        map.settlements = map.settlements.filter(inland);
+        map.farms = map.farms.filter(inland);
+        map.ponds = map.ponds.filter(p => {
+          const [x, y] = center(p.points);
+          return y > shorelineY(map, x) + 150;
+        });
+        map.bridges = map.bridges.filter(b => b.y > shorelineY(map, b.x) + 35 + b.length / 2);
+      }
+    }
+    if (waste) {
+      map.hedges = map.hedges.filter(() => rng() < 0.11);
+      map.farms = [];
+      map.settlements = [];
+      for (const p of map.parcels) {
+        p.kind = 'soil';
+        p.tone *= 0.45;
+      }
+      map.scars = [];
+      for (let i = 0; i < (S * S) / 3400; i++) {
+        const x = 30 + rng() * (S - 60),
+          y = 30 + rng() * (S - 60);
+        if (noise(seed ^ 791, x, y, 175) + rng() * 0.4 > 0.42)
+          map.scars.push({ x, y, r: 3 + rng() * 10, angle: rng() * 6.28 });
+      }
+    }
+    function dry(x, y, r) {
+      if (x < r || x > S - r || y < r || y > S - r) return false;
+      if (map.coast && y < shorelineY(map, x) + r + (beach ? 25 : 0)) return false;
+      for (const w of map.waterways) {
+        if (x < w.bounds[0] - r - w.width || x > w.bounds[2] + r + w.width) continue;
+        for (let i = 1; i < w.points.length; i++)
+          if (distanceToLine([x, y], w.points[i - 1], w.points[i]) < r + w.width * 0.76 + 4) return false;
+      }
+      return !map.ponds.some(p => {
+        const c = center(p.points);
+        return dist(c, [x, y]) < r + Math.max(...p.points.map(q => dist(q, c))) + 4;
+      });
+    }
+    map.camps = [];
+    map.spawns = [];
+    for (const side of ['allies', 'axis']) {
+      const rng = random((seed ^ (side === 'allies' ? 8476 : 9751)) >>> 0);
+      const enabled = k => o[k] === 'both' || o[k] === side;
+      const base = enabled('bases'),
+        trenches = enabled('trenches'),
+        defenses = enabled('defenses');
+      if (!base && !trenches && !defenses) continue;
+      const west = side === 'allies',
+        home = west ? 0.16 : 0.84;
+      const available =
+        map.blocks ||
+        Array.from({ length: 110 }, () => ({
+          x: S * (home + (rng() - 0.5) * 0.21),
+          y: S * (0.1 + rng() * 0.8)
+        }));
+      let best,
+        score = Infinity;
+      for (const p of available) {
+        const { x, y } = p;
+        if (
+          Math.abs(x / S - home) > 0.25 ||
+          !dry(x, y, 67) ||
+          map.camps.some(c => dist([x, y], [c.x, c.y]) < 155)
+        )
+          continue;
+        if (beach && y < shorelineY(map, x) + 190) continue;
+        let cost = Math.abs(x / S - home) * 3 + Math.abs(y / S - 0.54) + rng() * 0.21;
+        if (map.blocks) {
+          if (p.kind === 'warehouse') continue;
+          const room = Math.min(...p.points.map((q, i) => distanceToLine([x, y], q, p.points[(i + 1) % 4])));
+          cost += Math.max(0, 58 - room) * 0.08;
+        } else {
+          if ([...map.settlements, ...map.farms].some(s => Math.hypot(x - s.x, y - s.y) < s.radius + 64))
+            cost += 6;
+          let near = Infinity;
+          for (const road of map.roads) {
+            if (
+              x < road.bounds[0] - 200 ||
+              x > road.bounds[2] + 200 ||
+              y < road.bounds[1] - 200 ||
+              y > road.bounds[3] + 200
+            )
+              continue;
+            for (let i = 1; i < road.points.length; i++)
+              near = Math.min(near, distanceToLine([x, y], road.points[i - 1], road.points[i]));
+          }
+          cost += near < 61 ? 3 : Math.min(1.5, (near - 61) * 0.009);
+        }
+        if (cost < score) {
+          score = cost;
+          best = p;
+        }
+      }
+      if (!best) throw Error('No dry camp space on this seed. Try another seed.');
+      const { x, y } = best;
+      const size = map.blocks
+        ? Math.min(
+            1,
+            (Math.min(...best.points.map((q, i) => distanceToLine([x, y], q, best.points[(i + 1) % 4]))) -
+              10) /
+              60
+          )
+        : 1;
+      if (map.blocks) best.kind = 'camp';
+      const camp = { x, y, side, base, trenches, defenses, size };
+      if (map.blocks && base) {
+        // A gate in the last row opens onto the street above the block.
+        const south = best.points[2][1] < S;
+        const [a, b] = south ? best.points.slice(2) : best.points.slice(0, 2);
+        const t = (x - a[0]) / (b[0] - a[0]);
+        camp.angle = south ? 0 : Math.PI;
+        camp.drive = [x, a[1] + t * (b[1] - a[1])];
+      }
+      if (!map.blocks && base) {
+        let nearest = Infinity;
+        for (const r of map.roads)
+          for (const point of r.points) {
+            const [px, py] = point,
+              dx = px - x,
+              dy = py - y,
+              d = Math.hypot(dx, dy);
+            if (
+              d < nearest &&
+              d < 320 &&
+              d > 55 &&
+              [0.28, 0.5, 0.76].every(t => dry(x + dx * t, y + dy * t, 5))
+            ) {
+              nearest = d;
+              camp.drive = point;
+              camp.angle = Math.atan2(dy, dx) - Math.PI / 2;
+            }
+          }
+      }
+      map.camps.push(camp);
+      if (base) map.spawns.push({ side, x, y });
+    }
+    const away = (x, y, r) => map.camps.every(c => Math.hypot(c.x - x, c.y - y) > r + 62 * c.size);
+    if (map.camps.length) {
+      for (const s of [...map.settlements, ...map.farms]) {
+        s.buildings = s.buildings.filter(b => away(b.x, b.y, 23));
+        s.orchard = s.orchard.filter(b => away(b.x, b.y, 10));
+      }
+    }
+    if (waste)
+      map.scars = map.scars.filter(
+        p =>
+          away(p.x, p.y, p.r) &&
+          dry(p.x, p.y, p.r) &&
+          !map.roads.some(road => {
+            if (
+              p.x < road.bounds[0] - 25 ||
+              p.x > road.bounds[2] + 25 ||
+              p.y < road.bounds[1] - 25 ||
+              p.y > road.bounds[3] + 25
+            )
+              return false;
+            for (let i = 1; i < road.points.length; i++)
+              if (distanceToLine([p.x, p.y], road.points[i - 1], road.points[i]) < p.r + road.width / 2)
+                return true;
+            return false;
+          })
+      );
+    const labels = {
+      city: ['Market', 'Boulevard', 'Old Quarter', 'Civic Square'],
+      port: ['Quayside', 'Warehouse', 'Customs', 'Dock Street'],
+      beach: ['Dunes', 'Beach Road', 'Headland', 'Shore Path'],
+      wasteland: ['Hollow', 'Broken Road', 'Old Farm', 'Ash Field']
+    };
+    const positions = map.blocks
+      ? map.blocks.filter(b => b.kind !== 'camp').map(b => [b.x, b.kind === 'warehouse' ? b.y - 32 : b.y])
+      : [];
+    if (beach)
+      for (let i = 0; i < 12; i++) {
+        const x = (S * (i + 0.5)) / 12;
+        positions.push([x, shorelineY(map, x) + 49]);
+      }
+    if (!map.blocks)
+      for (let i = 0; i < 160; i++) positions.push([S * (0.05 + 0.9 * rng()), S * (0.06 + 0.88 * rng())]);
+    const pool = positions.filter(([x, y]) => dry(x, y, 9) && away(x, y, 12));
+    const used = [];
+    for (const [i, m] of map.markers.entries()) {
+      if (
+        !map.blocks &&
+        !waste &&
+        (!beach || i > 1) &&
+        dry(m.x, m.y, 2) &&
+        away(m.x, m.y, 10) &&
+        used.every(p => dist(p, [m.x, m.y]) > 55)
+      ) {
+        used.push([m.x, m.y]);
+        continue;
+      }
+      let pick,
+        top = -Infinity;
+      for (const p of pool) {
+        const d = used.reduce((a, q) => Math.min(a, dist(p, q)), S);
+        const bonus =
+          beach && i < 2 && p[1] < shorelineY(map, p[0]) + 65
+            ? S
+            : port && i < 2 && p[1] < S * 0.29 + 170
+              ? S
+              : 0;
+        const value = d * (0.8 + rng() * 0.2) + bonus;
+        if (d > 50 && value > top) {
+          top = value;
+          pick = p;
+        }
+      }
+      if (!pick) throw Error('Not enough dry marker positions.');
+      used.push(pick);
+      [m.x, m.y] = pick;
+      m.name = (labels[layout] || ['Clearing'])[i % (labels[layout]?.length || 1)] + ' ' + m.id;
+    }
+    return map;
+  }
   // Existing callers retain v3. Configurable previews use a separate v4 contract.
   function create(seed = 107, input = {}) {
     const options = settings(input);
-    return generate(seed, 4, options);
+    // Built-up layouts own the street grid. Skip rural Voronoi parcels,
+    // orchards and village routing rather than allocating and discarding them.
+    if (options.layout === 'city' || options.layout === 'port') {
+      const map = {
+        format: 'braid-landscape',
+        preset: 'normandy-hinterland',
+        size: options.size,
+        coordinates: 'north-west-positive-down',
+        seed: uint(seed),
+        markers: Array.from({ length: markerCount(options) }, (_, i) => ({ id: String.fromCharCode(65 + i) }))
+      };
+      return landscapeLayers(map, options);
+    }
+    const legacy = Object.fromEntries(Object.keys(defaults).map(k => [k, options[k]]));
+    const map = generate(seed, 4, legacy);
+    return Object.keys(extras).some(k => options[k] !== extras[k]) ? landscapeLayers(map, options) : map;
   }
   function generate(rawSeed = 107, version = VERSION, options = defaults) {
     const SIZE = options.size,
@@ -1275,24 +1661,45 @@
       preset: map.preset,
       size: map.size,
       seed: map.seed,
-      ...(map.version === 4 ? { options: settings(map.options, true) } : {}),
+      ...(map.version === 4
+        ? { options: Object.fromEntries(Object.keys(defaults).map(k => [k, map.options[k]])) }
+        : {}),
+      ...(map.version === 5
+        ? {
+            options: settings(map.options, true),
+            spawns: map.spawns.map(({ side, x, y }) => ({ side, x, y }))
+          }
+        : {}),
       markers: map.markers.map(({ id, name, x, y }) => ({ id, name, x, y }))
     };
   }
   function restore(raw) {
-    const config = raw?.version === 4 ? settings(raw.options ?? {}, true) : defaults;
+    if (raw?.version === 5 && Object.keys(extras).some(k => !Object.hasOwn(raw.options || {}, k)))
+      throw Error('Missing landscape layer settings.');
+    const config = raw?.version >= 4 ? settings(raw.options ?? {}, true) : defaults;
     if (
       !raw ||
       raw.format !== 'braid-landscape' ||
-      ![1, 2, VERSION, 4].includes(raw.version) ||
+      ![1, 2, VERSION, 4, 5].includes(raw.version) ||
       !Number.isInteger(raw.seed) ||
       raw.preset !== 'normandy-hinterland' ||
       raw.size !== config.size ||
       !Array.isArray(raw.markers) ||
       raw.markers.length !== markerCount(config)
     )
-      throw new Error('Choose a valid Hinterland landscape (versions 1–4).');
-    const map = raw.version === 4 ? create(raw.seed, config) : generate(raw.seed, raw.version);
+      throw new Error('Choose a valid Hinterland landscape (versions 1–5).');
+    const map = raw.version >= 4 ? create(raw.seed, config) : generate(raw.seed, raw.version);
+    if (
+      map.version !== raw.version ||
+      (map.version === 5 &&
+        (!Array.isArray(raw.spawns) ||
+          raw.spawns.length !== map.spawns.length ||
+          map.spawns.some(
+            ({ side, x, y }, i) =>
+              raw.spawns[i]?.side !== side || raw.spawns[i].x !== x || raw.spawns[i].y !== y
+          )))
+    )
+      throw Error('Invalid landscape layout or spawn anchors.');
     raw.markers.forEach((m, i) => {
       if (
         !m ||
@@ -1320,6 +1727,7 @@
     settings,
     choices,
     markerCount,
+    shorelineY,
     generate,
     snapshot,
     restore,

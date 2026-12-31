@@ -436,7 +436,32 @@ async function mobileRecovery(){
   assert.equal(JSON.parse(storage.getItem(key)).options.season,'autumn');
   console.log('Mobile overview retry, draft retention and recovery PASS');
 }
+async function layoutRegression() {
+  const storage=disposableStorage();
+  const p=await page(storage,'?seed=107&size=1000&layout=port&bases=both&defenses=axis&trenches=allies');
+  const old=await p.export();
+  assert.equal(old.version,5);
+  assert.equal(old.spawns.length,2);
+  // The camera stops at the map edge even if the base is closer.
+  const bounded=({x,y})=>[x,y].map((p,i)=>{
+    const half=(i?560:720)/(2*2.35);
+    return Math.min(1000-half,Math.max(half,p));
+  });
+  await p.fire('baseView','click');
+  assert.deepEqual(p.camera(),bounded(old.spawns[0]));
+  await p.fire('baseView','click');
+  assert.deepEqual(p.camera(),bounded(old.spawns[1]));
+  p.el('season').value='autumn';
+  await p.fire('season','change');
+  const changed=await p.export();
+  assert.equal(changed.version,5);
+  assert.equal(changed.options.layout,'port');
+  assert.deepEqual(changed.spawns,old.spawns);
+  assert.deepEqual(await (await page(storage)).export(),changed);
+  console.log('Layout, both HQ views, seasonal changes and v5 reload PASS');
+}
 async function run() {
+  await layoutRegression();
   await mobileRecovery();
   await settingsRegression();
   await pinchRegression();

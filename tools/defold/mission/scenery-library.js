@@ -80,6 +80,28 @@
   };
   for (const prop of Object.values(props))
     for (const [sheet, rect] of Object.values(prop.variants)) (sheetFrames[sheet] ??= []).push(rect);
+  // Additional landscape variants use the same approved campaign sheets.
+  const landscapeFrames = {
+    sand: ['normandy-seasons', [632, 6, 614, 614]],
+    pier: ['normandy-port', [16, 371, 280, 315]],
+    lighthouse: ['normandy-port', [321, 30, 302, 332]],
+    skiff: ['normandy-port', [708, 0, 168, 360]],
+    dinghy: ['normandy-port', [1008, 32, 170, 317]],
+    nets: ['normandy-port', [308, 370, 326, 302]],
+    lorry: ['normandy-port', [1011, 935, 176, 319]],
+    umbrella: ['normandy-port', [320, 967, 279, 287]],
+    mill: ['normandy-port', [604, 962, 340, 285]],
+    ruin: ['normandy-town', [930, 934, 324, 320]],
+    rubble: ['normandy-town', [940, 12, 307, 286]],
+    stump: ['normandy-town', [10, 333, 295, 282]],
+    crater: ['normandy-town', [934, 617, 320, 311]],
+    fountain: ['normandy-town', [627, 941, 298, 307]],
+    cart: ['normandy-town', props.cart.variants.straw[1]],
+    crates: ['normandy-town', props.crates.variants.wood[1]],
+    barrels: ['normandy-life', props.barrels.variants.oak[1]]
+  };
+  for (const [key, rect] of Object.values(landscapeFrames))
+    if (!sheetFrames[key].includes(rect)) sheetFrames[key].push(rect);
   const sheetSizes = Object.fromEntries(Object.keys(sheetFrames).map(k => [k, [1254, 1254]]));
   Object.assign(sheetSizes, {
     'normandy-setts': [512, 512],
@@ -116,6 +138,11 @@
   // Only objects already supported by the mission schema are placeable there.
   const objects = {
     ...props,
+    block: { label: 'City block' },
+    dock: { label: 'Pier' },
+    coast: { label: 'Shore' },
+    base: { label: 'Spawn base' },
+    defenses: { label: 'Field defenses' },
     tree: { label: 'Tree', mission: true, variants: trees },
     field: { label: 'Field', mission: true },
     road: { label: 'Road', mission: true },
@@ -142,6 +169,7 @@
     missionSheets,
     missionFrames,
     sheetFrames,
+    landscapeFrames,
     sheetSizes,
     sheetUrl,
     validSheet,

@@ -548,6 +548,40 @@ async function raster(){
     }
   }
   console.log('Mobile autumn overview and lane passed without pattern fills.');
+  // Campaign layouts are deterministic and restore without live simulation.
+  for(const layout of H.choices.layout){
+    const input={layout,size:1000,bases:'both',defenses:'axis',trenches:'allies',count:12};
+    const battleMap=H.create(107,input);
+    assert.equal(battleMap.version,5);
+    assert.deepEqual(battleMap.spawns.map(s=>s.side),['allies','axis']);
+    assert.deepEqual(battleMap.camps.map(c=>[c.trenches,c.defenses]),[[true,false],[false,true]]);
+    const wet=battleMap.waterways.map(w=>P.channelShape(w,107,0)).concat(battleMap.ponds.map(p=>p.points));
+    for(const {x,y} of [...battleMap.markers,...battleMap.spawns]){
+      assert.ok(x>=0&&y>=0&&x<=1000&&y<=1000);
+      assert.ok(!wet.some(p=>H.inside(p,x,y)));
+      if(battleMap.coast)assert.ok(y>H.shorelineY(battleMap,x));
+    }
+    if(layout==='beach')for(const r of battleMap.roads)for(const [x,y] of r.points)assert.ok(y>H.shorelineY(battleMap,x));
+    if(layout==='city')assert.ok(battleMap.blocks.length>20&&battleMap.bridges.length>0);
+    if(layout==='port')assert.ok(battleMap.docks.length>2);
+    if(layout==='wasteland')assert.ok(battleMap.scars.length>30);
+    const snap=H.snapshot(battleMap);
+    snap.markers[0].name='Edited';
+    const restored=H.restore(snap);
+    assert.deepEqual(H.snapshot(restored),snap);
+    assert.deepEqual(restored.camps,battleMap.camps);
+    assert.deepEqual(restored.blocks,battleMap.blocks);
+    snap.spawns[0].x++;
+    assert.throws(()=>H.restore(snap));
+    const view={width:236,height:236,x:500,y:500,scale:.236,overview:true,direct:true,terrainOnly:true};
+    const g=createCanvas(236,236).getContext('2d');
+    P.draw(g,battleMap,view,art,createCanvas,DOMMatrix);
+    const data=g.getImageData(0,0,236,236).data;
+    const red=new Set();
+    for(let i=0;i<data.length;i+=24)red.add(data[i]);
+    assert.ok(red.size>50,layout+' visible terrain');
+  }
+  console.log('Five map types, dry sites, side controls, seed restores and overview rasters passed.');
   console.log('Climate pixels and motion passed.');
   console.log('Landscape geometry, persistence and all non-browser art rasters passed.');
 }

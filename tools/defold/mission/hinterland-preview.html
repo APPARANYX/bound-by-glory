@@ -36,6 +36,7 @@ aside h2:first-of-type{border:0;padding-top:0;margin-top:4px}
 #drawer{border-color:var(--gold);color:var(--gold)}
 @media(max-width:780px){#drawer{order:-1}#mobileClose{position:sticky;top:0;z-index:3}.settings select{font-size:16px;height:40px}aside{overscroll-behavior:contain}#conditions{font-size:11px}.toolbar{overflow:auto;flex-wrap:nowrap;scrollbar-width:thin}.toolbar>*{flex-shrink:0}#mapTools{max-width:calc(100% - 15px)}}
 @media(max-height:525px){body{min-height:0}header{padding:5px 10px}header h1{font-size:17px}header p{display:none}footer{display:none}#mapTools{flex-wrap:nowrap;overflow:auto;max-width:95%}}
+#mapTools [hidden]{display:none}.settings small{font-size:12px;color:var(--muted);line-height:1.4}
 </style>
 </head>
 <body>
@@ -43,7 +44,7 @@ aside h2:first-of-type{border:0;padding-top:0;margin-top:4px}
 <div class="toolbar"><label for="seed">Seed</label><input id="seed" type="number" min="0" max="4294967295" step="1" inputmode="numeric" value="107">
 <button id="generate" disabled class="primary">Generate</button><button id="random" disabled title="Choose a different seed">Random seed</button><button id="export">Export</button><button id="keepMap" hidden title="Replace the saved draft with this temporary map">Keep map</button><button id="legacy" hidden>Older draft</button><button id="import" disabled>Import</button><input type="file" hidden id="file" accept="application/json,.json"></div></header>
 <main><section id="mapArea"><canvas id="map" tabindex="0" aria-label="Fictional countryside map. Drag to pan, scroll or pinch to zoom."></canvas>
-<div id="mapTools"><button id="minus" class="zoom" aria-label="Zoom out">−</button><button id="plus" class="zoom" aria-label="Zoom in">+</button><button id="fit">Fit map</button><button id="villageView">Village</button><button id="riverView">River</button><button id="laneView">Lane</button><button id="fieldView">Fields</button><button id="motion" class="toggle" aria-pressed="true">Motion on</button><button id="labels" class="toggle" aria-pressed="true">Markers</button><button id="drawer">Map settings</button></div>
+<div id="mapTools"><button id="minus" class="zoom" aria-label="Zoom out">−</button><button id="plus" class="zoom" aria-label="Zoom in">+</button><button id="fit">Fit map</button><button id="villageView">Village</button><button id="riverView">River</button><button id="laneView">Lane</button><button id="fieldView">Fields</button><button id="baseView" hidden>HQ</button><button id="motion" class="toggle" aria-pressed="true">Motion on</button><button id="labels" class="toggle" aria-pressed="true">Markers</button><button id="drawer">Map settings</button></div>
 <div id="mapScale"><b id="distance">1 km</b><div class="bar" id="bar"></div></div>
 <div id="status" role="status">Preparing Canvas map preview…</div></section>
 <aside id="sidebar"><button id="mobileClose" aria-label="Close locations">×</button><h2>CONDITIONS</h2>
@@ -54,12 +55,17 @@ aside h2:first-of-type{border:0;padding-top:0;margin-top:4px}
 </div><small>Live on this view · Canvas preview</small>
 <h2>NEW LANDSCAPE</h2>
 <div class="settings">
+<label class="wide">Map type<select id="layout"></select></label>
 <label class="wide">Region<select id="region"></select></label>
 <label>Map size<select id="size"></select></label>
 <label>Markers<select id="count"></select></label>
 <label>Settlements<select id="settlement"></select></label>
 <label>Woodland<select id="woodland"></select></label>
 <label class="wide">Rivers and ponds<select id="water"></select></label>
+<label class="wide">Spawn bases<select id="bases"></select></label>
+<label>Trenches<select id="trenches"></select></label>
+<label>Defenses<select id="defenses"></select></label>
+<small class="wide">Spawn points are saved with the landscape. This preview places scenery only.</small>
 <button id="apply" class="primary wide" disabled>Generate landscape</button>
 </div>
 <div id="pending" hidden>Generate to apply landscape changes.</div>

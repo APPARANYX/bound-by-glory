@@ -110,6 +110,9 @@
   }
 
   function showVillage() {
+    if (map?.blocks) return showExample(map.docks ? 'dock' : 'block');
+    if (map?.scars) return showExample('crater');
+    if (map?.coast) return showExample('coast');
     if (!map) return;
     const site =
       Painter.scenery(map)
@@ -139,6 +142,15 @@
     const layout = Painter.scenery(map);
     const plots = layout.placed;
     samples = {
+      base: (map.camps || []).filter(c => c.base),
+      trench: (map.camps || []).filter(c => c.trenches),
+      defenses: (map.camps || []).filter(c => c.defenses),
+      coast: map.coast ? [0.3, 0.7, 0.5].map(f => ({ x: S * f, y: H.shorelineY(map, S * f) + 22 })) : [],
+      block: (map.blocks || [])
+        .filter(b => b.kind !== 'camp')
+        .sort((a, b) => Math.hypot(a.x - S / 2, a.y - S / 2) - Math.hypot(b.x - S / 2, b.y - S / 2)),
+      dock: map.docks || [],
+      crater: map.scars || [],
       pond: map.ponds || [],
       tree: layout.sites.flatMap(s => s.orchard || []),
       garden: plots.filter(b => b.role === 'cottage' || b.role === 'garden'),
@@ -169,16 +181,33 @@
     example = (example + 1) % samples[k].length;
     const o = samples[k][example];
     const point =
-      k === 'pond' || k === 'field'
-        ? H.center(o.points)
-        : o.points
-          ? o.points[Math.floor(o.points.length / 2)]
-          : [o.x, o.y];
+      k === 'dock'
+        ? [o.x, o.y - o.length * 0.36]
+        : k === 'block'
+          ? [o.x, o.y]
+          : k === 'pond' || k === 'field'
+            ? H.center(o.points)
+            : o.points
+              ? o.points[Math.floor(o.points.length / 2)]
+              : [o.x, o.y];
     [state.x, state.y] = point;
     state.scale =
       (Object.hasOwn(BraidScenery.props, k)
         ? 8
-        : { garden: 8, tree: 8, house: 7, field: 2, pond: 3.5 }[k] || 4) * ratio;
+        : {
+            base: 2.35,
+            defenses: 2.35,
+            trench: 2.35,
+            block: 1.3,
+            coast: 1.6,
+            dock: 1.7,
+            crater: 2,
+            garden: 8,
+            tree: 8,
+            house: 7,
+            field: 2,
+            pond: 3.5
+          }[k] || 4) * ratio;
     if (innerWidth <= 780) el('sidebar').classList.remove('open');
     limit();
     schedule();
@@ -254,6 +283,15 @@
     el('bar').style.width = (val * state.scale) / ratio + 'px';
   }
   const titles = {
+    country: 'Countryside',
+    city: 'Metropolitan city',
+    port: 'Port',
+    beach: 'Beach',
+    wasteland: 'No man’s land',
+    allies: 'Allies',
+    axis: 'Axis',
+    off: 'Off',
+    both: 'Both',
     normandy: 'Normandy',
     ardennes: 'Ardennes',
     tuscany: 'Italy · Tuscany',
@@ -273,15 +311,35 @@
       )
     );
   function summary() {
-    const o = map.options || H.settings();
-    el('place').textContent = o.region === 'normandy' ? 'Normandy Hinterland' : caption(o.region);
+    const o = H.settings(map.options);
+    el('place').textContent =
+      o.layout !== 'country'
+        ? caption(o.layout) +
+          ' · ' +
+          ({ desert: 'Oasis', tuscany: 'Tuscany', polders: 'Polders' }[o.region] || caption(o.region))
+        : o.region === 'normandy'
+          ? 'Normandy Hinterland'
+          : caption(o.region);
     el('conditions').textContent = [S / 1000 + ' × ' + S / 1000 + ' km', ...sky.map(k => caption(o[k]))].join(
       ' · '
     );
+    const type = el('layout').value;
+    const built = type === 'city' || type === 'port';
+    for (const [key, hide, title] of [
+      ['settlement', type === 'wasteland', built ? 'Block density' : 'Settlements'],
+      ['woodland', type === 'wasteland', built ? 'Parks' : 'Woodland'],
+      ['water', type === 'port', built ? 'River width' : 'Rivers and ponds']
+    ]) {
+      const label = el(key).parentElement;
+      if (label) {
+        label.hidden = hide;
+        label.firstChild.nodeValue = title;
+      }
+    }
     el('pending').hidden = Object.keys(H.choices).every(k => sky.includes(k) || String(o[k]) === el(k).value);
   }
   function syncChoices() {
-    const o = map.options || H.settings();
+    const o = H.settings(map.options);
     for (const k of Object.keys(o)) el(k).value = String(o[k]);
     summary();
   }
@@ -376,7 +434,7 @@
       }
       stopMotion();
       map.options = next;
-      map.version = 4;
+      map.version = Math.max(map.version, 4);
       summary();
       schedule();
       await save();
@@ -568,7 +626,16 @@
       [map.settlements.length + map.farms.length, 'Settlements & farms'],
       [map.markers.length, 'Map markers']
     ];
-    if (map.waterways) rows.push([map.waterways.length, 'Waterways'], [map.bridges.length, 'Bridges']);
+    if (map.blocks) rows.splice(1, 2, [map.blocks.length, 'City blocks'], [map.roads.length, 'Streets']);
+    if (map.scars) rows[2] = [map.scars.length, 'Craters'];
+    if (map.camps?.length)
+      rows.push(
+        [map.spawns.length, 'Spawn bases'],
+        [map.camps.filter(c => c.trenches).length, 'Trench sites']
+      );
+    if (map.docks) rows.push([map.docks.length, 'Piers']);
+    if (map.waterways?.length)
+      rows.push([map.waterways.length, 'Waterways'], [map.bridges.length, 'Bridges']);
     for (const [v, k] of rows) {
       const box = document.createElement('div');
       box.className = 'stat';
@@ -661,7 +728,21 @@
       el('seed').value = map.seed;
       state.x = state.y = S / 2;
       state.scale = fitScale();
-      el('riverView').disabled = !map.waterways;
+      el('riverView').disabled = !map.waterways?.length;
+      el('riverView').hidden = !!map.docks;
+      el('villageView').textContent = map.docks
+        ? 'Docks'
+        : map.blocks
+          ? 'District'
+          : map.coast
+            ? 'Beach'
+            : map.scars
+              ? 'Crater'
+              : 'Village';
+      el('baseView').hidden = !map.camps?.length;
+      el('baseView').textContent = map.spawns?.length ? 'HQ' : 'Works';
+      el('laneView').hidden = !!map.blocks;
+      el('fieldView').hidden = !!map.blocks || !!map.scars;
       el('laneView').disabled = !map.lanes?.length;
       indexScenery();
       el('fieldView').disabled = !Painter.scenery(map).ditches?.length;
@@ -729,6 +810,9 @@
   el('random').addEventListener('click', () => regenerate(crypto.getRandomValues(new Uint32Array(1))[0]));
   el('fit').addEventListener('click', fit);
   el('riverView').addEventListener('click', showRiver);
+  el('baseView').addEventListener('click', () =>
+    showExample(samples.base.length ? 'base' : samples.trench.length ? 'trench' : 'defenses')
+  );
   el('villageView').addEventListener('click', showVillage);
   el('laneView').addEventListener('click', showLane);
   el('fieldView').addEventListener('click', showFields);
@@ -784,7 +868,14 @@
       a = document.createElement('a');
     a.href = url;
     a.download =
-      'Hinterland-' + (map.options?.region || 'normandy') + '-' + S / 1000 + 'km-' + map.seed + '.json';
+      'Hinterland-' +
+      (map.version === 5 ? map.options.layout + '-' : '') +
+      (map.options?.region || 'normandy') +
+      '-' +
+      S / 1000 +
+      'km-' +
+      map.seed +
+      '.json';
     document.body.append(a);
     a.click();
     a.remove();
@@ -974,7 +1065,7 @@
       if (match && !geometry && (!changed || draft.version >= 3)) {
         if (changed) {
           draft.options = H.settings(input);
-          draft.version = 4;
+          draft.version = Math.max(draft.version, 4);
         }
         await prepare(draft, { persist: false, protect: changed });
       } else {
@@ -982,7 +1073,8 @@
         await prepare(H.create(seed ?? draft?.seed ?? 107, input), { persist: !protect, protect });
       }
       const initial = query.get('view') || globalThis.HinterlandInitialView;
-      if (ready && initial === 'river') showRiver();
+      if (ready && initial === 'river' && map.docks) showExample('dock');
+      else if (ready && initial === 'river') showRiver();
       else if (ready && initial === 'village') showVillage();
       else if (ready && initial === 'lane') showLane();
       else if (ready && initial === 'fields') showFields();

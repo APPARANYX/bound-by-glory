@@ -182,6 +182,7 @@
         y < radius ||
         x > S - radius ||
         y > S - radius ||
+        (map.coast && y < H.shorelineY(map, x) + Math.min(S * 0.078, 113) + 12) ||
         !available(x, y, radius) ||
         !clear(x, y, radius)
       )
@@ -607,6 +608,20 @@
     mats.mossPatch = softPatch(art['normandy-woodland'], woodlandFrames.moss, createCanvas);
     mats.fernPatch = softPatch(art['normandy-woodland'], woodlandFrames.fern, createCanvas);
 
+    mats.sand = croppedTile(art['normandy-seasons'], library.landscapeFrames.sand[1], createCanvas);
+    mats.deckEnds = {};
+    for (const [kind, frame] of Object.entries(spanFrames)) {
+      const deck = croppedTile(art['normandy-spans'], frame, createCanvas);
+      mats.deckEnds[kind] = deck && deck.getContext('2d').getImageData(96, 96, 1, 1).data[3] > 0;
+    }
+    if (art['normandy-village']) {
+      mats.roofs = {};
+      for (const [key, frame] of Object.entries(roofFrames)) {
+        const tile = createCanvas(28, 28);
+        tile.getContext('2d').drawImage(art['normandy-village'], ...frame, 0, 0, 28, 28);
+        mats.roofs[key] = tile;
+      }
+    }
     mats.Matrix = Matrix;
     materialCache.set(art, mats);
     return mats;
@@ -947,7 +962,7 @@
     const clearOfAccess = (x, y, r) => roadClear(x, y, r) && lotClear(x, y, r) && !nearPath(paths, x, y, r);
     const openGround = (x, y, r) => clearOfAccess(x, y, r) && !nearPath(water, x, y, r);
     const ditches =
-      map.version >= 3
+      map.version >= 3 && !map.scars
         ? fieldDitches(map, (x, y, r) => openGround(x, y, r) && !nearPath(occupied, x, y, r))
         : [];
     for (const ditch of ditches) addPath(occupied, ditch.points, 2.8);
@@ -1659,36 +1674,83 @@
     at(p.length - 2, 1);
     return sides[0].concat(sides[1].reverse());
   }
+  function thresholds(g, b, m, art, detailed) {
+    const stone = b.kind === 'stone',
+      w = b.width;
+    const texture = stone ? m.setts : m['normandy-earth'];
+    for (const sign of [-1, 1]) {
+      g.save();
+      g.translate((sign * b.length) / 2, 0);
+      g.rotate(sign === 1 ? 0 : Math.PI);
+      // Taper a worn apron onto the lane, then finish the deck with a sill
+      // and two capped returns. The central opening stays unobstructed.
+      if (detailed) {
+        drawBankPatch(g, m.soilPatch, 1, 0, 5, w * 0.71, 0, 0.58);
+        drawBankPatch(g, m.shinglePatch, 1.1, -w * 0.34, 3.7, w * 0.29, 0.17, 0.64);
+        drawBankPatch(g, m.shinglePatch, 1.2, w * 0.34, 4, w * 0.24, -0.14, 0.58);
+      }
+      g.fillStyle = 'rgba(36,28,20,.55)';
+      g.fillRect(-0.57, -w * 0.52, 1.64, w * 1.04);
+      g.fillStyle = stone ? '#bcae91' : '#8b7354';
+      g.fillRect(-0.65, -w * 0.5, 1.33, w);
+      if (texture) g.drawImage(texture, 0, 0, texture.width * 0.21, texture.height, -0.65, -w * 0.5, 1.33, w);
+      g.fillStyle = 'rgba(242,224,177,.55)';
+      g.fillRect(-0.62, -w * 0.49, 0.19, w * 0.98);
+      if (stone && detailed) {
+        g.fillStyle = 'rgba(40,36,27,.55)';
+        const courses = Math.round(w / 1.45);
+        for (let i = 1; i < courses; i++) g.fillRect(-0.63, -w / 2 + (w * i) / courses, 1.3, 0.1);
+      }
+      for (const side of [-1, 1]) {
+        g.save();
+        g.translate(0, side * (w / 2 - 0.35));
+        g.rotate(side * 0.17);
+        const length = stone ? 3.2 : 1.9;
+        g.drawImage(m.bridgeShadow, -1.6, -1.1, length + 2, 3.4);
+        if (stone && art['normandy-village'])
+          g.drawImage(art['normandy-village'], ...objects.wall.frame, -1.2, -0.62, length, 0.99);
+        g.fillStyle = stone ? '#554f43' : '#49382b';
+        g.fillRect(-0.91, -0.87, 1.92, 1.84);
+        g.fillStyle = stone ? '#c0b79d' : '#987d56';
+        g.fillRect(-0.82, -0.81, 1.55, 1.54);
+        if (texture) g.drawImage(texture, -0.74, -0.74, 1.38, 1.38);
+        g.fillStyle = '#dfceaa';
+        g.fillRect(-0.79, -0.8, 1.56, 0.17);
+        if (!stone) {
+          g.fillStyle = '#3b342a';
+          g.fillRect(-0.19, -0.19, 0.38, 0.38);
+        }
+        g.restore();
+      }
+      g.restore();
+    }
+  }
   function paintBanks(g, map, v, mats, Matrix) {
     for (const w of map.waterways || []) {
       if (!cover(w.bounds, v, 48)) continue;
       const wide = w.kind === 'river' ? 15 : 8;
       for (const [extra, color] of [
-        [wide, 'rgba(111,135,79,.10)'],
-        [wide * 0.68, 'rgba(98,124,73,.12)'],
-        [wide * 0.37, 'rgba(76,103,62,.18)'],
-        [wide * 0.13, 'rgba(91,104,66,.31)']
+        [wide, 'rgba(111,135,79,.045)'],
+        [wide * 0.68, 'rgba(98,124,73,.07)'],
+        [wide * 0.37, 'rgba(76,103,62,.10)'],
+        [wide * 0.13, 'rgba(91,104,66,.14)']
       ]) {
         polygon(g, channelShape(w, map.seed, extra));
         g.fillStyle = color;
         g.fill();
       }
-      const reed = pattern(g, mats.reeds, 12, Matrix),
-        soil = pattern(g, mats.soil, 9, Matrix),
+      // Break up the old continuous reed band with soft individual clumps.
+      const soil = pattern(g, mats.soil, 9, Matrix),
         gravel = pattern(g, mats.shingle, 6, Matrix);
-      if (reed) {
-        polygon(g, channelShape(w, map.seed, wide * 0.53));
-        textureFill(g, reed, 0.19);
-      }
       polygon(g, channelShape(w, map.seed, w.kind === 'river' ? 3.7 : 1.8));
-      g.fillStyle = 'rgba(99,105,71,.33)';
+      g.fillStyle = 'rgba(99,105,71,.13)';
       g.fill();
       if (soil) {
-        textureFill(g, soil, 0.23);
+        textureFill(g, soil, 0.13);
       }
       if (gravel) {
         polygon(g, channelShape(w, map.seed, w.kind === 'river' ? 2.2 : 1.0));
-        textureFill(g, gravel, 0.23);
+        textureFill(g, gravel, 0.15);
       }
     }
   }
@@ -1755,7 +1817,7 @@
             4 + q * 6,
             2.7 + q * 3.0,
             angle,
-            0.92
+            0.65
           );
         if (q < 0.23)
           drawBankPatch(
@@ -1766,7 +1828,7 @@
             3.1 + q * 4,
             2.6 + q * 3,
             angle + q * 6,
-            0.92
+            0.65
           );
       }
     }
@@ -1970,6 +2032,7 @@
           const off = (channelProfile(w, map.seed, i).half + 7 + q * 8) * (q > 0.58 ? 1 : -1),
             x = p[0] - ((b[1] - a[1]) / len) * off,
             y = p[1] + ((b[0] - a[0]) / len) * off;
+          if (map.coast && y < H.shorelineY(map, x) + 18) continue;
           if ((map.bridges || []).some(d => Math.hypot(d.x - x, d.y - y) < d.length / 2 + 7)) continue;
           const layout = scenery(map);
           if (
@@ -2124,6 +2187,7 @@
           }
         }
       }
+      if (mats.deckEnds[b.kind]) thresholds(g, b, mats, art, detailed);
       g.restore();
     }
   }
@@ -2297,6 +2361,406 @@
     const [x, y] = b.drive[1];
     return cover([Math.min(b.x, x), Math.min(b.y, y), Math.max(b.x, x), Math.max(b.y, y)], v, 20);
   }
+  function icon(g, art, id, x, y, w, h, a = 0) {
+    const [sheet, frame] = library.landscapeFrames[id];
+    if (!art[sheet]) return;
+    g.save();
+    g.translate(x, y);
+    g.rotate(a);
+    g.drawImage(art[sheet], ...frame, -w / 2, -h / 2, w, h);
+    g.restore();
+  }
+  function roof(g, art, m, x, y, w, h, a, key, detailed) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(a);
+    if (detailed) g.drawImage(m.bridgeShadow, -w * 0.62 + 1.8, -h * 0.73 + 2.3, w * 1.3, h * 1.6);
+    g.fillStyle = '#51483a';
+    g.fillRect(-w / 2 + 0.9, -h / 2 + 1.1, w, h);
+    if (key === 'mill' || key === 'ruin') icon(g, art, key, 0, 0, w, h);
+    else if (!detailed && m.roofs?.[key]) g.drawImage(m.roofs[key], -w / 2, -h / 2, w, h);
+    else if (art['normandy-village'])
+      g.drawImage(art['normandy-village'], ...roofFrames[key], -w / 2, -h / 2, w, h);
+    if (detailed && key !== 'ruin' && key !== 'mill') {
+      g.fillStyle = '#473b32';
+      g.fillRect(w * 0.24, -h * 0.25, 1.6, 1.6);
+      g.strokeStyle = '#b9a484';
+      g.lineWidth = 0.33;
+      g.strokeRect(w * 0.24, -h * 0.25, 1.6, 1.6);
+    }
+    g.restore();
+  }
+  function drawDistricts(g, map, v, m, art, repeat, detailed, motion) {
+    const pavement = pattern(g, m.setts, 12, repeat, 0.04),
+      turf = pattern(g, m['normandy-grass'], 30, repeat, 0.19);
+    for (const block of map.blocks) {
+      if (!cover(block.bounds, v, 12)) continue;
+      const { x, y, kind, points } = block,
+        rand = H.random(block.seed);
+      const green = kind === 'park' || kind === 'camp';
+      const inner = points.map(p => {
+        const k = 1 - 14 / Math.hypot(x - p[0], y - p[1]);
+        return [x + (p[0] - x) * k, y + (p[1] - y) * k];
+      });
+      polygon(g, inner);
+      g.fillStyle = green
+        ? '#748149'
+        : kind === 'housing'
+          ? ['#95896b', '#877d60', '#9d927b'][Math.floor(rand() * 3)]
+          : '#a29882';
+      g.fill();
+      textureFill(g, green ? turf : pavement, 0.39, block.bounds);
+      g.lineWidth = 1.6;
+      g.strokeStyle = '#b7a88a';
+      g.stroke();
+      if (kind === 'camp') continue;
+      const point = (u, t) =>
+        [0, 1].map(
+          k =>
+            (1 - t) * ((1 - u) * inner[0][k] + u * inner[1][k]) +
+            t * ((1 - u) * inner[3][k] + u * inner[2][k])
+        );
+      if (green || kind === 'square') {
+        for (const [a, b] of [
+          [0, 2],
+          [1, 3]
+        ]) {
+          path(g, [inner[a], [x, y], inner[b]]);
+          g.strokeStyle = green ? '#b7ac81' : '#86775f';
+          g.lineWidth = green ? 3.5 : 2;
+          g.stroke();
+        }
+        icon(g, art, 'fountain', x, y, 12, 12);
+        if (!green) {
+          for (let i = 0; i < 8; i++) {
+            const t = (i + 0.7) / 9;
+            for (const side of [0.12, 0.88]) {
+              const [tx, ty] = point(t, side);
+              icon(g, art, i % 3 ? 'umbrella' : 'cart', tx, ty, 5.8, 5.8, rand() * 0.3);
+            }
+          }
+          for (const u of [0.09, 0.91])
+            for (const v of [0.32, 0.68]) {
+              const [tx, ty] = point(u, v);
+              roof(g, art, m, tx, ty, 16, 13, Math.PI / 2, 'slate', detailed);
+            }
+        }
+        for (let j = 0; j < (green ? 35 : 16); j++) {
+          const u = 0.06 + 0.87 * rand(),
+            t = 0.07 + 0.86 * rand();
+          if (Math.min(Math.abs(u - t), Math.abs(u + t - 1)) < 0.12) continue;
+          const [tx, ty] = point(u, t);
+          if (green || j % 3 === 0) sceneTree(g, art, tx, ty, 4.5 + rand() * 5, j % 2, motion);
+          else icon(g, art, j % 2 ? 'umbrella' : 'cart', tx, ty, 5, 5, rand());
+        }
+        continue;
+      }
+      if (kind === 'warehouse') {
+        for (const u of [0.22, 0.5, 0.78]) {
+          const [a, b] = point(u, 0.55);
+          roof(g, art, m, a, b, 23, 39, -0.06, u === 0.5 ? 'mill' : 'tin', detailed);
+          icon(g, art, 'lorry', a, b - 26, 4, 8, 0.1);
+          for (let i = 0; i < 4; i++) icon(g, art, 'crates', a - 10 + i * 3, b + 24, 3.2, 3.2, i * 0.2);
+        }
+        continue;
+      }
+      for (let j = 0; j < 4; j++) {
+        const a = inner[j],
+          b = inner[(j + 1) % 4],
+          dx = b[0] - a[0],
+          dy = b[1] - a[1],
+          len = Math.hypot(dx, dy),
+          angle = Math.atan2(dy, dx);
+        const ux = dx / len,
+          uy = dy / len;
+        const gap = rand() > 0.62 ? rand() * 0.4 + 0.3 : -1,
+          style = rand() < (map.options.region === 'tuscany' ? 0.83 : 0.47) ? 'clay' : 'slate';
+        for (let d = 15; d < len - 14; ) {
+          const w = 10 + rand() * 9,
+            h = 10 + rand() * 5;
+          if (d + w > len - 12) break;
+          const t = d + w / 2,
+            tx = a[0] + ux * t - uy * (h / 2 + 2.4),
+            ty = a[1] + uy * t + ux * (h / 2 + 2.4);
+          if (Math.abs(t / len - gap) < 0.08) sceneTree(g, art, tx, ty, 6, 1, motion);
+          else roof(g, art, m, tx, ty, w, h, angle, rand() < 0.82 ? style : 'tin', detailed);
+          d += w + 0.5 + rand() * 2;
+        }
+        if (detailed) {
+          const p = point(0.25 + j * 0.15, 0.48 + rand() * 0.18);
+          icon(g, art, j % 2 ? 'crates' : 'cart', ...p, 4, 4, rand());
+        }
+      }
+      if (block.bounds[2] - block.bounds[0] > 105 && block.bounds[3] - block.bounds[1] > 100) {
+        const a = inner[0],
+          b = inner[1],
+          angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        const top = rand() > 0.5 ? 0.36 : 0.64;
+        for (const u of [0.37, 0.57]) {
+          const [tx, ty] = point(u, top);
+          roof(g, art, m, tx, ty, 17 + rand() * 4, 13, angle, rand() > 0.67 ? 'mill' : 'tin', detailed);
+        }
+        if (detailed)
+          for (let i = 0; i < 3; i++) icon(g, art, 'lorry', ...point(0.36 + i * 0.1, 0.49), 3.5, 6.5, angle);
+      }
+      for (let i = 0; i < 5; i++) {
+        const p = point(0.3 + 0.38 * rand(), 0.3 + 0.38 * rand());
+        sceneTree(g, art, ...p, 3.7 + rand() * 4, i % 2, motion);
+      }
+    }
+  }
+  function drawCoast(g, map, v, m, art, repeat, detailed, motion) {
+    const S = map.size,
+      port = !!map.docks;
+    const strip = (offset, variation, color, brush, alpha) => {
+      const line = map.coast.map(([x, y]) => [
+        x,
+        y + offset + variation * (H.noise(map.seed ^ 793, x, 0, 48) - 0.5)
+      ]);
+      polygon(g, [[0, 0], [S, 0], ...line.reverse()]);
+      g.fillStyle = color;
+      g.fill();
+      if (brush) textureFill(g, brush, alpha, [0, 0, S, S * 0.43]);
+    };
+    if (!port) {
+      const sand = pattern(g, m.sand, 31, repeat, 0.07);
+      const beach = Math.min(S * 0.078, 113);
+      strip(beach + 8, 30, 'rgba(169,153,108,.64)', sand, 0.36);
+      strip(beach, 27, '#ceb78d', sand, 0.79);
+      strip(19, 9, '#ae9671', sand, 0.59);
+      strip(7, 4, '#9c8f76', sand, 0.36);
+      for (let i = 0; i < map.coast.length; i++) {
+        const [x, y] = map.coast[i],
+          q = H.hash(map.seed ^ 341, i, 0);
+        if (!cover([x, y, x, y], v, 180)) continue;
+        drawBankPatch(g, m.turf[i % 5], x, y + beach * (0.73 + q * 0.47), 8 + q * 16, 8 + q * 16, q, 0.83);
+        if (q < 0.45) drawBankPatch(g, m.reedPatch, x, y + beach * 0.94, 6 + q * 8, 4 + q * 7, q, 0.77);
+        if (q > 0.67)
+          drawBankPatch(
+            g,
+            m.shinglePatch,
+            x,
+            y + 10 + H.noise(map.seed, x, y, 56) * 38,
+            5 + q * 8,
+            2 + q * 3,
+            q * 0.4,
+            0.35
+          );
+      }
+    }
+    strip(0, 0, '#305960', pattern(g, m.water, 36, repeat, 0.08), 0.62);
+    if (port) {
+      g.fillStyle = '#645d4b';
+      g.fillRect(0, S * 0.29 - 2, S, 10);
+      g.fillStyle = '#c3b99c';
+      g.fillRect(0, S * 0.29 - 2, S, 1.4);
+      for (const { x, y, width: w, length: L } of map.docks) {
+        if (!cover([x - 35, y - L - 12, x + 35, y], v, 30)) continue;
+        g.fillStyle = 'rgba(10,25,31,.51)';
+        g.fillRect(x - w / 2 + 3, y - L + 2, w, L);
+        const count = Math.ceil(L / w);
+        for (let i = 0; i < count; i++) {
+          const cy = y - ((i + 0.5) * L) / count;
+          icon(g, art, 'pier', x, cy, w, L / count + 1.1);
+          if (i % 3 === 1) icon(g, art, 'nets', x, cy, w * 0.55, w * 0.54, i);
+          if (i % 3 === 0)
+            icon(
+              g,
+              art,
+              i % 2 ? 'skiff' : 'dinghy',
+              x + (i % 2 ? 1 : -1) * (w * 0.5 + 6),
+              cy,
+              6,
+              14,
+              i % 2 ? 0.05 : 3.13
+            );
+        }
+        if (w > 16) icon(g, art, 'lighthouse', x, y - L, 12, 12);
+        else icon(g, art, 'crates', x, y - L + 4, 6, 6);
+        icon(g, art, 'nets', x - 17, y + 4, 9, 8, 0.06);
+        if (w > 16) {
+          g.fillStyle = '#554a3b';
+          g.fillRect(x - w / 2 - 34, y - L + 14, 36, 8);
+          for (let i = 0; i < 4; i++)
+            icon(g, art, 'pier', x - w / 2 - 5 - i * 8, y - L + 18, 9, 9, Math.PI / 2);
+          icon(g, art, 'skiff', x - w / 2 - 23, y - L + 28, 8, 21, Math.PI / 2);
+        }
+      }
+    } else {
+      for (const [width, alpha] of [
+        [34, 0.12],
+        [19, 0.15],
+        [8, 0.24],
+        [2, 0.48]
+      ]) {
+        path(
+          g,
+          map.coast.map(([x, y]) => [x, y - width * 0.5])
+        );
+        g.lineWidth = width;
+        g.strokeStyle = 'rgba(167,206,182,' + alpha + ')';
+        g.stroke();
+      }
+      for (let i = 1; i < map.coast.length; i++) {
+        const [x, y] = map.coast[i],
+          q = H.hash(map.seed ^ 72, i, 0);
+        if (!cover([x, y, x, y], v, 32)) continue;
+        const a = Math.atan2(y - map.coast[i - 1][1], 5);
+        drawBankPatch(g, m.foam, x, y - 2 - q * 2, 7 + q * 7, 2 + q * 3, a, 0.86);
+        if (q > 0.32) drawBankPatch(g, m.foam, x, y - 13 - q * 4, 7 + q * 8, 2 + q * 3, a, 0.37);
+        if (motion)
+          motion.ripples.push({
+            x,
+            y,
+            ux: -Math.cos(a),
+            uy: -Math.sin(a),
+            phase: q,
+            rate: 0.21 + q * 0.09,
+            depth: 6,
+            strength: 0.95,
+            span: 9,
+            sign: 1
+          });
+      }
+    }
+  }
+  function drawCamp(g, c, art, m, detailed) {
+    if (c.drive) {
+      const from = [c.x - Math.sin(c.angle) * 42 * c.size, c.y + Math.cos(c.angle) * 42 * c.size];
+      paintRoad(g, { points: [from, c.drive], width: 5 }, null, detailed);
+    }
+    g.save();
+    g.translate(c.x, c.y);
+    g.rotate(c.angle || 0);
+    g.scale(c.size, c.size);
+    const blue = c.side === 'allies',
+      color = blue ? '#447eac' : '#a14f3f';
+    if (c.base) {
+      for (let j = -1; j <= 1; j++) drawBankPatch(g, m.soilPatch, j * 22, 0, 51, 68, j * 0.08, 0.96);
+      g.fillStyle = '#9e916f';
+      g.fillRect(-38, -32, 76, 64);
+      if (m.pavers) {
+        g.globalAlpha = 0.31;
+        g.drawImage(m.pavers, -38, -32, 76, 64);
+        g.globalAlpha = 1;
+      }
+      g.lineWidth = 4.5;
+      g.strokeStyle = '#b0a282';
+      path(g, [
+        [0, c.drive ? 44 : 54],
+        [0, -19]
+      ]);
+      g.stroke();
+      path(g, [
+        [-36, 0],
+        [36, 0]
+      ]);
+      g.stroke();
+      for (const side of [-1, 1]) {
+        for (let j = 0; j < 3; j++) {
+          const y = -21 + j * 21;
+          if (side === 1 && j === 1) {
+            for (let k = -1; k <= 1; k++) icon(g, art, 'lorry', 26 + 5 * k, y, 4, 9, k * 0.09);
+            continue;
+          }
+          roof(g, art, m, side * 26, y, 19, 11, 0, j === 2 ? 'tin' : blue ? 'slate' : 'clay', detailed);
+          if (side === -1 && j === 2) {
+            g.fillStyle = '#f4f0da';
+            g.fillRect(-29, y - 2.8, 6, 5.6);
+            g.fillStyle = '#45667a';
+            g.fillRect(-26.7, y - 2, 1.4, 4);
+            g.fillRect(-28, y - 0.7, 4, 1.4);
+          }
+          icon(
+            g,
+            art,
+            j === 1 ? 'lorry' : j === 0 ? 'barrels' : 'crates',
+            side * 12,
+            y,
+            4.5,
+            j === 1 ? 8 : 4.5,
+            j * 0.05
+          );
+        }
+      }
+      roof(g, art, m, 0, -20, 17, 14, 0, 'slate', detailed);
+      g.fillStyle = color;
+      g.fillRect(-8.5, -21.4, 17, 2.8);
+      for (let j = 0; j < 5; j++) icon(g, art, 'crates', 18 + j * 4, 30, 3.8, 3.8, j * 0.07);
+      g.fillStyle = '#514831';
+      g.fillRect(-6, -5, 1, 10);
+      g.fillStyle = color;
+      g.fillRect(-5, -5, 8, 5);
+      g.strokeStyle = '#e8ddbb';
+      g.lineWidth = 0.5;
+      g.strokeRect(-5, -5, 8, 5);
+    }
+    if (c.defenses) {
+      const points = [
+        [-6, 36],
+        [-40, 36],
+        [-40, -36],
+        [40, -36],
+        [40, 36],
+        [6, 36]
+      ];
+      paintBoundary(g, { kind: 'stone', points }, art, [-65, -65, 65, 65], true);
+      for (const x of [-40, 40])
+        for (const y of [-36, 36]) {
+          roof(g, art, m, x, y, 7, 7, 0.1, 'tin', detailed);
+          g.fillStyle = color;
+          g.fillRect(x - 2, y - 2, 4, 4);
+        }
+    }
+    if (c.trenches) {
+      for (const side of [-1, 1]) {
+        const line = [
+          [10, 45],
+          [26, 45],
+          [29, 49],
+          [46, 49],
+          [46, 26],
+          [51, 23],
+          [51, 3],
+          [46, -1],
+          [46, -18],
+          [51, -21],
+          [51, -44],
+          [26, -44],
+          [22, -49],
+          [9, -49]
+        ].map(([x, y]) => [side * x, y]);
+        for (const [w, col] of [
+          [8, '#887659'],
+          [5.4, '#675139'],
+          [3.6, '#332c24'],
+          [1.9, '#594733']
+        ]) {
+          path(g, line);
+          g.lineJoin = 'round';
+          g.strokeStyle = col;
+          g.lineWidth = w;
+          g.stroke();
+        }
+        for (let i = 1; i < line.length; i++) {
+          const [x, y] = line[i - 1],
+            dx = line[i][0] - x,
+            dy = line[i][1] - y,
+            len = Math.hypot(dx, dy);
+          g.save();
+          g.translate(x, y);
+          g.rotate(Math.atan2(dy, dx));
+          for (let u = 0; u < len; u += 1.4) {
+            g.fillStyle = 'rgba(209,177,124,.53)';
+            g.fillRect(u, -0.78, 0.79, 1.56);
+            if (detailed) drawBankPatch(g, m.soilPatch, u, 3, 2.4, 2.5, u, 0.83);
+          }
+          g.restore();
+        }
+      }
+    }
+    g.restore();
+  }
   function draw(ctx, map, view, art, createCanvas, Matrix) {
     const S = map.size ?? H.SIZE;
     const g = ctx,
@@ -2308,7 +2772,7 @@
       y + height / (2 * scale)
     ];
     const region = map.options?.region,
-      palette = ground[region] || colors;
+      palette = map.scars ? { soil: [114, 101, 81] } : ground[region] || colors;
     const m = materials(art, createCanvas, Matrix);
     art = { ...art, shadows: m.shadows, small: view.overview || scale < 0.57 ? m.small : null };
     const layout = scenery(map),
@@ -2347,6 +2811,13 @@
     }
     const detailed = !view.overview && scale >= 0.57;
 
+    if (map.blocks) {
+      g.fillStyle = '#93897a';
+      g.fillRect(0, 0, S, S);
+      g.beginPath();
+      g.rect(0, 0, S, S);
+      textureFill(g, pattern(g, m.setts, 13, repeat), 0.49);
+    }
     const crowns = [],
       clearings = index();
     // All parcel fills and crop strokes are ground artwork. The crown queue
@@ -2393,7 +2864,7 @@
         // Distinct plough and crop stripes, clipped to each irregular field.
         if (
           p.kind === 'wheat' ||
-          (p.kind === 'soil' && region !== 'desert') ||
+          (p.kind === 'soil' && region !== 'desert' && !map.scars) ||
           (p.kind === 'pasture' && p.tone > 8)
         ) {
           g.save();
@@ -2458,7 +2929,7 @@
     grassDetail(g, layers, 1);
     // Feather road verges into the parcels. Short uneven runs of scrub
     // fill the gaps between fields without growing into junctions.
-    if (map.version >= 3) {
+    if (map.version >= 3 && !map.blocks && !map.scars) {
       for (const r of map.roads) {
         if (!cover(r.bounds, v, 30)) continue;
         const rand = H.random(map.seed ^ (Number(r.id.slice(1)) * 1307));
@@ -2489,6 +2960,35 @@
     // and setbacks must reveal ground at every zoom, including the pan cache.
     g.lineCap = 'round';
     g.lineJoin = 'round';
+    if (map.scars) {
+      // Broad irregular washes join groups of smaller hollows.
+      for (const p of map.scars) {
+        if (!cover([p.x, p.y, p.x, p.y], v, 130)) continue;
+        if (p.angle < 3)
+          drawBankPatch(g, m.reedPatch, p.x, p.y, 45 + p.r * 5, 24 + p.r * 2, p.angle * 0.22, 0.28);
+        if (p.angle > 2)
+          drawBankPatch(g, m.soilPatch, p.x, p.y, 65 + p.r * 4, 31 + p.r * 3, p.angle * 0.27, 0.5);
+      }
+      for (const p of map.scars) {
+        if (!cover([p.x, p.y, p.x, p.y], v, 55)) continue;
+        drawBankPatch(g, m.soilPatch, p.x, p.y, p.r * 4.2, p.r * 3.7, p.angle, 0.96);
+        drawBankPatch(g, m.shinglePatch, p.x, p.y, p.r * 2.5, p.r * 2.1, p.angle, 0.79);
+        if (detailed) {
+          for (let j = 0; j < 6; j++) {
+            const a = p.angle + 2.4 * j,
+              d = p.r * (0.79 + 0.26 * j);
+            const tx = p.x + Math.cos(a) * d,
+              ty = p.y + Math.sin(a) * d;
+            if (j % 2) icon(g, art, 'rubble', tx, ty, 3 + j, 3 + j, a);
+            else drawBankPatch(g, m.reedPatch, tx, ty, p.r * 1.6, p.r * 0.64, a, 0.68);
+          }
+        }
+        icon(g, art, 'crater', p.x, p.y, p.r * 2, p.r * 2, p.angle);
+        if (p.r > 11) icon(g, art, 'stump', p.x + p.r, p.y - p.r, 6, 6, p.angle);
+        if (p.angle < 0.33) icon(g, art, 'ruin', p.x + 16, p.y + 12, 15, 15, p.angle);
+        if (p.angle < 1.1) icon(g, art, 'rubble', p.x + 8, p.y + 7, 9, 10, p.angle);
+      }
+    }
     for (const d of layout.ditches) paintDitch(g, d, v, map.seed, m, detailed, earth, grass);
     for (const h of layout.hedges) {
       if (!cover(h.bounds, v, 16)) continue;
@@ -2630,12 +3130,32 @@
         g.restore();
       }
     }
+    if (map.coast) drawCoast(g, map, v, m, art, repeat, detailed, motion);
     if (map.waterways) paintBanks(g, map, v, m, repeat);
+    if (map.blocks) {
+      drawDistricts(g, map, v, m, art, repeat, detailed, motion);
+      for (const r of map.roads)
+        if (cover(r.bounds, v, 16)) {
+          path(g, r.points);
+          g.strokeStyle = '#b8ae99';
+          g.lineWidth = r.width + 3;
+          g.stroke();
+        }
+    }
     for (const r of map.roads) {
+      if (map.blocks) {
+        if (cover(r.bounds, v, 16)) {
+          path(g, r.points);
+          g.strokeStyle = '#716b61';
+          g.lineWidth = r.width;
+          g.stroke();
+        }
+        continue;
+      }
       if (cover(r.bounds, v, 16)) paintRoad(g, r, earth, detailed);
     }
     if (map.waterways) {
-      if (detailed) {
+      if (detailed && !map.blocks) {
         paintLaneArt(g, map, v, m.lane);
         // Preserve junctions where a side street joins a sunken lane.
         for (const r of map.roads)
@@ -2654,6 +3174,16 @@
       }
       g.strokeStyle = '#000';
       paintWater(g, map, v, detailed, art, m, motion, repeat);
+      if (map.coast && !map.docks) {
+        // Dissolve the end of each estuary into the moving surf.
+        for (const w of map.waterways)
+          for (const [x, y] of [w.points[0], w.points.at(-1)]) {
+            const tide = H.shorelineY(map, x);
+            if (Math.abs(y - tide) > 26 || !cover([x, y, x, y], v, 60)) continue;
+            drawBankPatch(g, m.flow, x, tide - 3, w.width * 1.08, 19, 0.06, 0.87);
+            drawBankPatch(g, m.foam, x, tide - 6, w.width * 0.93, 4, -0.12, 0.5);
+          }
+      }
     }
     if (!map.waterways) {
       for (const s of sites) {
@@ -2668,6 +3198,8 @@
     // Stable sorting makes overlaps independent of field iteration order.
     crowns.sort((a, b) => a.y - b.y || a.x - b.x || a.r - b.r || a.n - b.n);
     for (const t of crowns) {
+      if (map.camps?.some(c => Math.hypot(t.x - c.x, t.y - c.y) < 64 * c.size + t.r)) continue;
+      if (map.coast && t.y < H.shorelineY(map, t.x) + Math.min(110, S * 0.074)) continue;
       if (!layout.treeClear(t.x, t.y, t.r)) continue;
       if (t.wood && clearings.any(t.x, t.y, 0, c => H.inside(c.points, t.x, t.y))) continue;
       sceneTree(g, art, t.x, t.y, t.r, t.n, motion);
@@ -2757,6 +3289,14 @@
         g.restore();
       }
     }
+    for (const camp of map.camps || []) {
+      if (!cover([camp.x, camp.y, camp.x, camp.y], v, camp.drive ? 325 : 90)) continue;
+      if (motion)
+        motion.trees = motion.trees.filter(
+          t => Math.abs(t.x - camp.x) > 60 * camp.size || Math.abs(t.y - camp.y) > 60 * camp.size
+        );
+      drawCamp(g, camp, art, m, detailed);
+    }
     g.restore();
     if (!view.terrainOnly) {
       if (map.options) seasonSurface(g, width, height, map.options.season, map.options.region);
@@ -2794,6 +3334,22 @@
           g.fillStyle = '#ede5cd';
           g.fillText(s.name, xx, yy - 15);
         }
+      }
+      for (const spawn of map.spawns || []) {
+        const [sx, sy] = pt(spawn.x, spawn.y);
+        const allied = spawn.side === 'allies';
+        g.fillStyle = allied ? '#284f69' : '#813e33';
+        g.strokeStyle = '#f7e9c1';
+        g.lineWidth = 1.5;
+        const label = scale > 0.25 ? (allied ? 'Allied HQ' : 'Axis HQ') : 'HQ',
+          w = scale > 0.25 ? 69 : 28;
+        g.fillRect(sx - w / 2, sy - 10, w, 20);
+        g.strokeRect(sx - w / 2, sy - 10, w, 20);
+        g.font = 'bold 12px sans-serif';
+        g.fillStyle = '#fff4d6';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(label, sx, sy);
       }
       for (const m of map.markers) {
         const [xx, yy] = pt(m.x, m.y);
