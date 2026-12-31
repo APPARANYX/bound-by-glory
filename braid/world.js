@@ -519,6 +519,43 @@
           WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
       };
       rt.flags.weapons = WEAPONS;
+      /* areaFire (Ivan 2026-12-31): a round fired into a beaten zone (no seen target), and a tank machine gun's sweep,
+         can strike a man it actually passes: one within a man's half width of the round's line, short of the zone's
+         far edge, with nothing in between, at a height his body shows. The line is the round's own (its weapon's
+         group, showRound); the height is the same group about the aim, a standing man's head over the believed spot.
+         Before, those rounds only frightened men near the zone and never wounded anyone. Needs weapons and the AI
+         spread stream (the group). Off here by default; on in the Lab and the game (?areaFire=0 off). */
+      var AREA_FIRE = opts.areaFire === true && WEAPONS && !!spreadRng;
+      rt.flags.areaFire = AREA_FIRE;
+      /* ammoLoad (Ivan 2026-12-31): a man carries his weapon's basic load, and a reload takes a magazine (a clip, a
+         belt) from it. Before, every reload was a full magazine from nowhere and nobody ever ran out. A man with
+         his last magazine spent is dry (his ammo stays 0, which every tactic already reads as not able to fire):
+         a squadmate near him with the same weapon and two magazines or more to spare passes him one, and he takes
+         what is left on a fallen man of his side with the same weapon lying beside him. Fresh men come with a full
+         load. A gun in a nest keeps its own belts (nests.js); the medic's pistol is not counted. Needs weapons.
+         Off here by default; on in the Lab and the game (?ammoLoad=0 off). */
+      var AMMO_LOAD = opts.ammoLoad === true && WEAPONS;
+      rt.flags.ammoLoad = AMMO_LOAD;
+      /* lossShock (Ivan 2026-12-31): a man who sees a comrade fall near him, or hears him cry out, is shaken: his
+         stress rises, most for a man of his own squad close by (lossSeen in braid.js). Before, only rounds at
+         himself frightened a man; a squadmate killed beside him changed nothing. Off here by default; on in the Lab
+         and the game (?lossShock=0 off). */
+      var LOSS_SHOCK = opts.lossShock === true;
+      rt.flags.lossShock = LOSS_SHOCK;
+      /* nestShield (Ivan 2026-12-31: "tank machine guns / small arms should only suppress mg nests not kill the
+         gunner but larger weapons can"): a man at a nest's gun (gunner or assistant) whom a rifle, machine gun or
+         pistol round would strike, a tank's machine gun's too, is only pinned by it, while the round comes from in
+         front of the nest (within 90 degrees of its embrasure: nests.shields). Grenades, satchels, shells, mortars,
+         bombs and an aircraft's guns still kill him, and small arms from his flank or rear. Off here by default; on
+         in the Lab and the game (?nestShield=0 off). */
+      var NEST_SHIELD = opts.nestShield === true;
+      rt.flags.nestShield = NEST_SHIELD;
+      // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
+      function nestShields(m, x, z) {
+        if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
+        stats.nestSaves = (stats.nestSaves || 0) + 1;
+        return true;
+      }
       if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
       if (opts.lastOrder === true) rt.flags.lastOrder = true; // he goes by the order he last sent, off by default here
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
@@ -929,6 +966,7 @@
       var smokes = [];
       var smokeLaunches = []; // last physically executed request per squad
       var stats = {
+        ammo: { dry: 0, shared: 0, picked: 0 }, // ammoLoad: reloads that found nothing, magazines passed, loads picked up
         shots: 0,
         hits: 0,
         grenadesThrown: 0,
@@ -2607,10 +2645,31 @@
         lastShot.stance = 'stand';
         effects.push(lastShot);
         if (!loud) return;
-        bodyList(1 - tank.side, true).forEach(function (m) {
-          if (dist(m.x, m.z, tx, tz) < 7) rt.signal(m.idx, 'suppressed', { x: x, z: z });
+        var foes = bodyList(1 - tank.side, true);
+        foes.forEach(function (m) {
+          if (dist(m.x, m.z, tx, tz) < BEATEN) rt.signal(m.idx, 'suppressed', { x: x, z: z });
         });
         sound({ kind: 'impact', x: tx, z: tz, sx: x, sz: z, surface: surfaceAt(tx, tz), from: -1 });
+        /* areaFire: the counted round of the sweep, through its gun's group (the side's machine gun, braced), may
+           strike a man on its line. Only the loud round counts, as only it frightens. */
+        if (AREA_FIRE) {
+          var gun = Weapons.issue(tank.side, ROLE.gunner),
+            d = dist(x, z, tx, tz),
+            sigma = gun && d > 0 ? Weapons.sigmaAt(gun, d, 0, true) : 0;
+          if (sigma > 0) {
+            var off = gauss(rng) * sigma,
+              ax = tx + ((tz - z) * off) / d,
+              az = tz - ((tx - x) * off) / d;
+            areaStrike(
+              { id: tank.id, idx: -1, side: tank.side, x: x, z: z, weapon: TANK_MG, stance: 'stand' },
+              gun,
+              ax,
+              az,
+              sigma,
+              foes
+            );
+          }
+        }
       }
       /* One round of a tank's machine gun at a man, from (x, z): the chance, cut by his posture, his moving and what
          stands in front of him, and the wound, are a rifle round's (fireRound). True if it struck him. */
@@ -2635,7 +2694,7 @@
           shows = Math.min(shows, TRUCK_SHOWS);
           if (trucks) trucks.struck(m.aboard, true);
         }
-        if (rng.next() < chance * Math.min(1, shows * 1.25)) {
+        if (rng.next() < chance * Math.min(1, shows * 1.25) && !nestShields(m, x, z)) {
           noteHit(arm, d);
           strike(arm, m, dug ? { part: 'head', damage: 100 } : armed(arm, woundFor(m, shows)));
           return true;
@@ -3973,12 +4032,87 @@
           b.weapon = null;
         }
       }
+      /* ammoLoad: the spare magazines each weapon's man carries besides the one in it (FM 23-5, 23-7, 23-15 and the
+         German loads: Garand belt and bandoleer, 98k pouches, carbine pouches, Thompson and MP 40 pouches, the
+         FG 42's, a machine gun's belts with the gunner standing for his team). A weapon not listed is not counted. */
+      var SPARE_MAGS = {
+        'm1-garand': 12,
+        'kar98k': 18,
+        'm1-carbine': 4,
+        'thompson': 5,
+        'mp40': 5,
+        'fg42': 8,
+        'm1919a6': 3,
+        'mg42': 4
+      };
+      // ammoLoad: is this the arm his load is counted for (his issued weapon, not a nest's gun or a pistol)?
+      function counted(b) {
+        return (
+          AMMO_LOAD &&
+          !b.gun &&
+          !!b.weapon &&
+          !(b.sidearm && b.weapon === b.sidearm.w) &&
+          SPARE_MAGS[b.weapon.model] != null
+        );
+      }
+      // ammoLoad: rounds he has besides the magazine in his weapon (his load, the first time it is asked).
+      function spareOf(b) {
+        if (b.spare == null) b.spare = SPARE_MAGS[b.weapon.model] * b.weapon.magazine;
+        return b.spare;
+      }
+      // ammoLoad: the rounds a finished reload puts in his weapon, taken from his load.
+      function refill(b) {
+        var full = b.weapon ? b.weapon.magazine : 8;
+        if (!counted(b)) return full;
+        var n = Math.min(full, spareOf(b));
+        b.spare -= n;
+        if (n <= 0) {
+          stats.ammo.dry++;
+          b.dryAt = time;
+        }
+        return n;
+      }
+      /* ammoLoad: a dry man (nothing in his weapon, nothing to load) is passed a magazine by a squadmate within
+         SHARE_M he can see, with the same weapon and two magazines or more to spare (not the played man's), or
+         takes the load of a fallen man of his side with the same weapon within PICK_M. Then he loads it. */
+      var SHARE_M = 8,
+        PICK_M = 3;
+      function resupply(b) {
+        if (!counted(b) || b.ammo > 0 || b.reload > 0 || spareOf(b) > 0) return;
+        var model = b.weapon.model,
+          mag = b.weapon.magazine,
+          list = bodyList(b.side, false);
+        for (var k = 0; k < list.length; k++) {
+          var o = list[k];
+          if (o === b || !o.weapon || o.weapon.model !== model || o.gun) continue;
+          var d = dist(o.x, o.z, b.x, b.z);
+          if (o.alive && !o.downed) {
+            if (d > SHARE_M || o.squad !== b.squad || o.idx === rt.player) continue;
+            if (spareOf(o) < 2 * mag || !los(b.x, b.z, o.x, o.z, b.stance, o.stance)) continue;
+            o.spare -= mag;
+            b.spare += mag;
+            stats.ammo.shared++;
+          } else {
+            if (d > PICK_M) continue;
+            var left = spareOf(o) + Math.max(0, o.ammo || 0);
+            if (left <= 0) continue;
+            o.spare = 0;
+            o.ammo = 0;
+            b.spare += left;
+            stats.ammo.picked++;
+          }
+          b.reload = b.weapon.reloadTime;
+          b.burstLeft = b.burstDue = b.burstRound = 0;
+          return;
+        }
+      }
       function fireBodyArmed(b, it, dt) {
         b.cooldown = Math.max(0, b.cooldown - dt);
         if (b.reload > 0) {
           b.reload -= dt;
-          if (b.reload <= 0) b.ammo = b.weapon ? b.weapon.magazine : 8;
+          if (b.reload <= 0) b.ammo = refill(b);
         }
+        if (AMMO_LOAD) resupply(b);
         b.flash = Math.max(0, b.flash - dt);
         b.hitFlash = Math.max(0, b.hitFlash - dt);
         /* A burst lasts while he keeps firing it: a tick with none of its
@@ -4189,6 +4323,105 @@
       }
       /* A round on its way at (tx, tz), d m off: at the target he aims at, or
        into the beaten zone (no target). quiet: not the tick's first round. */
+      var BEATEN = 7; // m: the beaten zone's radius about the mark (suppression; areaFire's far edge)
+      /* areaFire: the odds of an aimed round from b (with weapon w) at t, d m off, showing `shows` of himself: the
+         same factors as fireRound's hit roll (kept beside it; change both). */
+      function aimedOdds(b, w, t, d, shows, headOnly) {
+        var braced = (b.stance === 'prone' || !!b.gun) && !b.moving,
+          base = w
+            ? 0.29 * Weapons.hitScale(w, d, b.burstRound || 0, braced)
+            : b.role === ROLE.gunner
+              ? 0.32
+              : 0.29,
+          rangeFactor = clamp(1 - d / 170, 0.28, 1),
+          targetStance = t.stance === 'prone' ? 0.45 : t.stance === 'crouch' ? 0.7 : 1,
+          shooterStance = b.stance === 'prone' ? 1.12 : b.stance === 'crouch' ? 1 : 0.82,
+          moveFactor = (b.moving ? 0.62 : 1) * (t.moving ? 0.76 : 1),
+          calm = b.idx >= 0 ? 1 - 0.45 * clamp(rt.f.stress[b.idx], 0, 1) : 1,
+          pinned = b.idx >= 0 && rt.i.underFire[b.idx] ? 0.74 : 1,
+          settled = Math.max(0.55, 1 - (b.turned || 0) * 3);
+        if (b.armHits) settled *= b.armHits > 1 ? 0.45 : 0.7;
+        return (
+          (headOnly ? 0.35 : 1) *
+          base *
+          rangeFactor *
+          shooterStance *
+          targetStance *
+          moveFactor *
+          calm *
+          pinned *
+          settled *
+          (b.aimMul || 1) *
+          (headOnly ? 1 : Math.min(1, shows * 1.25))
+        );
+      }
+      /* areaFire: a round fired from arm through (tx, tz) (its line after its group, showRound) strikes the first
+         enemy it passes within a man's half width (0.25 m, Weapons' silhouette), out to BEATEN past the mark, with
+         the line clear to him (walls, houses, comrades). Given the line on him, it strikes as often as an aimed
+         round at him would over the share of its group that passes him (erf(0.25 / (sqrt2 sigma))): so a man where
+         the fire is laid is struck no more often than if he were aimed at, and a man off the line never. The trench
+         and foxhole rules are the aimed round's. w: the weapon whose odds apply. True if it struck. Draws from the
+         combat RNG only for a man on the line. */
+      function areaStrike(arm, w, tx, tz, sigma, foes) {
+        var lx = tx - arm.x,
+          lz = tz - arm.z,
+          d = Math.hypot(lx, lz);
+        if (d < 1e-6 || !(sigma > 0)) return false;
+        var ux = lx / d,
+          uz = lz / d,
+          onLine = Weapons.erf(0.25 / (Math.SQRT2 * sigma)),
+          on = [];
+        for (var k = 0; k < foes.length; k++) {
+          var m = foes[k];
+          if (!m.alive || m.downed) continue;
+          var px = m.x - arm.x,
+            pz = m.z - arm.z,
+            along = px * ux + pz * uz;
+          if (along < 1.5 || along > d + BEATEN) continue;
+          if (Math.abs(px * uz - pz * ux) > 0.25) continue;
+          on.push({ m: m, along: along });
+        }
+        on.sort(function (p, q) {
+          return p.along - q.along;
+        });
+        for (var j = 0; j < on.length; j++) {
+          var t = on[j].m,
+            dt = on[j].along;
+          if (!los(arm.x, arm.z, t.x, t.z, arm.stance, t.stance)) continue;
+          if (arm.idx >= 0 && !clearLane(arm, t, t.x, t.z, dt)) return false; // a comrade before him: he held
+          var hole = terrain.featureAt ? terrain.featureAt(t.x, t.z) : null,
+            dug = !!(hole && (hole.type === 'trench' || hole.type === 'foxhole')),
+            sameHole = dug && terrain.featureAt(arm.x, arm.z) === hole,
+            headOnly = false;
+          if (dug && hole.type === 'foxhole' && t.stance !== 'prone') dug = false;
+          if (dug && !sameHole && dt > 5) {
+            if (t.stance !== 'stand') continue; // below the parapet: it passes over him
+            headOnly = true;
+          }
+          var TOP = { stand: 1.75, crouch: 1.2, prone: 0.5 },
+            top = TOP[t.stance] || 1.75,
+            maskH = terrain.maskAt
+              ? terrain.maskAt(
+                  arm.x,
+                  arm.z,
+                  t.x,
+                  t.z,
+                  terrain.eye(arm.x, arm.z, arm.stance),
+                  terrain.eye(t.x, t.z, t.stance),
+                  2.5
+                )
+              : 0,
+            shows = maskH > 0 ? clamp((top - maskH) / top, 0.15, 1) : 1;
+          if (t.aboard) shows = Math.min(shows, TRUCK_SHOWS);
+          var p = Math.min(1, aimedOdds(arm, w, t, dt, shows, headOnly) / Math.max(onLine, 1e-6));
+          if (rng.next() >= p) continue; // past him: over his head, or into the ground before him
+          stats.areaHits = (stats.areaHits || 0) + 1;
+          noteHit(arm, dt);
+          strike(arm, t, headOnly ? { part: 'head', damage: 100 } : armed(arm, woundFor(t, shows)));
+          return true;
+        }
+        return false;
+      }
       function fireRound(b, target, tx, tz, d, quiet) {
         var round = b.burstRound; // spending the last round resets the burst counter
         var fire = spendRound(b, target, tx, tz, quiet);
@@ -4211,11 +4444,13 @@
           /* Suppressive fire still frightens anyone near the beaten zone. */
           var foes = bodyList(1 - b.side, true);
           for (var k = 0; k < foes.length; k++)
-            if (dist(foes[k].x, foes[k].z, tx, tz) < 7) {
+            if (dist(foes[k].x, foes[k].z, tx, tz) < BEATEN) {
               rt.signal(foes[k].idx, 'suppressed', { x: b.x, z: b.z });
               weaponStat(b).suppressed++;
             }
           showRound(b, target, fire, d, sigma, false);
+          // areaFire: and may strike a man on the round's line (its path after showRound).
+          if (AREA_FIRE && sigma > 0) areaStrike(b, b.weapon, fire.tx, fire.tz, sigma, foes);
           // Into a truck there (trucks.js shotAt): it may be struck.
           if (trucks && TRUCK_TARGETS) trucks.shotAt(tx, tz, d, b.role === ROLE.gunner);
           return;
@@ -4314,6 +4549,7 @@
             (b.aimMul || 1) *
             (headOnly ? 1 : Math.min(1, shows * 1.25));
         hit = hit && aligned;
+        if (hit && nestShields(target, b.x, b.z)) hit = false; // nestShield: into the bags; it pins him
         if (hit) {
           showRound(b, target, fire, d, sigma, true, headOnly);
           noteHit(b, d);
@@ -4404,6 +4640,17 @@
       // A round strikes a man: the wound, and what follows from it.
       var lastShot = null; // the last round's shot effect (strike marks it: presentation only)
       function strike(b, target, wound) {
+        /* nestShield, for any round that reaches here without asking (an aircraft's guns excepted): the bags take it
+           and it pins him. The callers above ask first, so their misses read as misses. */
+        if (
+          wound &&
+          target.gun &&
+          !/^air-/.test((b.weapon && b.weapon.model) || '') &&
+          nestShields(target, b.x, b.z)
+        ) {
+          rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
+          return;
+        }
         if (lastShot && lastShot.from === b.id) lastShot.hit = true;
         if (wound) {
           target.hp -= wound.damage;
@@ -4695,6 +4942,10 @@
           // Suppression carries no ground contact for a passing aircraft.
           rt.signal(w.idx, 'suppressed', air ? {} : { x: b.x, z: b.z });
         }
+        if (hitMan && !air && nestShields(hitMan, b.x, b.z)) {
+          rt.signal(hitMan.idx, 'suppressed', { x: b.x, z: b.z }); // nestShield: into the bags; it pins him
+          hitMan = null;
+        }
         if (hitMan) strike(b, hitMan, wound);
         else {
           // Local fragments only where a shell reached open ground. Never
@@ -4937,8 +5188,32 @@
         if (b.helper && bodies[b.helper]) bodies[b.helper].dragging = null;
         b.helper = null;
       }
+      /* lossShock: the men of his side who see him fall (a line to him, and in their field of view beyond 12 m) or
+         hear his cry (within 20 m), out to 30 m: each is shaken by LOSS_NEAR within 10 m, less with distance to
+         nothing at 30 m, half as much for a man of another squad. stance: the victim's as he was hit. */
+      var LOSS_NEAR = 0.15; // stress: between a round cracking past him (0.09) and a hit on himself (0.2)
+      function lossShock(victim, stance) {
+        var all = bodyList(victim.side, true);
+        for (var k = 0; k < all.length; k++) {
+          var w = all[k];
+          if (w === victim || w.downed) continue;
+          var d = dist(w.x, w.z, victim.x, victim.z);
+          if (d > 30) continue;
+          var faces =
+              d <= 12 ||
+              ((victim.x - w.x) * Math.sin(w.heading) + (victim.z - w.z) * Math.cos(w.heading)) / (d || 1) >=
+                focusCos(w),
+            seen = faces && los(w.x, w.z, victim.x, victim.z, w.stance, stance);
+          if (!seen && d > 20) continue;
+          var amount = LOSS_NEAR * clamp(1 - (d - 10) / 20, 0, 1) * (w.squad === victim.squad ? 1 : 0.5);
+          if (amount <= 0) continue;
+          stats.lossShock = (stats.lossShock || 0) + 1;
+          rt.signal(w.idx, 'lossSeen', { amount: amount, sub: victim.idx });
+        }
+      }
       function downBody(victim, attacker, part) {
         if (!victim.alive || victim.downed) return;
+        if (LOSS_SHOCK) lossShock(victim, victim.stance);
         victim.downed = true;
         victim.downedAt = time;
         victim.downedBy = part;
@@ -5155,6 +5430,7 @@
       function kill(victim, killer, part) {
         if (!victim.alive) return;
         var wasDown = !!victim.downed;
+        if (LOSS_SHOCK && !wasDown) lossShock(victim, victim.stance); // a man down already shook them then
         release(victim);
         if (part === 'wounds') stats.care.diedOfWounds[sideName(victim.side)]++;
         victim.alive = false;
@@ -7028,6 +7304,7 @@
             culminations: rt.metrics.culminations
           },
           kills: stats.kills,
+          ...(AMMO_LOAD ? { ammo: Object.assign({}, stats.ammo) } : {}),
           shots: stats.shots,
           hits: stats.hits,
           grenades: stats.grenadesThrown,
