@@ -325,6 +325,8 @@
         popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(search),
         // ?areaFire=0 (or the token no-area-fire): a round into a beaten zone, or a tank's sweep, only frightens.
         areaFire: !/[?&]areaFire=(0|false|off)(&|$)/i.test(search),
+        // ?ammoLoad=0 (or the token no-ammo-load): every reload is a full magazine from nowhere; nobody runs dry.
+        ammoLoad: !/[?&]ammoLoad=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
         // axis ledger through objectiveSight. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
         evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(search),
@@ -459,6 +461,7 @@
       else if (v === 'no-reacquire') flags.reacquire = false;
       else if (v === 'no-pop-settle') flags.popSettle = false;
       else if (v === 'no-area-fire') flags.areaFire = false;
+      else if (v === 'no-ammo-load') flags.ammoLoad = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     var made = {
@@ -591,7 +594,8 @@
       trenchAhead: flags.trenchAhead,
       reacquire: flags.reacquire,
       popSettle: flags.popSettle,
-      areaFire: flags.areaFire
+      areaFire: flags.areaFire,
+      ammoLoad: flags.ammoLoad
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(search);
     // Normal play offers all missions. An explicit selection isolates a preview or a subset of tools.
