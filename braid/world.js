@@ -550,6 +550,25 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* seenFriends (Ivan 2026-12-31, logic review item 5): a man holds his fire, or keeps his grenade, only for the
+         friends he knows are there: one within 20 m (he hears him) or one he has a line to. Before, both checks read
+         every friend's true position, seen or not, so nobody ever fired through, or threw onto, a friend he could not
+         have known about. A friend he has no line to is also out of the round's way (the world's rounds strike only men
+         a line reaches), so the honest blue-on-blue this allows is a grenade bursting by a friend he did not know was
+         there. Off here by default; on in the Lab and the game (?seenFriends=0 off). */
+      var SEEN_FRIENDS = opts.seenFriends === true;
+      rt.flags.seenFriends = SEEN_FRIENDS;
+      // seenFriends: he says this line (audio.js plays it), at most once in gap seconds. Presentation only.
+      function sayFriend(b, event, gap) {
+        if (!b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < gap) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      function knowsFriend(b, m) {
+        return dist(b.x, b.z, m.x, m.z) <= 20 || los(b.x, b.z, m.x, m.z, b.stance, m.stance);
+      }
       /* fleeSilence (Ivan 2026-12-31, logic review item 7): a man who has broken or panics runs; he no longer calls
          what he sees or hears up to his squad. Before, a man fleeing still sent every contact report. A man falling
          back on an order still reports. Off here by default; on in the Lab and the game (?fleeSilence=0 off). */
@@ -4315,6 +4334,8 @@
           var qx = b.x + lx * mu - mt.x,
             qz = b.z + lz * mu - mt.z;
           if (qx * qx + qz * qz > 0.36) continue;
+          if (SEEN_FRIENDS && !knowsFriend(b, mt)) continue; // he does not know he is there
+          if (SEEN_FRIENDS) sayFriend(b, 'holdFire', 12);
           return false;
         }
         return true;
@@ -6249,6 +6270,7 @@
         for (var safeAt = 0; safeAt < friendsAtBurst.length; safeAt++) {
           var friendAtBurst = friendsAtBurst[safeAt];
           if (friendAtBurst === b || dist(friendAtBurst.x, friendAtBurst.z, bx0, bz0) >= 13) continue;
+          if (SEEN_FRIENDS && !knowsFriend(b, friendAtBurst)) continue; // a friend he does not know is there
           /* Behind a wall a friend is safe enough, unless what still reaches
            him would put him down or finish him: a wounded man lying behind
            a window was killed by his own side's grenade bursting outside. */
@@ -6407,6 +6429,9 @@
             b.hitAt = time;
             out.hits++;
             if (barrage && b.side === side) barrage.friendlyHits++;
+            // seenFriends: hurt by his own side's burst, he shouts for it to stop.
+            if (SEEN_FRIENDS && b.side === side && damage > 18 && b.hp > INCAPACITATED)
+              sayFriend(b, 'friendlyFire', 10);
             rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', what?.air ? {} : { x: x, z: z });
             bloodAt(b.x, b.z, Math.atan2(b.x - x, b.z - z), damage > 40 ? 1.4 : 0.8);
             var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;
