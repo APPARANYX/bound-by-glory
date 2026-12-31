@@ -550,10 +550,27 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* newCallouts (Ivan 2026-12-31: "We have some voice clips we can use for some of these too"): the men say what
+         the logic review's new rules make happen, with the voice set (Assets/audio/manifest.json callouts; audio.js
+         plays a world callout, with its own per-man and per-squad spacing). Running dry, the last magazine, passing
+         and taking one, taking a fallen man's, a comrade shaken by a fall, the sergeant falling, a nest's gunner
+         pinned. A line the manifest has no clip for yet is simply not heard. Presentation only: the battle is the same
+         either way. Off here by default; on in the Lab and the game (?newCallouts=0 off). */
+      var NEW_CALLOUTS = opts.newCallouts === true;
+      rt.flags.newCallouts = NEW_CALLOUTS;
+      // newCallouts: he says this line, at most once in gap seconds (6 by default).
+      function callout(b, event, gap) {
+        if (!NEW_CALLOUTS || !b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < (gap || 6)) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
         stats.nestSaves = (stats.nestSaves || 0) + 1;
+        callout(m, 'pinned', 8);
         return true;
       }
       if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
@@ -4068,7 +4085,8 @@
         if (n <= 0) {
           stats.ammo.dry++;
           b.dryAt = time;
-        }
+          callout(b, 'outOfAmmo');
+        } else if (b.spare <= 0) callout(b, 'ammoLow', 30); // his last magazine
         return n;
       }
       /* ammoLoad: a dry man (nothing in his weapon, nothing to load) is passed a magazine by a squadmate within
@@ -4091,6 +4109,8 @@
             o.spare -= mag;
             b.spare += mag;
             stats.ammo.shared++;
+            callout(o, 'ammoShare');
+            callout(b, 'ammoReceived');
           } else {
             if (d > PICK_M) continue;
             var left = spareOf(o) + Math.max(0, o.ammo || 0);
@@ -4099,6 +4119,7 @@
             o.ammo = 0;
             b.spare += left;
             stats.ammo.picked++;
+            callout(b, 'ammoScavenge');
           }
           b.reload = b.weapon.reloadTime;
           b.burstLeft = b.burstDue = b.burstRound = 0;
@@ -5192,7 +5213,8 @@
          nothing at 30 m, half as much for a man of another squad. stance: the victim's as he was hit. */
       var LOSS_NEAR = 0.15; // stress: between a round cracking past him (0.09) and a hit on himself (0.2)
       function lossShock(victim, stance) {
-        var all = bodyList(victim.side, true);
+        var all = bodyList(victim.side, true),
+          cried = false;
         for (var k = 0; k < all.length; k++) {
           var w = all[k];
           if (w === victim || w.downed) continue;
@@ -5208,6 +5230,11 @@
           if (amount <= 0) continue;
           stats.lossShock = (stats.lossShock || 0) + 1;
           rt.signal(w.idx, 'lossSeen', { amount: amount, sub: victim.idx });
+          // newCallouts: the first of his own squad to see it, close by, cries out.
+          if (!cried && w.squad === victim.squad && amount >= LOSS_NEAR * 0.75) {
+            cried = true;
+            callout(w, 'shaken', 10);
+          }
         }
       }
       function downBody(victim, attacker, part) {
@@ -5248,7 +5275,15 @@
           }
         }
         if (near)
-          sound({ kind: 'callout', event: 'manDown', x: near.x, z: near.z, side: near.side, from: near.idx });
+          sound({
+            kind: 'callout',
+            // newCallouts: "Sarge is down!" for the sergeant.
+            event: NEW_CALLOUTS && victim.role === ROLE.sergeant ? 'leaderDown' : 'manDown',
+            x: near.x,
+            z: near.z,
+            side: near.side,
+            from: near.idx
+          });
       }
       // Every tick, for a man down: he bleeds (unless dressed), calls, or dies.
       function careDowned(b, dt) {
