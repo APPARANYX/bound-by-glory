@@ -20,7 +20,10 @@
       'normandy-grass',
       'normandy-earth',
       'normandy-wheat',
-      'normandy-woodland'
+      'normandy-woodland',
+      'normandy-crossings',
+      'normandy-spans',
+      'normandy-lanes'
     ];
   const state = { x: S / 2, y: S / 2, scale: 0.2, width: 1, height: 1, labels: true, selected: null };
   const storage = 'bbg.hinterland.preview.v2';
@@ -33,6 +36,55 @@
     dirty = false,
     ready = false;
   let lastRender = 0;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let motionEnabled = !reducedMotion.matches,
+    motionFrame = 0,
+    scene = null,
+    detailCanvas = null,
+    lastMotionTime = -Infinity;
+  function stopMotion() {
+    if (motionFrame) cancelAnimationFrame(motionFrame);
+    motionFrame = 0;
+    scene = null;
+    lastMotionTime = -Infinity;
+  }
+  function composeScene(time) {
+    if (!scene) return;
+    const { view, motion } = scene;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(detailCanvas, 0, 0);
+    Painter.paintMotion(ctx, map, view, assets, motion, time);
+    Painter.overlay(ctx, map, state);
+  }
+  function animationTick(now) {
+    motionFrame = 0;
+    if (!scene || !ready || document.hidden || !motionEnabled) return;
+    if (now - lastMotionTime >= 33) {
+      composeScene(now / 1000);
+      lastMotionTime = now;
+    }
+    motionFrame = requestAnimationFrame(animationTick);
+  }
+  function updateMotionButton() {
+    const control = el('motion');
+    control.textContent = motionEnabled ? 'Motion on' : 'Motion off';
+    control.setAttribute('aria-pressed', String(motionEnabled));
+  }
+  function showRiver() {
+    if (!map?.waterways?.length) return;
+    const bridge = map.bridges.find(
+      b => b.kind === 'stone' && b.x > 300 && b.y > 300 && b.x < S - 300 && b.y < S - 300
+    );
+    const c = bridge
+      ? [bridge.x, bridge.y]
+      : map.waterways[0].points[Math.floor(map.waterways[0].points.length / 2)];
+    state.x = c[0];
+    state.y = c[1];
+    state.scale = Math.max(fitScale() * 5, 2.3 * ratio);
+    limit();
+    schedule();
+  }
+
   const pointer = new Map();
   const msg = (s, show = true) => {
     el('status').textContent = s;
@@ -108,12 +160,32 @@
       return;
     }
     const start = performance.now();
-    Painter.draw(ctx, map, state, assets, makeCanvas, DOMMatrix);
+    stopMotion();
+    if (motionEnabled && !document.hidden && map.waterways && state.scale >= 0.57) {
+      if (!detailCanvas) detailCanvas = makeCanvas(state.width, state.height);
+      if (detailCanvas.width !== state.width) detailCanvas.width = state.width;
+      if (detailCanvas.height !== state.height) detailCanvas.height = state.height;
+      const view = { ...state, terrainOnly: true },
+        motion = Painter.createMotion();
+      Painter.draw(
+        detailCanvas.getContext('2d', { alpha: false }),
+        map,
+        { ...view, motion },
+        assets,
+        makeCanvas,
+        DOMMatrix
+      );
+      scene = { view, motion };
+      composeScene(performance.now() / 1000);
+      if (motion.trees.length || motion.water.length) motionFrame = requestAnimationFrame(animationTick);
+    } else Painter.draw(ctx, map, state, assets, makeCanvas, DOMMatrix);
+
     lastRender = Math.round(performance.now() - start);
     scaleLabel();
   }
   function schedule() {
     if (!ready) return;
+    stopMotion();
     if (!frame)
       frame = requestAnimationFrame(() => {
         frame = 0;
@@ -211,6 +283,7 @@
   }
   async function prepare(next) {
     ready = false;
+    stopMotion();
     clearTimeout(timer);
     if (frame) {
       cancelAnimationFrame(frame);
@@ -239,6 +312,7 @@
       el('seed').value = map.seed;
       state.x = state.y = S / 2;
       state.scale = fitScale();
+      el('riverView').disabled = !map.waterways;
       ready = true;
       dirty = !!next.edited;
       refresh();
@@ -279,6 +353,22 @@
   });
   el('random').addEventListener('click', () => regenerate(crypto.getRandomValues(new Uint32Array(1))[0]));
   el('fit').addEventListener('click', fit);
+  el('riverView').addEventListener('click', showRiver);
+  el('motion').addEventListener('click', () => {
+    motionEnabled = !motionEnabled;
+    updateMotionButton();
+    schedule();
+  });
+  reducedMotion.addEventListener?.('change', e => {
+    motionEnabled = !e.matches;
+    updateMotionButton();
+    schedule();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopMotion();
+    else schedule();
+  });
+  updateMotionButton();
   el('plus').addEventListener('click', () => setScale(state.scale * 1.5));
   el('minus').addEventListener('click', () => setScale(state.scale / 1.5));
   el('labels').addEventListener('click', () => {
@@ -437,6 +527,8 @@
       } catch {}
     try {
       await prepare(draft || H.generate(requested === null ? 107 : Number(requested)));
+      if ((query.get('view') === 'river' || globalThis.HinterlandInitialView === 'river') && ready)
+        showRiver();
     } catch (e) {
       msg(e.message);
     }

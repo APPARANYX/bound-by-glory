@@ -59,7 +59,7 @@ assert.throws(()=>H.restore({...snap,markers:snap.markers.slice(0,6)}));
 const broken=structuredClone(snap);broken.markers[0].x=-1;assert.throws(()=>H.restore(broken));
 async function raster(){
   const art={},dir=path.resolve(__dirname,'../../../braid/sprites/terrain');
-  const names=['terrain-normandy','normandy-village','normandy-grass','normandy-earth','normandy-wheat','normandy-woodland'];
+  const names=['terrain-normandy','normandy-village','normandy-grass','normandy-earth','normandy-wheat','normandy-woodland','normandy-crossings','normandy-spans','normandy-lanes'];
   // CI uses the exact repository campaign artwork. Local geometry-only checks
   // may supply an alternate directory containing those same sheets.
   const source=process.env.HINTERLAND_ART||dir;
@@ -72,6 +72,23 @@ async function raster(){
     const samples=new Set();for(let i=0;i<bytes.length;i+=400)samples.add(bytes[i]+','+bytes[i+1]+','+bytes[i+2]);
     assert.ok(samples.size>100,'map raster has visible variation');
   }
-  console.log('Landscape geometry, persistence and both non-browser art rasters passed.');
+  const crossing=a.bridges.find(b=>b.kind==='stone'&&b.x>300&&b.y>300&&b.x<4700&&b.y<4700);
+  const view={width:900,height:600,x:crossing.x,y:crossing.y,scale:2.3,labels:false,terrainOnly:true};
+  const base=createCanvas(view.width,view.height),motion=P.createMotion();
+  const geometry=JSON.stringify(H.snapshot(a));
+  P.draw(base.getContext('2d'),a,{...view,motion},art,createCanvas,DOMMatrix);
+  assert.ok(motion.trees.length>0&&motion.trees.length<=160);
+  assert.ok(motion.water.length>0&&motion.water.length<=320);
+  const c=createCanvas(view.width,view.height),g=c.getContext('2d');
+  function phase(t){
+    g.setTransform(1,0,0,1,0,0);g.drawImage(base,0,0);P.paintMotion(g,a,view,art,motion,t);
+    return c.toBuffer('image/png');
+  }
+  const f0=phase(0),f1=phase(1.4);
+  assert.notDeepEqual(f0,f1,'animated river/tree artwork must change across timestamps');
+  assert.deepEqual(f0,phase(0),'same time/view must reproduce identical artwork');
+  assert.equal(JSON.stringify(H.snapshot(a)),geometry,'animation does not mutate save data');
+  console.log('Motion raster passed: '+motion.trees.length+' tree crowns and '+motion.water.length+' bounded water glints');
+  console.log('Landscape geometry, persistence and all non-browser art rasters passed.');
 }
 raster().catch(e=>{console.error(e);process.exitCode=1;});
