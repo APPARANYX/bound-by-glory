@@ -1644,6 +1644,8 @@
         order: d.order !== undefined ? d.order : null,
         assignedAt: d.assignedAt != null ? d.assignedAt : null
       };
+      // cohesionReports (G6 live): the sergeant's poll, as he sent it.
+      if (this.flags.cohesionReports) kept.cohesion = d.cohesion || null;
       /* axisLedger (G1): the posture of that assignment, the share of its men on a truck, and the size its
          strength is a share of (#905 8075051630), when it says them. */
       // Jitter can reorder status reports. Keep the entire freshest fix,

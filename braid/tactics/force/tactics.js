@@ -4034,6 +4034,14 @@
      sends it, which keeps it off that objective); filled from the nearest
      other free squads up to its share. A garrison left on a taken
      objective is not free. */
+  /* G6 live (cohesionHold, on top of cohesionReports): a squad whose delivered polls show distress, or that the HQ
+     still protects after it, is kept out of a new assault (FR-003). One already in the attack stays (effortFit's
+     first caller). Off unless asked for (?cohesionHold=1): the general's side waits on G5 (Astra 12-31). */
+  function shaken(rt, j) {
+    if (!rt.flags.cohesionHold) return false;
+    var c = rt.reports.cohesion && rt.reports.cohesion[rt.ext[j]];
+    return !!(c && (c.protected || c.distress));
+  }
   function effortFit(rt, force, P, j) {
     var r = (rt.reports[force] || {})[rt.ext[j]];
     if (!rt.i.alive[j] || P.garrison[j] != null) return false;
@@ -4090,6 +4098,7 @@
       if (selection && !selection.clear.has(rt.ext[s])) continue;
       if (P.effort.indexOf(s) >= 0 || (!P.reserveOut && s === P.reserve) || !effortFit(rt, force, P, s))
         continue;
+      if (shaken(rt, s)) continue; // G6: its own reports show it cracking; it joins no new assault
       if (rt.flags.coordinatedAssault && P.steps.length && s === P.reserve) continue;
       if (axis && P.consolidate && P.holdAt[s]) continue; // consolidating: it holds its ground
       free.push(s);
@@ -5186,7 +5195,7 @@
       fit = line
         .filter(j => {
           const r = report(j);
-          return !tied(j) && fresh(rt, r, true) && r.transit === 0 && r.strength >= 0.3;
+          return !tied(j) && fresh(rt, r, true) && r.transit === 0 && r.strength >= 0.3 && !shaken(rt, j);
         })
         .sort((a, b) => met(b) - met(a) || far(a) - far(b) || a - b),
       stay = fit.some(met) ? Math.ceil(line.length * HOLD_SHARE) - line.filter(tied).length : 0,

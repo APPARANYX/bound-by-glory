@@ -4354,7 +4354,7 @@
       /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) &&
       typeof Worker === 'function',
     SIM_SCRIPTS =
-      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|air-support|air-general|world)\.js(\?|$)|\/tactics\/[a-z]+\/(tactics|route-cover|mutual-support|terrain-intel|terrain-ledger)\.js(\?|$)/,
+      /\/(braid|cohesion|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|air-support|air-general|world)\.js(\?|$)|\/tactics\/[a-z]+\/(tactics|route-cover|mutual-support|terrain-intel|terrain-ledger)\.js(\?|$)/,
     // One worker per battle: A, and B while A/B compare runs. { w, b, queue, ready, running, speed, lastAt }
     sims = { A: null, B: null };
   function simStop(slot) {
