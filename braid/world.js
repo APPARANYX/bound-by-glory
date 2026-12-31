@@ -550,6 +550,12 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* trackMotion (Ivan 2026-12-31, logic review item 10): a man seen moving is seen with his movement, so the track
+         of him carries it: his contact report says which way he was going, and the belief of him runs on along it
+         for up to 2 s once he is out of sight (bestTrack). Before, every seen track stood still. Off here by default;
+         on in the Lab and the game (?trackMotion=0 off). */
+      var TRACK_MOTION = opts.trackMotion === true;
+      rt.flags.trackMotion = TRACK_MOTION;
       /* friendSight (Ivan 2026-12-31, logic review item 6; his 12-07 rule that a man has to SEE squadmates run): a
          man keeps track of a friend within 45 m only if he hears him (within 20 m) or sees him (within 12 m, or in his
          field of view, with a line to him), and takes him for withdrawing only if he sees him going back on his feet.
@@ -3275,8 +3281,8 @@
               id: o.id,
               x: o.x,
               z: o.z,
-              vx: 0,
-              vz: 0,
+              vx: TRACK_MOTION ? o.vx || 0 : 0,
+              vz: TRACK_MOTION ? o.vz || 0 : 0,
               stance: o.stance,
               moving: o.moving
             });

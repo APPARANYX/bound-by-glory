@@ -617,6 +617,20 @@
             var bearing = Math.atan2(th.x - body.x, th.z - body.z) - (body.heading || 0),
               rel = Math.atan2(Math.sin(bearing), Math.cos(bearing));
             ev2 = rel > 0.8 ? 'contactRight' : rel < -0.8 ? 'contactLeft' : 'contactFront';
+            /* trackMotion: a man seen moving is called by the way he goes: across his front, left or right; at a
+               run toward or away from him. */
+            var sp = rt.flags.trackMotion ? Math.hypot(th.vx || 0, th.vz || 0) : 0;
+            if (sp > 0.8) {
+              var across = (th.vx * Math.cos(body.heading || 0) - th.vz * Math.sin(body.heading || 0)) / sp;
+              ev2 =
+                across > 0.6
+                  ? 'enemyMovingRight'
+                  : across < -0.6
+                    ? 'enemyMovingLeft'
+                    : sp > 2.5
+                      ? 'enemyRunning'
+                      : ev2;
+            }
           }
           voice(battle, i, ev2, L, i * 11 + Math.floor(battle.time));
         }

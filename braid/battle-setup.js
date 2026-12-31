@@ -339,6 +339,8 @@
         seenFriends: !/[?&]seenFriends=(0|false|off)(&|$)/i.test(search),
         // ?friendSight=0 (or the token no-friend-sight): every friend within 45 m is known through walls, his intent read directly.
         friendSight: !/[?&]friendSight=(0|false|off)(&|$)/i.test(search),
+        // ?trackMotion=0 (or the token no-track-motion): every enemy he sees is taken to be standing still.
+        trackMotion: !/[?&]trackMotion=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
         // axis ledger through lastOrder. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
         evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(search),
@@ -481,6 +483,7 @@
       else if (v === 'no-death-sight') flags.deathSight = false;
       else if (v === 'no-seen-friends') flags.seenFriends = false;
       else if (v === 'no-friend-sight') flags.friendSight = false;
+      else if (v === 'no-track-motion') flags.trackMotion = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     var made = {
@@ -621,7 +624,8 @@
       fleeSilence: flags.fleeSilence,
       deathSight: flags.deathSight,
       seenFriends: flags.seenFriends,
-      friendSight: flags.friendSight
+      friendSight: flags.friendSight,
+      trackMotion: flags.trackMotion
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(search);
     // Normal play offers all missions. An explicit selection isolates a preview or a subset of tools.
