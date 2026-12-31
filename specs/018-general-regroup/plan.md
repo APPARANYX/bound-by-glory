@@ -43,6 +43,8 @@ With both options it was ahead in 10 of 16 battles (seed 137, 1,200 s, sides swa
 
 Neither is proven by itself. The saves that cost most took one of two squads from an attack that stood at two to one. So now an attack that has met the enemy gives up a squad only when it is hopeless or keeps ENOUGH.
 
+Twelve fresh battles (seed 140) went the other way, 4 ahead and 8 behind: 14 to 14 in all. The maps lost from both sides start with three squads, and there he split what he had. One squad of two left for another objective while the other stayed, and an attack of two gave one up. So now the whole attack goes or none of it, never one squad alone, and an attack of two squads gives none up.
+
 ## Where it goes
 
 - `enemiesSeen()` in `post/tactics.js` adds one field to the sitrep that is sent anyway, so no message and no random number is added. `braid.js` keeps it with the report.
