@@ -41,7 +41,34 @@
      plans, each replacing the last. Counters for the whole battle, traces for the newest, each eligible one and the one
      that came nearest. The force hands a review over and never sees the record. */
   const TRACES = 16;
-  function noteOpportunity(rt, hq, audit) {
+  // g5Estimates (spec 021): the reading on estimated marches, counted apart so that no estimate is taken for a report.
+  function noteEstimate(log, estimate, add) {
+    const e = (log.estimates ||= {
+      reviews: 0,
+      stops: 0,
+      compared: 0,
+      reviewsCompared: 0,
+      sooner: 0,
+      engaged: 0,
+      reasons: {},
+      stopReasons: {},
+      traces: []
+    });
+    const rows = estimate.rows.filter(r => !r.reason);
+    e.reviews++;
+    e.stops += estimate.rows.length;
+    e.compared += rows.length;
+    if (rows.length) e.reviewsCompared++;
+    if (rows.length && estimate.engaged) e.engaged++;
+    e.sooner += rows.filter(r => r.sooner.length).length;
+    if (estimate.reason) add(e.reasons, estimate.reason);
+    for (const r of estimate.rows) if (r.reason) add(e.stopReasons, r.reason);
+    if (rows.length) {
+      e.traces.push(estimate);
+      if (e.traces.length > TRACES) e.traces.shift();
+    }
+  }
+  function noteOpportunity(rt, hq, audit, estimate) {
     const logs = rt.opportunityLogs || (rt.opportunityLogs = []);
     let log = logs[hq];
     if (!log || log.epoch !== rt.epoch)
@@ -90,6 +117,7 @@
     // The attempt that came nearest: the fewest conditions failing, for its best stop.
     const short = audit.blockers.length + Math.min(...audit.rows.map(r => r.blockers.length));
     if (audit.rows.length && !(log.closest?.short <= short)) log.closest = { short, audit };
+    if (estimate) noteEstimate(log, estimate, add);
     log.traces.push(audit);
     if (log.traces.length > TRACES) log.traces.shift();
     if (audit.eligible && log.examples.length < TRACES) log.examples.push(audit);
@@ -110,9 +138,10 @@
     picture[hq] = reports;
     if (rt.flags.airRecon) picture.recon = rt.adapter.reconReport(hq);
     // nextMove: he has the map, and knows how many trucks he was given.
-    if (rt.flags.nextMove) picture.trip = rt.adapter?.trip;
+    if (rt.flags.nextMove || rt.flags.g5Estimates) picture.trip = rt.adapter?.trip;
     if (rt.flags.g5Opportunity) picture.account = () => rt.adapter.opportunityAccount(hq);
-    if (rt.flags.g5Diagnostics) picture.noteOpportunity = audit => noteOpportunity(rt, hq, audit);
+    if (rt.flags.g5Diagnostics)
+      picture.noteOpportunity = (audit, estimate) => noteOpportunity(rt, hq, audit, estimate);
     // Issued radio propagation allowance plus a squad decision interval.
     if (rt.flags.coordinatedAssault) picture.stepLead = rt.cfg.radioDelay + 0.4 + rt.cfg.think[Core.K.SQUAD];
     if (rt.flags.boundedProbe) picture.probeEpoch = rt.epoch;

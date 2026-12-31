@@ -170,12 +170,22 @@ function merge(results) {
       battlesEligible: 0
     };
     for (const key of [...COUNTERS, 'seconds', 'crossings', 'outcomes', 'skipped']) sum[key] = {};
+    const est = { reviews: 0, stops: 0, compared: 0, reviewsCompared: 0, engaged: 0, sooner: 0, battles: 0 };
+    const why = { reasons: {}, stopReasons: {} };
     for (const { sides } of results) {
       const { log, ...s } = sides[side];
       for (const key of ['attempts', 'candidates', 'legal', 'onlyWalks', 'eligible']) sum[key] += log[key];
       sum.commitments += s.commitments;
       sum.superseded += s.superseded;
       if (log.eligible) sum.battlesEligible++;
+      // g5Estimates (spec 021), beside the reported ones and never added to them.
+      if (log.estimates) {
+        for (const key in est) est[key] += log.estimates[key] ?? 0;
+        if (log.estimates.compared) est.battles++;
+        for (const key in why)
+          for (const [name, n] of Object.entries(log.estimates[key])) add(why[key], name, n);
+        sum.estimates = { ...est, ...why };
+      }
       const parts = {
         seconds: s.seconds,
         crossings: s.crossings,
@@ -320,7 +330,16 @@ if (require.main === module) {
               s.log.onlyWalks +
               ' lacking only the walks, ' +
               s.log.eligible +
-              ' eligible',
+              ' eligible' +
+              (s.log.estimates
+                ? ', ' +
+                  s.log.estimates.compared +
+                  ' on estimated marches (none: ' +
+                  words(s.log.estimates.reasons) +
+                  '; ' +
+                  words(s.log.estimates.stopReasons) +
+                  ')'
+                : ''),
             'stopped at: ' + words(s.log.stops),
             'stops lacked: ' + words(s.log.rowBlockers),
             'missing: ' + words(s.log.missing),
