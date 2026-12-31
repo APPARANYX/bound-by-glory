@@ -119,13 +119,40 @@
       ')'
     );
   }
+  // Cache a soft cast shadow from each crown's own transparency. Padding
+  // keeps the penumbra inside the tile. No circular footprint is painted.
+  function foliageShadow(sprite, frame, createCanvas) {
+    const mask = createCanvas(80, 80),
+      g = mask.getContext('2d');
+    g.drawImage(sprite, ...frame, 0, 0, 80, 80);
+    const shade = createCanvas(96, 96),
+      ctx = shade.getContext('2d');
+    // A few offset samples work even on devices without canvas filters.
+    for (let i = -3; i <= 3; i++)
+      for (let j = -3; j <= 3; j++) {
+        ctx.globalAlpha = 0.032 * Math.exp(-(i * i + j * j) / 5);
+        ctx.drawImage(mask, 8 + i * 1.5, 8 + j * 1.5);
+      }
+    // Tint once after accumulation so low-alpha draws can't grey out the shadow.
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = '#112013';
+    ctx.fillRect(0, 0, 96, 96);
+    return shade;
+  }
+  function castShadow(g, art, x, y, r, n) {
+    const tile = art.shadows?.[n % atlasFrames.length];
+    if (tile) g.drawImage(tile, x - r * 0.91, y - r * 0.79, r * 2.4, r * 2.4);
+  }
   function paintTree(g, art, x, y, r, n, alpha = 1, wind = 0) {
     const sprite = art['terrain-normandy'];
     g.globalAlpha = alpha;
-    g.fillStyle = 'rgba(13,28,15,.36)';
-    g.beginPath();
-    g.ellipse(x + r * 0.32, y + r * 0.4, r * 0.84, r * 0.7, 0, 0, Math.PI * 2);
-    g.fill();
+    if (art.small && !wind) {
+      g.drawImage(art.small[n % atlasFrames.length], x - r, y - r, (28 * r) / 11, (29 * r) / 11);
+      g.globalAlpha = 1;
+      return;
+    }
+    castShadow(g, art, x, y, r, n);
     if (sprite) {
       if (wind) {
         g.save();
@@ -140,8 +167,7 @@
         );
         g.drawImage(sprite, ...atlasFrames[n % atlasFrames.length], -r, -r, 2 * r, 2 * r);
         g.restore();
-      } else if (art.small) g.drawImage(art.small[n % atlasFrames.length], x - r, y - r, 2 * r, 2 * r);
-      else g.drawImage(sprite, ...atlasFrames[n % atlasFrames.length], x - r, y - r, 2 * r, 2 * r);
+      } else g.drawImage(sprite, ...atlasFrames[n % atlasFrames.length], x - r, y - r, 2 * r, 2 * r);
     } else {
       g.fillStyle = n % 2 ? '#536c33' : '#788848';
       g.beginPath();
@@ -164,9 +190,12 @@
     // Pre-filter distant crowns once, avoiding repeated 414px source
     // samples for every 3px tree. Keep the original frame coordinates.
     if (art['terrain-normandy']) {
-      mats.small = atlasFrames.map(f => {
-        const c = createCanvas(22, 22);
-        c.getContext('2d').drawImage(art['terrain-normandy'], ...f, 0, 0, 22, 22);
+      mats.shadows = atlasFrames.map(f => foliageShadow(art['terrain-normandy'], f, createCanvas));
+      mats.small = atlasFrames.map((f, n) => {
+        const c = createCanvas(28, 29),
+          ctx = c.getContext('2d');
+        castShadow(ctx, mats, 11, 11, 11, n);
+        ctx.drawImage(art['terrain-normandy'], ...f, 0, 0, 22, 22);
         return c;
       });
     }
@@ -446,6 +475,9 @@
       cover([x, y, x, y], motion.view, 0) &&
       (priority || H.hash(921, Math.round(x), Math.round(y)) > 0.64)
     ) {
+      // Moving crowns use the static ground shadow once. The animation
+      // pass receives the original art, without the cached ground layer.
+      castShadow(g, art, x, y, r, n);
       motion.trees.push({ x, y, r, n, phase: H.hash(337, Math.round(x), Math.round(y)) * Math.PI * 2 });
     } else paintTree(g, art, x, y, r, n);
   }
@@ -877,18 +909,7 @@
               )
                 sceneTree(g, art, bx, by, 2.2 + z * 2, 3 + (j % 2), null);
             }
-          g.fillStyle = 'rgba(66,92,47,.3)';
-          g.beginPath();
-          g.ellipse(x, y, r * 1.8, r * 0.85, Math.atan2(b[1] - a[1], b[0] - a[0]), 0, Math.PI * 2);
-          g.fill();
-          if (q > 0.62 || detailed)
-            sceneTree(g, art, x, y, r * (q > 0.8 ? 1.22 : 0.72), q > 0.8 ? 2 : 3, motion, true);
-          else {
-            g.fillStyle = '#879252';
-            g.beginPath();
-            g.ellipse(x, y, r, 2.4, Math.atan2(b[1] - a[1], b[0] - a[0]), 0, Math.PI * 2);
-            g.fill();
-          }
+          sceneTree(g, art, x, y, r * (q > 0.8 ? 1.22 : 0.72), q > 0.8 ? 2 : 3, motion, true);
         }
         if (detailed && q < 0.28 && !motion) {
           const off = (q - 0.14) * w.width * 1.8;
@@ -1086,7 +1107,7 @@
       y + height / (2 * scale)
     ];
     const m = materials(art, createCanvas, Matrix);
-    if (scale < 0.8 && m.small) art = { ...art, small: m.small };
+    art = { ...art, shadows: m.shadows, small: scale < 0.57 ? m.small : null };
     const layout = scenery(map),
       sites = layout.sites;
     g.save();
@@ -1115,7 +1136,7 @@
     // All parcel fills and crop strokes are ground artwork. The crown queue
     // is selected by tree centres, never by clipping the sprite to a parcel.
     const addCrown = (x, y, r, n, wood = false) => {
-      if (cover([x, y, x, y], v, r * 1.32 + 1)) crowns.push({ x, y, r, n, wood });
+      if (cover([x, y, x, y], v, r * 1.64 + 1)) crowns.push({ x, y, r, n, wood });
     };
     g.lineJoin = 'round';
     for (const p of map.parcels) {
@@ -1134,7 +1155,7 @@
         }
         // Same lattice and crown radii at every zoom. Never reseed on a camera change.
         const spacing = 10;
-        const margin = spacing * 2.3;
+        const margin = spacing * 2.7;
         const x0 = Math.floor(Math.max(v[0] - margin, p.bounds[0] - spacing) / spacing) * spacing;
         const y0 = Math.floor(Math.max(v[1] - margin, p.bounds[1] - spacing) / spacing) * spacing;
         for (let yy = y0; yy <= Math.min(v[3] + margin, p.bounds[3] + spacing); yy += spacing)
@@ -1240,40 +1261,33 @@
         }
       }
     }
-    // Organic field-boundary texture. At overview zoom, paint lines only;
-    // sprites are rendered at local scales and only for visible segments.
+    // The polyline places the foliage but is never painted. Empty ends
+    // and setbacks must reveal ground at every zoom, including the pan cache.
     g.lineCap = 'round';
     g.lineJoin = 'round';
     for (const h of layout.hedges) {
-      if (!cover(h.bounds, v, 14)) continue;
+      if (!cover(h.bounds, v, 16)) continue;
       if (h.kind && h.kind !== 'hedge') {
         paintBoundary(g, h, art, v, detailed);
         continue;
       }
-      path(g, h.points);
-      g.strokeStyle = '#233c25';
-      g.lineWidth = h.width + 1.8;
-      g.stroke();
-      g.strokeStyle = '#536d34';
-      g.lineWidth = h.width * 0.6;
-      g.stroke();
-      if (detailed) {
-        for (let i = 1; i < h.points.length; i++) {
-          const a = h.points[i - 1],
-            b = h.points[i],
-            dx = b[0] - a[0],
-            dy = b[1] - a[1],
-            len = Math.hypot(dx, dy);
-          const step = 4.2;
-          for (let k = 0; k < len; k += step) {
-            const xx = a[0] + (dx * k) / len,
-              yy = a[1] + (dy * k) / len;
-            if (xx < v[0] - 10 || xx > v[2] + 10 || yy < v[1] - 10 || yy > v[3] + 10) continue;
-            const j = H.hash(map.seed, Math.round(xx), Math.round(yy));
-            addCrown(xx, yy, h.width * (0.6 + 0.34 * j), 3 + (j > 0.5 ? 1 : 0));
-            if (j > 0.9) addCrown(xx + 1, yy + 1, 4.5 + j * 3, Math.floor(j * 2));
-          }
-        }
+      for (let i = 1; i < h.points.length; i++) {
+        const a = h.points[i - 1],
+          b = h.points[i],
+          dx = b[0] - a[0],
+          dy = b[1] - a[1],
+          len = Math.hypot(dx, dy);
+        if (len < 0.01) continue;
+        const xx = (a[0] + b[0]) / 2,
+          yy = (a[1] + b[1]) / 2;
+        if (!cover([xx, yy, xx, yy], v, 16)) continue;
+        const j = H.hash(map.seed, Math.round(xx), Math.round(yy));
+        const k = H.hash(map.seed ^ 0x4b7, Math.round(xx), Math.round(yy));
+        const jitter = (k - 0.5) * h.width * 0.48;
+        const cx = xx - (jitter * dy) / len,
+          cy = yy + (jitter * dx) / len;
+        addCrown(cx, cy, Math.max(len * 0.78, h.width * (0.64 + 0.32 * j)), 3 + (k > 0.5 ? 1 : 0));
+        if (j > 0.9) addCrown(cx + 1, cy + 1, 4.5 + j * 3, Math.floor(k * 2));
       }
     }
     // Settlement clearings are visual field breaks, with gardens and roofs.
@@ -1288,7 +1302,6 @@
       });
       const clearing = { points: pts, bounds: H.bounds(pts) };
       clearings.add(clearing.bounds, clearing);
-      polygon(g, pts);
       const green = g.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.radius);
       green.addColorStop(0, '#898d58');
       green.addColorStop(0.52, '#7c8b52ed');
@@ -1296,8 +1309,6 @@
       g.fillStyle = green;
       g.fillRect(s.x - s.radius, s.y - s.radius, 2 * s.radius, 2 * s.radius);
       if (detailed) {
-        g.save();
-        g.clip();
         const rand = H.random((map.seed ^ Math.round(s.x * 97 + s.y * 29)) >>> 0);
         for (let i = 0; i < 38; i++) {
           const a = rand() * Math.PI * 2,
@@ -1311,13 +1322,6 @@
           g.fillStyle = grad;
           g.fillRect(x - r, y - r, r * 2, r * 2);
         }
-        g.restore();
-      }
-      if (grass) {
-        g.globalAlpha = 0.13;
-        g.fillStyle = grass;
-        g.fill();
-        g.globalAlpha = 1;
       }
       if (map.version >= 3) {
         // Old garden trees, scrub and worn ground around the green. Reject

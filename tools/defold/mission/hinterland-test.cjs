@@ -164,6 +164,22 @@ async function raster(){
     assert.equal(farDifference,0,'unrelated field surface remains unchanged');
     console.log('Canopy layer:',scale,'zoom,',overhang,'visible overhang pixels, no field-order difference');
   }
+  // A transparent atlas must leave no shadow disks, hedge strokes or end caps.
+  // The same placement with real art must still paint foliage at every zoom.
+  const emptyArt={...art,'terrain-normandy':createCanvas(1254,1254)};
+  const hedge={id:'h1',kind:'hedge',width:6,points:[[2470,2500],[2530,2500]],bounds:[2470,2500,2530,2500]};
+  const clearing={...fixture,parcels:[parcel('p2','pasture',2000,3000)]};
+  for(const scale of [.25,.8,5]){
+    const sample=(art,hedges)=>{
+      const c=createCanvas(360,150),g=c.getContext('2d');
+      P.draw(g,{...clearing,hedges},{width:360,height:150,x:2500,y:2500,scale,terrainOnly:true},art,createCanvas,DOMMatrix);
+      return c.toBuffer('image/png');
+    };
+    const ground=sample(emptyArt,[]);
+    assert.ok(sample(emptyArt,[hedge]).equals(ground),'hidden foliage leaves only ground at '+scale);
+    assert.ok(!sample(art,[hedge]).equals(ground),'visible hedge at '+scale);
+  }
+  console.log('No hedge guide strokes or shadow footprints at overview, mid and close zoom.');
   const lane=a.lanes.find(l=>l.points.length>=5),[lx,ly]=lane.points[Math.floor(lane.points.length/2)];
   const lv={width:760,height:500,x:lx,y:ly,scale:3.4,terrainOnly:true};
   const lc=createCanvas(lv.width,lv.height), lm=P.createMotion();
