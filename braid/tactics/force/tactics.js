@@ -3754,6 +3754,7 @@
           : [],
       garrison: next ? next.garrison : old ? old.garrison : Object.create(null),
       sent: old ? old.sent : Object.create(null), // squad -> the objective he last ordered it to
+      guess: old ? old.guess : Object.create(null), // squad -> that order came before its first report
       reserve: reserve,
       reserveOut: reserveOut,
       reserveWhy: old ? old.reserveWhy : null,
@@ -5459,14 +5460,23 @@
     relieve();
     var kids = livingChildren(rt, force),
       assigned = Object.create(null);
+    /* lastOrder: he goes by the order he last sent a squad, not by the last one that reached it. An order takes some
+       seconds by radio. Two different ones on the way to a squad would otherwise have him repeat each as the other arrives. An
+       order from before a fresh squad first said where it is was a guess, and does not hold him to it. */
+    const told = j =>
+      !rt.flags.lastOrder
+        ? rt.orders[j] || null
+        : P.sent[j] && !P.guess[j]
+          ? { objectiveId: P.sent[j] }
+          : null;
     for (var q = 0; q < kids.length; q++) {
-      var ex = rt.orders[kids[q]];
+      var ex = told(kids[q]);
       if (ex && ex.objectiveId) assigned[ex.objectiveId] = (assigned[ex.objectiveId] || 0) + 1;
     }
     var focusObj = P.focus ? rt.objectives.get(P.focus) : null;
     for (var k = 0; k < kids.length; k++) {
       var j = kids[k],
-        current = rt.orders[j] || null;
+        current = told(j);
       if (j === P.reserve && !P.reserveOut) {
         holdReserve(rt, force, j);
         P.sent[j] = null;
@@ -5520,6 +5530,7 @@
       if (rt.flags.axisLedger) delete P.holdAt[j];
       assigned[o.id] = (assigned[o.id] || 0) + 1;
       P.sent[j] = o.id;
+      P.guess[j] = !rt.reports[force]?.[rt.ext[j]];
       const wave =
         rt.flags.coordinatedAssault && P.wave?.axis === o.id && P.wave.members.includes(rt.ext[j])
           ? P.wave

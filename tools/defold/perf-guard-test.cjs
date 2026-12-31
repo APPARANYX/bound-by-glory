@@ -76,6 +76,7 @@ const DEFAULT_ON = [
   'nestAutoFill',
   'nests',
   'objectiveSight', // whose an objective is, told by whoever sees it later
+  'lastOrder', // the general goes by the order he last sent a squad, not by the last one that reached it
   'overviewLazy', // after impacts the overview is repainted only while it is what shows
   'overviewUnder',
   'padHidesTouch',

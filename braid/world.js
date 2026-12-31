@@ -557,6 +557,7 @@
         return true;
       }
       if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
+      if (opts.lastOrder === true) rt.flags.lastOrder = true; // he goes by the order he last sent, off by default here
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
        began on, even after an earlier round of it puts him down or kills
        him. On: it stops there (fireBody). Only with weapons: the old rifle
