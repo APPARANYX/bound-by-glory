@@ -1361,6 +1361,9 @@
         return c.isolated || c.sawWithdraw || (c.task && c.task.roleCode === TASK.withdraw);
       },
       score: function (c) {
+        // retreatSmoke: he runs while the smoke stands, and looks for cover after it. A medic stays with a man down.
+        if (c.task && c.task.smokeDash > c.t && !(c.role === ROLE.medic && c.casualty && c.casualty.downed))
+          return 1.6;
         return c.task && c.task.roleCode === TASK.withdraw ? 1.12 : 1.05;
       },
       why: function (c) {
@@ -1390,6 +1393,10 @@
           )
             rt.hold(c.i);
           else moveTo(c, end.x, end.z, 'dash');
+          return;
+        }
+        if (c.task && c.task.smokeDash > c.t && dist(c.x, c.z, c.task.rallyX, c.task.rallyZ) >= 4) {
+          moveTo(c, c.task.rallyX, c.task.rallyZ, 'dash');
           return;
         }
         if (dist(c.x, c.z, x, z) < 4) {

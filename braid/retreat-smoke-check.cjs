@@ -1,6 +1,6 @@
 'use strict';
 // retreatSmoke (Ivan 2026-12-31: "give everyone else one smoke for retreat only"): who carries it, that it goes on no
-// attack lane, and that a squad breaking off under fire gets one real cloud between it and the enemy.
+// attack lane, and that a squad going back under fire gets a real wall of smoke between it and the enemy.
 const assert = require('node:assert/strict');
 const { createBattle } = require('./world.js');
 const { battleOptions } = require('./battle-setup.js');
@@ -8,7 +8,19 @@ const Tactics = require('./tactics.js');
 const Core = require('./tactics/core/tactics.js');
 const { KIND } = require('./braid.js');
 const { ROLE, TASK } = Core;
-const withdraw = Tactics.tables[KIND.SQUAD].find(x => x.id === 'withdraw');
+const of = (kind, id) => Tactics.tables[kind].find(x => x.id === id);
+const withdraw = of(KIND.SQUAD, 'withdraw'),
+  observe = of(KIND.SQUAD, 'observe'),
+  fallback = of(KIND.SOLDIER, 'fallback');
+const general = Object.fromEntries(
+  (
+    'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover footExposure ' +
+    'shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice reactionConfidence ' +
+    'jointRendezvous holderRelease mutualSupport'
+  )
+    .split(' ')
+    .map(k => [k, true])
+);
 
 // Gear: only the men who had none get one, and only with the switch.
 const gear = extra => {
@@ -52,43 +64,86 @@ function squad(extra = { retreatSmoke: true }) {
   return { b, rt, s, kids, foe, stepTo, sight, think };
 }
 
+const left = (rt, kids) => kids.reduce((n, k) => n + rt.f.smokes[k], 0);
 {
-  // Nobody but the riflemen and the gunner has any left: one of them throws, and the cloud stands in between.
+  // A squad breaking off: three men throw, each his kept one, and the order to go back is what it was.
   const { b, rt, s, kids, foe, stepTo, sight, think } = squad();
-  for (const k of kids) if (!rt.f.smokeReserve[k]) rt.f.smokes[k] = 0;
-  const had = kids.reduce((n, k) => n + rt.f.smokes[k], 0);
+  const had = left(rt, kids);
   withdraw.run(sight());
   assert.equal(rt.smokePending[s], rt.t);
   stepTo(4);
-  for (const k of kids) {
-    assert.equal(rt.tasks[k].roleCode, TASK.withdraw, 'the smoke changes no order to go back');
-    assert.equal(rt.tasks[k].retreatSmoke, 1);
-  }
+  assert.ok(kids.every(k => rt.tasks[k].roleCode === TASK.withdraw));
+  const men = kids.filter(k => rt.tasks[k].retreatSmoke);
+  assert.deepEqual(men.map(k => rt.tasks[k].retreatSmoke).sort(), [1, 2, 3]);
+  assert.ok(men.every(k => rt.f.smokeReserve[k]));
   think();
   stepTo(5);
-  assert.equal(b.stats.smokes, 1, 'one man throws for the squad');
-  assert.equal(
-    kids.reduce((n, k) => n + rt.f.smokes[k], 0),
-    had - 1
-  );
+  assert.equal(b.stats.smokes, 3);
+  assert.equal(left(rt, kids), had - 3);
+  think();
   stepTo(10);
+  assert.equal(b.stats.smokes, 3, 'one man to each place in the wall');
   assert.equal(rt.smokeResults[s].status, 'landed');
-  assert.ok(rt.adapter.screened(foe.x, foe.z, rt.f.x[s], rt.f.z[s]), 'between the squad and the enemy');
-  // Behind a cloud, and within 20 s of the last one, he asks for no other.
-  const asked = rt.smokePending[s];
+  for (const k of kids)
+    assert.ok(rt.adapter.screened(foe.x, foe.z, rt.f.x[k], rt.f.z[k]), 'between every man and the enemy');
+  // While it stands, or within 20 s of the last one, he asks for no other.
+  const asked = rt.smokePending[s],
+    until = rt.smokeResults[s].expiresAt;
   withdraw.run(sight());
-  assert.equal(rt.smokePending[s], asked);
   b.smokes.length = 0;
   withdraw.run(sight());
   assert.equal(rt.smokePending[s], asked);
-  stepTo(24);
+  stepTo(until + 0.1);
   withdraw.run(sight());
-  assert.equal(rt.smokePending[s], rt.t);
+  assert.equal(rt.smokePending[s], rt.t, 'the men who have one left throw again');
 }
 {
-  // An enemy not seen for a while, or right on top of him: no smoke.
+  // A squad told to pull back: it holds for the smoke, and once it stands all go for the new place at a run.
+  const { b, rt, s, kids, stepTo, sight, think } = squad({ ...general, retreatSmoke: true });
+  const order = (rt.orders[s] = {
+    x: 175,
+    z: 185,
+    r: 10,
+    dx: 0,
+    dz: -1,
+    mission: 'pullBackObserve',
+    posture: 'defend',
+    observe: 1,
+    expiresAt: 63,
+    reactionKind: 'rendezvous',
+    reactionAt: 3,
+    reactionPartner: null
+  });
+  observe.run(sight());
+  stepTo(4);
+  assert.ok(kids.every(k => rt.tasks[k].roleCode === TASK.hold && !rt.tasks[k].smokeDash));
+  assert.equal(kids.filter(k => rt.tasks[k].retreatSmoke).length, 3);
+  think();
+  stepTo(11);
+  assert.equal(b.stats.smokes, 3);
+  assert.equal(rt.smokeResults[s].status, 'landed');
+  observe.run(sight());
+  stepTo(12);
+  const until = rt.smokeResults[s].expiresAt;
+  for (const k of kids) {
+    const task = rt.tasks[k];
+    assert.equal(task.roleCode, TASK.withdraw);
+    assert.equal(task.smokeDash, until);
+    assert.ok(Math.hypot(task.rallyX - order.x, task.rallyZ - order.z) < 14);
+    const c = { ...Core.context(rt, k), contact: true, underFire: true };
+    assert.equal(fallback.score(c), 1.6);
+    fallback.run(c);
+    assert.ok(rt.i.move[k]);
+    assert.deepEqual([rt.f.intentX[k], rt.f.intentZ[k]], [task.rallyX, task.rallyZ]);
+    assert.ok(fallback.score({ ...c, t: until }) < 1.6, 'no longer than the smoke');
+  }
+  assert.equal(rt.smokePending[s], null);
+}
+{
+  // An enemy not seen for 15 s (3 s when nobody shoots at them), or right on top of them: no smoke.
   const { rt, s, sight } = squad();
-  withdraw.run(sight(rt.t - 4));
+  withdraw.run(sight(rt.t - 16));
+  withdraw.run({ ...sight(rt.t - 4), underFire: false });
   assert.ok(rt.smokePending[s] == null);
   const c = sight();
   c.threat.z = c.z - 8;

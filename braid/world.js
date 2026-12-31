@@ -1136,7 +1136,7 @@
       var effects = [];
       var grenades = [];
       var smokes = [];
-      var smokeLaunches = []; // last physically executed request per squad
+      var smokeLaunches = {}; // last physically executed request per squad and place in the wall
       var stats = {
         ammo: { dry: 0, shared: 0, picked: 0 }, // ammoLoad: reloads that found nothing, magazines passed, loads picked up
         shots: 0,
@@ -6623,7 +6623,8 @@
             return;
           // Multiple children may receive the same request. Only actual world
           // execution claims it; an unsuccessful attempt never claims it.
-          if (smokeLaunches[parent] >= request.request) return;
+          // A retreat's wall of smoke is up to three clouds, one man to each (slot).
+          if ((smokeLaunches[parent + '/' + (request.slot || 0)] || 0) >= request.request) return;
         } else if (!screen && parent >= 0 && time - rt.f.squadSmokeAt[parent] < 12) return;
         if (time < rt.f.smokeAt[b.idx] || rt.f.smokes[b.idx] <= 0) {
           reportSmokeResult(b, request, 'rejected', { reason: 'not-available' });
@@ -6635,7 +6636,7 @@
           return;
         }
         for (var k = 0; k < smokes.length; k++) {
-          if (dist(smokes[k].x, smokes[k].z, it.smokeX, it.smokeZ) < 10) {
+          if (dist(smokes[k].x, smokes[k].z, it.smokeX, it.smokeZ) < (request && request.slot ? 6 : 10)) {
             rt.f.smokeAt[b.idx] = time + 4;
             reportSmokeResult(b, request, 'rejected', { reason: 'existing-cloud' });
             return;
@@ -6662,7 +6663,7 @@
         rt.f.smokeAt[b.idx] = cooldown;
         if (parent >= 0 && !screen) rt.f.squadSmokeAt[parent] = time;
         if (screen) stats.care.screens++;
-        if (request) smokeLaunches[parent] = request.request;
+        if (request) smokeLaunches[parent + '/' + (request.slot || 0)] = request.request;
         stats.smokes++;
         rt.metrics.smokesThrown++;
         effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
