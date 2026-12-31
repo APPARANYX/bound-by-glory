@@ -2377,7 +2377,7 @@
     if (detailed) g.drawImage(m.bridgeShadow, -w * 0.62 + 1.8, -h * 0.73 + 2.3, w * 1.3, h * 1.6);
     g.fillStyle = '#51483a';
     g.fillRect(-w / 2 + 0.9, -h / 2 + 1.1, w, h);
-    if (key === 'mill' || key === 'ruin') icon(g, art, key, 0, 0, w, h);
+    if (library.landscapeFrames[key]) icon(g, art, key, 0, 0, w, h);
     else if (!detailed && m.roofs?.[key]) g.drawImage(m.roofs[key], -w / 2, -h / 2, w, h);
     else if (art['normandy-village'])
       g.drawImage(art['normandy-village'], ...roofFrames[key], -w / 2, -h / 2, w, h);
@@ -2390,9 +2390,54 @@
     }
     g.restore();
   }
+  // Each outer parcel already meets the river, a through street or the
+  // waterfront. The game's metropolitan planner owns the streets and lots
+  // inside it. Only compact drawing coordinates survive the planning pass.
+  const geometry = library.game.urbanGeometry();
+  const urbanCache = new WeakMap();
+  function urbanBlock(block) {
+    if (urbanCache.has(block)) return urbanCache.get(block);
+    const rng = H.random(block.seed),
+      int = (a, b) => a + Math.floor(rng() * (b - a + 1));
+    const streets = [];
+    const target = Math.min(4, Math.max(1, Math.round(geometry.area(block.points) / 7300)));
+    const { blocks } = geometry.plan(
+      [block.points],
+      target,
+      (a, b, w) => streets.push([a, b, w]),
+      rng,
+      int,
+      false,
+      true,
+      [],
+      null,
+      10
+    );
+    const parcels = blocks.map(({ x, z, lots, lanes, sides }) => {
+      const roofs = lots.map(({ p, u, hw, hd }) => [...p, 2 * hw, 2 * hd, Math.atan2(u[1], u[0])]);
+      const yard = [];
+      for (let i = 0; i < 20 && yard.length < 5; i++) {
+        const p = i === 0 ? [x, z] : [x + int(-24, 24), z + int(-24, 24)];
+        const { dot, delta, length } = geometry;
+        if (
+          sides.every(e => dot(delta(p, e.p), e.n) > e.inset + 4) &&
+          lots.every(
+            b => Math.abs(dot(delta(p, b.p), b.u)) > b.hw + 4 || Math.abs(dot(delta(p, b.p), b.n)) > b.hd + 4
+          ) &&
+          yard.every(q => length(delta(p, q)) > 8)
+        )
+          yard.push(p);
+      }
+      return { roofs, lanes, yard };
+    });
+    const plan = { streets, parcels };
+    urbanCache.set(block, plan);
+    return plan;
+  }
   function drawDistricts(g, map, v, m, art, repeat, detailed, motion) {
     const pavement = pattern(g, m.setts, 12, repeat, 0.04),
       turf = pattern(g, m['normandy-grass'], 30, repeat, 0.19);
+    const streets = map.roads.filter(r => cover(r.bounds, v, 16));
     for (const block of map.blocks) {
       if (!cover(block.bounds, v, 12)) continue;
       const { x, y, kind, points } = block,
@@ -2459,55 +2504,57 @@
         for (const u of [0.22, 0.5, 0.78]) {
           const [a, b] = point(u, 0.55);
           roof(g, art, m, a, b, 23, 39, -0.06, u === 0.5 ? 'mill' : 'tin', detailed);
-          icon(g, art, 'lorry', a, b - 26, 4, 8, 0.1);
+          icon(g, art, 'van', a, b - 26, 4, 8, 0.1);
           for (let i = 0; i < 4; i++) icon(g, art, 'crates', a - 10 + i * 3, b + 24, 3.2, 3.2, i * 0.2);
         }
         continue;
       }
-      for (let j = 0; j < 4; j++) {
-        const a = inner[j],
-          b = inner[(j + 1) % 4],
-          dx = b[0] - a[0],
-          dy = b[1] - a[1],
-          len = Math.hypot(dx, dy),
-          angle = Math.atan2(dy, dx);
-        const ux = dx / len,
-          uy = dy / len;
-        const gap = rand() > 0.62 ? rand() * 0.4 + 0.3 : -1,
-          style = rand() < (map.options.region === 'tuscany' ? 0.83 : 0.47) ? 'clay' : 'slate';
-        for (let d = 15; d < len - 14; ) {
-          const w = 10 + rand() * 9,
-            h = 10 + rand() * 5;
-          if (d + w > len - 12) break;
-          const t = d + w / 2,
-            tx = a[0] + ux * t - uy * (h / 2 + 2.4),
-            ty = a[1] + uy * t + ux * (h / 2 + 2.4);
-          if (Math.abs(t / len - gap) < 0.08) sceneTree(g, art, tx, ty, 6, 1, motion);
-          else roof(g, art, m, tx, ty, w, h, angle, rand() < 0.82 ? style : 'tin', detailed);
-          d += w + 0.5 + rand() * 2;
-        }
-        if (detailed) {
-          const p = point(0.25 + j * 0.15, 0.48 + rand() * 0.18);
-          icon(g, art, j % 2 ? 'crates' : 'cart', ...p, 4, 4, rand());
-        }
-      }
-      if (block.bounds[2] - block.bounds[0] > 105 && block.bounds[3] - block.bounds[1] > 100) {
-        const a = inner[0],
-          b = inner[1],
-          angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        const top = rand() > 0.5 ? 0.36 : 0.64;
-        for (const u of [0.37, 0.57]) {
-          const [tx, ty] = point(u, top);
-          roof(g, art, m, tx, ty, 17 + rand() * 4, 13, angle, rand() > 0.67 ? 'mill' : 'tin', detailed);
-        }
+      const district = urbanBlock(block);
+      for (const [a, b, width] of district.streets) streets.push({ points: [a, b], width });
+      for (const parcel of district.parcels) {
+        const style = rand() < (map.options.region === 'tuscany' ? 0.83 : 0.47) ? 'terrace' : 'townhouse';
         if (detailed)
-          for (let i = 0; i < 3; i++) icon(g, art, 'lorry', ...point(0.36 + i * 0.1, 0.49), 3.5, 6.5, angle);
-      }
-      for (let i = 0; i < 5; i++) {
-        const p = point(0.3 + 0.38 * rand(), 0.3 + 0.38 * rand());
-        sceneTree(g, art, ...p, 3.7 + rand() * 4, i % 2, motion);
+          for (const lane of parcel.lanes) {
+            path(g, [lane.from, lane.to]);
+            g.lineWidth = lane.width;
+            g.strokeStyle = '#b6a588';
+            g.stroke();
+          }
+        for (const [tx, ty, w, h, angle] of parcel.roofs) {
+          const q = rand();
+          roof(
+            g,
+            art,
+            m,
+            tx,
+            ty,
+            w,
+            h,
+            angle,
+            q < 0.07 ? 'ruin' : q < 0.25 ? 'tin' : q < 0.41 ? 'clay' : style,
+            detailed
+          );
+        }
+        for (const [i, [tx, ty]] of parcel.yard.entries()) {
+          if (i === 0) icon(g, art, block.seed % 2 ? 'cart' : 'crates', tx, ty, 4, 4, rand());
+          else sceneTree(g, art, tx, ty, 5 + 2 * rand(), i % 2, motion);
+        }
       }
     }
+    // All curbs first, all road surfaces second. A through street must
+    // never paint a sidewalk across the end of a local street.
+    g.save();
+    g.lineJoin = g.lineCap = 'round';
+    for (const curb of [true, false]) {
+      g.strokeStyle = curb ? '#b8ae99' : '#716b61';
+
+      for (const r of streets) {
+        path(g, r.points);
+        g.lineWidth = r.width + (curb ? 3 : 0);
+        g.stroke();
+      }
+    }
+    g.restore();
   }
   function drawCoast(g, map, v, m, art, repeat, detailed, motion) {
     const S = map.size,
@@ -2624,6 +2671,44 @@
       }
     }
   }
+  function parkedTrucks(g, c, art, m) {
+    if (!art.trucks) return;
+    const { parts, poses } = library.game.truck;
+    for (const [x, y, angle] of poses[c.side]) {
+      g.save();
+      g.translate(26 + x, y);
+      g.rotate(angle);
+      g.drawImage(m.bridgeShadow, -1.9, -3.9, 5, 9);
+      for (const layer of [parts['rear wheels'], parts['front wheels'], objects.truck.variants[c.side]]) {
+        const {
+          rect,
+          centre: [right, forward],
+          size: [w, h]
+        } = layer;
+        g.drawImage(art.trucks, ...rect, right - w / 2, -forward - h / 2, w, h);
+      }
+      g.restore();
+    }
+  }
+  function drawTrench(g, art) {
+    const sheet = art['terrain-normandy'];
+    if (!sheet) return;
+    // Convert north-positive game stamps to preview coordinates exactly once.
+    // Use the Meeting returns as an intact group along the rear of the lot.
+    g.save();
+    g.translate(0, -47);
+    g.scale(0.84, 0.84);
+    for (const [x, z, w, h, a, ...rect] of objects.trench.stamps) {
+      g.save();
+      g.translate(x, -z);
+      g.rotate(-a);
+      if (w < 0) g.scale(-1, 1);
+      g.drawImage(sheet, ...rect, -Math.abs(w) / 2, -h / 2, Math.abs(w), h);
+      g.restore();
+    }
+    for (const [x, z] of library.game.bays) icon(g, art, 'bay', x, -z, 4.9, 4.9);
+    g.restore();
+  }
   function drawCamp(g, c, art, m, detailed) {
     if (c.drive) {
       const from = [c.x - Math.sin(c.angle) * 42 * c.size, c.y + Math.cos(c.angle) * 42 * c.size];
@@ -2645,7 +2730,7 @@
         g.globalAlpha = 1;
       }
       g.lineWidth = 4.5;
-      g.strokeStyle = '#b0a282';
+      g.strokeStyle = 'rgba(176,162,130,.56)';
       path(g, [
         [0, c.drive ? 44 : 54],
         [0, -19]
@@ -2660,10 +2745,14 @@
         for (let j = 0; j < 3; j++) {
           const y = -21 + j * 21;
           if (side === 1 && j === 1) {
-            for (let k = -1; k <= 1; k++) icon(g, art, 'lorry', 26 + 5 * k, y, 4, 9, k * 0.09);
+            parkedTrucks(g, c, art, m);
             continue;
           }
-          roof(g, art, m, side * 26, y, 19, 11, 0, j === 2 ? 'tin' : blue ? 'slate' : 'clay', detailed);
+          if (j === 0) {
+            g.drawImage(m.bridgeShadow, side * 26 - 6, y - 5, 14, 14);
+            icon(g, art, 'tent', side * 26, y, 10, 10, side * 0.09);
+          } else
+            roof(g, art, m, side * 26, y, 19, 11, 0, j === 2 ? 'tin' : blue ? 'slate' : 'clay', detailed);
           if (side === -1 && j === 2) {
             g.fillStyle = '#f4f0da';
             g.fillRect(-29, y - 2.8, 6, 5.6);
@@ -2671,16 +2760,7 @@
             g.fillRect(-26.7, y - 2, 1.4, 4);
             g.fillRect(-28, y - 0.7, 4, 1.4);
           }
-          icon(
-            g,
-            art,
-            j === 1 ? 'lorry' : j === 0 ? 'barrels' : 'crates',
-            side * 12,
-            y,
-            4.5,
-            j === 1 ? 8 : 4.5,
-            j * 0.05
-          );
+          icon(g, art, j === 1 ? 'radio' : j === 0 ? 'stores' : 'crates', side * 12, y, 4.5, 4.5, j * 0.05);
         }
       }
       roof(g, art, m, 0, -20, 17, 14, 0, 'slate', detailed);
@@ -2712,53 +2792,7 @@
           g.fillRect(x - 2, y - 2, 4, 4);
         }
     }
-    if (c.trenches) {
-      for (const side of [-1, 1]) {
-        const line = [
-          [10, 45],
-          [26, 45],
-          [29, 49],
-          [46, 49],
-          [46, 26],
-          [51, 23],
-          [51, 3],
-          [46, -1],
-          [46, -18],
-          [51, -21],
-          [51, -44],
-          [26, -44],
-          [22, -49],
-          [9, -49]
-        ].map(([x, y]) => [side * x, y]);
-        for (const [w, col] of [
-          [8, '#887659'],
-          [5.4, '#675139'],
-          [3.6, '#332c24'],
-          [1.9, '#594733']
-        ]) {
-          path(g, line);
-          g.lineJoin = 'round';
-          g.strokeStyle = col;
-          g.lineWidth = w;
-          g.stroke();
-        }
-        for (let i = 1; i < line.length; i++) {
-          const [x, y] = line[i - 1],
-            dx = line[i][0] - x,
-            dy = line[i][1] - y,
-            len = Math.hypot(dx, dy);
-          g.save();
-          g.translate(x, y);
-          g.rotate(Math.atan2(dy, dx));
-          for (let u = 0; u < len; u += 1.4) {
-            g.fillStyle = 'rgba(209,177,124,.53)';
-            g.fillRect(u, -0.78, 0.79, 1.56);
-            if (detailed) drawBankPatch(g, m.soilPatch, u, 3, 2.4, 2.5, u, 0.83);
-          }
-          g.restore();
-        }
-      }
-    }
+    if (c.trenches) drawTrench(g, art);
     g.restore();
   }
   function draw(ctx, map, view, art, createCanvas, Matrix) {
@@ -3132,28 +3166,8 @@
     }
     if (map.coast) drawCoast(g, map, v, m, art, repeat, detailed, motion);
     if (map.waterways) paintBanks(g, map, v, m, repeat);
-    if (map.blocks) {
-      drawDistricts(g, map, v, m, art, repeat, detailed, motion);
-      for (const r of map.roads)
-        if (cover(r.bounds, v, 16)) {
-          path(g, r.points);
-          g.strokeStyle = '#b8ae99';
-          g.lineWidth = r.width + 3;
-          g.stroke();
-        }
-    }
-    for (const r of map.roads) {
-      if (map.blocks) {
-        if (cover(r.bounds, v, 16)) {
-          path(g, r.points);
-          g.strokeStyle = '#716b61';
-          g.lineWidth = r.width;
-          g.stroke();
-        }
-        continue;
-      }
-      if (cover(r.bounds, v, 16)) paintRoad(g, r, earth, detailed);
-    }
+    if (map.blocks) drawDistricts(g, map, v, m, art, repeat, detailed, motion);
+    else for (const r of map.roads) if (cover(r.bounds, v, 16)) paintRoad(g, r, earth, detailed);
     if (map.waterways) {
       if (detailed && !map.blocks) {
         paintLaneArt(g, map, v, m.lane);
@@ -3389,6 +3403,7 @@
     createMotion,
     paintMotion,
     scenery,
+    urbanBlock,
     channelShape,
     validSheet,
     sheetFrames,

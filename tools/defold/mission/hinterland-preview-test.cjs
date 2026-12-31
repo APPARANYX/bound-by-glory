@@ -451,6 +451,13 @@ async function layoutRegression() {
   assert.deepEqual(p.camera(),bounded(old.spawns[0]));
   await p.fire('baseView','click');
   assert.deepEqual(p.camera(),bounded(old.spawns[1]));
+  const finder=p.el('sceneryType');
+  assert.equal((finder.innerHTML.match(/>Truck<\/option>/g)||[]).length,1);
+  finder.value='truck';
+  await p.fire('sceneryType','change');
+  const truck=p.camera();
+  await p.fire('nextScenery','click');
+  assert.notDeepEqual(p.camera(),truck);
   p.el('season').value='autumn';
   await p.fire('season','change');
   const changed=await p.export();

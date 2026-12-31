@@ -1,9 +1,10 @@
 // Shared authoring catalog. A sprite choice is a variation of an object,
 // never a second tool or a new mission type.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.BraidScenery = factory();
-})(globalThis, function () {
+  if (typeof module === 'object' && module.exports)
+    module.exports = factory(require('./hinterland-game.cjs'));
+  else root.BraidScenery = factory(root.BraidHinterlandGame);
+})(globalThis, function (game) {
   'use strict';
   const trees = { oak: [0, 0, 414, 417], ash: [418, 0, 411, 417], spruce: [840, 0, 414, 417] };
   const shrubs = { thorn: [0, 418, 414, 412], bramble: [418, 418, 418, 412] };
@@ -63,7 +64,7 @@
     firewood: { label: 'Firewood', variants: { split: ['normandy-life', [937, 345, 316, 247], 3.5, 2.6] } }
   };
   const sheetFrames = {
-    'terrain-normandy': missionFrames,
+    'terrain-normandy': [...missionFrames],
     'normandy-gardens': Object.values(gardenFrames),
     'normandy-setts': [setts],
     'normandy-details': Object.values(detailFrames),
@@ -88,22 +89,40 @@
     skiff: ['normandy-port', [708, 0, 168, 360]],
     dinghy: ['normandy-port', [1008, 32, 170, 317]],
     nets: ['normandy-port', [308, 370, 326, 302]],
-    lorry: ['normandy-port', [1011, 935, 176, 319]],
+    van: ['normandy-port', [1011, 935, 176, 319]],
+    townhouse: ['normandy-blocks', [128, 5, 364, 617]],
+    terrace: ['normandy-blocks', [750, 5, 490, 617]],
+    tent: ['camp', [1, 1, 380, 367]],
+    stores: ['camp', [386, 1, 380, 369]],
+    bay: ['camp', [1, 376, 380, 390]],
+    radio: ['camp', [387, 375, 379, 391]],
     umbrella: ['normandy-port', [320, 967, 279, 287]],
     mill: ['normandy-port', [604, 962, 340, 285]],
     ruin: ['normandy-town', [930, 934, 324, 320]],
     rubble: ['normandy-town', [940, 12, 307, 286]],
     stump: ['normandy-town', [10, 333, 295, 282]],
-    crater: ['normandy-town', [934, 617, 320, 311]],
+    crater: ['terrain-normandy', missionFrames[6]],
     fountain: ['normandy-town', [627, 941, 298, 307]],
-    cart: ['normandy-town', props.cart.variants.straw[1]],
-    crates: ['normandy-town', props.crates.variants.wood[1]],
-    barrels: ['normandy-life', props.barrels.variants.oak[1]]
+    cart: props.cart.variants.straw,
+    crates: props.crates.variants.wood,
+    barrels: props.barrels.variants.oak
   };
   for (const [key, rect] of Object.values(landscapeFrames))
-    if (!sheetFrames[key].includes(rect)) sheetFrames[key].push(rect);
+    if (!(sheetFrames[key] ??= []).includes(rect)) sheetFrames[key].push(rect);
+  // The editor uses only its original mission sheets. The optional authoring
+  // bundle provides parked truck parts and the exact Defold stamp coordinates.
+  if (game) {
+    sheetFrames.trucks = Object.values(game.truck.parts).map(p => p.rect);
+    for (const q of game.stamps) {
+      const frame = q.slice(5);
+      if (!sheetFrames['terrain-normandy'].some(r => r.every((v, i) => v === frame[i])))
+        sheetFrames['terrain-normandy'].push(frame);
+    }
+  }
   const sheetSizes = Object.fromEntries(Object.keys(sheetFrames).map(k => [k, [1254, 1254]]));
   Object.assign(sheetSizes, {
+    camp: [768, 768],
+    ...(game ? { trucks: [game.truck.width, game.truck.height] } : {}),
     'normandy-setts': [512, 512],
     'normandy-woodland': [720, 720],
     'normandy-lanes': [1536, 1024],
@@ -132,6 +151,7 @@
   ];
   function sheetUrl(k) {
     if (!Object.hasOwn(sheetFrames, k)) throw Error('Unknown terrain sheet ' + k);
+    if (k === 'camp' || k === 'trucks') return 'sprites/' + k + '.webp?v=1';
     return 'sprites/terrain/' + k + '.webp?v=1';
   }
   const water = { waterFrames, crossingFrames };
@@ -139,9 +159,19 @@
   const objects = {
     ...props,
     block: { label: 'City block' },
+    truck: {
+      label: 'Truck',
+      variants: {
+        civilian: landscapeFrames.van,
+        ...(game ? { allies: game.truck.parts['us body'], axis: game.truck.parts['ge body'] } : {})
+      }
+    },
     dock: { label: 'Pier' },
     coast: { label: 'Shore' },
-    base: { label: 'Spawn base' },
+    base: {
+      label: 'Spawn base',
+      variants: { tent: landscapeFrames.tent, stores: landscapeFrames.stores, radio: landscapeFrames.radio }
+    },
     defenses: { label: 'Field defenses' },
     tree: { label: 'Tree', mission: true, variants: trees },
     field: { label: 'Field', mission: true },
@@ -149,9 +179,9 @@
     house: { label: 'House', mission: true, variants: roofFrames, facades, detailFrames },
     hedge: { label: 'Hedgerow', mission: true, variants: shrubs },
     wall: { label: 'Wall', mission: true, frame: villageFrames.limestone },
-    trench: { label: 'Trench', mission: true },
+    trench: { label: 'Trench', mission: true, stamps: game?.stamps, bay: landscapeFrames.bay },
     foxhole: { label: 'Foxhole', mission: true },
-    crater: { label: 'Crater', mission: true },
+    crater: { label: 'Crater', mission: true, frame: missionFrames[6] },
     pond: { label: 'Pond', surface: water },
     river: { label: 'River', surface: water },
     stream: { label: 'Stream', surface: water },
@@ -164,6 +194,7 @@
   const missionTypes = Object.keys(objects).filter(k => objects[k].mission);
   return {
     objects,
+    game,
     props,
     missionTypes,
     missionSheets,

@@ -19,7 +19,43 @@
     return c;
   };
   const assets = {},
-    keys = Object.keys(Painter.sheetFrames);
+    allSheets = Object.keys(Painter.sheetFrames),
+    extraSheets = ['normandy-blocks', 'camp', 'trucks'];
+  let keys = allSheets.filter(k => !extraSheets.includes(k));
+  // Never decode the truck or fieldworks sheets for a civilian landscape.
+  // Keep the old map usable until all art for the next one is available.
+  async function loadExtras(next) {
+    const requested = allSheets.filter(k => {
+      if (k === 'normandy-blocks') return !!next.blocks;
+      if (k === 'camp') return !!next.camps?.length;
+      if (k === 'trucks') return next.camps?.some(c => c.base);
+      return true;
+    });
+    for (const k of requested) {
+      if (!extraSheets.includes(k) || assets[k]) continue;
+      msg('Loading ' + k + '…');
+      assets[k] = await new Promise((resolve, reject) => {
+        const image = new Image();
+        const fail = () => {
+          clearTimeout(timer);
+          reject(new Error('Could not load ' + k + '. Please retry.'));
+        };
+        const timer = setTimeout(fail, 20000);
+        image.onload = () => {
+          clearTimeout(timer);
+          if (Painter.validSheet(k, image)) resolve(image);
+          else fail();
+        };
+        image.onerror = fail;
+        image.src = globalThis.HinterlandArtSources?.[k] || BraidScenery.sheetUrl(k);
+      });
+    }
+    return requested;
+  }
+  function retainSheets(list) {
+    keys = list;
+    for (const k of extraSheets) if (!keys.includes(k)) delete assets[k];
+  }
   const state = { x: S / 2, y: S / 2, scale: 0.2, width: 1, height: 1, labels: true, selected: null };
   const storage = 'bbg.hinterland.preview.v4',
     priorStorage = 'bbg.hinterland.preview.v3',
@@ -143,7 +179,18 @@
     const plots = layout.placed;
     samples = {
       base: (map.camps || []).filter(c => c.base),
-      trench: (map.camps || []).filter(c => c.trenches),
+      truck: (map.camps || [])
+        .filter(c => c.base)
+        .map(c => ({
+          x: c.x + 26 * c.size * Math.cos(c.angle || 0),
+          y: c.y + 26 * c.size * Math.sin(c.angle || 0)
+        })),
+      trench: (map.camps || [])
+        .filter(c => c.trenches)
+        .map(c => ({
+          x: c.x + 47 * c.size * Math.sin(c.angle || 0),
+          y: c.y - 47 * c.size * Math.cos(c.angle || 0)
+        })),
       defenses: (map.camps || []).filter(c => c.defenses),
       coast: map.coast ? [0.3, 0.7, 0.5].map(f => ({ x: S * f, y: H.shorelineY(map, S * f) + 22 })) : [],
       block: (map.blocks || [])
@@ -197,7 +244,8 @@
         : {
             base: 2.35,
             defenses: 2.35,
-            trench: 2.35,
+            truck: 10,
+            trench: 5,
             block: 1.3,
             coast: 1.6,
             dock: 1.7,
@@ -707,6 +755,7 @@
     msg('Drawing the new landscape…');
     await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
     try {
+      const requested = await loadExtras(next);
       const start = performance.now();
       dropDetail();
       const n = mobile ? 768 : Math.min(1440, Math.round(next.size * 1.08));
@@ -718,6 +767,7 @@
         drawOverview(next, 512, true);
       }
       const ms = Math.round(performance.now() - start);
+      retainSheets(requested);
       map = next;
       S = map.size;
       syncChoices();
@@ -766,6 +816,7 @@
       );
       msg('', false);
     } catch (e) {
+      retainSheets(keys);
       ready = !!map;
       if (ready && map !== next) {
         msg('', false);

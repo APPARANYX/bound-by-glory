@@ -176,7 +176,47 @@ async function raster(){
   // CI uses the exact repository campaign artwork. Local geometry-only checks
   // may supply an alternate directory containing those same sheets.
   const source=process.env.HINTERLAND_ART||dir;
-  for(const k of names){art[k]=await loadImage(path.join(source,k+'.webp'));assert.ok(P.validSheet(k,art[k]),k+' exact dimensions and source rectangles');}
+  const extra={
+    trucks:path.resolve(__dirname,'../../../braid/sprites/trucks/trucks.webp'),
+    camp:path.resolve(__dirname,'../fieldworks/camp.webp')
+  };
+  for(const k of names){
+    art[k]=await loadImage(extra[k]||path.join(source,k+'.webp'));
+    assert.ok(P.validSheet(k,art[k]),k+' exact dimensions and source rectangles');
+  }
+  // Exercise actual draw calls, including which sheet and which faction.
+  const truck=require('../../../braid/sprites/trucks/trucks.json');
+  const {objects,game}=require('./scenery-library.js');
+  const city=H.create(107,{size:1000,layout:'city',bases:'both',trenches:'allies'});
+  for(const camp of city.camps){
+    const g=createCanvas(360,360).getContext('2d'),draw=g.drawImage.bind(g);
+    const cuts=[];
+    g.drawImage=(image,...args)=>{
+      if(image===art.trucks||image===art['terrain-normandy']||image===art['normandy-port'])
+        cuts.push([image,...args.slice(0,4)]);
+      return draw(image,...args);
+    };
+    P.draw(g,city,{width:360,height:360,x:camp.x,y:camp.y,scale:2.65/camp.size,terrainOnly:true},art,createCanvas,DOMMatrix);
+    const used=(image,rect)=>cuts.filter(([sheet,...crop])=>sheet===image&&rect.every((n,i)=>crop[i]===n)).length;
+    for(const name of ['front wheels','rear wheels','us body','ge body']){
+      const side=name==='us body'?'allies':name==='ge body'?'axis':camp.side;
+      assert.equal(used(art.trucks,truck.frames[name].rects[0]),side===camp.side?game.truck.poses[side].length:0,name);
+    }
+    assert.equal(used(art['normandy-port'],objects.truck.variants.civilian[1]),0);
+    const strip=game.stamps.find(q=>q[2]!==q[3]).slice(5);
+    assert.equal(used(art['terrain-normandy'],strip)>0,camp.trenches);
+  }
+  for(const block of city.blocks.filter(b=>b.kind==='housing')){
+    const plan=P.urbanBlock(block);
+    assert.deepEqual(plan,P.urbanBlock(JSON.parse(JSON.stringify(block))));
+    assert.equal(plan.parcels.length,plan.streets.length+1);
+    for(const {roofs} of plan.parcels)for(const [x,y,w,h,angle] of roofs){
+      for(const u of [-w/2,w/2])for(const v of [-h/2,h/2]){
+        assert.ok(H.inside(block.points,x+u*Math.cos(angle)-v*Math.sin(angle),y+u*Math.sin(angle)+v*Math.cos(angle)));
+      }
+    }
+  }
+  console.log('Game truck poses, faction crops, trench toggle and urban lot bounds passed.');
   console.log('Validated '+names.length+' campaign sheets and all source crop bounds');
   for(const view of [{width:700,height:700,x:2500,y:2500,scale:.13},{width:900,height:600,x:a.settlements[7].x,y:a.settlements[7].y,scale:1.1}]){
     const c=createCanvas(view.width,view.height),g=c.getContext('2d');
