@@ -153,6 +153,7 @@ const OPTIONS = [
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
   'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
+  'g5Diagnostics', // Opt in to the G5h record of why a G5g review compared nothing.
   'frontLine', // Spec 019, opt in only: guards on his front line only, and the rest in the attack.
   'nextMove', // Spec 020, opt in only, with frontLine: his next objective ready for when an attack fails.
   'supportBudget', // Protect due urgent purchases inside the existing account.
@@ -439,6 +440,10 @@ assert(not normal.g5Opportunity)
 assert(not check({g5Opportunity="1"},true).g5Opportunity)
 assert(not check({g5Assessment="1",g5Opportunity="0"},true).g5Opportunity)
 assert(check({g5Assessment="1",g5Opportunity="1"},true).g5Opportunity)
+assert(not normal.g5Diagnostics and not check({g5Assessment="1",g5Opportunity="1"},true).g5Diagnostics)
+assert(not check({g5Assessment="1",g5Diagnostics="1"},true).g5Diagnostics)
+assert(not check({g5Opportunity="1",g5Diagnostics="1"},true).g5Diagnostics)
+assert(check({g5Assessment="1",g5Opportunity="1",g5Diagnostics="1"},true).g5Diagnostics)
 assert(not normal.frontLine and not check({frontLine="0"},true).frontLine)
 assert(check({frontLine="1"},true).frontLine)
 assert(not normal.nextMove and not check({nextMove="0"},true).nextMove)

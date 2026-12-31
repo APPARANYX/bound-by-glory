@@ -596,6 +596,7 @@
     const scene = /[?&]supportScene=(T[123])(&|$)/.exec(search);
     made.supportPoints = !airOff('supportPoints');
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
+    if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
     if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;

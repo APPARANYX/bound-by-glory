@@ -3259,6 +3259,239 @@
     return result.rows.length ? result : stop('No intermediate proposal');
   }
 
+  /* G5h. Why a commitment produced an eligible comparison, or none (g5Diagnostics). A second reader of the same
+     inputs opportunity() has: this HQ's delivered reports, its beliefs, its proposals and its own account. It never
+     decides. The first reason is the one the review stopped at. The blockers are every condition that fails when
+     each is tested by itself, so a count of them does not depend on the order of the tests. */
+  const round = n => (Number.isFinite(n) ? +n.toFixed(3) : null);
+  // The conditions that only a reported walk can meet.
+  const WALKS = new Set([
+    'first crossing unproven',
+    'crossing read for other movers',
+    'onward crossing unproven',
+    'direct crossing unproven'
+  ]);
+
+  // A complete crossing can still prove nothing: its shelter was never measured, or it took too long to count on.
+  function whyUnproven(proof) {
+    if (!proof) return 'no movers';
+    if (proof.reason !== 'complete') return proof.reason;
+    return proof.travelSeconds > 150 ? 'crossing over 150 s' : 'exposure not measured';
+  }
+  // The onward leg, as this HQ was told of it.
+  function crossing(rt, force, from, to) {
+    const link = rt.reports.objectiveLink?.(from, to) ?? { access: 'unknown', reason: 'no link reader' };
+    return {
+      from,
+      to,
+      access: link.access,
+      reason: link.access === 'reported-passable' ? null : whyUnproven(link),
+      seconds: round(link.reportedSeconds),
+      age: link.crossing ? round(rt.t - link.crossing.observedAt) : null
+    };
+  }
+
+  // One proposal's evidence. `blockers` holds for any use of it. The rules for a shift apply only to a shift.
+  function proposalEvidence(rt, force, old, course, row) {
+    const o = rt.objectives.get(row.axis);
+    const inbox = rt.reports[force] || {};
+    const looked = eyesOn(rt, force, o);
+    const stale = row.members.filter(m => !fresh(rt, inbox[m], true));
+    const engaged = row.members.filter(m => !stale.includes(m) && contactState(rt, inbox[m], true) !== false);
+    const ages = row.members.map(m => reportAge(rt, inbox[m])).filter(Number.isFinite);
+    const shift = row.course === 'shift';
+    // Read again for exactly these movers: axisChoice may have asked for more of them.
+    const proof = row.members.length ? rt.reports.shiftAccess?.(row.axis, row.members) : null;
+    const blockers = [];
+    if (looked === Infinity) blockers.push('no current sighting');
+    else if (row.opposition == null) blockers.push('opposition unknown');
+    if (culminatedAny(rt, force, row.axis)) blockers.push('culminated');
+    if (!row.members.length) blockers.push('no movers');
+    if (stale.length) blockers.push('mover report stale');
+    if (!(row.power.share >= EFFORT_SHARE)) blockers.push('concentration unproven');
+    if (row.members.includes(rt.ext[old?.reserve])) blockers.push('reserve among movers');
+    let reach = null;
+    if (row.members.length) {
+      const from = meanPos(
+        rt,
+        force,
+        row.members.map(m => rt.ext.indexOf(m))
+      );
+      reach = dist(from.x, from.z, o.x, o.z);
+    }
+    if (shift) {
+      const before = course.oppositionBefore;
+      if (engaged.length) blockers.push('mover in contact');
+      if (reach > REACH_M) blockers.push('beyond reach');
+      if (row.opposition != null && !(row.opposition === 0 || (before != null && row.opposition < before)))
+        blockers.push('not weaker than the current axis');
+    }
+    const proven = !!proof && usablePassage(proof);
+    if (!proven) blockers.push('first crossing unproven');
+    // The review needs the proposal's own reading. One that asked for more squads than would go proves nothing for these.
+    else if (
+      !usablePassage(row.passage) ||
+      !matchingPassage(rt, force, row.passage, row.axis, new Set(row.members))
+    )
+      blockers.push('crossing read for other movers');
+    // A rule of the general's that none of the above stands for, such as a recovery still running. The veto says which.
+    if (row.veto && !/: foot access|^foot time/.test(row.veto) && blockers.every(b => WALKS.has(b)))
+      blockers.push('other veto');
+    return {
+      plan: row.plan,
+      axis: row.axis,
+      course: row.course,
+      veto: row.veto,
+      blockers,
+      evidence: {
+        sightAge: Number.isFinite(looked) ? round(looked) : null,
+        opposition: round(row.opposition),
+        reach: round(reach),
+        power: round(row.power.power),
+        share: round(row.power.share),
+        movers: row.members.slice(),
+        moverReportAge: ages.length ? round(Math.max(...ages)) : null,
+        stale,
+        engaged,
+        first: {
+          from: proof?.origin ?? null,
+          to: row.axis,
+          access: proof?.access ?? 'unknown',
+          reason: proven ? null : whyUnproven(proof),
+          seconds: round(proof?.travelSeconds),
+          age: proof?.observedAt == null ? null : round(rt.t - proof.observedAt)
+        }
+      }
+    };
+  }
+
+  function opportunityAudit(rt, force, old, course, why, followOn, review) {
+    const mine = sideOf(rt, force);
+    const main = mainObjective(rt);
+    const direct = course.candidates.find(r => r.plan === 'direct');
+    const account = review ? 'available' : 'missing';
+    const held = !!main && ownerOf(rt, force, main.id) === mine;
+    // Everything on the map as this HQ believes it, proposed or not.
+    const objectives = objectiveList(rt).map(o => {
+      const looked = eyesOn(rt, force, o);
+      const owner = ownerOf(rt, force, o.id);
+      return {
+        id: o.id,
+        role: o === main ? 'main' : owner === mine ? 'held' : 'intermediate',
+        owner,
+        sightAge: Number.isFinite(looked) ? round(looked) : null,
+        opposition: round(opposition(rt, force, o))
+      };
+    });
+    const head = direct && old ? proposalEvidence(rt, force, old, course, direct) : null;
+    const blockers = [];
+    if (!review) blockers.push('account missing');
+    if (!old) blockers.push('opening plan');
+    if (course.defended?.rejectedFollowOn) blockers.push('follow-on veto');
+    if (held) blockers.push('main objective held');
+    else if (!direct) blockers.push('no main objective');
+    if (direct && !direct.legal) blockers.push('direct proposal vetoed');
+    if (direct && old && direct.opposition == null) blockers.push('main opposition unknown');
+    if (direct && direct.opposition != null && direct.opposition <= 0) blockers.push('main reported empty');
+    if (head?.blockers.some(b => WALKS.has(b))) blockers.push('direct crossing unproven');
+    const rows = [];
+    // Before the first plan nothing has been reported, and with the main objective held nothing is postponed.
+    for (const via of old && direct ? course.candidates : []) {
+      if (!via.plan || via === direct) continue;
+      const row = proposalEvidence(rt, force, old, course, via);
+      const said = review?.rows.find(r => r.axis === via.axis);
+      const same =
+        via.members.length === direct.members.length && via.members.every(m => direct.members.includes(m));
+      if (!same) row.blockers.push('different movers');
+      if (via.opposition != null && direct.opposition != null && via.opposition >= direct.opposition)
+        row.blockers.push('not weaker than the main objective');
+      const onward = crossing(rt, force, via.axis, direct.axis);
+      if (onward.access !== 'reported-passable') row.blockers.push('onward crossing unproven');
+      if (row.evidence.first.from && head.evidence.first.from !== row.evidence.first.from)
+        row.blockers.push('different origin');
+      row.evidence.onward = onward;
+      row.eligible = !!said && !said.reason;
+      row.reason = row.eligible ? null : said ? said.reason : review?.reason || 'Account unavailable';
+      // Nothing above failed, so the review met a finer rule. Its own words are the reason.
+      if (!row.eligible && !row.blockers.length && !blockers.length) row.blockers.push(row.reason);
+      row.funding = row.eligible
+        ? 'assessed'
+        : !review
+          ? 'account missing'
+          : row.evidence.first.seconds == null || head.evidence.first.seconds == null
+            ? 'travel time unknown'
+            : 'not reached';
+      // All but proof of the three walks. A veto of the straight way counts when it rests on the walk as well.
+      row.onlyWalks =
+        !row.eligible &&
+        [...row.blockers, ...head.blockers].every(b => WALKS.has(b)) &&
+        blockers.every(b => WALKS.has(b) || b === 'direct proposal vetoed');
+      rows.push(row);
+    }
+    return {
+      at: rt.t,
+      why,
+      selected: followOn ? 'next' : course.selected,
+      account,
+      main: main?.id ?? null,
+      reason: review ? review.reason || null : 'Account unavailable',
+      blockers,
+      objectives,
+      direct: head,
+      rows,
+      eligible: rows.filter(r => r.eligible).length
+    };
+  }
+
+  /* What the reports this HQ has now could support, whether or not it is committing a plan. Asked by the offline
+     census alone: nothing in a battle calls it. Each step needs the one before, and none looks at who would move. */
+  function opportunityEvidence(rt, force) {
+    const main = mainObjective(rt);
+    const mine = sideOf(rt, force);
+    const out = { main: main?.id ?? null, depth: 'main objective held', stops: [] };
+    if (!main || ownerOf(rt, force, main.id) === mine) return out;
+    const there = opposition(rt, force, main);
+    const ground = rt.reports.ground?.[force] || [];
+    const from = axis =>
+      new Set(
+        ground
+          .filter(r => r.axis === axis && r.kind === 'traversed' && rt.t - r.observedAt <= EVIDENCE_AGE)
+          .map(r => r.approach)
+      );
+    const straight = from(main.id);
+    out.opposition = there;
+    out.crossings = straight.size;
+    for (const o of objectiveList(rt)) {
+      if (o === main || ownerOf(rt, force, o.id) === mine) continue;
+      const op = opposition(rt, force, o);
+      const first = from(o.id);
+      out.stops.push({
+        axis: o.id,
+        opposition: op,
+        weaker: op != null && there != null && op < there,
+        first: first.size > 0,
+        onward: straight.has(o.id),
+        shared: [...first].some(a => straight.has(a))
+      });
+    }
+    const some = test => out.stops.some(test);
+    out.depth =
+      there == null
+        ? 'main objective not in sight'
+        : there <= 0
+          ? 'main objective reported empty'
+          : !some(s => s.opposition != null)
+            ? 'no stop in sight'
+            : !some(s => s.weaker)
+              ? 'no weaker stop'
+              : !some(s => s.weaker && s.onward)
+                ? 'no crossing from the stop to the main objective'
+                : !some(s => s.weaker && s.onward && s.shared)
+                  ? 'no shared origin'
+                  : 'evidence complete';
+    return out;
+  }
+
   // Use the actual G4 candidates from this commitment, never an earlier brief.
   // Record why same-effect comparisons stop. This cannot admit a rejected plan.
   function defendedCourses(rt, force, old, scored, course, avail, override) {
@@ -3417,6 +3650,10 @@
       const hold = scorePlan(rt, force, { steps: [] }, avail).score;
       const report = opportunity(rt, force, old, course, scored, hold);
       if (report) course.opportunity = report;
+      // The record is kept outside: the general has no use for it.
+      rt.reports.noteOpportunity?.(
+        opportunityAudit(rt, force, old, course, why, !!(next || underWay), report)
+      );
     }
     if (next || underWay) {
       best = underWay || scored.find(e => sameSteps(e.steps, next.steps));
@@ -5692,6 +5929,7 @@
     table: force,
     reconNeed,
     vehicleDemand,
+    opportunityEvidence,
     reserveArea,
     holdRadius: HOLD_R,
     prepare: prepare,
