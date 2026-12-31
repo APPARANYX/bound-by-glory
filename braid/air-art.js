@@ -118,7 +118,7 @@
   };
   // Shared Lab/Defold draw packets: x, z, heading, width, height, alpha,
   // source rectangle. All spatial sizes are game art spans, not collision sizes.
-  function sampleBattle(manifest, state, seesGround) {
+  function sampleBattle(manifest, state, seesGround, continuousBlasts = false) {
     const out = { shadow: [], flight: [], blast: [] };
     if (!state) return out;
     // The simulation supplies a fixed impact point and a normalized time left.
@@ -184,6 +184,12 @@
     }
     for (const j of state.silks || []) {
       if (!seesGround || seesGround(j.x, j.z, 'stand')) silk(manifest, out, j, false, seesGround);
+    }
+    // Defold interpolates each live impact between ticks in the air mesh.
+    // Other consumers still receive the authored sheet rectangles.
+    if (continuousBlasts) {
+      out.blast = state.blasts;
+      return out;
     }
     for (const b of state.blasts) {
       const f = sampleBomb(manifest, b.progress);

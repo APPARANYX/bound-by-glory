@@ -302,6 +302,7 @@ function install(write, tmp, world, q, packed) {
     'scenery.lua',
     'fx.lua',
     'air.lua',
+    'air_blast.lua',
     'water.lua',
     'crops.lua',
     'listen.lua',

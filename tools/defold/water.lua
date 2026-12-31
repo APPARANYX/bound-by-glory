@@ -73,6 +73,16 @@ local function build()
     end
     upload(under, v)
     v = {}
+    -- Only the painted beach uses this layer. Interpolate distance from
+    -- the tide line per pixel, with room for the run-up over wet sand.
+    if setup.surf then
+        local function corner(x, bank, z) vert(v, x, z, x, z, bank, 0, -1, 0, 0, 0) end
+        for _, edge in ipairs(setup.surf) do
+            local a, b, c, d = edge[1], edge[2], edge[3], edge[4]
+            corner(a, b, b-10) corner(c, d, d-10) corner(c, d, setup.size)
+            corner(a, b, b-10) corner(c, d, setup.size) corner(a, b, setup.size)
+        end
+    end
     if setup.sea then
         strip(v, FOAM, function(i) return setup.north[i] end, function(i) return setup.north[i] + 1.6 end)
     end
@@ -126,12 +136,12 @@ function M.reset(water, climate)
     setup, jobs = nil, nil
     if not on or not water then return end
     if not strips then water.shore = nil end
-    if not (water.north or water.shore or #water.rings > 0 or #water.ropes > 0) then return end
+    if not (water.surf or water.north or water.shore or #water.rings > 0 or #water.ropes > 0) then return end
     still = climate and climate.still
     setup, jobs, since = water, {}, socket.gettime()
     ground.cut = true
     local e = setup.shore
-    kinds = setup.north and KINDS or e and {0, 9, e.river and 10 or 11, 1, e.winter and 2 or 4} or {}
+    kinds = (setup.north or setup.surf) and KINDS or e and {0, 9, e.river and 10 or 11, 1, e.winter and 2 or 4} or {}
     for i, k in ipairs(kinds) do jobs[i] = {k = k} end
 end
 

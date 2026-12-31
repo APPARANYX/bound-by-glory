@@ -80,8 +80,42 @@ void wash(inout mediump vec4 c, highp vec2 at, highp float crest, mediump vec3 f
     light(c, foam, strength * 0.63 * between(at.y, crest, crest - 0.91 * ripple));
 }
 
+// Mission 1. Distance follows the authored tide line. The shore painting
+// remains under the translucent shallows and is untouched on dry ground.
+mediump vec4 surf(highp vec2 p, highp float bank, highp float t)
+{
+    highp float d = p.y - bank;
+    highp float drift = sin(p.x * 0.21 + t * 0.64) + 0.48 * sin(p.x * 0.53 - t * 0.83);
+    highp float swell = sin(p.y * 0.46 + t * 1.63 + drift + p.x * 0.08);
+    highp vec2 q = p + vec2(0.23 * drift, 0.48 * swell);
+    mediump vec3 sea = texture(water9, (q + t * vec2(-0.32, 1.43)) / 33.0).rgb;
+    mediump vec3 chop = texture(water0, pat(vec2(q.x,-q.y), t * vec2(-0.25,0.69), 21.0, 0.41)).rgb;
+    mediump vec3 foam = texture(water11, (q + t * vec2(0.19, 1.8)) / 17.0).rgb;
+    highp float noise = sea.g * 2.1 + chop.g - 0.93;
+    highp float nearSand = 1.0 - smoothstep(-3.0, 19.0, d);
+    // Roll the last breaker ashore, then let its thin leading edge drain back.
+    highp float runup = d + 4.2 + 1.85 * sin(t * 1.24 + drift * 0.66 + p.x * 0.078)
+                      + drift * 0.53 + noise * 1.22;
+    highp float edge = 1.0 - smoothstep(0.0, 1.22, abs(runup));
+    highp float wave = d * 0.62 + t * 2.46 + drift * 0.77 + noise * 1.45 + p.x * 0.083;
+    highp float crest = smoothstep(0.53, 1.0, sin(wave)) * smoothstep(-4.0, 1.0, d);
+    mediump vec3 color = mix(sea, chop, 0.36) * vec3(0.84, 0.99, 1.09) * (1.04 + 0.16 * swell);
+    color += vec3(0.22, 0.24, 0.22) * nearSand;
+    mediump float lace = smoothstep(0.19, 0.72, foam.g);
+    mediump float white = (0.15 + 0.8 * lace) * nearSand + crest * (0.08 + nearSand * 0.67)
+                        + edge * (0.53 + lace * 0.45);
+    color = mix(color, vec3(0.93, 0.97, 0.95), min(1.0,white));
+    mediump float a = smoothstep(-0.85,0.28,runup) * (0.89 - nearSand * 0.31 + edge * 0.31);
+    return vec4(color * a, a);
+}
+
 void main()
 {
+    if (var_part.x < -0.5)
+    {
+        out_fragColor = surf(var_place.xy, var_place.z, u_water.x);
+        return;
+    }
     highp float t = u_water.x, px = u_water.y;
     if (var_part.x > 2.5)
     {

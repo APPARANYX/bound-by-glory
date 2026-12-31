@@ -37,6 +37,64 @@
     return Object.freeze(areas);
   }
 
+  /* G5h. Every opportunity review of this battle, not only the one the brief still shows: one decision can commit several
+     plans, each replacing the last. Counters for the whole battle, traces for the newest, each eligible one and the one
+     that came nearest. The force hands a review over and never sees the record. */
+  const TRACES = 16;
+  function noteOpportunity(rt, hq, audit) {
+    const logs = rt.opportunityLogs || (rt.opportunityLogs = []);
+    let log = logs[hq];
+    if (!log || log.epoch !== rt.epoch)
+      log = logs[hq] = {
+        epoch: rt.epoch,
+        attempts: 0,
+        objectives: 0,
+        candidates: 0,
+        legal: 0, // stops the general's own rules allowed
+        onlyWalks: 0, // stops with everything but proof of the three walks
+        eligible: 0,
+        stops: {},
+        reasons: {},
+        decisionBlockers: {},
+        directBlockers: {},
+        rowBlockers: {},
+        soleBlockers: {},
+        missing: {},
+        sightings: {},
+        funding: {},
+        traces: [],
+        examples: [],
+        closest: null
+      };
+    const add = (into, key) => (into[key] = (into[key] || 0) + 1);
+    log.attempts++;
+    log.objectives += audit.objectives.length;
+    log.candidates += audit.rows.length;
+    log.eligible += audit.eligible;
+    if (audit.reason) add(log.stops, audit.reason);
+    for (const b of audit.blockers) add(log.decisionBlockers, b);
+    for (const b of audit.direct?.blockers || []) add(log.directBlockers, b);
+    for (const row of audit.rows) {
+      if (row.veto == null) log.legal++;
+      if (row.onlyWalks) log.onlyWalks++;
+      if (row.reason) add(log.reasons, row.reason);
+      for (const b of row.blockers) add(log.rowBlockers, b);
+      if (row.blockers.length === 1 && !audit.blockers.length) add(log.soleBlockers, row.blockers[0]);
+      const { first, onward, sightAge } = row.evidence;
+      if (first.reason) add(log.missing, 'first crossing: ' + first.reason);
+      if (onward.reason) add(log.missing, 'onward crossing: ' + onward.reason);
+      const hot = sightAge <= Force.evidence.HOT;
+      add(log.sightings, sightAge == null ? 'none in 30 s' : hot ? 'up to 15 s' : '15 to 30 s');
+      add(log.funding, row.funding);
+    }
+    // The attempt that came nearest: the fewest conditions failing, for its best stop.
+    const short = audit.blockers.length + Math.min(...audit.rows.map(r => r.blockers.length));
+    if (audit.rows.length && !(log.closest?.short <= short)) log.closest = { short, audit };
+    log.traces.push(audit);
+    if (log.traces.length > TRACES) log.traces.shift();
+    if (audit.eligible && log.examples.length < TRACES) log.examples.push(audit);
+  }
+
   // The force gets squad fixes from its own reports. Before a fix, the known
   // HQ rally point is the planning origin. No soldier positions or survivor
   // lists participate in the unreported squad centroid fallback.
@@ -51,11 +109,14 @@
       assignments = [];
     picture[hq] = reports;
     if (rt.flags.airRecon) picture.recon = rt.adapter.reconReport(hq);
+    // nextMove: he has the map, and knows how many trucks he was given.
+    if (rt.flags.nextMove) picture.trip = rt.adapter?.trip;
     if (rt.flags.g5Opportunity) picture.account = () => rt.adapter.opportunityAccount(hq);
+    if (rt.flags.g5Diagnostics) picture.noteOpportunity = audit => noteOpportunity(rt, hq, audit);
     // Issued radio propagation allowance plus a squad decision interval.
     if (rt.flags.coordinatedAssault) picture.stepLead = rt.cfg.radioDelay + 0.4 + rt.cfg.think[Core.K.SQUAD];
     if (rt.flags.boundedProbe) picture.probeEpoch = rt.epoch;
-    if (rt.flags.openingCommitment) picture.issuedLifts = rt.cfg.issuedLifts;
+    if (rt.flags.openingCommitment || rt.flags.nextMove) picture.issuedLifts = rt.cfg.issuedLifts;
     if (rt.flags.terrainIntel && rt.reports.ground) {
       picture.ground = [];
       picture.ground[hq] = rt.reports.ground[hq];
@@ -150,6 +211,8 @@
     assemblyMap,
     vehicleDemand: Force.vehicleDemand,
     reconNeed: (rt, hq) => Force.reconNeed(forceView(rt, hq), hq),
+    // G5h, for the offline census and the Lab. Neither is read by a decision.
+    opportunityEvidence: (rt, hq) => Force.opportunityEvidence(forceView(rt, hq), hq),
     assemblyAt: (areas, x, z) => Land.assemblyAt(areas, x, z),
     ROLE: Core.ROLE,
     TASK: Core.TASK,
@@ -204,8 +267,10 @@
           }
         }
       }
+      if (brief && rt.flags.g5Diagnostics) brief.opportunityLog = rt.opportunityLogs?.[hq] ?? null;
       return brief;
     },
+    noteOpportunity,
     record: Post.record,
     VERDICT: Core.VERDICT,
     post: Post.post,

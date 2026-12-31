@@ -206,6 +206,28 @@ function startBattle(options) {
       ])
     };
   }
+  // Keep visible satchels only, using the existing armor event visibility bit.
+  // Engineer objectives already retain their own completion time. Neither needs
+  // an independent clock or a second simulation event.
+  const satchelArt = [];
+  function demolitionFrame(data) {
+    for (const e of data.armor?.e || []) {
+      if (e[9] && e[7]) satchelArt.push({ x: e[2], z: e[3], at: e[1] });
+    }
+    while (satchelArt.length > 8 || (satchelArt.length && data.time - satchelArt[0].at >= 2))
+      satchelArt.shift();
+    for (const s of b.engineers?.sites || []) {
+      if (s.blastAt == null || !s.done || data.time - s.blastAt >= 2.6) continue;
+      (data.demolition ||= []).push({
+        x: s.x,
+        z: s.z,
+        age: data.time - s.blastAt,
+        lane: s.skin === 'teeth' ? Number(s.flag) : 0
+      });
+    }
+    for (const s of satchelArt) (data.demolition ||= []).push({ x: s.x, z: s.z, age: data.time - s.at });
+  }
+
   let armorTold = 0;
   function armorFrame(m) {
     const r3 = v => Math.round(v * 1000) / 1000,
@@ -257,7 +279,8 @@ function startBattle(options) {
         r3(e.heading),
         e.on,
         !m || Math.hypot(e.x - m.x, e.z - m.z) < NEAR_ALL || sees(m, e.x, e.z, 'stand') ? 1 : 0,
-        r3(e.reach / 15)
+        r3(e.reach / 15),
+        ...(e.satchel ? [1] : [])
       ]);
     /* The shells in flight, for their tracers: from, to (metres) and when in this tick (0 to 1), the side and the
        round, and a rifle grenade's height at each. He sees one from a tank he knows of, one that passes close, or one that goes where he
@@ -802,6 +825,28 @@ function startBattle(options) {
       return null;
     return data;
   }
+  // One cue per crossed second on the simulation clock. Never queue missed
+  // ticks after a pause or mute. Coalesce simultaneous cues to the nearest.
+  const heardBags = new WeakMap();
+  function countdown(s, m) {
+    const eye = viewer();
+    let cue;
+    function sample(bag, left) {
+      const second = Math.ceil(left - 1e-6);
+      if (second < 1 || second > 10 || heardBags.get(bag) === second) return;
+      heardBags.set(bag, second);
+      if (!s.on) return;
+      const distance = Math.hypot(bag.x - (m ? m.x : s.x), bag.z - (m ? m.z : s.z));
+      const level = 1 - distance / 38;
+      if (level > 0 && (!cue || level > cue[1])) cue = [second, level];
+    }
+    for (const site of b.engineers?.sites || [])
+      if (site.armedUntil != null && site.charge) sample(site.charge, site.armedUntil - b.time);
+    for (const gr of b.grenades)
+      if (gr.kind === 'satchel' && (!eye || gr.from === eye.id || sees(eye, gr.x, gr.z, 'prone')))
+        sample(gr, gr.fuse - gr.t);
+    return cue;
+  }
   function hear(s, m) {
     if (!audio) return null;
     const manifest = s.manifest ? audioManifest(s.manifest) : null;
@@ -815,6 +860,7 @@ function startBattle(options) {
     if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt }, 1);
     const out = soundHost.drain();
     if (s.manifest && !manifest) out.invalidManifest = true;
+    out.tick = countdown(s, m);
     out.status = audio.status();
     return out;
   }
@@ -899,6 +945,7 @@ function startBattle(options) {
     }
     if (fresh.length) data.joined = fresh;
     if (b.armor) data.armor = armorFrame(m);
+    if (b.engineers || data.armor?.e || satchelArt.length) demolitionFrame(data);
     if (b.trucks) data.trucks = trucksFrame(m);
     // The effects for the game's view (input.view: its centre, scale, turn and screen), as the Lab draws them.
     if (input && input.view) {
@@ -1073,7 +1120,7 @@ function startBattle(options) {
         (air.jumpers?.length || air.silks?.length) && (m || data.lost)
           ? (x, z, stance) => m && sees(m, x, z, stance)
           : null;
-      data.air = globalThis.BraidAirArt.sampleBattle(AIR_MANIFEST, air, sight);
+      data.air = globalThis.BraidAirArt.sampleBattle(AIR_MANIFEST, air, sight, true);
       if (drop) {
         // Keep the camera and the marker on the drawn man, above his shadow.
         const drawn = data.air.soldier?.find(row => row[0] === drop.x && row[2] > 0);
