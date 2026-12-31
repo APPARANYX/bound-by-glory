@@ -133,8 +133,8 @@ function play(config, until, trial, watch) {
   }
   /* A drop: he goes on as he was, and squads of his reinforcements jump on the other objective as soon as the ordinary rules
      for a drop let him pay for it. There is one squad to a drop in the game. A bigger one is an idea of Ivan's (2026-12-31):
-     here the others come down with the first, as many as he has the men for, for the price of one. What he sends them until the place is taken, or for COMMIT s, is an order to take it: his own plan has
-     no such errand, and would call them away. */
+     here the others come down with the first, as many as he has the men for, for the price of one. Until the place is taken,
+     or for COMMIT s, what he sends them is an order to take it: his own plan has no such errand, and would call them away. */
   const jump = { asked: null, landed: null, squads: [], lacks: null };
   function drop() {
     const o = place(trial.steps[0]);

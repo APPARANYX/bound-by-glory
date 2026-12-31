@@ -1,6 +1,10 @@
 # Were the comparisons right? Method and results
 
-**Answer.** Not in yet. What follows was written before any of the battles was judged.
+**Answer: no.** G5j may not start on the review as it is, and not on the rule either.
+
+- The review is right about which place is weaker, in 105 of 111 moments. It is wrong about what that is good for: going there first pays no better than going straight, and its own figures do not tell when it would.
+- The one rule, a drop of one squad on the weaker place, looked good on the battles it came from (19 better, 9 worse) and did nothing on the fresh ones (12 better, 12 worse).
+- What held on the fresh battles is size. All the squads he has, against one: 12 better, 3 worse. That is where G5j can start looking ([for G5j](for-g5j.md)).
 
 ## Method
 
@@ -70,3 +74,29 @@ Written before any of them was fought:
 It holds if it is worth more than what he did over its whole range, over all moments, whether he could pay or not. The same battles answer the five questions above again for the review as it is. The bigger drop is fought beside it, to see whether the second and third squad add anything.
 
 The battles above were fought before [#1406](https://github.com/APPARANYX/bound-by-glory/pull/1406) to [#1409](https://github.com/APPARANYX/bound-by-glory/pull/1409) changed the fighting itself: suppressive fire wounds, men carry a basic load, a comrade's fall shakes them, and a nest's gun is shielded. The fresh battles are fought in the game with those rules, since that is the game he would drop a squad in. If the rule holds there, it holds for more than the battles it came from.
+
+## Results: the fresh battles
+
+Ten maps, seeds 167 to 169, fought once on `40bcf29b` with the rule above already written. 54 moments in 25 of the 30 battles. The other five had no place weaker than the main objective.
+
+| Question                                         | What came out                                                                                                         | Holds               |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Are his travel times right?                      | 9 of 130 squads were at the first place within 4/3 of the estimate, 14 within 360 s                                   | No                  |
+| Is the weaker place really weaker?               | At 51 of 54 moments, 11 of the enemy within 100 m against 23. Within 50 m: 43 of 54, 7 against 13                     | Yes                 |
+| Is going there first better than going straight? | 37 s worse (117 worse to 46 better). Better 15 times, worse 25, no difference 14                                      | No difference shown |
+| Is it better than what he did?                   | 36 s worse (107 worse to 31 better)                                                                                   | No                  |
+| Do his figures tell when it is better?           | 0.1 (-0.17 to 0.35)                                                                                                   | No                  |
+| **The rule: one squad dropped on it**            | 25 s worse (126 worse to 64 better). Better 12 times, worse 12, no difference 30. Men: 4 worse (10 worse to 2 better) | **No**              |
+
+The bigger drop, fought beside it for information:
+
+| Against     | Worth, s (range)   | Better | Worse | Same |
+| ----------- | ------------------ | ------ | ----- | ---- |
+| What he did | 55 (-50 to 145)    | 15     | 10    | 29   |
+| One squad   | **80 (30 to 137)** | 12     | 3     | 39   |
+
+- He could pay at 29 of the 54 moments, and 26 times a squad came down. There, one squad was worth 50 s (-72 to 162) and all he had 215 s (123 to 304). He had the place at 9 of the 26 as he was, at 17 with one squad and at 20 with all he had.
+- With 5 to 9 of the enemy within 50 m, one squad took the place once in 7, the bigger drop 4 times. With fewer than 5 there, both took it 15 times in 16.
+- In the other three the planes flew and nobody jumped: there was no clear ground at the objective at that moment. The men went back to the reserve, the points were gone. A drop has to look for ground **near** the objective, not only on it.
+- The bigger drop was as cheap as one squad here. What it is worth at 25 points a squad is in [for G5j](for-g5j.md).
+- Whether the first battles flattered the small drop, or the new fighting rules made it weaker, these battles cannot tell apart. Either way the rule is not one to build on.
