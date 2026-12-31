@@ -17,6 +17,88 @@ assert.match(read('battle.js'), /sampleBattle\(AIR_MANIFEST, air, sight, true\)/
 assert.match(read('live.script'), /air\.frame\(alpha \* TICK\)/);
 assert.ok(read('live.cjs').includes("'air_blast.lua'"));
 
+// Run the packet producer with tagged, hidden and ordinary records.
+const battle = read('battle.js');
+const send = require('node:vm').compileFunction(
+  battle.slice(battle.indexOf('const satchelArt ='), battle.indexOf('let armorTold =')) +
+    'return demolitionFrame;',
+  ['b']
+)({});
+const fresh = {
+  time: 1,
+  armor: {
+    e: [
+      [1, 1, 50, 77, 'he', 0, 'ground', 1, 1, 1],
+      [2, 1, 80, 44, 'he', 0, 'ground', 0, 1, 1],
+      [3, 1, 28, 11, 'he', 0, 'ground', 1, 1]
+    ]
+  }
+};
+send(fresh);
+assert.deepEqual(JSON.parse(JSON.stringify(fresh.demolition)), [{ x: 50, z: 77, age: 0 }]);
+const later = { time: 1.5 };
+send(later);
+assert.equal(later.demolition[0].age, 0.5);
+const clear = { time: 3 };
+send(clear);
+assert.ok(!clear.demolition);
+
+// A live bag is rendered above the actor layer, never baked into a tile.
+// A mute, pause or hidden satchel must not replay or disclose a beat.
+const vm = require('node:vm');
+const bag = { x: 106, z: 206, heading: 0, at: 0 };
+const site = { charge: bag, armedUntil: 10 };
+const world = {
+  time: 0,
+  engineers: { sites: [site] },
+  grenades: [],
+  rt: {},
+  terrain: {},
+  bodyList: () => [],
+  order: [],
+  objectives: [],
+  smokes: [],
+  effects: []
+};
+const eye = { id: 1, x: 106, z: 206 };
+const clock = vm.compileFunction(
+  battle.slice(battle.indexOf('const heardBags ='), battle.indexOf('function hear(s, m)')) +
+    'return countdown;',
+  ['b', 'viewer', 'sees']
+)(
+  world,
+  () => eye,
+  () => false
+);
+const fx = vm.compileFunction(read('fx.js') + ';return createFx')()(world, {
+  viewer: () => null,
+  memory: {},
+  memo: () => null
+});
+const layer = () => fx.frame({ s: 24, cx: 106, cz: 206, reach: 50, pack: true }).s;
+assert(layer().some(r => r[0] === 4));
+const beat = (on = true) => clock({ on }, eye);
+assert.deepEqual(beat(), [10, 1]);
+assert.equal(beat(), undefined);
+world.time = 1;
+assert.equal(beat(false), undefined);
+assert.equal(beat(), undefined);
+world.time = 7;
+assert.deepEqual(beat(), [3, 1]);
+site.armedUntil = null;
+assert.equal(layer().length, 0);
+const loose = { kind: 'satchel', from: 2, t: 0, fuse: 10, x: 106, z: 206 };
+world.grenades.push(loose);
+assert.equal(beat(), undefined);
+loose.from = 1;
+for (let i = 0; i < 10; i++) {
+  loose.t = i;
+  assert.deepEqual(beat(), [10 - i, 1]);
+  assert.equal(beat(), undefined);
+}
+loose.t = 10;
+assert.equal(beat(), undefined);
+
 const L = lauxlib.luaL_newstate();
 lualib.luaL_openlibs(L);
 const test = `
@@ -59,7 +141,7 @@ hash = function(s) return s end
 local uploads, enabled = {}, {}
 msg = {url=hash, post=function(url,cmd) enabled[url]=(cmd=="enable") end}
 sys = {load_resource=hash}
-image = {load_buffer=function() return {width=1024,height=1024} end}
+image = {load_buffer=function() return {width=1024,height=1280} end}
 resource = {create_texture=hash, set_buffer=function(url,b) uploads[url]=b end}
 go = {set=function() end, get=hash}
 graphics = {}
@@ -94,7 +176,68 @@ assert(enabled[url])
 air.reset()
 air.frame(0)
 assert(not enabled[url])
-return "Six simultaneous impacts: "..peak.." peak quads, "..poses.." changing samples. Mesh reset OK."
+-- Ground-only campaign. The blast page comes up without an aircraft packet.
+local street = (function() ${read('air.lua')} end)()
+street.init(false,false,false,false)
+street.take(nil,nil,true)
+local lanes = {}
+for i=1,4 do lanes[i]={x=106,z=206,age=0,lane=i} end
+street.take(nil,lanes)
+street.frame(0)
+assert(enabled[url])
+street.take(nil,nil)
+street.frame(0)
+assert(not enabled[url])
+
+local function strips(t, lane)
+    local n = blast.sample(rows,nil,0,{{x=106,z=206,age=t,lane=lane}})
+    local width, count = 0,0
+    for i=1,n do
+        local r = rows[i]
+        assert(r[7]>=0 and r[8]>=0 and r[7]+r[9]<=1024 and r[8]+r[10]<=1280)
+        if r[10]==128 then
+            assert(r[8]==1024+128*math.floor((lane-1)/2))
+            assert(math.abs(math.abs(r[1]-106)+r[4]/2-12.5)<0.0001)
+            width, count = width+r[4], count+1
+        end
+    end
+    assert(count==2 or count==0)
+    return width
+end
+for lane=1,4 do
+    local previous=25
+    for j=0,5 do
+        local width=strips(j*0.078+0.001,lane)
+        assert(width<previous)
+        previous=width
+    end
+    assert(previous==0)
+end
+for i=1,8 do lanes[#lanes+1]={x=i,z=45,age=0} end
+for frame=0,156,3 do
+    for _,d in ipairs(lanes) do d.age=frame/60 end
+    local n=blast.sample(rows,events,0,lanes)
+    assert(n<=blast.capacity)
+end
+assert(blast.sample(rows,nil,0,lanes)==0)
+assert(strips(0.1,0)==0)
+
+-- A tagged ground satchel still has its crater and sound record, but no
+-- duplicate generic burst. Untagged HE and hidden hits stay as before.
+local armor = (function() ${read('tank_battle.lua')} end)()
+local destruction = (function() ${read('destruction.lua')} end)()
+armor.take({t={},e={{1,0,1,2,"he",0,"ground",1,1,1},{2,0,3,4,"he",0,"ground",1,1},
+    {3,0,5,6,"he",0,"ground",0,1,1}}},0)
+local seen, heard=armor.hits()
+assert(#seen==2 and #heard==3 and seen[1].satchel and not seen[2].satchel)
+local pool, parts={hits={}},{}
+destruction.add(pool,seen[1])
+destruction.rounds(parts,pool,0.15)
+assert(#parts==1 and parts[1].anim=="crater")
+destruction.add(pool,seen[2])
+destruction.rounds(parts,pool,0.15)
+assert(#parts>3)
+return "Four lane strips, satchel and ground-only mesh OK. Six simultaneous impacts: "..peak.." peak quads, "..poses.." changing samples. Mesh reset OK."
 `;
 if (lauxlib.luaL_dostring(L, to_luastring(test))) throw Error(to_jsstring(lua.lua_tostring(L, -1)));
 console.log(to_jsstring(lua.lua_tostring(L, -1)));

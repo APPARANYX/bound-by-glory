@@ -74,7 +74,7 @@ module.exports = function checkShingle(start) {
   let moving = false;
   function tick(input = {}) {
     const before = tanks.map(k => [k.x, k.z]);
-    const frame = step(input);
+    const frame = step(input, { sound: { at: b.time, on: true, onHim: true } });
     tanks.forEach((k, i) => {
       const [x, z] = before[i];
       if (k.lane.done && k.released && (k.x !== x || k.z !== z)) moving = true;
@@ -159,14 +159,29 @@ module.exports = function checkShingle(start) {
   for (const j of [0, 3, 2, 1, 5, 4]) {
     const site = jobs[j];
     approach(site);
-    let armed = false;
-    for (let i = 0; i < 57; i++) {
-      tick({ engineer: true });
+    const beats = [];
+    let armed = false,
+      lit = false;
+    for (let i = 0; i < 127; i++) {
+      const frame = tick({ engineer: true });
+      if (frame.sound?.tick) beats.push(frame.sound.tick[0]);
+      const visual = frame.demolition?.find(d => d.x === site.x && d.z === site.z);
+      assert.equal(!!visual, site.blastAt != null && b.time - site.blastAt < 2.6);
+      if (visual) {
+        if (!lit) assert.equal(visual.age, 0);
+        assert.equal(visual.lane, Number(site.flag));
+        lit = true;
+      }
       if (site.armedUntil) {
+        assert.equal(site.charge.x, site.x);
+        assert.equal(site.charge.z, site.z);
+        assert(Math.abs(site.armedUntil - site.charge.at - 10) < 1e-6);
         armed = true;
         assert(tanks.filter(k => k.lane === site).every(k => !k.released));
       }
     }
+    assert.deepEqual(beats, armed ? [10, 9, 8, 7, 6, 5, 4, 3, 2, 1] : []);
+    assert.equal(lit, site.skin === 'teeth');
     assert.equal(armed, site.kind === 'demo');
     assert(site.done && !b.ended);
     for (const lane of jobs.slice(2)) {
@@ -257,7 +272,7 @@ module.exports = function checkShingle(start) {
     Object.assign(actor, { x: site.x, z, heading: Math.PI, aimHeading: Math.PI, vx: 0, vz: 0 });
     control.rt.f.x[actor.idx] = site.x;
     control.rt.f.z[actor.idx] = z;
-    for (let i = 0; i < 57 && !site.done; i++) rollback.step({ engineer: true });
+    for (let i = 0; i < 127 && !site.done; i++) rollback.step({ engineer: true });
     assert(site.done, 'rollback work site ' + site.flag);
   }
   for (let i = 0; i < 450 && pairs.some(k => !k.crossed); i++) control.step();

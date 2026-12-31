@@ -1,6 +1,7 @@
 -- Overhead air impacts. Sample from the current packet plus the same fraction
 -- of a tick as the rest of the sky. No timers, simulation writes or live RNG.
-local M = {capacity = 6 * 26}
+-- Six air impacts, four barrier rows and the eight latest satchels.
+local M = {capacity = 6 * 26 + 4 * 100 + 8 * 16}
 local sin, cos, exp, floor = math.sin, math.cos, math.exp, math.floor
 local tau = 2 * math.pi
 local function ease(x)
@@ -98,10 +99,114 @@ local function impact(rows, n, b, dt)
     return n
 end
 
-function M.sample(rows, events, dt)
+-- A compact, fast flash surrounded by an uneven low skirt. This is also
+-- the ignition at the centre of a lane. No aircraft or impact clock needed.
+local function satchel(rows, n, x, z, t, turn)
+    if t < 0 or t >= 2 then return n end
+    local spread = 1 - exp(-10 * t)
+    local fade = 1 - ease((t - 0.44) / 1.56)
+    local w = 3 + 10 * spread + t * 2
+    n = add(rows, n, 12, x + 0.45, z - 0.45, 0, w, w, fade * 0.82)
+    for i = 1, 5 do
+        local a = turn + 1.26 * i + 0.3 * sin(i * 5 + turn)
+        local d = (3.6 + sin(3 * a)) * spread + t
+        local size = (1 + 4 * spread + t * 2.5) * (1 + 0.22 * cos(a * 4))
+        n = add(rows, n, 6 + i % 2, x + sin(a)*d, z + cos(a)*d, a, size, size * 0.81,
+            0.85 * (1 - ease((t - 0.15) / 1.05)))
+    end
+    for i = 1, 4 do
+        local a = turn + i * 1.57
+        local d = (1.5 + 0.7 * sin(3 * a)) * spread
+        local size = 0.9 + 5 * spread + t * (2 + cos(a))
+        n = add(rows, n, i % 4, x + d*sin(a) + t*1.1, z + d*cos(a) + t*0.7,
+            sin(a)*(0.28 + t*0.45), size, size, ease(t/0.13)*fade)
+    end
+    for i = 1, 3 do
+        local a = turn + 2.1 * i
+        local d = spread * (1.4 + sin(a))
+        local size = 1 + 3.6 * spread
+        n = add(rows, n, i % 2 + 4, x + sin(a)*d, z + cos(a)*d, a, size, size,
+            1 - ease((t - 0.15) / 0.54))
+    end
+    n = add(rows, n, 13, x, z, turn, 2 + spread*5, 2 + spread*5, 1 - ease((t - 0.045)/0.25))
+    n = add(rows, n, 14, x, z, 0, w*1.65, w*1.65, 1 - ease(t/0.17))
+    local debris = 2 + 18 * (1 - exp(-4 * t))
+    return add(rows, n, 15, x, z, turn, debris, debris, 1 - ease((t - 0.25)/0.64))
+end
+
+-- The retained scenery sprite retires at completion. Hold the untouched
+-- ends in place using the very same painted lane, cropped at tooth seams.
+-- Only the four straight 20 m Shingle sites have these atlas strips.
+local function barrier(rows, n, x, z, t, lane)
+    local pitch = 20 / 12
+    local removed = math.min(6, 1 + floor(t / 0.078))
+    local intact = (6 - removed) * pitch
+    local left = 200 + ((lane-1) % 2) * 400
+    local top = 1024 + floor((lane-1) / 2) * 128
+    for sign = -1, 1, 2 do
+        if intact > 0 then
+            local edge = 10 - intact
+            local w = intact + 2.5
+            n = add(rows, n, 0, x + sign * (edge + w/2), z, 0, w, 8, 1)
+            local r = rows[n]
+            r[7], r[8], r[9], r[10] = left + (sign < 0 and -200 or edge*16), top, w*16, 128
+        end
+        for i = 1, removed do
+            local age = t - (i-1)*0.078
+            local phase = i*2.718 + sign*3.75 + lane*1.27
+            local dx = x + sign*(i-0.5)*pitch
+            local spread = 1 - exp(-8*age)
+            local fade = 1 - ease((age - 0.38)/1.81)
+            local d = 1.15 + 0.86*sin(phase)
+            local size = 1.2 + spread*(4.4 + sin(phase)) + age*1.9
+            -- A darker underside beneath a chalky billow on each casting.
+            n = add(rows, n, i%4, dx + age*0.8, z - spread*d*0.58, 0.48*cos(phase+age),
+                size, size*1.13, 0.8*fade)
+            n = add(rows, n, 6 + i%2, dx + age*0.5, z + spread*d, sin(phase+age*0.47),
+                size*1.1, size*1.45, 0.96*fade)
+            n = add(rows, n, 14, dx, z, 0, 4, 3, 0.85*(1-ease(age/0.13)))
+            if age < 1.28 then
+                for j = 1, 2 do
+                    local dir = j==1 and -1 or 1
+                    local p = phase + 5.1*j
+                    local u = math.min(1, age / (0.48 + 0.16*cos(p)))
+                    local travel = u*(1.56 - 0.56*u)
+                    local lift = 4*u*(1-u)
+                    local px = dx + sign*travel*(0.95 + sin(p)*1.35)
+                    local pz = z + dir*travel*(3.55 + 2.1*cos(p*3))
+                    local w = (0.78 + 0.42*sin(3*p)) * (1 + lift*0.55)
+                    local alpha = 1 - ease((age - 0.7)/0.58)
+                    n = add(rows, n, 12, px+lift*0.84, pz-lift*0.97, 0, w*1.87, w*1.6, alpha*0.89)
+                    if alpha >= 0.002 then
+                        n = add(rows, n, 0, px, pz, p + u*dir*5, w, w*(1 - 0.31*sin(u*9)^2), alpha)
+                        local r, k = rows[n], (i*5+j+lane+(sign+1)*3)%16
+                        r[7], r[8], r[9], r[10] = 800 + k%4*56, 1024 + floor(k/4)*64, 56, 64
+                    end
+                end
+            end
+        end
+    end
+    return n
+end
+
+function M.sample(rows, events, dt, charges)
     local n = 0
-    for i = 1, math.min(6, #events) do
+    for i = 1, math.min(6, events and #events or 0) do
         n = impact(rows, n, events[i], dt)
+    end
+    local lanes, bags = 0, 0
+    for i = 1, charges and #charges or 0 do
+        local b = charges[i]
+        local t = b.age + dt
+        local lane = b.lane or 0
+        if lane >= 1 and lane <= 4 and lanes < 4 and t >= 0 and t < 2.6 then
+            lanes = lanes + 1
+            n = barrier(rows, n, b.x, b.z, t, lane)
+            n = satchel(rows, n, b.x, b.z, t, b.x*0.74 + b.z)
+        elseif lane == 0 and bags < 8 then
+            bags = bags + 1
+            n = satchel(rows, n, b.x, b.z, t, b.x*0.74 + b.z)
+        end
     end
     return n
 end

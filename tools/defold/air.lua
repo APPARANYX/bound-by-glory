@@ -1,7 +1,7 @@
 -- Optional native air-art meshes. Draw only the shared JS packet; no combat.
 local s = require "state"
 local blast = require "air_blast"
-local blast_rows, last_dt = {}, nil
+local blast_rows, last_dt, demolition = {}, nil, nil
 local M = {}
 local meshes, previous, pending = {}, nil, nil
 local STREAMS = {
@@ -28,28 +28,31 @@ function M.init(bombing, drops, strafing, points)
     for layer, name in pairs(atlases) do
         local url = msg.url("fxair" .. layer .. "#mesh")
         msg.post(url, "disable")
-        if (name == "aircraft" and (bombing or drops or strafing)) or (name == "bomb" and bombing)
+        if (name == "aircraft" and (bombing or drops or strafing)) or name == "bomb"
             or (drops and (name == "jumpers" or name == "parachutes")) then
             pending[layer] = url
         end
     end
 end
 -- The first packet arrives before the aircraft enters the map. Keep the art across battle resets.
-local function prepare()
+local function prepare(ground_only)
     local loaded = {}
     for layer, url in pairs(pending) do
-        local name = atlases[layer]
-        if not loaded[name] then loaded[name] = {texture(name)} end
-        local art = loaded[name]
-        meshes[layer] = {url=url, buf=buffer.create(caps[layer]*6, STREAMS), active=false,
-            w=art[2], h=art[3]}
-        go.set(url, "texture0", art[1])
-        go.set(url, "texture1", art[1])
+        if not ground_only or layer == "blast" then
+            local name = atlases[layer]
+            if not loaded[name] then loaded[name] = {texture(name)} end
+            local art = loaded[name]
+            meshes[layer] = {url=url, buf=buffer.create(caps[layer]*6, STREAMS), active=false,
+                w=art[2], h=art[3]}
+            go.set(url, "texture0", art[1])
+            go.set(url, "texture1", art[1])
+            pending[layer] = nil
+        end
     end
-    pending = nil
+    if not next(pending) then pending = nil end
 end
 function M.reset()
-    previous, last_dt = nil, nil
+    previous, last_dt, demolition = nil, nil, nil
     for _, m in pairs(meshes) do msg.post(m.url, "disable"); m.active = false end
 end
 local function upload(layer, m, rows, n)
@@ -88,11 +91,13 @@ local function upload(layer, m, rows, n)
     if not m.active then msg.post(m.url, "enable"); m.active = true end
 end
 
-function M.take(packet)
-    if packet == previous then return end
-    if pending and packet then prepare() end
+function M.take(packet, charges, ground)
+    -- The Shingle has no air packet. Warm just the blast page for ground
+    -- effects so the first breach cannot stall on aircraft or canopy art.
+    if pending and (packet or ((ground or charges) and pending.blast)) then prepare(not packet) end
+    if packet == previous and charges == demolition then return end
     if not next(meshes) then return end
-    previous, last_dt = packet, nil
+    previous, last_dt, demolition = packet, nil, charges
     for layer, m in pairs(meshes) do
         if layer ~= "blast" then
             local rows = packet and packet[layer]
@@ -106,8 +111,8 @@ function M.frame(dt)
     if not m or dt == last_dt then return end
     last_dt = dt
     local events = previous and previous.blast
-    if events and #events > 0 then
-        upload("blast", m, blast_rows, blast.sample(blast_rows, events, dt))
+    if demolition or (events and #events > 0) then
+        upload("blast", m, blast_rows, blast.sample(blast_rows, events, dt, demolition))
     elseif m.active then
         upload("blast", m, blast_rows, 0)
     end

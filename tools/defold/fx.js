@@ -1327,6 +1327,7 @@ function createFx(b, look, climate) {
       globalThis.BraidMortar.paint(g, xy, scale, b, !fps);
     for (const fx of b.effects) {
       if (fx.mortar && globalThis.BraidMortar) continue;
+      if (fx.demolition) continue; // Sampled above the scenery by the blast mesh.
       if (fps && !look.seesEffect(fps, fx)) continue;
       if (fx.kind === 'shot') launchTracer(fx, tracers);
       else if (fx.kind === 'smokePuff') {
@@ -1453,54 +1454,77 @@ function createFx(b, look, climate) {
     for (const gr of b.grenades) {
       if (gr.kind !== 'satchel') continue;
       if (fps && gr.from !== fps.id && !fpsSees(gr.x, gr.z, 'prone') && !fpsNoticed(gr)) continue;
-      const p = xy(gr.x, gr.z),
-        lift = (gr.landed ? 0 : gr.h || 0) * scale * 0.55,
-        // (one set down: as big as in his hands, atlas.js 'satchel-place')
-        half = Math.max(3, (gr.placed ? 0.28 : 0.4) * scale),
-        turn = (gr.placed ? gr.a : Math.min(gr.t, gr.flight) * 5) + (gr.on ? gr.on.heading - gr.lie[2] : 0),
-        c = Math.cos(turn),
-        s = Math.sin(turn);
-      const box = (color, x, y, l, w, from, to, alpha = 1) => {
-        const point = (u, v) => [x + u * c - v * s, y + u * s + v * c];
-        fxSolidQuad(g.lists.s, scale, cam.pack, color, alpha, [
-          point(from * l, -w),
-          point(to * l, -w),
-          point(to * l, w),
-          point(from * l, w)
-        ]);
-      };
-      if (gr.landed) {
-        const left = Math.max(0, gr.fuse - gr.t);
-        const opacity = Number((0.6 + 0.35 * Math.sin(gr.t * (8 + (5 - left) * 4))).toFixed(2));
-        g.lists.s.push(
-          fxRing(
-            p[0] / scale,
-            -p[1] / scale,
-            Math.max(7, (1 + left * 0.5) * scale) / scale,
-            1.5 / scale,
-            bagRing,
-            opacity
-          )
-        );
-      }
-      box(bagShadow, p[0] + lift * 0.3 + half * 0.2, p[1] + half * 0.2, half, half * 0.72, -1, 1, 0.35);
-      const rim = gr.placed ? 1.08 : 1.18,
-        [cloth, strap] = bagColors[gr.placed ? 2 : gr.side === 0 ? 0 : 1];
-      box(bagEdge, p[0], p[1] - lift, half * rim, half * (rim - 0.28), -1, 1);
-      box(cloth, p[0], p[1] - lift, half, half * 0.72, -1, 1);
-      box(strap, p[0], p[1] - lift, half, half * 0.72, -0.55, gr.placed ? -0.43 : -0.35);
-      box(strap, p[0], p[1] - lift, half, half * 0.72, gr.placed ? 0.43 : 0.35, 0.55);
-      for (let k = 0; k < 3; k++) {
-        const phase = (gr.t * 1.6 + k / 3) % 1;
-        puff(
-          p[0] + phase * half * 2.2,
-          p[1] - lift - half - phase * half * 2,
-          half * (0.2 + phase * 0.5),
-          bagSmoke,
-          Number((0.8 * (1 - phase)).toFixed(2)),
-          g.lists.s
-        );
-      }
+      drawBag(gr);
+    }
+    // The live layer sits above retained teeth, even while zoom tiles swap.
+    for (const site of b.engineers?.sites || []) {
+      const bag = site.charge;
+      if (!bag || site.armedUntil == null || offView(bag.x, bag.z, 4)) continue;
+      drawBag({
+        x: bag.x,
+        z: bag.z,
+        a: bag.heading,
+        landed: true,
+        placed: true,
+        t: b.time - bag.at,
+        objective: true,
+        fuse: site.armedUntil - bag.at
+      });
+    }
+  }
+  function drawBag(gr) {
+    const p = xy(gr.x, gr.z),
+      lift = (gr.landed ? 0 : gr.h || 0) * scale * 0.55,
+      // (one set down: as big as in his hands, atlas.js 'satchel-place')
+      half = Math.max(3, (gr.placed ? 0.28 : 0.4) * scale),
+      turn = (gr.placed ? gr.a : Math.min(gr.t, gr.flight) * 5) + (gr.on ? gr.on.heading - gr.lie[2] : 0),
+      c = Math.cos(turn),
+      s = Math.sin(turn);
+    const box = (color, x, y, l, w, from, to, alpha = 1) => {
+      const point = (u, v) => [x + u * c - v * s, y + u * s + v * c];
+      fxSolidQuad(g.lists.s, scale, cam.pack, color, alpha, [
+        point(from * l, -w),
+        point(to * l, -w),
+        point(to * l, w),
+        point(from * l, w)
+      ]);
+    };
+    if (gr.landed) {
+      const left = Math.max(0, gr.fuse - gr.t);
+      // The mission marker pulses on each audible beat. Keep the ordinary
+      // warning ring's five-unit progression even with a longer countdown.
+      const dial = left * (5 / gr.fuse);
+      const pulse = gr.objective ? Math.cos(gr.t * Math.PI * 2) : Math.sin(gr.t * (8 + (5 - dial) * 4));
+      const radius = gr.objective ? 0.65 + left * 0.11 : 1 + dial * 0.5;
+      const opacity = Number((0.6 + 0.35 * pulse).toFixed(2));
+      g.lists.s.push(
+        fxRing(
+          p[0] / scale,
+          -p[1] / scale,
+          Math.max(7, radius * scale) / scale,
+          1.5 / scale,
+          bagRing,
+          opacity
+        )
+      );
+    }
+    box(bagShadow, p[0] + lift * 0.3 + half * 0.2, p[1] + half * 0.2, half, half * 0.72, -1, 1, 0.35);
+    const rim = gr.placed ? 1.08 : 1.18,
+      [cloth, strap] = bagColors[gr.placed ? 2 : gr.side === 0 ? 0 : 1];
+    box(bagEdge, p[0], p[1] - lift, half * rim, half * (rim - 0.28), -1, 1);
+    box(cloth, p[0], p[1] - lift, half, half * 0.72, -1, 1);
+    box(strap, p[0], p[1] - lift, half, half * 0.72, -0.55, gr.placed ? -0.43 : -0.35);
+    box(strap, p[0], p[1] - lift, half, half * 0.72, gr.placed ? 0.43 : 0.35, 0.55);
+    for (let k = 0; k < 3; k++) {
+      const phase = (gr.t * 1.6 + k / 3) % 1;
+      puff(
+        p[0] + phase * half * 2.2,
+        p[1] - lift - half - phase * half * 2,
+        half * (0.2 + phase * 0.5),
+        bagSmoke,
+        Number((0.8 * (1 - phase)).toFixed(2)),
+        g.lists.s
+      );
     }
   }
   /* lab.js drawManMarks, for the game to draw at each man's place as he moves: [man number, treat progress

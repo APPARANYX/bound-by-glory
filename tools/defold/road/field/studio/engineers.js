@@ -179,7 +179,7 @@
         s.blastAt = time;
         // Scripted engineering charges only remove this obstruction. They
         // do not inject combat grenades or change casualty or weapon rules.
-        effects.push({ kind: 'explosion', x: s.x, z: s.z, r: 5, life: 0.7, max: 0.7 });
+        effects.push({ kind: 'explosion', demolition: true, x: s.x, z: s.z, r: 5, life: 0.7, max: 0.7 });
       } else effects.push({ kind: 'dust', x: s.x, z: s.z, life: 0.6, max: 0.6 });
     }
     function input(p, held) {
@@ -247,11 +247,16 @@
       s.progress = 1;
       if (s.kind === 'demo') {
         // The original satchel-place sheet leaves the bag 62 px ahead
-        // at 80 px/m. Retain that point when the worker steps away.
+        // at 80 px/m. On the teeth, pin it to the center of the barrier.
         const lead = 62 / 80,
           heading = work.heading;
-        s.charge = { x: p.x + lead * Math.sin(heading), z: p.z + lead * Math.cos(heading), heading };
-        s.armedUntil = +(time + 3).toFixed(6);
+        s.charge = {
+          x: s.skin === 'teeth' ? s.x : p.x + lead * Math.sin(heading),
+          z: s.skin === 'teeth' ? s.z : p.z + lead * Math.cos(heading),
+          heading,
+          at: time
+        };
+        s.armedUntil = +(time + 10).toFixed(6);
       } else complete(s, time);
     }
     return {

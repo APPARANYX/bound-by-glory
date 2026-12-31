@@ -2590,7 +2590,7 @@
          and from where (rt.adapter.satchelFor), the throw, and the burst. */
       var SATCHEL = armor && opts.satchel !== false,
         BAG = { damage: 200, core: 3, reach: 15 }, // to men, as GRENADE's figures
-        BAG_FUSE = 5, // s from his hand
+        BAG_FUSE = 10, // s from his hand
         BAG_THROW = 13, // m, the farthest
         BAG_WINDUP = 1.3, // s from starting the throw to letting go (his pictures': braid/atlas.js)
         BAG_AFTER = 0.3, // s more before he may run
@@ -2598,7 +2598,7 @@
            to set it, within PLACE_M, and PLACE_FUSE to get clear. */
         PLACE_S = 2,
         PLACE_M = 1.6,
-        PLACE_FUSE = 7;
+        PLACE_FUSE = BAG_FUSE;
       function issueSatchels(list) {
         var had = {};
         list.forEach(function (b) {
@@ -6524,7 +6524,7 @@
             }
             effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
           }
-          if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t >= g.fuse) {
+          if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t + (g.kind === 'satchel' ? 1e-6 : 0) >= g.fuse) {
             if (g.kind === 'satchel') explodeSatchel(g);
             else if (g.kind !== 'smoke') explodeGrenade(g);
             grenades.splice(k, 1);
