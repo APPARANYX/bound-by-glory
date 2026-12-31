@@ -153,6 +153,7 @@ const OPTIONS = [
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
   'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
+  'frontLine', // Spec 019, opt in only: guards on his front line only, and the rest in the attack.
   'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
   'aaSites', // Default on in normal Defold play.
@@ -437,6 +438,8 @@ assert(not normal.g5Opportunity)
 assert(not check({g5Opportunity="1"},true).g5Opportunity)
 assert(not check({g5Assessment="1",g5Opportunity="0"},true).g5Opportunity)
 assert(check({g5Assessment="1",g5Opportunity="1"},true).g5Opportunity)
+assert(not normal.frontLine and not check({frontLine="0"},true).frontLine)
+assert(check({frontLine="1"},true).frontLine)
 local assessment=check({g5Assessment="1"},true)
 assert(assessment.strongpointEvidence and assessment.strongpointCourses and assessment.strongpointLinks)
 assert(assessment.strongpointComparison and assessment.strongpointShelter and assessment.strongpointCosts)

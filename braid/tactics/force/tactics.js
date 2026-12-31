@@ -83,12 +83,14 @@
       bestScore = -Infinity;
     var belief = rt.objBelief[force] || {};
     var sideName = rt.i.side[force] === 0 ? 'us' : 'ge';
+    const line = rt.plans?.[force]?.line;
     var it = rt.objectives.values();
     for (var step = it.next(); !step.done; step = it.next()) {
       var o = step.value;
       var b = belief[o.id];
       var owner = b ? b.owner : 'neutral';
       if (onlyOwned && owner !== sideName) continue;
+      if (onlyOwned && line?.length && !line.includes(o.id)) continue; // frontLine: nothing behind the line needs more men
       // axisLedger: no squad goes into an axis culminated (the ledger's, or a squad's own estimate).
       if (rt.flags.axisLedger && owner !== sideName && culminatedAny(rt, force, o.id)) continue;
       var d = dist(rt.f.x[squad], rt.f.z[squad], o.x, o.z);
@@ -705,7 +707,9 @@
       /* renewedAttack: an attack that has lost nobody has not failed, however slowly it gains ground. Its squads look for a flank
          when nobody shoots, and to call them off left them standing where they were, in contact, for a minute or more. */
       const stalled = !rt.flags.renewedAttack && st.ground < 5 && st.contact >= 0.75;
-      var stuck = st.ground < 15 && (st.cost >= 1.5 || stalled);
+      // frontLine: with most of his men in it, an attack loses more of them before it has failed. 1.5 is the same share of 20 men.
+      const dear = rt.flags.frontLine ? Math.max(1.5, (LOSING / 2) * (st.men + st.cost)) : 1.5;
+      var stuck = st.ground < 15 && (st.cost >= dear || stalled);
       if (
         !axisCulminated(rt, force, o.id) &&
         st.age <= EVIDENCE_HOT &&
@@ -2143,9 +2147,12 @@
     }
     if (rt.flags.jointRendezvous) assignEyes(rt, force, P, cs);
     // Two squads in distress on one axis: the ledger calls it culminated (the arbiter decides what follows).
+    // frontLine: two of four squads or fewer, and half of a bigger attack.
     var L = ledgerOf(rt, force);
+    const many = id =>
+      rt.flags.frontLine && id === P.focus ? Math.max(2, (P.effort.length + onAxis[id]) / 2) : 2;
     for (var id in onAxis)
-      if (onAxis[id] >= 2 && !axisCulminated(rt, force, id)) {
+      if (onAxis[id] >= many(id) && !axisCulminated(rt, force, id)) {
         var o = rt.objectives.get(id),
           op = o ? opposition(rt, force, o) : null;
         L.culm[id] = {
@@ -3474,6 +3481,7 @@
     if (old?.salvo && P.steps.length && P.focus === old.salvo.axis) P.salvo = old.salvo;
     if (old?.march && P.steps.length && P.focus === old.march) P.march = old.march;
     if (old?.errand) P.errand = old.errand;
+    if (old?.line) P.line = old.line;
     var fo = P.focus ? rt.objectives.get(P.focus) : null;
     P.threatAt = fo ? believedThreat(rt, force, fo) : 0;
     logPlan(P, { t: +rt.t.toFixed(1), why: why, id: P.id, score: P.score, kept: same });
@@ -3819,13 +3827,16 @@
           !row.protected &&
           fresh(rt, report, true) &&
           (row.contact === false || beside) &&
-          (alreadyThere || beside || usablePassage(route))
+          (alreadyThere ||
+            beside ||
+            usablePassage(route) ||
+            (rt.flags.frontLine && openWay(rt, force, report, fo)))
         );
         const selected = !!(
           allowed &&
           P.departure?.at !== rt.t &&
           current.denominator > 0 &&
-          (coursePower(picture, rt, P.effort).share < EFFORT_SHARE || gain)
+          (rt.flags.frontLine || coursePower(picture, rt, P.effort).share < EFFORT_SHARE || gain)
         );
         reinforcement.push({
           squad: rt.ext[j],
@@ -4641,6 +4652,95 @@
     }
   }
 
+  /* frontLine (spec 019): his front line, from the map and from whose he believes each objective is. One of his is behind the
+     line when nobody reports an enemy at it and, on the way to it from every objective that is not his, another of his lies
+     between (BETWEEN) and as far from his base. His base is behind it too: his fresh squads come in there. The rest of his
+     are on the line. Returns their ids. */
+  const BETWEEN = 1.05; // how far off the straight way still counts: at 1 the way there and the way on make a right angle
+  function frontLine(rt, force) {
+    const mine = sideOf(rt, force),
+      base = { x: rt.f.safeX[force], z: rt.f.safeZ[force] },
+      sq = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2,
+      his = objectiveList(rt).filter(o => ownerOf(rt, force, o.id) === mine),
+      rest = objectiveList(rt).filter(o => ownerOf(rt, force, o.id) !== mine);
+    const between = (o, e) =>
+      his.some(
+        k => k !== o && BETWEEN * sq(base, k) >= sq(base, o) && sq(o, k) + sq(k, e) <= BETWEEN * sq(o, e)
+      );
+    return his
+      .filter(
+        o =>
+          enemyReportedAt(rt, force, o) ||
+          (sq(base, o) > o.r ** 2 && (!rest.length || rest.some(e => !between(o, e))))
+      )
+      .map(o => o.id);
+  }
+  // He has a map: the way to an attack is open to a squad unless an enemy he knows of, short of the objective, is beside it.
+  function openWay(rt, force, r, o) {
+    const short = knownContacts(rt, force).filter(c => dist(c.x, c.z, o.x, o.z) > o.r + SEEN_AT);
+    return !wayBlocked(r.x, r.z, o.x, o.z, short, 0, WAY_CLEAR);
+  }
+  const SEEN_AT = 50; // m past its edge: as far as an enemy counts as at an objective (believedThreat)
+  /* One squad holds each quiet objective on the line, the one that is there or the nearest that is free, and no more than
+     HOLD_SHARE of his line does that. All that are at one where an enemy is reported stay. Those behind the line have nobody:
+     their squads are free, and go to the attack (fillEffort). */
+  function postGuards(rt, force, P) {
+    P.line = frontLine(rt, force);
+    const { garrison } = P,
+      errand = P.errand || {},
+      reps = rt.reports[force] || {},
+      kids = livingChildren(rt, force).filter(j => P.reserveOut || j !== P.reserve),
+      off = (j, id) => {
+        const o = rt.objectives.get(id),
+          at = groupPos(rt, j);
+        return dist(at.x, at.z, o.x, o.z);
+      };
+    const posted = id =>
+      kids.filter(j => garrison[j] === id).sort((a, b) => off(a, id) - off(b, id) || a - b);
+    const free = (j, why) => {
+      delete garrison[j];
+      rt.trace(force, 'line', rt.ext[j] + ' is free of ' + why);
+    };
+    for (const id of heldBy(rt, force)) {
+      const quiet = !enemyReportedAt(rt, force, rt.objectives.get(id));
+      posted(id).forEach((j, k) => {
+        if (errand[j]) return;
+        if (!P.line.includes(id)) free(j, id + ': it is behind the line');
+        else if (quiet && k > 0) free(j, id + ': ' + rt.ext[posted(id)[0]] + ' holds it');
+      });
+    }
+    const cs = knownContacts(rt, force);
+    let left = Math.ceil(kids.length * HOLD_SHARE) - kids.filter(j => garrison[j] != null).length;
+    const spare = j => {
+      const r = reps[rt.ext[j]];
+      return (
+        garrison[j] == null &&
+        !P.effort.includes(j) &&
+        !(P.consolidate && P.holdAt[j]) &&
+        !onMission(rt, P, j) &&
+        !activeLeg(rt, P, j) &&
+        fresh(rt, r, true) &&
+        contactState(rt, r, true) === false &&
+        r.transit === 0 &&
+        r.strength >= 0.3
+      );
+    };
+    for (const id of P.line) {
+      if (left <= 0) return;
+      if (posted(id).length) continue;
+      const o = rt.objectives.get(id),
+        go = kids
+          .filter(
+            j => spare(j) && !wayBlocked(reps[rt.ext[j]].x, reps[rt.ext[j]].z, o.x, o.z, cs, 0, WAY_CLEAR)
+          )
+          .sort((a, b) => off(a, id) - off(b, id) || a - b)[0];
+      if (go == null) continue;
+      garrison[go] = id;
+      left--;
+      rt.trace(force, 'line', rt.ext[go] + ' holds ' + id + ' (' + Math.round(off(go, id)) + ' m)');
+    }
+  }
+
   /* nextObjective: he holds what he took and attacks nowhere. A plan to hold outscores every plan to attack from there: the
      scores were set when the squads outside a defence still went on by themselves, and singleAssault ended that. So a win
      ended the offensive. Now HOLD_SHARE of his line stays as garrisons, one to each objective held before any gets a
@@ -4666,6 +4766,10 @@
         return dist(at.x, at.z, objective(id).x, objective(id).z);
       };
     held.sort((a, b) => threat(b) - threat(a) || objective(b).priority - objective(a).priority);
+    // frontLine: one squad for each on the line that nobody is on his way to, and none for the rest.
+    const guard = P.line
+      ? held.filter(id => P.line.includes(id) && !Object.keys(P.errand || {}).some(j => P.garrison[j] === id))
+      : held;
     let go = kids.filter(
       j =>
         (P.reserveOut || j !== P.reserve) &&
@@ -4673,11 +4777,12 @@
         !(g2On(rt) && onMission(rt, P, j)) &&
         !(reps[rt.ext[j]]?.strength < 0.3)
     );
-    const keep = held.length ? Math.max(1, Math.ceil(go.length * HOLD_SHARE)) : 0,
+    const share = Math.max(1, Math.ceil(go.length * HOLD_SHARE)),
+      keep = P.line ? Math.min(share, guard.length) : held.length ? share : 0,
       garrison = Object.create(null);
     for (const j in P.errand) garrison[j] = P.garrison[j];
     for (let k = 0; k < keep && go.length; k++) {
-      const id = held[k] || held[0];
+      const id = guard[k] || guard[0];
       // freeObjective sends the reserve out to hold an objective. From then on it is a squad like the others: the nearest stays.
       const first = j => !rt.flags.freeObjective && j === P.reserve;
       go.sort((a, b) => first(b) - first(a) || range(a, id) - range(b, id) || a - b);
@@ -4721,6 +4826,7 @@
       endErrands(rt, force, P);
       relieve();
     }
+    if (rt.flags.frontLine) postGuards(rt, force, P);
     if (rt.flags.axisLedger) ledgerUpdate(rt, force);
     if (g2On(rt)) distressUpdate(rt, force, P);
     const pending = rt.flags.boundedProbe ? { plan: P } : null;
@@ -4777,7 +4883,7 @@
       const there =
         rt.flags.freeObjective &&
         Object.entries(P.garrison).some(([j, id]) => id === taken.id && rt.i.alive[j]);
-      if (P.effort.length > 1 && !there) {
+      if (P.effort.length > 1 && !there && (!rt.flags.frontLine || frontLine(rt, force).includes(taken.id))) {
         var near = -1,
           nd = Infinity;
         for (var e = 0; e < P.effort.length; e++) {
