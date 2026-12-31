@@ -43,7 +43,7 @@
   };
   const spanFrames = { stone: [3, 627, 623, 616], timber: [633, 3, 623, 616] };
   const woodlandFrames = { moss: [478, 481, 238, 237], fern: [4, 4, 223, 233] };
-  const waterFrames = { water: [4, 4, 619, 619], current: [631, 4, 619, 619] };
+  const waterFrames = { water: [4, 4, 619, 619], current: [631, 4, 619, 619], foam: [4, 631, 619, 619] };
   const laneFrame = [0, 0, 512, 512];
   const sheetFrames = {
     'terrain-normandy': atlasFrames,
@@ -57,7 +57,7 @@
     'normandy-spans': Object.values(spanFrames),
     'normandy-lanes': [laneFrame],
     'normandy-seasons': [waterFrames.water],
-    'normandy-tide': [waterFrames.current]
+    'normandy-tide': [waterFrames.current, waterFrames.foam]
   };
   const sheetSizes = Object.fromEntries(Object.keys(sheetFrames).map(k => [k, [1254, 1254]]));
   Object.assign(sheetSizes, {
@@ -88,9 +88,10 @@
     const c = croppedTile(image, frame, createCanvas);
     if (!c) return null;
     const g = c.getContext('2d'),
-      fade = g.createRadialGradient(96, 96, 32, 96, 96, 96);
+      fade = g.createRadialGradient(96, 96, 5, 96, 96, 96);
     fade.addColorStop(0, 'rgba(0,0,0,1)');
-    fade.addColorStop(0.66, 'rgba(0,0,0,.85)');
+    fade.addColorStop(0.48, 'rgba(0,0,0,.64)');
+    fade.addColorStop(0.81, 'rgba(0,0,0,.13)');
     fade.addColorStop(1, 'rgba(0,0,0,0)');
     g.globalCompositeOperation = 'destination-in';
     g.fillStyle = fade;
@@ -199,6 +200,8 @@
         return c;
       });
     }
+    mats.foam = softPatch(art['normandy-tide'], waterFrames.foam, createCanvas);
+    mats.soilPatch = softPatch(art['normandy-crossings'], crossingFrames.soil, createCanvas);
     mats.flow = softPatch(art['normandy-tide'], waterFrames.current, createCanvas);
     mats.water = croppedTile(art['normandy-seasons'], waterFrames.water, createCanvas);
     mats.current = croppedTile(art['normandy-tide'], waterFrames.current, createCanvas);
@@ -447,7 +450,27 @@
       !nearPath(paths, x, y, r * 0.55) &&
       lotClear(x, y, r * 1.24 + 1) &&
       !nearPath(water, x, y, r * 0.7);
+    // Use surviving boundaries so a culled hedge cannot hide an open seam.
+    const occupied = index();
+    for (const h of hedges) addPath(occupied, h.points, Math.max(6, h.width));
+    for (const s of sites.values())
+      for (const t of s.orchard)
+        addPath(
+          occupied,
+          [
+            [t.x, t.y],
+            [t.x, t.y]
+          ],
+          t.r
+        );
+    const openGround = (x, y, r) =>
+      roadClear(x, y, r) && lotClear(x, y, r) && !nearPath(water, x, y, r) && !nearPath(paths, x, y, r);
+    const ditches =
+      map.version >= 3
+        ? fieldDitches(map, (x, y, r) => openGround(x, y, r) && !nearPath(occupied, x, y, r))
+        : [];
     const result = {
+      ditches,
       sites: [...sites.values()],
       hedges,
       placed,
@@ -457,16 +480,166 @@
       roadClear,
       treeClear,
       lotClear,
-      openGround: (x, y, r) =>
-        roadClear(x, y, r) && lotClear(x, y, r) && !nearPath(water, x, y, r) && !nearPath(paths, x, y, r)
+      openGround
     };
     sceneryCache.set(map, result);
     return result;
   }
+  // Pair reversed parcel edges after the shared field warp. The two sides
+  // agree to sub-mm precision, but their float representations can differ.
+  // Keep this derived drawing layer out of the seed and mission formats.
+  function fieldDitches(map, free) {
+    const edges = new Map(),
+      ditches = [];
+    const key = p => Math.round(p[0] * 1000) + ',' + Math.round(p[1] * 1000);
+    const distance = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    for (const field of map.parcels) {
+      if (field.kind === 'wood') continue;
+      const points = field.points;
+      for (let i = 0; i < points.length; i++) {
+        const p = key(points[i]),
+          q = key(points[(i + 1) % points.length]);
+        if (p === q) continue;
+        const id = p < q ? p + ':' + q : q + ':' + p;
+        const partner = edges.get(id);
+        if (!partner) edges.set(id, field);
+        else edges.set(id, { first: partner, second: field });
+      }
+    }
+    // Walk each shared run once, splitting at other boundary materials,
+    // tracks and buildings. Do not fill intentional openings between rails.
+    for (const field of map.parcels) {
+      if (field.kind === 'wood') continue;
+      const points = field.points;
+      const neighbours = points.map((a, i) => {
+        const p = key(a),
+          q = key(points[(i + 1) % points.length]);
+        const pair = edges.get(p < q ? p + ':' + q : q + ':' + p);
+        if (pair?.first !== field) return null;
+        const b = pair.second;
+        return field.kind !== b.kind || field.tone !== b.tone ? b.id : null;
+      });
+      const start = neighbours.findIndex((b, i) => b !== neighbours[(i + points.length - 1) % points.length]);
+      if (start < 0) continue;
+      let pts = [],
+        length = 0;
+      function flush(other) {
+        if (length >= 8)
+          ditches.push({ points: pts, bounds: H.bounds(pts), fields: [field.id, other], length });
+        pts = [];
+        length = 0;
+      }
+      for (let k = 0; k < points.length; k++) {
+        const i = (start + k) % points.length,
+          j = (i + 1) % points.length,
+          other = neighbours[i];
+        if (!other) continue;
+        const a = points[i],
+          b = points[j],
+          len = distance(a, b),
+          steps = Math.max(1, Math.ceil(len / 3));
+        const dx = (b[0] - a[0]) / steps,
+          dy = (b[1] - a[1]) / steps;
+        for (let n = 0; n < steps; n++) {
+          const x = a[0] + n * dx,
+            y = a[1] + n * dy;
+          if (!free(x + dx / 2, y + dy / 2, 2.8 + len / (steps * 2))) {
+            flush(other);
+            continue;
+          }
+          if (!pts.length) pts.push([x, y]);
+          pts.push([x + dx, y + dy]);
+          length += len / steps;
+        }
+        if (neighbours[j] !== other) flush(other);
+      }
+    }
+    return ditches;
+  }
+
+  function paintDitch(g, d, v, seed, m, detailed, earth, grass) {
+    if (!cover(d.bounds, v, 6)) return;
+    const pts = d.points;
+    if (!detailed) {
+      path(g, pts);
+      g.strokeStyle = 'rgba(56,60,33,.62)';
+      g.lineWidth = 2.4;
+      g.stroke();
+      return;
+    }
+    // Taper both ends, expose soil on the lit bank, and deepen the shaded
+    // side. A shifting, occasionally damp bottom breaks up the field seam.
+    const banks = [[], [], [], [], [], []];
+    for (let i = 0; i < pts.length; i++) {
+      const [x, y] = pts[i],
+        a = pts[Math.max(0, i - 1)],
+        b = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = b[0] - a[0],
+        dy = b[1] - a[1],
+        len = Math.hypot(dx, dy) || 1;
+      const u = H.noise(seed ^ 804, x, y, 9),
+        j = H.hash(seed ^ 47, Math.round(x * 10), Math.round(y * 10));
+      const taper = Math.min(1, (i + 0.15) / 2, (pts.length - i - 0.85) / 2);
+      const width = taper * (0.61 + u * 0.56),
+        bias = (j - 0.5) * 0.52;
+      const offsets = [
+        -1.81 - j * 0.5,
+        -1.19 - j * 0.26,
+        -0.32 - j * 0.22,
+        0.18 + j * 0.22,
+        0.93 + j * 0.42,
+        1.92 + j * 0.35
+      ];
+      for (let k = 0; k < banks.length; k++) {
+        const t = offsets[k] * width + bias;
+        banks[k].push([x - (dy / len) * t, y + (dx / len) * t]);
+      }
+    }
+    function strip(i, j, color, texture) {
+      polygon(g, banks[i].concat(banks[j].slice().reverse()));
+      g.fillStyle = color;
+      g.fill();
+      if (texture) {
+        g.fillStyle = texture;
+        g.globalAlpha = 0.32;
+        g.fill();
+        g.globalAlpha = 1;
+      }
+    }
+    strip(0, 5, 'rgba(78,91,41,.42)', grass);
+    strip(1, 4, '#715d3f', earth);
+    strip(1, 2, 'rgba(43,43,25,.68)');
+    strip(3, 4, 'rgba(199,168,101,.34)');
+    strip(2, 3, '#41442d');
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x, y] = pts[i],
+        q = H.hash(seed ^ 93, Math.round(x), Math.round(y));
+      const [a, b] = banks[q < 0.5 ? 0 : 5][i],
+        next = pts[i + 1],
+        angle = Math.atan2(next[1] - y, next[0] - x);
+      if (q < 0.38 || q > 0.64)
+        drawBankPatch(
+          g,
+          m.reedPatch,
+          (x + a * 2) / 3,
+          (y + b * 2) / 3,
+          1.85 + q * 1.7,
+          0.45 + q * 0.56,
+          angle,
+          0.79
+        );
+      const bank = banks[q < 0.5 ? 4 : 1][i];
+      drawBankPatch(g, m.mossPatch, bank[0], bank[1], 2.9 + q, 0.7 + q * 0.48, angle, 0.65);
+      if (H.hash(seed ^ 405, Math.round(x), Math.round(y)) > 0.71)
+        drawBankPatch(g, m.fernPatch, a, b, 1.9 + q, 1.7, angle + q, 0.94);
+      if (H.noise(seed ^ 753, x, y, 17) > 0.52) drawBankPatch(g, m.flow, x, y, 2.1, 0.49, angle, 0.77);
+    }
+  }
+
   // Only the artwork moves; these lists are rebuilt for the visible camera.
   // Never change the generated map or persist animation phases in its save.
   function createMotion() {
-    return { trees: [], water: [], limit: 160 };
+    return { trees: [], water: [], ripples: [], limit: 160 };
   }
   function sceneTree(g, art, x, y, r, n, motion, priority = false) {
     if (
@@ -575,6 +748,7 @@
       );
       g.stroke();
     }
+    for (const m of motion.ripples) lap(g, motion.foam, m, time);
     for (const t of motion.trees) {
       const gust = Math.sin(time * 0.9 + t.x * 0.004 + t.y * 0.002);
       const ripple = Math.sin(time * 1.75 + t.phase);
@@ -703,12 +877,12 @@
   function paintBanks(g, map, v, mats, Matrix) {
     for (const w of map.waterways || []) {
       if (!cover(w.bounds, v, 48)) continue;
-      const wide = w.kind === 'river' ? 22 : 11;
+      const wide = w.kind === 'river' ? 15 : 8;
       for (const [extra, color] of [
-        [wide, 'rgba(111,135,79,.19)'],
-        [wide * 0.68, 'rgba(98,124,73,.22)'],
-        [wide * 0.37, 'rgba(76,103,62,.34)'],
-        [wide * 0.13, 'rgba(91,104,66,.70)']
+        [wide, 'rgba(111,135,79,.10)'],
+        [wide * 0.68, 'rgba(98,124,73,.12)'],
+        [wide * 0.37, 'rgba(76,103,62,.18)'],
+        [wide * 0.13, 'rgba(91,104,66,.31)']
       ]) {
         polygon(g, channelShape(w, map.seed, extra));
         g.fillStyle = color;
@@ -724,19 +898,19 @@
         g.fill();
         g.globalAlpha = 1;
       }
-      polygon(g, channelShape(w, map.seed, w.kind === 'river' ? 5.3 : 2.0));
-      g.fillStyle = 'rgba(99,105,71,.64)';
+      polygon(g, channelShape(w, map.seed, w.kind === 'river' ? 3.7 : 1.8));
+      g.fillStyle = 'rgba(99,105,71,.33)';
       g.fill();
       if (soil) {
         g.fillStyle = soil;
-        g.globalAlpha = 0.36;
+        g.globalAlpha = 0.23;
         g.fill();
         g.globalAlpha = 1;
       }
       if (gravel) {
         polygon(g, channelShape(w, map.seed, w.kind === 'river' ? 2.2 : 1.0));
         g.fillStyle = gravel;
-        g.globalAlpha = 0.36;
+        g.globalAlpha = 0.23;
         g.fill();
         g.globalAlpha = 1;
       }
@@ -752,12 +926,15 @@
     g.restore();
   }
   const shapes = new WeakMap();
+  function waterOutline(w, seed) {
+    if (!shapes.has(w)) shapes.set(w, channelShape(w, seed, 0));
+    return shapes.get(w);
+  }
   function insideWater(w, seed, x, y) {
     if (!cover(w.bounds, [x, y, x, y], w.width)) return false;
-    if (!shapes.has(w)) shapes.set(w, channelShape(w, seed, 0));
-    return H.inside(shapes.get(w), x, y);
+    return H.inside(waterOutline(w, seed), x, y);
   }
-  function paintBankRocks(g, map, w, v, mats, detailed) {
+  function paintBankPatches(g, map, w, v, mats) {
     for (let i = 1; i < w.points.length - 1; i++) {
       const p = w.points[i],
         a = w.points[i - 1],
@@ -770,7 +947,7 @@
         profile = channelProfile(w, map.seed, i);
       for (const side of [-1, 1]) {
         const q = H.hash(map.seed ^ 982, Math.round(p[0]) + side, Math.round(p[1]));
-        const off = side * (profile.half + 2.9 + q * 3.5);
+        const off = side * (profile.half + 1.6 + q * 1.9);
         const x = p[0] - (dy / len) * off,
           y = p[1] + (dx / len) * off;
         if (
@@ -781,7 +958,7 @@
           continue;
         const sand = w.kind === 'river' ? 3.8 : 2.1;
         if (q > 0.38)
-          drawBankPatch(g, mats.shinglePatch, x, y, sand + q * 4, sand * 0.57 + q * 1.2, angle, 0.76);
+          drawBankPatch(g, mats.shinglePatch, x, y, sand + q * 4, sand * 0.57 + q * 1.2, angle, 0.64);
         if (q > 0.66)
           drawBankPatch(
             g,
@@ -815,43 +992,171 @@
             angle + q * 6,
             0.92
           );
-        if (detailed && q > 0.48 && mats.shingle) {
-          // A handful of distinct weathered stones with true shingle texture,
-          // rather than repeated piles or painted rectangles.
-          const r = 0.72 + q * 0.85;
-          for (let k = 0; k < 3; k++) {
-            const h = H.hash(map.seed ^ 1203, i, k + side * 21),
-              px = x + (dx / len) * (k - 1) * 2.5,
-              py = y + ((side * dy) / len) * (h - 0.5) * 1.4;
-            g.save();
-            g.translate(px, py);
-            g.rotate(h * 6.28);
-            g.fillStyle = 'rgba(24,36,29,.42)';
-            g.beginPath();
-            g.ellipse(0.35, 0.48, r * 1.1, r * 0.7, 0, 0, Math.PI * 2);
-            g.fill();
-            g.beginPath();
-            g.ellipse(0, 0, r, r * 0.72, h, 0.0, Math.PI * 2);
-            g.clip();
-            g.drawImage(mats.shingle, Math.floor(h * 96), Math.floor(q * 82), 54, 54, -r, -r, 2 * r, 2 * r);
-            g.restore();
-          }
-        }
       }
     }
+  }
+  // Use the actual paired edges of the visible channel. The reverse bank
+  // runs in the opposite direction, so +normal always points into water.
+  function shoreline(g, map, w, v, mats, motion, detailed) {
+    const poly = waterOutline(w, map.seed),
+      half = poly.length / 2;
+    const river = w.kind === 'river',
+      atlas = mats.shingle;
+    for (let i = 0; i < poly.length - 1; i++) {
+      if (i === half - 1) continue;
+      const a = poly[i],
+        b = poly[i + 1],
+        x = (a[0] + b[0]) / 2,
+        y = (a[1] + b[1]) / 2;
+      if (!cover([x, y, x, y], v, 12) || inBridge(map, x, y, 5)) continue;
+      if (map.waterways.some(o => o !== w && insideWater(o, map.seed, x, y))) continue;
+      const dx = b[0] - a[0],
+        dy = b[1] - a[1],
+        len = Math.hypot(dx, dy);
+      if (len < 0.12) continue;
+      const ux = dx / len,
+        uy = dy / len,
+        angle = Math.atan2(dy, dx);
+      const opposite = poly[poly.length - 1 - i];
+      const depth = Math.min(river ? 1.65 : 0.68, Math.hypot(opposite[0] - a[0], opposite[1] - a[1]) * 0.2);
+      const rand = H.random((map.seed ^ Math.imul(i + 1, 37397) ^ Math.round(w.points[0][0] * 907)) >>> 0);
+      const q = rand(),
+        grit = H.noise(map.seed ^ 553, x, y, 17);
+      const scale = (river ? 1 : 0.62) * (0.67 + grit * 0.72);
+      // Ragged shallows: a broken gravel shelf, wet earth and isolated reeds
+      // straddle the real waterline instead of tracing it with another fill.
+      if (!detailed && i % 2) continue;
+      const patch = (tile, along, inset, rx, ry, alpha) => {
+        drawBankPatch(
+          g,
+          tile,
+          x + ux * along - uy * inset,
+          y + uy * along + ux * inset,
+          rx,
+          ry,
+          angle,
+          alpha
+        );
+      };
+      patch(mats.shinglePatch, 0, -0.7 * scale, 3.5 + q * 4, scale * (1.5 + q * 2.5), 0.45 + grit * 0.45);
+      if (!detailed) continue;
+      patch(
+        mats.soilPatch,
+        (q - 0.5) * 4,
+        -1.7 * scale,
+        3.5 + q * 2,
+        scale * (1 + rand() * 2),
+        0.28 + q * 0.32
+      );
+      if (grit < 0.56 || q < 0.28)
+        patch(
+          mats.reedPatch,
+          q * 3 - 1,
+          -(2 + rand() * 2) * scale,
+          2 + rand() * 4,
+          scale * (1.5 + rand() * 2),
+          0.84
+        );
+      patch(mats.flow, (q - 0.5) * 3, depth * 0.56, 2 + rand() * 3, depth * (0.7 + q), 0.29 + q * 0.24);
+      const cluster = grit + q * 0.54 > 0.84;
+      if (cluster && atlas) {
+        const count = 3 + Math.floor(rand() * 6);
+        for (let j = 0; j < count; j++) {
+          const along = (rand() - 0.5) * 6,
+            inset = (rand() * 2.5 - 1.8) * scale;
+          const px = x + ux * along - uy * inset,
+            py = y + uy * along + ux * inset;
+          const r = scale * (j === 0 ? 1 + rand() * 0.59 : 0.26 + rand() * 0.67);
+          if (inBridge(map, px, py, r + 1)) continue;
+          bankStone(g, atlas, px, py, r, rand, inset > 0);
+        }
+      }
+      if (depth < 0.38 || q < 0.25 || len < 1 || inBridge(map, x, y, 7)) continue;
+      const ripple = {
+        x,
+        y,
+        ux,
+        uy,
+        depth: depth * (0.63 + 0.37 * grit + 0.17 * q),
+        span: len * (0.16 + 0.17 * rand()),
+        phase: rand(),
+        rate: 0.24 + rand() * 0.16,
+        strength: cluster ? 0.85 : 0.55,
+        sign: i < half ? 1 : -1
+      };
+      if (motion && motion.ripples.length < 192) motion.ripples.push(ripple);
+      else lap(g, mats.foam, ripple, 0);
+    }
+  }
+  function bankStone(g, tile, x, y, r, rand, wet) {
+    const pts = [];
+    for (let j = 0; j < 8; j++) {
+      const a = (j * Math.PI) / 4,
+        s = 0.69 + rand() * 0.36;
+      pts.push([Math.cos(a) * s * r, Math.sin(a) * s * r * 0.81]);
+    }
+    g.save();
+    g.translate(x, y);
+    g.rotate(rand() * Math.PI);
+    g.save();
+    g.translate(0.24 * r, 0.29 * r);
+    polygon(g, pts);
+    g.fillStyle = 'rgba(19,26,19,.54)';
+    g.fill();
+    g.restore();
+    polygon(g, pts);
+    g.clip();
+    const crop = 24 + rand() * 22;
+    g.drawImage(tile, rand() * 135, rand() * 135, crop, crop, -r, -r, 2 * r, 2 * r);
+    const light = g.createLinearGradient(-r * 0.3, -r * 0.86, r * 0.38, r * 0.87);
+    light.addColorStop(0, 'rgba(247,232,194,.81)');
+    light.addColorStop(0.36, 'rgba(190,181,147,.42)');
+    light.addColorStop(0.64, 'rgba(89,82,71,.28)');
+    light.addColorStop(1, 'rgba(36,31,24,.8)');
+    g.fillStyle = light;
+    g.fillRect(-r, -r, 2 * r, 2 * r);
+    if (wet) {
+      g.fillStyle = 'rgba(47,78,65,.32)';
+      g.fillRect(-r, -r, 2 * r, 2 * r);
+    }
+    g.restore();
+  }
+  // A short broken crest advances toward the bank and dies away. Small
+  // downstream drift follows the current on both sides. Never tile a line.
+  function lap(g, foam, m, time) {
+    const t = (m.phase + time * m.rate) % 1,
+      alpha = m.strength * Math.sin(t * Math.PI) ** 2;
+    if (alpha < 0.025) return;
+    const d = m.depth * (1.18 - 0.79 * t),
+      offset = (t - 0.5) * m.sign * Math.min(0.6, m.span * 0.35),
+      x = m.x - m.uy * d + m.ux * offset,
+      y = m.y + m.ux * d + m.uy * offset;
+    const span = m.span * (0.48 + 0.71 * t);
+    g.save();
+    g.translate(x, y);
+    g.rotate(Math.atan2(m.uy, m.ux));
+    if (foam) {
+      g.globalAlpha = alpha * 0.82;
+      g.drawImage(foam, -span * 1.25, -0.33 * m.depth, span * 2.5, 0.66 * m.depth);
+    }
+    g.globalAlpha = alpha;
+    g.strokeStyle = '#dedfba';
+    g.lineWidth = Math.min(0.23, 0.19 * m.depth);
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(-span, 0.11 * m.depth);
+    g.quadraticCurveTo(-span * 0.47, -0.19 * m.depth, span * 0.29, -0.04 * m.depth);
+    g.moveTo(0.46 * span, -0.032 * m.depth);
+    g.lineTo(0.83 * span, 0.04 * m.depth);
+    g.stroke();
+    g.restore();
   }
   function paintWater(g, map, v, detailed, art, mats, motion, Matrix) {
     const rivers = map.waterways || [],
       ponds = map.ponds || [];
     for (const w of rivers) {
       if (!cover(w.bounds, v, 30)) continue;
-      polygon(g, channelShape(w, map.seed, 1.2));
-      g.fillStyle = '#64765c';
-      g.fill();
-    }
-    for (const w of rivers) {
-      if (!cover(w.bounds, v, 30)) continue;
-      polygon(g, channelShape(w, map.seed, 0));
+      polygon(g, waterOutline(w, map.seed));
       g.fillStyle = '#35534c';
       g.fill();
       for (const [tile, meters, angle, alpha] of [
@@ -876,7 +1181,8 @@
     // glints; no continuous centre stripe or hard-edged canal appearance.
     for (const w of rivers) {
       if (!cover(w.bounds, v, 34)) continue;
-      paintBankRocks(g, map, w, v, mats, detailed);
+      paintBankPatches(g, map, w, v, mats);
+      shoreline(g, map, w, v, mats, motion, detailed);
       for (let i = 1; i < w.points.length - 1; i++) {
         const p = w.points[i],
           a = w.points[i - 1],
@@ -1128,6 +1434,7 @@
     if (motion) {
       motion.view = v;
       motion.flow = m.flow;
+      motion.foam = m.foam;
     }
     const detailed = scale >= 0.57;
 
@@ -1265,6 +1572,7 @@
     // and setbacks must reveal ground at every zoom, including the pan cache.
     g.lineCap = 'round';
     g.lineJoin = 'round';
+    for (const d of layout.ditches) paintDitch(g, d, v, map.seed, m, detailed, earth, grass);
     for (const h of layout.hedges) {
       if (!cover(h.bounds, v, 16)) continue;
       if (h.kind && h.kind !== 'hedge') {

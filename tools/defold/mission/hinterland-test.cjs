@@ -82,6 +82,13 @@ for (const m of [a, H.generate(0), H.generate(1), H.generate(2026), H.generate(4
     const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));
     return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);
   };
+  const byId=new Map(m.parcels.map(f=>[f.id,f]));
+  assert.ok(layout.ditches.length>0);
+  for(const ditch of layout.ditches){
+    const [left,right]=ditch.fields.map(id=>byId.get(id));
+    assert.ok(left.kind!=='wood'&&right.kind!=='wood'&&(left.kind!==right.kind||left.tone!==right.tone));
+    assert.ok(ditch.points.every(([x,y])=>layout.openGround(x,y,2.8-1e-6)),'ditch clearance');
+  }
   const totalLots=[...m.settlements,...m.farms].reduce((n,s)=>n+s.buildings.length,0);
   assert.equal(layout.placed.length+layout.omitted,totalLots);
   const orchard=m.markers.find(p=>p.name==='Old Orchard');
@@ -141,6 +148,19 @@ async function raster(){
     bounds:[x0,1900,x1,3100]});
   const woodland=parcel('p0','wood',1800,2500), field=parcel('p1','pasture',2500,3200);
   const fixture={version:1,seed:107,parcels:[woodland,field],roads:[],hedges:[],settlements:[],farms:[],markers:[]};
+  const crop=parcel('p2','wheat',1800,2500);
+  const edge={...fixture,version:3,parcels:[crop,field]};
+  const drains=overrides=>P.scenery({...edge,...overrides}).ditches;
+  assert.equal(drains({}).length,1,'one shared open edge, no perimeter ditches');
+  assert.equal(drains({parcels:[woodland,field]}).length,0);
+  assert.equal(drains({parcels:[{...crop,kind:field.kind},field]}).length,0);
+  for(const kind of ['fence','hedge','stone']){
+    const h={id:'h',kind,width:5,points:[[2500,1900],[2500,3100]]};
+    assert.equal(drains({hedges:[h]}).length,0,kind+' replaces ditch');
+  }
+  const split=drains({roads:[{id:'r',width:8,points:[[2300,2500],[2700,2500]]}]});
+  assert.equal(split.length,2);
+  assert.ok(split.every(d=>d.bounds[3]<2492||d.bounds[1]>2508),'open road crossing');
   for(const scale of [.25,2]){
     const view={width:240,height:180,x:2500,y:2500,scale,labels:false,terrainOnly:true};
     const render=parcels=>{
@@ -186,7 +206,7 @@ async function raster(){
   P.draw(lc.getContext('2d'),a,{...lv,motion:lm},art,createCanvas,DOMMatrix);
   const wind=t=>{
     const c=createCanvas(lv.width,lv.height),g=c.getContext('2d');
-    P.paintMotion(g,a,lv,art,{...lm,water:[]},t);
+    P.paintMotion(g,a,lv,art,{...lm,water:[],ripples:[]},t);
     return c.toBuffer('image/png');
   };
   assert.notDeepEqual(wind(0),wind(1.4),'visible trees must sway in Lane view');
@@ -198,14 +218,24 @@ async function raster(){
   assert.ok(motion.trees.length>0&&motion.trees.length<=160);
   assert.ok(motion.water.length>0&&motion.water.length<=320);
   const c=createCanvas(view.width,view.height),g=c.getContext('2d');
-  function phase(t){
-    g.setTransform(1,0,0,1,0,0);g.drawImage(base,0,0);P.paintMotion(g,a,view,art,motion,t);
+  function phase(t,layer=motion){
+    g.setTransform(1,0,0,1,0,0);g.drawImage(base,0,0);P.paintMotion(g,a,view,art,layer,t);
     return c.toBuffer('image/png');
   }
   assert.ok(motion.flow,'campaign current texture required');
-  const trees=motion.trees;motion.trees=[];
-  assert.notDeepEqual(phase(0),phase(1.4),'river moves independently of trees');
-  motion.trees=trees;
+  assert.ok(motion.foam&&motion.ripples.length>0&&motion.ripples.length<=192);
+  const waves={...motion,trees:[],water:[]},current={...motion,trees:[],ripples:[]};
+  assert.ok(!phase(0,waves).equals(phase(1.4,waves)),'shore ripples animate independently');
+  assert.ok(!phase(0,current).equals(phase(1.4,current)),'river moves independently of trees and ripples');
+  const channels=a.waterways.map(w=>P.channelShape(w,a.seed,0));
+  for(const r of motion.ripples){
+    const x=r.x-r.uy*r.depth,y=r.y+r.ux*r.depth;
+    assert.ok(channels.some(poly=>H.inside(poly,x,y)),'crest lies on the water side');
+    for(const b of a.bridges){
+      const dx=x-b.x,dy=y-b.y,c=Math.cos(b.angle),s=Math.sin(b.angle);
+      assert.ok(Math.abs(dx*c+dy*s)>b.length/2+3||Math.abs(dy*c-dx*s)>b.width/2+3,'clear deck');
+    }
+  }
   const f0=phase(0),f1=phase(1.4);
   assert.notDeepEqual(f0,f1,'animated river/tree artwork must change across timestamps');
   assert.deepEqual(f0,phase(0),'same time/view must reproduce identical artwork');

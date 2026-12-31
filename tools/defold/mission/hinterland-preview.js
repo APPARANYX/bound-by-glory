@@ -107,6 +107,15 @@
     limit();
     schedule();
   }
+  function showFields() {
+    const ditches = map && Painter.scenery(map).ditches;
+    if (!ditches?.length) return;
+    const d = ditches.reduce((a, b) => (a.length >= b.length ? a : b));
+    [state.x, state.y] = d.points[Math.floor(d.points.length / 2)];
+    state.scale = Math.max(fitScale() * 5, 4 * ratio);
+    limit();
+    schedule();
+  }
   const pointer = new Map();
   // A gesture remains multi-touch until its final pointer is gone, even if
   // that pointer never moved or another pointer was cancelled.
@@ -204,7 +213,8 @@
       );
       scene = { view, motion };
       composeScene(performance.now() / 1000);
-      if (motion.trees.length || motion.water.length) motionFrame = requestAnimationFrame(animationTick);
+      if (motion.trees.length || motion.water.length || motion.ripples.length)
+        motionFrame = requestAnimationFrame(animationTick);
     } else Painter.draw(ctx, map, state, assets, makeCanvas, DOMMatrix);
 
     lastRender = Math.round(performance.now() - start);
@@ -400,6 +410,7 @@
       state.scale = fitScale();
       el('riverView').disabled = !map.waterways;
       el('laneView').disabled = !map.lanes?.length;
+      el('fieldView').disabled = !Painter.scenery(map).ditches?.length;
       ready = true;
       dirty = !!next.edited;
       protectedDraft = protect;
@@ -454,6 +465,7 @@
   el('riverView').addEventListener('click', showRiver);
   el('villageView').addEventListener('click', showVillage);
   el('laneView').addEventListener('click', showLane);
+  el('fieldView').addEventListener('click', showFields);
   el('motion').addEventListener('click', () => {
     motionEnabled = !motionEnabled;
     updateMotionButton();
@@ -676,6 +688,7 @@
       if (ready && initial === 'river') showRiver();
       else if (ready && initial === 'village') showVillage();
       else if (ready && initial === 'lane') showLane();
+      else if (ready && initial === 'fields') showFields();
     } catch (e) {
       msg(e.message);
     }
