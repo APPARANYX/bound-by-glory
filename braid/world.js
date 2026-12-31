@@ -566,7 +566,7 @@
           var w = all[k];
           if (w === victim || w.downed || w.squad !== victim.squad) continue;
           var d = dist(w.x, w.z, victim.x, victim.z);
-          if (d <= 20) return true;
+          if (d <= 20) return w;
           if (d > 120) continue;
           if (
             cone &&
@@ -575,9 +575,9 @@
               focusCos(w)
           )
             continue;
-          if (los(w.x, w.z, victim.x, victim.z, w.stance, stance)) return true;
+          if (los(w.x, w.z, victim.x, victim.z, w.stance, stance)) return w;
         }
-        return false;
+        return null;
       }
       function lossWitnessed(victim, stance) {
         if (squadSees(victim, stance, true)) {
@@ -3267,12 +3267,21 @@
           if (SIGHT_REACT) sighting(b);
         }
         // squadReports: a man lost unseen is found when a squadmate comes upon him lying there.
-        for (var ul = unknownLoss.length - 1; ul >= 0; ul--) {
+        for (var ul = unknownLoss.length - 1, finder; ul >= 0; ul--) {
           var lost = unknownLoss[ul];
           if (lost.alive && !lost.downed)
             unknownLoss.splice(ul, 1); // back on his feet
-          else if (squadSees(lost, 'prone', false)) {
+          else if ((finder = squadSees(lost, 'prone', false))) {
             rt.lossKnown(lost.idx, true);
+            // He calls it: "Over here! One of ours is down!" (audio.js plays it). Presentation only.
+            sound({
+              kind: 'callout',
+              event: 'foundBody',
+              x: finder.x,
+              z: finder.z,
+              side: finder.side,
+              from: finder.idx
+            });
             unknownLoss.splice(ul, 1);
           }
         }

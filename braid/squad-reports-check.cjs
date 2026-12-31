@@ -42,7 +42,16 @@ function fall(squadReports, watched) {
   b.step();
   b.step();
   b.rt.syncGroup(squad);
-  return { after, found: b.rt.f.strength[squad], flag: !!b.rt.flags.squadReports, summary: b.summary() };
+  const called = b.sounds.some(
+    e => e.kind === 'callout' && e.event === 'foundBody' && e.from === mates[0].idx
+  );
+  return {
+    after,
+    found: b.rt.f.strength[squad],
+    called,
+    flag: !!b.rt.flags.squadReports,
+    summary: b.summary()
+  };
 }
 
 const omitted = fall(undefined, false),
@@ -57,6 +66,8 @@ console.log('on, unseen:', unseen.after, 'then found:', unseen.found, '| on, see
 assert.equal(unseen.flag, true);
 assert.equal(unseen.after, 1, 'on: nobody saw him fall; the squad still counts him');
 assert.equal(unseen.found, 0.75, 'on: a squadmate comes upon him; now the squad knows');
+assert.ok(unseen.called, 'on: he calls it ("Over here! One of ours is down!")');
+assert.ok(!off.called, 'off: no such call');
 assert.equal(seen.after, 0.75, 'on: a squadmate 15 m off heard him go down');
 
 // The Lab and the game turn it on; ?squadReports=0 and the token turn it off.
