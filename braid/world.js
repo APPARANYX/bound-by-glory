@@ -550,6 +550,25 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* deathSight (Ivan 2026-12-31, logic review item 11): an enemy learns a man is down or dead only if he sees it
+         happen: within 12 m, or in his field of view (the perception cone), with a line to him; the man who shot him
+         always knows. Before, every enemy within 120 m with a line knew it, whichever way he faced. Off here by
+         default; on in the Lab and the game (?deathSight=0 off). */
+      var DEATH_SIGHT = opts.deathSight === true;
+      rt.flags.deathSight = DEATH_SIGHT;
+      function seesFall(w, victim, stance, attacker) {
+        if (attacker === w) return true;
+        var d = dist(w.x, w.z, victim.x, victim.z);
+        if (d >= 120) return false;
+        if (
+          DEATH_SIGHT &&
+          d > 12 &&
+          ((victim.x - w.x) * Math.sin(w.heading) + (victim.z - w.z) * Math.cos(w.heading)) / (d || 1) <
+            focusCos(w)
+        )
+          return false;
+        return los(w.x, w.z, victim.x, victim.z, w.stance, stance);
+      }
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
@@ -5240,7 +5259,11 @@
           if (w.downed || w === victim) continue;
           var d = dist(w.x, w.z, victim.x, victim.z);
           if (w.side !== victim.side) {
-            if (d < 120 && los(w.x, w.z, victim.x, victim.z, w.stance, 'prone'))
+            if (
+              DEATH_SIGHT
+                ? seesFall(w, victim, 'prone', attacker)
+                : d < 120 && los(w.x, w.z, victim.x, victim.z, w.stance, 'prone')
+            )
               rt.signal(w.idx, 'down', { sub: victim.idx });
           } else if (d < nd) {
             nd = d;
@@ -5482,8 +5505,10 @@
           var w = witnesses[k];
           if (w.side === victim.side || w.downed) continue;
           if (
-            dist(w.x, w.z, victim.x, victim.z) < 120 &&
-            los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
+            DEATH_SIGHT
+              ? seesFall(w, victim, victim.stance, killer)
+              : dist(w.x, w.z, victim.x, victim.z) < 120 &&
+                los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
           )
             rt.signal(w.idx, 'down', { sub: victim.idx });
         }
