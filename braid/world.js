@@ -550,6 +550,13 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* radioMan (Ivan 2026-12-31, logic review item 12): a squad's radio is its sergeant's. While the squad has a
+         living sergeant on his feet (the one it has, or the man who takes over: braid.js ensureLeader), orders and
+         reports go by radio as before; without one they go as a runner or by voice, by distance, and past the
+         runner's range (180 m) they do not arrive. A radio message is also lost now and then (5%); orders are sent
+         again (core/tactics.js) and reports go on. Before, every squad heard HQ after 1.4 s whoever was left. Off
+         here by default; on in the Lab and the game (?radioMan=0 off). */
+      if (opts.radioMan === true) rt.flags.radioMan = true;
       /* newCallouts (Ivan 2026-12-31: "We have some voice clips we can use for some of these too"): the men say what
          the logic review's new rules make happen, with the voice set (Assets/audio/manifest.json callouts; audio.js
          plays a world callout, with its own per-man and per-squad spacing). Running dry, the last magazine, passing
@@ -5650,6 +5657,9 @@
         victim.look = hash01(victim.idx * 7.31 + time);
         victim.vx = victim.vz = 0;
         victim.moving = false;
+        // Defold still draws the interval in which he fell. Preserve its start
+        // separately so simulation code continues to see no live movement.
+        victim.fallFrom = victim.previous;
         victim.previous = null;
         // A man killed by his own side (a grenade) is not the enemy's kill nor his side's.
         if (killer.side !== victim.side) {
