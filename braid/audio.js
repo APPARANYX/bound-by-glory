@@ -607,8 +607,10 @@
           var ev = ACTION_CALL[act]({ underFire: !!rt.i.underFire[i] });
           if (ev) voice(battle, i, ev, L, i * 7 + Math.floor(battle.time));
         }
-        // First sight of the enemy: called by direction relative to him.
-        if (w.contact === false && contact) {
+        // First sight of the enemy: called by direction relative to him. Not by a man who has broken or panics
+        // (fleeSilence: he reports nothing).
+        var fleeing = !!rt.flags.fleeSilence && (act === 'break' || act === 'panic');
+        if (w.contact === false && contact && !fleeing) {
           var th = rt.bestTrack(i),
             ev2 = 'contactFront';
           if (th) {
