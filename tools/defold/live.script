@@ -350,7 +350,7 @@ local GENERAL_G4B = "axisLedger evidenceAge ownForceReports defendObserve pullBa
     "reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel " ..
     "boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse " ..
     "contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort " ..
-    "freeObjective renewedAttack objectiveSight"
+    "freeObjective renewedAttack objectiveSight lastOrder"
 local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
@@ -411,10 +411,11 @@ local function reset(self, options)
             opts[name] = false
         elseif general == "g4b" then opts[name] = true end
     end
-    -- These three switches have always applied to authored missions as well.
+    -- These switches apply to authored missions as well.
     if not s.flag("freeObjective", true) then opts.freeObjective = false end
     if not s.flag("renewedAttack", true) then opts.renewedAttack = false end
     if not s.flag("objectiveSight", true) then opts.objectiveSight = false end
+    if not s.flag("lastOrder", true) then opts.lastOrder = false end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
     -- ?tankTrucks=0: tanks do not pick trucks as targets.
