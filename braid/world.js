@@ -561,6 +561,7 @@
         return true;
       }
       if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
+      if (opts.lastOrder === true) rt.flags.lastOrder = true; // he goes by the order he last sent, off by default here
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
        began on, even after an earlier round of it puts him down or kills
        him. On: it stops there (fireBody). Only with weapons: the old rifle
@@ -1425,7 +1426,7 @@
           }
         };
       }
-      /* nextMove (spec 020): how long a way is by the map. walk: the m of open field that take a man as long; drive: the s a truck
+      /* nextMove (spec 020) and g5Estimates (spec 021): how long a way is by the map. walk: the m of open field that take a man as long; drive: the s a truck
          needs, 7 m/s on a road and 4.5 beside it. Null where there is no way. It reads the ground alone, in squares of TRIP_M m: no
          man, no enemy and no report is in it. Worked out once for each place to go to. */
       const TRIP_M = 20,
@@ -2161,6 +2162,7 @@
         rt.flags.g5Opportunity = true;
         // G5h: say why each review found no comparison. A record beside the review, read by nothing in the battle.
         if (opts.g5Diagnostics === true) rt.flags.g5Diagnostics = true;
+        if (rt.flags.g5Diagnostics && opts.g5Estimates === true) rt.flags.g5Estimates = true; // spec 021, the same
         rt.adapter.opportunityAccount = hq => {
           for (const side of [0, 1]) {
             if (hq >= 0 && hq === rt.idOf(sideName(side) + '-hq')) return support.snapshot(side);
