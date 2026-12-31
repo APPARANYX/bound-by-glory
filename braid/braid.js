@@ -284,6 +284,7 @@
       'throwZ',
       'squadGrenadeAt',
       'smokes',
+      'smokeReserve', // 1: his smoke is kept for the squad's retreat (retreatSmoke)
       'smokeAt',
       'smokeX',
       'smokeZ',
@@ -562,6 +563,7 @@
               : 0
           : 0
         : +d.smokes;
+    f.smokeReserve[i] = d.smokeReserve ? 1 : 0;
     f.smokeAt[i] = this.rng.range(0, 2);
     f.strength[i] = 1;
     f.lastSeenFriend[i] = -1e9;

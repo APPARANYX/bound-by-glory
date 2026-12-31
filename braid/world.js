@@ -194,6 +194,10 @@
         /* medicSmoke:false: a medic carries no smoke. On: two smoke grenades,
          thrown to screen a man down who lies in the enemy's sight. */
         MEDIC_SMOKE = CARE && opts.medicSmoke !== false,
+        /* retreatSmoke:true (?retreatSmoke=0 off; Ivan 2026-12-31: "give everyone else one smoke for retreat only"):
+         the gunner and the riflemen carry one smoke grenade each, kept for a retreat, and a squad that breaks off
+         under fire puts one between itself and the enemy. Unset: only the sergeant, scout and medic carry smoke. */
+        RETREAT_SMOKE = opts.retreatSmoke === true,
         /* medicProtect:false (Lab ?medicProtect=0): the medic as before, unarmed and a target like any man. On
          (Ivan 2026-12-16): he carries his side's pistol, holstered, and is a protected noncombatant: no
          soldier deliberately shoots at or bombs a medic he has made out (rt.adapter.spares, from his own
@@ -830,6 +834,7 @@
       rt.flags.selfAid = SELF_AID;
       rt.flags.patchUp = PATCH_UP;
       rt.flags.medicSmoke = MEDIC_SMOKE;
+      if (RETREAT_SMOKE) rt.flags.retreatSmoke = true;
       rt.flags.medicRoute = MEDIC_ROUTE;
       rt.flags.getUpClean = GET_UP_CLEAN;
       rt.flags.dragFixes = DRAG_FIXES;
@@ -1914,6 +1919,7 @@
           var id = sqId + '-m' + m;
           var build = buildFor(role, dealt ? dealt[m] : null);
           var arm = WEAPONS ? Weapons.issue(side, role) : null;
+          var reserve = RETREAT_SMOKE && (role === ROLE.gunner || role === ROLE.rifleman);
           var idx = rt.spawn({
             id: id,
             kind: K.SOLDIER,
@@ -1927,7 +1933,8 @@
             react: build.react,
             nerve: build.nerve,
             grenades: role === ROLE.medic ? 0 : undefined,
-            smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : undefined
+            smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : reserve ? 1 : undefined,
+            smokeReserve: reserve
           });
           bodies[id] = {
             id: id,

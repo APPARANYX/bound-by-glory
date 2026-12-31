@@ -550,6 +550,27 @@
     rt.trace(i, 'replan', 'smoke-confirmed');
     return false;
   }
+  /* retreatSmoke: a squad that breaks off under fire asks its men for one smoke between it and the nearest enemy it
+     has just seen. The request, the throw and the report are the lane smoke's own; only the men and the place differ.
+     Again after 20 s, while the enemy still has him in sight. */
+  function retreatSmoke(c, kids) {
+    const { rt, i, t } = c,
+      f = rt.f,
+      h = c.threat;
+    if (!rt.flags.retreatSmoke || !h || t - h.seen > 3 || !(c.underFire || c.contact)) return;
+    const asked = rt.retreatSmokeAt || (rt.retreatSmokeAt = []);
+    if (t >= asked[i] && t - asked[i] < 20) return;
+    if (!kids.some(j => rt.i.role[j] !== ROLE.medic && f.smokes[j] > 0)) return;
+    const range = dist(c.x, c.z, h.x, h.z);
+    if (range < 12 || rt.adapter.screened?.(h.x, h.z, c.x, c.z)) return;
+    const near = Math.min(0.5, 14 / range);
+    f.smokeX[i] = c.x + (h.x - c.x) * near;
+    f.smokeZ[i] = c.z + (h.z - c.z) * near;
+    f.smokeWant[i] = rt.smokePending[i] = t;
+    rt.smokeResults[i] = null;
+    asked[i] = t;
+    rt.trace(i, 'smoke', 'retreat');
+  }
   function issueSquadTask(c, roleCode, extra) {
     // The world resolves the last round in execute(), after this tick's think.
     const salvo = c.order && c.t <= c.order.salvoEnd;
@@ -562,6 +583,7 @@
       o = squadOrder(c),
       d = orderDir(o);
     var kids = livingChildren(rt, c.i);
+    if (roleCode === TASK.withdraw) retreatSmoke(c, kids);
     for (var k = 0; k < kids.length; k++) {
       var j = kids[k];
       var data = {
@@ -585,17 +607,19 @@
       }
       /* A smoke request travels in the task, to the base of fire only, and
          lives 20 s: a man knows of it once it reaches him, not before. */
-      var sw = rt.f.smokeWant[c.i];
+      var sw = rt.f.smokeWant[c.i],
+        leaving = roleCode === TASK.withdraw && rt.retreatSmokeAt?.[c.i] === sw;
       if (
         sw > 0 &&
         rt.smokePending[c.i] === sw &&
         rt.t - sw < 20 &&
-        data.roleCode === TASK.support &&
+        (data.roleCode === TASK.support || leaving) &&
         !(rt.smokeResults[c.i] && rt.smokeResults[c.i].status === 'landed')
       ) {
         data.smokeReq = sw;
         data.smokeX = rt.f.smokeX[c.i];
         data.smokeZ = rt.f.smokeZ[c.i];
+        if (leaving) data.retreatSmoke = 1;
       }
       sendTask(rt, c.i, j, data);
     }
