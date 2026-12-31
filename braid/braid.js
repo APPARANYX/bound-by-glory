@@ -976,6 +976,13 @@
       f.lastHeardFriend[i] = this.t;
       return;
     }
+    if (type === 'lossSeen') {
+      /* lossShock: he saw a comrade fall near him, or heard him cry out (the world says how near, in amount). His
+         nerve divides it, as it does a round's. */
+      f.stress[i] = clamp(f.stress[i] + (+data.amount || 0) / (f.nerve[i] || 1), 0, 1);
+      this.schedule(i, this.t + this.reaction(i));
+      return;
+    }
     if (type === 'objective') {
       /* Seeing a flag is an observation; command learns by report. */
       var p = I.parent[i];
