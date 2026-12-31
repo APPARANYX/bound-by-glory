@@ -550,6 +550,28 @@
     rt.trace(i, 'replan', 'smoke-confirmed');
     return false;
   }
+  /* How far out along the lane, from the crossing to the enemy, the smoke goes: 0.35 of the way. smokeTypes: no farther
+     than one of them can throw it, since a screen nearer the crossing stands on the same line; 0 with nobody near
+     enough or no smoke left, and he does not wait for one. */
+  function laneSmoke(c, from, to) {
+    const { rt, i } = c,
+      f = rt.f;
+    if (!rt.adapter.smokeRange) return 0.35;
+    const men = livingChildren(rt, i).filter(
+      j => rt.i.role[j] !== ROLE.medic && f.smokes[j] > 0 && !f.smokeReserve[j]
+    );
+    for (let share = 0.35; share > 0.04; share -= 0.05) {
+      const x = from.x + (to.x - from.x) * share,
+        z = from.z + (to.z - from.z) * share;
+      if (
+        men.some(
+          j => dist(f.x[j], f.z[j], x, z) > 7 && dist(f.x[j], f.z[j], x, z) < rt.adapter.smokeRange(j) - 1
+        )
+      )
+        return share;
+    }
+    return 0;
+  }
   /* retreatSmoke: a squad that goes back under fire puts a wall of smoke between it and the nearest enemy it knows of:
      up to three clouds side by side, 14 m out, each from the man nearest to it who has a smoke left, the kept ones
      first. The request, the throw and the report are the lane smoke's own. One wall in 20 s. */
@@ -561,15 +583,16 @@
     if (!rt.flags.retreatSmoke) return null;
     const walls = rt.retreatWalls || (rt.retreatWalls = []),
       last = walls[i];
-    // The last one still serves: on its way, standing, or thrown less than 20 s ago.
+    // The last one still serves: thrown less than 20 s ago, or standing between them (not left behind).
     const result = last && rt.smokeResults[i],
-      until = result?.request === last?.at && result?.status === 'landed' ? result.expiresAt : 0;
-    if (last && t >= last.at && t < Math.max(last.at + 20, until)) return last;
+      until = result?.request === last?.at && result?.status === 'landed' ? result.expiresAt : 0,
+      covered = !h || rt.adapter.screened?.(h.x, h.z, c.x, c.z);
+    if (last && t >= last.at && (t < last.at + 20 || (t < until && covered))) return last;
     walls[i] = null;
     const fired = c.underFire || kids.some(j => rt.i.underFire[j]);
     if (!h || !(t - h.seen <= (fired ? 15 : 3)) || !(fired || c.contact)) return null;
     const range = dist(c.x, c.z, h.x, h.z);
-    if (range < 12 || rt.adapter.screened?.(h.x, h.z, c.x, c.z)) return null;
+    if (range < 12 || covered) return null;
     const ux = (h.x - c.x) / range,
       uz = (h.z - c.z) / range,
       out = Math.min(range / 2, 14),
@@ -579,10 +602,10 @@
       const x = c.x + ux * out - uz * SMOKE_WALL[n],
         z = c.z + uz * out + ux * SMOKE_WALL[n];
       let man = -1,
-        cost = 60;
+        cost = Infinity;
       for (const j of men) {
         const d = dist(f.x[j], f.z[j], x, z);
-        if (spots[j] || d < 7) continue;
+        if (spots[j] || d < 7 || d > (rt.adapter.smokeRange?.(j) ?? 60)) continue;
         if (d + (f.smokeReserve[j] ? 0 : 20) < cost) {
           cost = d + (f.smokeReserve[j] ? 0 : 20);
           man = j;
@@ -620,7 +643,7 @@
     if (!wall) return false;
     const landed = result && result.request === wall.at && result.status === 'landed',
       go = landed && t >= result.readyAt - 3 && t < result.expiresAt;
-    if (!go && !(landed ? t < result.readyAt : t - wall.at < 8)) return false;
+    if (!go && !(landed ? t < result.readyAt : t - wall.at < 10)) return false;
     for (const j of kids) {
       let x = f.x[j],
         z = f.z[j];
@@ -864,11 +887,13 @@
           near = pts[q];
         }
       }
+      const out = laneSmoke(c, best, near);
+      if (!out) return best;
       f.smokeWant[i] = t;
       rt.smokePending[i] = t;
       rt.smokeResults[i] = null;
-      f.smokeX[i] = best.x + (near.x - best.x) * 0.35;
-      f.smokeZ[i] = best.z + (near.z - best.z) * 0.35;
+      f.smokeX[i] = best.x + (near.x - best.x) * out;
+      f.smokeZ[i] = best.z + (near.z - best.z) * out;
       rt.trace(i, 'replan', 'smoke-the-lane');
       c.boundTeamNow = -1;
       issueSquadTask(c, TASK.support);

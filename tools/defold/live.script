@@ -412,6 +412,8 @@ local function reset(self, options)
     if off(s.option("radioMan")) then opts.radioMan = false end
     -- ?retreatSmoke=0: only the sergeant, scout and medic carry smoke, and a retreating squad throws none.
     if off(s.option("retreatSmoke")) then opts.retreatSmoke = false end
+    -- ?smokeTypes=0: one kind of smoke for everybody (32 s), not the M15, the AN-M8 and the Nebelhandgranate 39B.
+    if off(s.option("smokeTypes")) then opts.smokeTypes = false end
     local general = s.option("general")
     for name in GENERAL_G4B:gmatch("%a%w+") do
         if off(general) or (not options.mission and not options.road and off(s.option(name))) then

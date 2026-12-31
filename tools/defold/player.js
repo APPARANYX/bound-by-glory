@@ -390,7 +390,12 @@ function createPlayer(b) {
       } else if (next === 1) {
         pl.grenade = pl.smoke = true;
         pl.fireHeld = firing;
-        say('Smoke ready · RS up / down or the mouse sets the range · RT / click throws', 1800);
+        const kind = b.smokeType(P.idx);
+        say(
+          (kind.label === 'smoke' ? 'Smoke' : kind.label + ' smoke') +
+            ` ready · about ${Math.round((kind.burn[0] + kind.burn[1]) / 20) * 10} s · RS up / down or the mouse sets the range · RT / click throws`,
+          2200
+        );
       } else if (next === 0) {
         pl.grenade = true;
         pl.fireHeld = firing;
@@ -513,7 +518,13 @@ function createPlayer(b) {
     else if (pl.grenade && pl.bag)
       pl.bagDist = Math.max(4, Math.min(14, pl.bagDist + inp.rz * 8 * dt + inp.range * 0.5));
     else if (pl.grenade)
-      pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.rz * 18 * dt + inp.range));
+      pl.grenadeDist = Math.max(
+        5,
+        Math.min(
+          pl.smoke ? Math.min(40, b.smokeType(P.idx).range) : 40,
+          pl.grenadeDist + inp.rz * 18 * dt + inp.range
+        )
+      );
     let aim = pl.aim;
     let rollTo = null;
     if (rolling) {

@@ -40,23 +40,27 @@ function throwOne(id, presses, more) {
   for (let k = 0; k < 4; k++) f = step();
   const after = gear(f);
   let seen = 0;
-  for (let k = 0; k < 40; k++) seen = Math.max(seen, clouds(step()));
+  for (let k = 0; k < 70; k++) seen = Math.max(seen, clouds(step()));
   return { start: start[1], ready: ready.slice(1, 3), after: after[1], seen };
 }
 
 // A rifleman has his one, the sergeant two. G once readies the grenade, twice the smoke.
 const rifle = throwOne('us-s0-m3', 2);
-assert.match(rifle.start, /^gren 2 · smoke 1/);
-assert.match(rifle.ready[0], /^gren 2 · SMOKE 1/);
+assert.match(rifle.start, /^gren 2 · AN-M8 smoke 1/);
+assert.match(rifle.ready[0], /^gren 2 · AN-M8 SMOKE 1/);
 assert.equal(rifle.ready[1], 'on');
 assert.match(rifle.after, /^gren 2(?!.*smoke)/i, 'thrown, and the grenades are all still there');
 assert.equal(rifle.seen, 1, 'one cloud');
-assert.match(throwOne('us-s0-m0', 2).after, /^gren 3 · smoke 1/);
+assert.match(throwOne('us-s0-m0', 2).after, /^gren 3 · M15 smoke 1/);
 
 // The first G is still the grenade.
 const frag = throwOne('us-s0-m3', 1);
-assert.match(frag.after, /^gren 1 · smoke 1/);
+assert.match(frag.after, /^gren 1 · AN-M8 smoke 1/);
 assert.equal(frag.seen, 0);
+
+// Every German carries the 39B; with ?smokeTypes=0 it is plain smoke for all.
+assert.match(throwOne('ge-s0-m0', 2).ready[0], /^gren 3 · Nb 39B SMOKE 2/);
+assert.match(throwOne('us-s0-m0', 2, { smokeTypes: false }).ready[0], /^gren 3 · SMOKE 2/);
 
 // Without the retreat smoke a rifleman has none to show; ?playerSmoke=0 shows and throws nobody's.
 assert.doesNotMatch(throwOne('us-s0-m3', 1, { retreatSmoke: false }).start, /smoke/i);

@@ -685,7 +685,8 @@ function startBattle(options) {
       bagged = readied && !!(ctl.state() && ctl.state().bag),
       lobbed = readied && !!(ctl.state() && ctl.state().lob),
       smoking = readied && !!(ctl.state() && ctl.state().smoke),
-      smokes = b.playerSmoke ? rt.f.smokes[played.idx] || 0 : 0;
+      smokes = b.playerSmoke ? rt.f.smokes[played.idx] || 0 : 0,
+      kind = smokes && b.smokeType(played.idx).label; // 'M15', 'AN-M8', 'Nb 39B', or plain 'smoke'
     if (armed(played)) {
       const w = armOf(played),
         empty = played.reload > 0 || ammoOf(played) === 0;
@@ -702,7 +703,10 @@ function startBattle(options) {
     if (smokes > 0) {
       const [text, cls, short] = out.grenade;
       out.grenade = part(
-        (text ? text + ' · ' : '') + (smoking ? 'SMOKE ' : 'smoke ') + smokes,
+        (text ? text + ' · ' : '') +
+          (kind === 'smoke' ? '' : kind + ' ') +
+          (smoking ? 'SMOKE ' : 'smoke ') +
+          smokes,
         smoking ? 'on' : cls,
         (short ? short + ' ' : '') + 'SM' + smokes
       );

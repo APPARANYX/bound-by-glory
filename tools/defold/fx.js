@@ -158,9 +158,9 @@ function fxSmoke(list, smokes, scale) {
   for (let si = 0; si < smokes.length; si++) {
     const sm = smokes[si],
       sp = [sm.x * scale, -sm.z * scale],
-      build = Math.min(1, (sm.age || 99) / 6.5),
+      build = Math.min(1, (sm.age || 99) / (sm.grow || 6.5)),
       fade = Math.min(1, sm.life / 8),
-      alpha = 0.62 * Math.min(1, 0.35 + build) * fade,
+      alpha = (sm.alpha || 0.62) * Math.min(1, 0.35 + build) * fade,
       R = sm.r * scale;
     for (let pf = 0; pf < 7; pf++) {
       const ang = pf * 2.39996 + si,
