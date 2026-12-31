@@ -513,6 +513,15 @@
           WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
       };
       rt.flags.weapons = WEAPONS;
+      /* ammoLoad (Ivan 2026-12-31): a man carries his weapon's basic load, and a reload takes a magazine (a clip, a
+         belt) from it. Before, every reload was a full magazine from nowhere and nobody ever ran out. A man with
+         his last magazine spent is dry (his ammo stays 0, which every tactic already reads as not able to fire):
+         a squadmate near him with the same weapon and two magazines or more to spare passes him one, and he takes
+         what is left on a fallen man of his side with the same weapon lying beside him. Fresh men come with a full
+         load. A gun in a nest keeps its own belts (nests.js); the medic's pistol is not counted. Needs weapons.
+         Off here by default; on in the Lab and the game (?ammoLoad=0 off). */
+      var AMMO_LOAD = opts.ammoLoad === true && WEAPONS;
+      rt.flags.ammoLoad = AMMO_LOAD;
       if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
        began on, even after an earlier round of it puts him down or kills
@@ -922,6 +931,7 @@
       var smokes = [];
       var smokeLaunches = []; // last physically executed request per squad
       var stats = {
+        ammo: { dry: 0, shared: 0, picked: 0 }, // ammoLoad: reloads that found nothing, magazines passed, loads picked up
         shots: 0,
         hits: 0,
         grenadesThrown: 0,
@@ -3913,12 +3923,87 @@
           b.weapon = null;
         }
       }
+      /* ammoLoad: the spare magazines each weapon's man carries besides the one in it (FM 23-5, 23-7, 23-15 and the
+         German loads: Garand belt and bandoleer, 98k pouches, carbine pouches, Thompson and MP 40 pouches, the
+         FG 42's, a machine gun's belts with the gunner standing for his team). A weapon not listed is not counted. */
+      var SPARE_MAGS = {
+        'm1-garand': 12,
+        'kar98k': 18,
+        'm1-carbine': 4,
+        'thompson': 5,
+        'mp40': 5,
+        'fg42': 8,
+        'm1919a6': 3,
+        'mg42': 4
+      };
+      // ammoLoad: is this the arm his load is counted for (his issued weapon, not a nest's gun or a pistol)?
+      function counted(b) {
+        return (
+          AMMO_LOAD &&
+          !b.gun &&
+          !!b.weapon &&
+          !(b.sidearm && b.weapon === b.sidearm.w) &&
+          SPARE_MAGS[b.weapon.model] != null
+        );
+      }
+      // ammoLoad: rounds he has besides the magazine in his weapon (his load, the first time it is asked).
+      function spareOf(b) {
+        if (b.spare == null) b.spare = SPARE_MAGS[b.weapon.model] * b.weapon.magazine;
+        return b.spare;
+      }
+      // ammoLoad: the rounds a finished reload puts in his weapon, taken from his load.
+      function refill(b) {
+        var full = b.weapon ? b.weapon.magazine : 8;
+        if (!counted(b)) return full;
+        var n = Math.min(full, spareOf(b));
+        b.spare -= n;
+        if (n <= 0) {
+          stats.ammo.dry++;
+          b.dryAt = time;
+        }
+        return n;
+      }
+      /* ammoLoad: a dry man (nothing in his weapon, nothing to load) is passed a magazine by a squadmate within
+         SHARE_M he can see, with the same weapon and two magazines or more to spare (not the played man's), or
+         takes the load of a fallen man of his side with the same weapon within PICK_M. Then he loads it. */
+      var SHARE_M = 8,
+        PICK_M = 3;
+      function resupply(b) {
+        if (!counted(b) || b.ammo > 0 || b.reload > 0 || spareOf(b) > 0) return;
+        var model = b.weapon.model,
+          mag = b.weapon.magazine,
+          list = bodyList(b.side, false);
+        for (var k = 0; k < list.length; k++) {
+          var o = list[k];
+          if (o === b || !o.weapon || o.weapon.model !== model || o.gun) continue;
+          var d = dist(o.x, o.z, b.x, b.z);
+          if (o.alive && !o.downed) {
+            if (d > SHARE_M || o.squad !== b.squad || o.idx === rt.player) continue;
+            if (spareOf(o) < 2 * mag || !los(b.x, b.z, o.x, o.z, b.stance, o.stance)) continue;
+            o.spare -= mag;
+            b.spare += mag;
+            stats.ammo.shared++;
+          } else {
+            if (d > PICK_M) continue;
+            var left = spareOf(o) + Math.max(0, o.ammo || 0);
+            if (left <= 0) continue;
+            o.spare = 0;
+            o.ammo = 0;
+            b.spare += left;
+            stats.ammo.picked++;
+          }
+          b.reload = b.weapon.reloadTime;
+          b.burstLeft = b.burstDue = b.burstRound = 0;
+          return;
+        }
+      }
       function fireBodyArmed(b, it, dt) {
         b.cooldown = Math.max(0, b.cooldown - dt);
         if (b.reload > 0) {
           b.reload -= dt;
-          if (b.reload <= 0) b.ammo = b.weapon ? b.weapon.magazine : 8;
+          if (b.reload <= 0) b.ammo = refill(b);
         }
+        if (AMMO_LOAD) resupply(b);
         b.flash = Math.max(0, b.flash - dt);
         b.hitFlash = Math.max(0, b.hitFlash - dt);
         /* A burst lasts while he keeps firing it: a tick with none of its
@@ -6968,6 +7053,7 @@
             culminations: rt.metrics.culminations
           },
           kills: stats.kills,
+          ...(AMMO_LOAD ? { ammo: Object.assign({}, stats.ammo) } : {}),
           shots: stats.shots,
           hits: stats.hits,
           grenades: stats.grenadesThrown,
