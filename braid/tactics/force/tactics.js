@@ -3774,8 +3774,9 @@
   /* What the men of an attack that is getting nowhere could do instead: the objective, not his, where he can bring the most men
      for each enemy he reckons there, and at least BETTER. The same one counts when squads of his that are not in the fight yet
      would make it so, and at least twice as many as he has there. Null when there is none: then nothing is gained by breaking
-     off. Only squads of the line within REACH_M m go, the nearest first, until they are ENOUGH. None goes that stands by an
-     objective of his that is short of men, and the way there from the rally keeps clear of the enemy. */
+     off. The whole attack goes, never a part of it, and other squads of the line within REACH_M m, the nearest first, until they
+     are ENOUGH. Never one squad alone, none that stands by an objective of his that is short of men, and the way there from the
+     rally keeps clear of the enemy. */
   function betterUse(rt, force, P, there = 0) {
     const cs = knownContacts(rt, force),
       needy = heldBy(rt, force).filter(id => shortOf(rt, force, rt.objectives.get(id)) > 0),
@@ -3787,7 +3788,8 @@
         return !needy.some(
           id => dist(r.x, r.z, rt.objectives.get(id).x, rt.objectives.get(id).z) <= SAVE_REACH
         );
-      });
+      }),
+      attack = P.effort.filter(j => rt.i.alive[j] && rt.reports[force]?.[rt.ext[j]]?.strength >= 0.3);
     let best = null;
     for (const { steps } of planOptions(rt, force)) {
       const o = steps.length ? rt.objectives.get(steps[0]) : null,
@@ -3795,14 +3797,16 @@
       if (!foe || rt.t - foe.t > AXIS_DWELL || (o.id !== P.focus && culminatedAny(rt, force, o.id))) continue;
       const at = j => rt.reports[force][rt.ext[j]],
         far = j => dist(at(j).x, at(j).z, o.x, o.z);
-      let men = 0;
-      const members = [];
+      if (attack.some(j => !free.includes(j) || far(j) > REACH_M)) continue;
+      const members = attack.slice();
+      let men = members.reduce((n, j) => n + believedMen(at(j)), 0);
       for (const j of free.slice().sort((x, y) => far(x) - far(y) || x - y)) {
         if (men >= ENOUGH * foe.men || far(j) > REACH_M) break;
+        if (members.includes(j)) continue;
         members.push(j);
         men += believedMen(at(j));
       }
-      if (men < BETTER * foe.men || (o.id === P.focus && men < 2 * there)) continue;
+      if (members.length < 2 || men < BETTER * foe.men || (o.id === P.focus && men < 2 * there)) continue;
       const ratio = men / foe.men;
       if (best && ratio <= best.ratio) continue;
       const rally = rallyPoint(rt, force, members, o);
@@ -3848,9 +3852,9 @@
     // Nor in the first minute after they gathered for it.
     if (rt.t - L.hopeless.t < HOPELESS_S || rt.t - L.brokeAt < AXIS_DWELL) return;
     if (rt.t - L.gathered?.[o.id] < AXIS_DWELL) return;
-    // Most of its squads are still on their way: it has not been tried.
+    // Half of its squads or more are still on their way: it has not been tried.
     const there = P.effort.filter(j => dist(groupPos(rt, j).x, groupPos(rt, j).z, o.x, o.z) <= o.r + ODDS_M);
-    if (there.length < P.effort.length / 2) return;
+    if (there.length <= P.effort.length / 2) return;
     const use = betterUse(rt, force, P, odds.men);
     if (!use) return;
     L.hopeless = null;
@@ -4935,8 +4939,8 @@
   }
   /* saveObjective (spec 018): an objective of his that the enemy comes for with more men than he has there gets help. The nearest
      squad that can be spared leaves what it is doing, a firefight too, and goes, and it keeps going until it is there. It can be
-     spared when it is in no attack, and when its attack has not met the enemy there yet, is hopeless, or has ENOUGH men without
-     it: a squad taken from an attack that stood two to one cost more than it saved. Not when another objective of his would be
+     spared when it is in no attack, and when two squads or more are left to its attack and that has not met the enemy there yet, is
+     hopeless, or has ENOUGH men without it: a squad taken from an attack that stood two to one cost more than it saved. Not when another objective of his would be
      short of men without it. Nobody is sent past the enemy, farther than SAVE_REACH m, or where he would have fewer than TOO_LATE
      of the men with them as well. */
   const SAVE_REACH = 200, // m: a little over two minutes on foot
@@ -4984,6 +4988,7 @@
         )
           return false;
         if (heldBy(rt, force).some(k => k !== id && needed(j, k))) return false;
+        if (P.effort.includes(j) && P.effort.length < 3) return false; // one squad is no attack
         if (
           P.effort.includes(j) &&
           attack?.men >= HOPELESS * attack?.foe &&
