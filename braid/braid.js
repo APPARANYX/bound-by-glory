@@ -68,6 +68,9 @@
   Rng.prototype.range = function (a, b) {
     return a + (b - a) * this.next();
   };
+  function radioStream(seed) {
+    return new Rng((seed == null ? 1 : seed) ^ 0x52414449);
+  }
 
   /* Two deadline heaps: thought and mail. Earliest deadline wins; a stale
      thought entry is ignored when its agent has since been woken earlier. */
@@ -157,6 +160,7 @@
     this.seq = 0;
     this.epoch = 1;
     this.rng = new Rng(opts.seed == null ? 1 : opts.seed);
+    this.radioRng = radioStream(opts.seed);
     this.adapter = opts.adapter || {};
     this.tactics = null;
     this.ids = new Map();
@@ -1051,34 +1055,52 @@
   Runtime.prototype.send = function (from, to, kind, data, channel) {
     if (from < 0 || to < 0 || !this.i.alive[to]) return;
     var d = dist(this.f.x[from], this.f.z[from], this.f.x[to], this.f.z[to]);
-    var delay;
+    var delay, radio;
     if (channel === 'radio' && this.flags.radioMan) {
-      // radioMan (world.js): no set at either end, and it goes by runner or voice; and now and then it is lost.
+      const byKind = this.stats.radio || (this.stats.radio = Object.create(null));
+      radio = byKind[kind] || (byKind[kind] = {
+        attempted: 0, fallback: 0, lost: 0, outOfRange: 0, queued: 0, arrived: 0, adopted: 0
+      });
+      radio.attempted++;
       if (!this.hasRadio(from) || !this.hasRadio(to)) {
         channel = 'voice';
+        radio.fallback++;
         this.stats.radioless = (this.stats.radioless || 0) + 1;
-      } else if (this.rng.next() < this.cfg.radioLoss) {
-        this.stats.radioLost = (this.stats.radioLost || 0) + 1;
-        return;
       }
     }
-    if (channel === 'radio') delay = this.cfg.radioDelay + this.rng.range(0, 0.4);
-    else if (channel === 'direct') delay = 0;
+    if (channel === 'radio') {
+      // Spend the original jitter draw even on loss. Only the independent stream decides loss.
+      delay = this.cfg.radioDelay + this.rng.range(0, 0.4);
+      if (radio && this.radioRng.next() < this.cfg.radioLoss) {
+        radio.lost++;
+        this.stats.radioLost = (this.stats.radioLost || 0) + 1;
+        return false;
+      }
+    } else if (channel === 'direct') delay = 0;
     else if (d > 90) {
       if (d > this.cfg.runnerRange) {
         this.stats.dropped++;
+        if (radio) {
+          radio.outOfRange++;
+          return false;
+        }
         return;
       }
       delay = Math.min(16, 2 + d / 12); // runner / hand signals
     } else delay = this.cfg.voiceBase + d * this.cfg.voicePerMetre + this.rng.range(0, 0.08);
-    this.mailHeap.push({
+    var mail = {
       at: this.t + delay,
       seq: ++this.seq,
       from: from,
       to: to,
       kind: kind,
       data: copy(data)
-    });
+    };
+    if (radio) {
+      radio.queued++;
+      mail.viaRadio = true;
+    }
+    this.mailHeap.push(mail);
     this.stats.messages++;
     this.stats.mailPeak = Math.max(this.stats.mailPeak, this.mailHeap.a.length);
     if (kind === 'directive') {
@@ -1310,6 +1332,8 @@
       this.stats.dropped++;
       return;
     }
+    const radio = m.viaRadio && this.stats.radio[m.kind];
+    if (radio) radio.arrived++;
     var f = this.f,
       I = this.i,
       d = m.data || {};
@@ -1472,6 +1496,7 @@
             };
         }
         this.orders[to] = d;
+        if (radio) radio.adopted++;
         I.orderPosture[to] = d.posture === 'defend' ? 1 : 0;
         f.lastOrderAt[to] = this.t;
       } else {
@@ -2431,6 +2456,7 @@
     this.t = 0;
     this.seq = 0;
     this.rng = new Rng(seed == null ? 1 : seed);
+    this.radioRng = radioStream(seed);
     if (this.resetSpread) this.resetSpread(seed);
     if (this.resetAirSupport) this.resetAirSupport();
     this.thinkHeap = new Heap();

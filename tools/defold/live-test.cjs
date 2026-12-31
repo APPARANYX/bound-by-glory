@@ -18,7 +18,7 @@ for (const [id, force] of menu) {
 menu.get('meeting').squads = -1;
 assert.equal(scenarios().get('meeting').squads, setup.scenarios.meeting.squads);
 assert.ok(setup.scenarios.meeting.squads > 0);
-for (const search of ['', '?general=off', '?general=g4b', '?supportPoints=0']) {
+for (const search of ['', '?general=off', '?general=g4b', '?supportPoints=0', '?radioMan=0']) {
   const { seed, scenario, squads, enemySquads, perSquad, ...defaults } = setup.battleOptions({
     scenario: 'trench',
     seed: 7,
@@ -61,6 +61,11 @@ const script = bundle(opts, { sheets, atlases });
   for (const key of generals) assert.equal(opts[key], true, key + ' must default on');
   // The game's ?general=g4b names every one of them.
   const game = require('node:fs').readFileSync(require.resolve('./live.script'), 'utf8');
+  const radio = vm.runInNewContext(
+    script.replace('return startBattle(options);', 'return BraidWorld.createBattle(options).rt.flags.radioMan === true;')
+  );
+  assert.equal(radio('{}'), true);
+  assert.equal(radio('{"radioMan":false}'), false);
   const named = game.match(/local GENERAL_G4B = ([\s\S]*?)\nlocal /)[1].match(/[a-z]\w+/gi);
   assert.deepEqual(named, generals);
   const enabled = Object.fromEntries(generals.map(key => [key, true]));
@@ -68,6 +73,28 @@ const script = bundle(opts, { sheets, atlases });
   const frame = JSON.parse(step(JSON.stringify({ pl: { now: 0 }, views: 0 })));
   assert.equal(frame.time, source.dt);
   assert.equal(frame.men.length, source.bodyList().length);
+}
+// The trench replay exposed a man moving and falling within one tick.
+// Force that transition in the test factory so it stays covered as the replay changes.
+{
+  const staged = script.replace('execute(dt);', `execute(dt);
+    if (time === dt) {
+      const u = bodyList()[0];
+      u.x = u.previous.x + 0.125;
+      u.z = u.previous.z - 0.125;
+      kill(u, { side: 1 - u.side });
+    }`);
+  const step = vm.runInNewContext(staged)('{}');
+  const start = JSON.parse(step('{"peek":true,"views":6}')).views[6].m.find(row => row[0] === 1);
+  const positions = () => JSON.parse(step('{"views":6,"packet":2}')).views.map(v => {
+    const row = v.m.find(r => r[0] === 1);
+    assert.equal(row[1], 0);
+    return row.slice(2, 4);
+  });
+  const fall = positions();
+  for (const [k, xy] of fall.entries())
+    assert.deepEqual(xy, [start[2] + 0.125 * (k / 6), start[3] - 0.125 * (k / 6)]);
+  for (const xy of positions()) assert.deepEqual(xy, fall[6], 'do not replay the final step');
 }
 // A surrounding page may still run an unrelated renderer. A throwing VM global
 // getter can be swallowed by typeof, so count all reads and compare real frames.
