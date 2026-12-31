@@ -550,6 +550,13 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* friendSight (Ivan 2026-12-31, logic review item 6; his 12-07 rule that a man has to SEE squadmates run): a
+         man keeps track of a friend within 45 m only if he hears him (within 20 m) or sees him (within 12 m, or in his
+         field of view, with a line to him), and takes him for withdrawing only if he sees him going back on his feet.
+         Before, every friend within 45 m was known through walls, with his intent read directly. Feeds the cut-off
+         checklist and sawWithdraw. Off here by default; on in the Lab and the game (?friendSight=0 off). */
+      var FRIEND_SIGHT = opts.friendSight === true;
+      rt.flags.friendSight = FRIEND_SIGHT;
       /* seenFriends (Ivan 2026-12-31, logic review item 5): a man holds his fire, or keeps his grenade, only for the
          friends he knows are there: one within 20 m (he hears him) or one he has a line to. Before, both checks read
          every friend's true position, seen or not, so nobody ever fired through, or threw onto, a friend he could not
@@ -3228,6 +3235,23 @@
             if (o.side === b.side) {
               if (d < 45) {
                 var oi = rt.intent(o.idx);
+                if (FRIEND_SIGHT) {
+                  // He hears him, or sees him; only a man he sees can be seen going back.
+                  var sees =
+                    (d <= 12 ||
+                      ((o.x - b.x) * Math.sin(b.heading) + (o.z - b.z) * Math.cos(b.heading)) / (d || 1) >=
+                        focusCos(b)) &&
+                    los(b.x, b.z, o.x, o.z, b.stance, o.stance);
+                  if (!sees && d >= 20) continue;
+                  friends.push({
+                    id: o.id,
+                    x: o.x,
+                    z: o.z,
+                    heard: d < 20,
+                    withdrawing: sees && !!o.moving && oi.action === 'fallback'
+                  });
+                  continue;
+                }
                 friends.push({
                   id: o.id,
                   x: o.x,

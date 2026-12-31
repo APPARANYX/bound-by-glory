@@ -620,6 +620,11 @@
           }
           voice(battle, i, ev2, L, i * 11 + Math.floor(battle.time));
         }
+        // friendSight: a man who finds himself cut off (nobody seen or heard, no answer) calls out for his squad.
+        var cut = !!rt.i.isolated[i];
+        if (rt.flags.friendSight && w.isolated === false && cut)
+          voice(battle, i, 'cutOff', L, i * 13 + Math.floor(battle.time));
+        w.isolated = cut;
         // Machine gunners: bipod down when they go prone, up when they rise.
         if (
           body.role === 1 &&
