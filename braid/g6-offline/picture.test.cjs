@@ -27,6 +27,57 @@ test('protect, preserve denominator, separate watch and assault',()=>{
   assert.equal(urgent.g4.confirmedLosses,1)
   assert.equal(run({g2:true,inbox:[]}).g2.defaultCourse,'observe')
 })
+test('reassignment preserves the deadline but requires new recovery evidence',()=>{
+  const previous=run().belief
+  const east={...scope,axis:'east',epoch:2,start:11}
+  const calm=at=>({...base,axis:'east',epoch:2,at,received:at,band:'low',pressure:'none'})
+  const next=(previous,now,inbox)=>run({previous,scope:{...east,now},inbox})
+  const moved=next(previous,12,[calm(12)])
+  assert.equal(moved.belief.protectedUntil,70)
+  assert.equal(moved.g4.protected,true)
+  assert.equal(moved.g4.assaultPower,0)
+  assert.equal(moved.g2.review,false)
+  const early=next(moved.belief,69,[calm(54),calm(69)])
+  assert.equal(early.g4.recoverySeconds,15)
+  assert.equal(early.g4.assaultPower,0)
+
+  // Another assignment at 60 invalidates the earlier half of the pair.
+  const old={...calm(55),received:70}
+  const current={...calm(70),epoch:3,axis:'north'}
+  const waiting=run({previous:moved.belief,scope:{...east,epoch:3,axis:'north',start:60,now:70},
+    inbox:[old,current]})
+  assert.equal(waiting.g4.recoverySeconds,0)
+  assert.equal(waiting.g4.assaultPower,0)
+  assert.equal(waiting.g2.review,true)
+  for(const change of [{axis:'west'},{epoch:1},{side:'red'},{squad:'B'}]) {
+    const mixed=next(moved.belief,70,[{...calm(55),...change},calm(70)])
+    assert.equal(mixed.g4.assaultPower,0)
+  }
+  const ready=next(moved.belief,70,[calm(55),calm(70)])
+  assert.equal(ready.belief.protectedUntil,null)
+  assert.equal(ready.g4.assaultPower,5)
+  assert.equal(ready.g4.eligiblePower,8)
+})
+test('transport and successive assignments keep the original recovery clock',()=>{
+  const transit=run({previous:run().belief,scope:{...scope,phase:'transport',epoch:2,start:11,now:15}})
+  const arrival=run({previous:transit.belief,scope:{...scope,epoch:3,start:17,now:20},inbox:[]})
+  assert.equal(arrival.belief.protectedUntil,70)
+  assert.equal(arrival.belief.sample,null)
+  assert.equal(arrival.g4.protected,true)
+})
+test('recovery belongs to one battle, side and squad and clears on reset',()=>{
+  const home={...scope,battleId:'first'}
+  const reports=inbox.map(r=>({...r,battleId:'first'}))
+  const previous=run({scope:home,inbox:reports}).belief
+  assert.equal(previous.since,10)
+  const repeated=run({scope:home,inbox:reports,exit:{...exit,battleId:'second'}})
+  assert.equal(repeated.g2.alternative,null)
+  for(const change of [{battleId:'second'},{side:'red'},{squad:'B'}]) {
+    const other={...home,...change,now:12}
+    assert.deepEqual(run({scope:other,previous,inbox:reports}),run({scope:other,inbox:[]}))
+  }
+  assert.equal(run({scope:home,previous:null,inbox:[]}).belief.since,null)
+})
 test('covered exit, local refusal and reported defensive relief',()=>{
   assert.equal(run({exit,aid}).g2.alternative.course,'pullBack')
   for(const change of [{accepted:false},{safer:false},{reachable:false},{covered:false},

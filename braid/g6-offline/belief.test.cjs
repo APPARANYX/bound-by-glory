@@ -37,7 +37,10 @@ test('silence, victory, survivor bias and expiry cannot clear alone',()=>{
     [low(55),{...low(70),breaks:1}],[low(55),{...low(70),n:4,unknown:1}],
     [low(55),row(60),low(70)]]) assert.equal(assess(at(70),rows,episode).since,10)
   assert.equal(assess(at(70),[low(55),low(70)],silent).since,null)
-  assert.equal(assess({...at(70),epoch:2},[],episode).since,null)
+  const reassigned=assess({...at(70),epoch:2,start:60},[low(55),low(70)],episode)
+  assert.equal(reassigned.sample,null)
+  assert.equal(reassigned.since,10)
+  assert.throws(()=>assess({...at(9),epoch:2},[],episode),/reset before rewind/)
 })
 test('round trip high and low boundaries with isolation',()=>{
   const {poll}=require('./local.cjs')
