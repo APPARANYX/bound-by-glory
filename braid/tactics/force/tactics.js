@@ -3443,6 +3443,81 @@
     };
   }
 
+  /* g5Estimates (spec 021). The same question on estimates: would taking another objective first have paid sooner than going
+     straight for the main one? A second reading beside the review above, read by nothing in the battle. The squads are the same
+     for both ways, in contact or not: those of the straight way, or of the attack under way when there is none. Their marches
+     come from the map (tripTimes' pace), with GATHER_S for squads that have to leave a fight first. What the enemy has there
+     still has to be seen: unknown stays unknown. It says nothing about shelter, losses or the odds of taking it. */
+  const GATHER_S = 60; // s an attack takes to break off and gather (spec 018: 45 to 70)
+  function estimatedReview(rt, force, old, course) {
+    const mine = sideOf(rt, force),
+      main = mainObjective(rt),
+      account = rt.reports.account?.(),
+      inbox = rt.reports[force] || {},
+      there = main ? opposition(rt, force, main) : null,
+      out = { at: rt.t, main: main?.id ?? null, reason: null, rows: [] },
+      stop = reason => ({ ...out, reason });
+    if (!account || account.at !== rt.t || account.side !== mine) return stop('account missing');
+    if (!old) return stop('opening plan');
+    if (!main || ownerOf(rt, force, main.id) === mine) return stop('main objective held');
+    if (there == null) return stop('main objective not in sight');
+    if (there <= 0) return stop('main reported empty');
+    const direct = course.candidates.find(r => r.plan === 'direct'),
+      movers = direct?.members.length ? direct.members : (old.effort || []).map(j => rt.ext[j]);
+    if (!movers.length) return stop('no squads to go');
+    if (!movers.every(m => fresh(rt, inbox[m], true))) return stop('squad report stale');
+    const power = movers.reduce((n, m) => n + inbox[m].size * inbox[m].strength, 0);
+    if (!(power > 0)) return stop('strength unknown');
+    // The last of them to arrive counts: they go together.
+    const march = (from, o) => {
+      const way = rt.reports.trip?.(from.x, from.z, o.x, o.z);
+      return way ? Math.max(0, way.walk - o.r) / PACE : Infinity;
+    };
+    const engaged = movers.filter(m => contactState(rt, inbox[m], true) !== false).length,
+      leave = id => (engaged && old.focus !== id ? GATHER_S : 0),
+      all = o => leave(o.id) + Math.max(...movers.map(m => march(inbox[m], o))),
+      straight = all(main);
+    if (!Number.isFinite(straight)) return stop('no way by the map');
+    const held = heldBy(rt, force).length,
+      window = travel => fundingWindow(account, held, travel),
+      none = window(null),
+      go = window(straight);
+    out.movers = movers.slice();
+    out.engaged = engaged;
+    out.power = round(power);
+    out.opposition = round(there);
+    out.straight = round(straight);
+    for (const o of objectiveList(rt)) {
+      if (o === main || ownerOf(rt, force, o.id) === mine) continue;
+      const seen = eyesOn(rt, force, o),
+        row = { axis: o.id, opposition: round(opposition(rt, force, o)), reason: null };
+      out.rows.push(row);
+      if (row.opposition == null) row.reason = 'no current sighting';
+      // Rounded alike: where the same enemy is seen from both, neither is the weaker one.
+      else if (row.opposition >= out.opposition) row.reason = 'not weaker than the main objective';
+      if (row.reason) continue;
+      const first = all(o),
+        onward = march(o, main);
+      if (!Number.isFinite(first + onward)) row.reason = 'no way by the map';
+      else if (first + onward + 10 > account.remaining) row.reason = 'too little time left';
+      if (row.reason) continue;
+      const via = window(first);
+      row.sightAge = Number.isFinite(seen) ? round(seen) : null;
+      row.seconds = { first: round(first), onward: round(onward) };
+      row.extraTravel = round(first + onward - straight);
+      row.exposure = null; // nobody has walked it
+      row.culminated = culminatedAny(rt, force, o.id);
+      row.balance = { hold: none.balance, direct: go.balance, via: via.balance };
+      row.sooner = account.prices.flatMap(({ price }, i) =>
+        via.first[i] != null && (go.first[i] == null || via.first[i] < go.first[i])
+          ? [{ price, via: via.first[i], direct: go.first[i], hold: none.first[i] }]
+          : []
+      );
+    }
+    if (!out.rows.length) out.reason = 'nothing else to take';
+    return out;
+  }
+
   /* What the reports this HQ has now could support, whether or not it is committing a plan. Asked by the offline
      census alone: nothing in a battle calls it. Each step needs the one before, and none looks at who would move. */
   function opportunityEvidence(rt, force) {
@@ -3652,7 +3727,8 @@
       if (report) course.opportunity = report;
       // The record is kept outside: the general has no use for it.
       rt.reports.noteOpportunity?.(
-        opportunityAudit(rt, force, old, course, why, !!(next || underWay), report)
+        opportunityAudit(rt, force, old, course, why, !!(next || underWay), report),
+        rt.flags.g5Estimates ? estimatedReview(rt, force, old, course) : null
       );
     }
     if (next || underWay) {
