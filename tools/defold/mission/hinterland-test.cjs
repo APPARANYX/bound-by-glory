@@ -8,11 +8,44 @@ const area = pts => Math.abs(pts.reduce((v,p,i) => {
   const q=pts[(i+1)%pts.length];return v+p[0]*q[1]-p[1]*q[0];
 },0))/2;
 const unique = items => assert.equal(new Set(items.map(o=>o.id)).size,items.length);
+// Use the painter's actual shoreline, independently of the drawing grid.
+function checkLandscape(m){
+  const water=m.waterways.map(w=>P.channelShape(w,m.seed,0)).concat(m.ponds.map(p=>p.points));
+  const wet=(x,y)=>water.some(poly=>H.inside(poly,x,y));
+  const summary=m.seed+' / ';
+  const near=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<.01;
+  for(const b of m.bridges){
+    const c=Math.cos(b.angle),s=Math.sin(b.angle);
+    const ends=[-1,1].map(k=>[b.x+k*c*b.length/2,b.y+k*s*b.length/2]);
+    for(const q of ends)for(const edge of [-.5,0,.5]){
+      assert.ok(!wet(q[0]-s*edge*b.width,q[1]+c*edge*b.width),summary+b.id+' wet abutment');
+    }
+    assert.ok(wet(b.x,b.y),summary+b.id+' misses water');
+    assert.ok(m.roads.some(r=>ends.every(q=>r.points.some(p=>near(p,q)))),summary+b.id+' detached span');
+  }
+  for(const marker of m.markers){
+    assert.ok(!wet(marker.x,marker.y),summary+marker.name+' in water');
+  }
+  const named=name=>m.markers.find(p=>p.name===name);
+  const mill=named('Mill Pond'), orchard=named('Old Orchard');
+  assert.ok(mill&&m.ponds.some(p=>p.points.some(([x,y])=>Math.hypot(x-mill.x,y-mill.y)<18)),summary+'pond label');
+  assert.ok(orchard&&[...m.settlements,...m.farms].some(s=>s.orchard.some(o=>o.x===orchard.x&&o.y===orchard.y)),summary+'orchard label');
+  for(const [name,kind] of [['Birch Copse','wood'],['Willow Meadow','meadow']]){
+    const t=named(name);
+    assert.ok(t&&m.parcels.some(f=>f.kind===kind&&H.inside(f.points,t.x,t.y)),summary+name);
+  }
+  for(const r of m.roads)for(const [id,p] of [[r.from,r.points[0]],[r.to,r.points.at(-1)]]){
+    const s=m.settlements.find(o=>o.id===id);
+    if(s) assert.ok(near([s.x,s.y],p),summary+r.id+' street disconnect');
+  }
+}
+
 const a = H.generate(107), b=H.generate(107);
 assert.deepEqual(a,b,'same seed must reproduce identical geography');
 assert.notDeepEqual(a.roads,H.generate(108).roads,'different seeds change geography');
 for (const m of [a, H.generate(0), H.generate(1), H.generate(2026), H.generate(4294967295)]) {
-  assert.equal(m.size,5000);assert.equal(m.version,2);
+  checkLandscape(m);
+  assert.equal(m.size,5000);assert.equal(m.version,3);
   assert.ok(m.parcels.length>600&&m.parcels.length<1800);
   assert.equal(m.settlements.length,25);assert.equal(m.markers.length,12);
   assert.deepEqual(m.markers.map(o=>o.id),[...'ABCDEFGHIJKL']);
@@ -51,6 +84,9 @@ for (const m of [a, H.generate(0), H.generate(1), H.generate(2026), H.generate(4
   };
   const totalLots=[...m.settlements,...m.farms].reduce((n,s)=>n+s.buildings.length,0);
   assert.equal(layout.placed.length+layout.omitted,totalLots);
+  const orchard=m.markers.find(p=>p.name==='Old Orchard');
+  assert.ok(layout.sites.some(s=>s.orchard.some(o=>o.x===orchard.x&&o.y===orchard.y)),'marked orchard visible');
+  assert.ok(layout.placed.filter(b=>b.drive).length>totalLots*.75);
   assert.equal(layout.omitted,0,'all original homes fit nearby');
   for(const lot of layout.placed){
     // Independent exhaustive geometry oracle for the conservative yard disks.
@@ -68,6 +104,10 @@ for (const m of [a, H.generate(0), H.generate(1), H.generate(2026), H.generate(4
     'settlement clusters',m.settlements.length+m.farms.length,'markers',m.markers.length);
 }
 for(const seed of [-1,NaN,1.5,4294967296])assert.throws(()=>H.generate(seed));
+const v2=H.generate(107,2);
+assert.equal(v2.version,2);
+assert.deepEqual(H.restore(H.snapshot(v2)).roads,v2.roads);
+assert.throws(()=>H.restore({...H.snapshot(a),seed:undefined}));
 const v1=H.generate(107,1);assert.equal(v1.version,1);assert.equal(v1.waterways,undefined);
 assert.deepEqual(H.restore(H.snapshot(v1)).parcels,v1.parcels);
 assert.deepEqual(H.restore(H.snapshot(a)).waterways,a.waterways);
@@ -124,6 +164,16 @@ async function raster(){
     assert.equal(farDifference,0,'unrelated field surface remains unchanged');
     console.log('Canopy layer:',scale,'zoom,',overhang,'visible overhang pixels, no field-order difference');
   }
+  const lane=a.lanes.find(l=>l.points.length>=5),[lx,ly]=lane.points[Math.floor(lane.points.length/2)];
+  const lv={width:760,height:500,x:lx,y:ly,scale:3.4,terrainOnly:true};
+  const lc=createCanvas(lv.width,lv.height), lm=P.createMotion();
+  P.draw(lc.getContext('2d'),a,{...lv,motion:lm},art,createCanvas,DOMMatrix);
+  const wind=t=>{
+    const c=createCanvas(lv.width,lv.height),g=c.getContext('2d');
+    P.paintMotion(g,a,lv,art,{...lm,water:[]},t);
+    return c.toBuffer('image/png');
+  };
+  assert.notDeepEqual(wind(0),wind(1.4),'visible trees must sway in Lane view');
   const crossing=a.bridges.find(b=>b.kind==='stone'&&b.x>300&&b.y>300&&b.x<4700&&b.y<4700);
   const view={width:900,height:600,x:crossing.x,y:crossing.y,scale:2.3,labels:false,terrainOnly:true};
   const base=createCanvas(view.width,view.height),motion=P.createMotion();
@@ -136,6 +186,10 @@ async function raster(){
     g.setTransform(1,0,0,1,0,0);g.drawImage(base,0,0);P.paintMotion(g,a,view,art,motion,t);
     return c.toBuffer('image/png');
   }
+  assert.ok(motion.flow,'campaign current texture required');
+  const trees=motion.trees;motion.trees=[];
+  assert.notDeepEqual(phase(0),phase(1.4),'river moves independently of trees');
+  motion.trees=trees;
   const f0=phase(0),f1=phase(1.4);
   assert.notDeepEqual(f0,f1,'animated river/tree artwork must change across timestamps');
   assert.deepEqual(f0,phase(0),'same time/view must reproduce identical artwork');

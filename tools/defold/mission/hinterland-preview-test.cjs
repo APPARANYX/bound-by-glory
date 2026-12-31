@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const H = require('./hinterland.js');
 const script = new vm.Script(fs.readFileSync(path.join(__dirname, 'hinterland-preview.js'), 'utf8'));
-const key = 'bbg.hinterland.preview.v2';
+const key = 'bbg.hinterland.preview.v3';
 
 function disposableStorage(saved = null) {
   const data = new Map(saved === null ? [] : [[key, saved]]);
@@ -23,7 +23,7 @@ function disposableStorage(saved = null) {
   };
 }
 
-async function page(storage, search = '', replies = []) {
+async function page(storage, search = '', replies = [], loading = false) {
   const nodes = new Map(),
     prompts = [],
     blobs = [];
@@ -101,10 +101,16 @@ async function page(storage, search = '', replies = []) {
     }
     static revokeObjectURL() {}
   }
+  let delayed;
   const context = {
+    Image: class {
+      set src(v) {
+        delayed = this;
+      }
+    },
     BraidHinterland: H,
     BraidHinterlandPaint: {
-      sheetFrames: {},
+      sheetFrames: loading ? { pending: [] } : {},
       draw() {},
       overlay(_ctx, _map, s) {
         view = { ...s };
@@ -144,6 +150,14 @@ async function page(storage, search = '', replies = []) {
     console
   };
   script.runInNewContext(context);
+  if (loading) {
+    const original = storage.getItem(key);
+    assert.equal(el('generate').disabled, true);
+    el('seed').value = '108';
+    await el('generate').click();
+    assert.equal(storage.getItem(key), original);
+    delayed.onerror();
+  }
   // Real generator, simulated events/timers; wait for prepare() and initial camera.
   for (let i = 0; i < 200 && !el('status').hidden; i++) await tick();
   assert.ok(el('status').hidden, 'preview failed to start: ' + el('status').textContent);
@@ -311,6 +325,42 @@ async function saveRegression() {
 async function run() {
   await pinchRegression();
   await saveRegression();
+  const legacy = disposableStorage(),
+    olderKey = 'bbg.hinterland.preview.v2';
+  const old = H.snapshot(H.generate(108, 2));
+  old.markers[0].name = 'Original v2 draft';
+  legacy.setItem(olderKey, JSON.stringify(old));
+  const recovered = await page(legacy);
+  assert.equal(recovered.el('legacy').hidden, false);
+  const current = legacy.getItem(key);
+  await recovered.fire('legacy', 'click');
+  assert.deepEqual(await recovered.export(), old);
+  assert.equal(legacy.getItem(olderKey), JSON.stringify(old));
+  assert.equal(legacy.getItem(key), current);
+  console.log('Older draft recovery and v3 isolation PASS');
+  const storage = disposableStorage(),
+    first = await page(storage);
+  await first.rename(0, 'Initial edit');
+  const older = await page(storage, '', [], true);
+  assert.equal(older.markerName(0), 'Initial edit');
+  await first.rename(0, 'Newer edit');
+  const saved = storage.getItem(key);
+  await older.rename(1, 'Other tab');
+  assert.equal(storage.getItem(key), saved);
+  assert.match(older.el('readout').textContent, /another tab/i);
+  assert.equal((await older.export()).markers[1].name, 'Other tab');
+  first.el('seed').value = '';
+  await first.fire('generate', 'click');
+  assert.equal(storage.getItem(key), saved);
+  storage.setItem = () => {
+    throw new Error('full');
+  };
+  await first.rename(0, 'Unsaved change');
+  await first.select(1);
+  assert.match(first.el('readout').textContent, /storage unavailable/i);
+  assert.equal((await first.export()).markers[0].name, 'Unsaved change');
+  assert.equal(storage.getItem(key), saved);
+  console.log('Delayed art, concurrent edits, blank seed and full storage PASS');
 }
 module.exports = run;
 if (require.main === module)

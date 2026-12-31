@@ -16,7 +16,16 @@
   const assets = {},
     keys = Object.keys(Painter.sheetFrames);
   const state = { x: S / 2, y: S / 2, scale: 0.2, width: 1, height: 1, labels: true, selected: null };
-  const storage = 'bbg.hinterland.preview.v2';
+  const storage = 'bbg.hinterland.preview.v3',
+    legacy = 'bbg.hinterland.preview.v2';
+  let lastSaved = null,
+    saveWarning = '',
+    busy = true;
+  function lockControls(value) {
+    busy = value;
+    for (const id of ['generate', 'random', 'import', 'move', 'rename', 'keepMap']) el(id).disabled = value;
+  }
+  lockControls(true);
   let map,
     overview,
     frame = 0,
@@ -109,7 +118,9 @@
   const clamp = (n, l, h) => Math.max(l, Math.min(h, n));
   const fitScale = () => (Math.min(state.width, state.height) * 0.96) / S;
   const readout = s => {
-    el('readout').textContent = s + (protectedDraft ? '  ·  Temporary map — saved draft protected' : '');
+    el('readout').style.color = saveWarning ? '#ffcf83' : '';
+    el('readout').textContent =
+      saveWarning || s + (protectedDraft ? '  ·  Temporary map — saved draft protected' : '');
   };
   function limit() {
     const mx = Math.min(S / 2, state.width / (2 * state.scale)),
@@ -224,44 +235,72 @@
     schedule();
   }
   new ResizeObserver(resize).observe(el('mapArea'));
-  function save() {
-    if (protectedDraft) return false;
-    try {
-      localStorage.setItem(storage, JSON.stringify(H.snapshot(map)));
-      return true;
-    } catch {
-      readout('Storage unavailable. Export a copy to keep your edits.');
+  // Compare against the exact bytes we opened, inside a cross-tab lock
+  // where available. Never resolve a conflict by silently taking the last writer.
+  function save(explicit = false) {
+    if (protectedDraft && !explicit) return false;
+    const source = map,
+      bytes = JSON.stringify(H.snapshot(source));
+    const fail = () => {
+      saveWarning = 'Storage unavailable. Export a copy to keep your edits.';
+      readout('');
       return false;
+    };
+    const write = () => {
+      if (map !== source || (protectedDraft && !explicit)) return false;
+      try {
+        const actual = localStorage.getItem(storage);
+        if (actual !== lastSaved) {
+          protectedDraft = true;
+          lastSaved = actual;
+          saveWarning =
+            'Another tab changed the draft. Export this copy or choose Keep map to replace the saved draft.';
+          refresh();
+          return false;
+        }
+        localStorage.setItem(storage, bytes);
+        lastSaved = bytes;
+        saveWarning = '';
+        protectedDraft = false;
+        refresh();
+        return true;
+      } catch {
+        return fail();
+      }
+    };
+    try {
+      const locks = globalThis.navigator?.locks;
+      return locks ? locks.request(storage, write).catch(fail) : write();
+    } catch {
+      return fail();
     }
   }
   function approveReplacement() {
+    if (busy || !ready) return false;
     if (protectedDraft)
       return confirm('Replace the saved draft and discard any unsaved edits in this temporary map?');
     return !dirty || confirm('Replace the current landscape and its marker edits?');
   }
-  el('keepMap').addEventListener('click', () => {
+  el('keepMap').addEventListener('click', async () => {
     if (
       !ready ||
       !protectedDraft ||
       !confirm('Replace the saved draft with this temporary map and its edits?')
     )
       return;
-    protectedDraft = false;
-    const kept = save();
-    if (!kept) protectedDraft = true;
-    refresh();
-    readout(
-      kept
-        ? 'Saved seed ' + map.seed + ' and its marker edits.'
-        : 'Storage unavailable. Export a copy to keep your edits.'
-    );
+    lockControls(true);
+    try {
+      if (await save(true)) readout('Saved seed ' + map.seed + ' and its marker edits.');
+    } finally {
+      lockControls(false);
+    }
   });
   function refresh() {
     el('keepMap').hidden = !protectedDraft;
     const stats = el('stats');
     stats.replaceChildren();
     const rows = [
-      ['25 km²', 'Map area'],
+      ['25 km²', 'Map area · v' + map.version],
       [map.parcels.length.toLocaleString(), 'Field parcels'],
       [map.settlements.length + map.farms.length, 'Settlements & farms'],
       [map.markers.length, 'Map markers']
@@ -334,23 +373,25 @@
       cancelAnimationFrame(frame);
       frame = 0;
     }
-    el('generate').disabled = el('random').disabled = true;
+    lockControls(true);
     msg('Drawing the new landscape…');
     await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
     try {
       const start = performance.now();
-      map = next;
+      const candidate = next;
       if (!overview) overview = makeCanvas(1440, 1440);
       const og = overview.getContext('2d', { alpha: false });
       Painter.draw(
         og,
-        map,
+        candidate,
         { width: 1440, height: 1440, x: S / 2, y: S / 2, scale: 1440 / S, labels: false, terrainOnly: true },
         assets,
         makeCanvas,
         DOMMatrix
       );
       const ms = Math.round(performance.now() - start);
+      map = candidate;
+      saveWarning = '';
       state.selected = null;
       placing = false;
       canvas.classList.remove('place');
@@ -363,7 +404,7 @@
       dirty = !!next.edited;
       protectedDraft = protect;
       refresh();
-      if (persist) save();
+      if (persist) await save();
       fast();
       readout(
         'Seed ' +
@@ -378,23 +419,33 @@
       );
       msg('', false);
     } catch (e) {
+      ready = !!map;
       msg('Could not draw the landscape: ' + e.message);
       console.error(e);
     } finally {
-      el('generate').disabled = el('random').disabled = false;
+      lockControls(false);
     }
   }
   async function regenerate(seed) {
+    if (busy || !ready) return;
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
+      readout('Choose a whole seed from 0 to 4294967295.');
+      return;
+    }
     if (!approveReplacement()) return;
+    lockControls(true);
     try {
       msg('Generating seed ' + seed + '…');
       await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
       await prepare(H.generate(seed));
     } catch (e) {
       msg(e.message);
+      lockControls(false);
     }
   }
-  el('generate').addEventListener('click', () => regenerate(Number(el('seed').value)));
+  el('generate').addEventListener('click', () =>
+    regenerate(String(el('seed').value).trim() ? Number(el('seed').value) : NaN)
+  );
   el('seed').addEventListener('keydown', e => {
     if (e.key === 'Enter') el('generate').click();
   });
@@ -428,6 +479,7 @@
   el('drawer').addEventListener('click', () => el('sidebar').classList.toggle('open'));
   el('mobileClose').addEventListener('click', () => el('sidebar').classList.remove('open'));
   el('rename').addEventListener('click', () => {
+    if (!ready || busy) return;
     const m = map.markers.find(m => m.id === state.selected),
       name = el('markerName').value.trim();
     if (m && name && name.length <= 50) {
@@ -439,6 +491,7 @@
     }
   });
   el('move').addEventListener('click', () => {
+    if (!ready || busy) return;
     placing = !placing;
     canvas.classList.toggle('place', placing);
     refresh();
@@ -458,6 +511,16 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+  el('legacy').addEventListener('click', async () => {
+    if (!approveReplacement()) return;
+    try {
+      const old = H.restore(JSON.parse(localStorage.getItem(legacy)));
+      await prepare(old, { persist: false, protect: true });
+      readout('Older landscape opened. The original copy remains available.');
+    } catch (e) {
+      readout('Could not read the older landscape. ' + e.message);
+    }
+  });
   el('import').addEventListener('click', () => el('file').click());
   el('file').addEventListener('change', async () => {
     const f = el('file').files[0];
@@ -467,9 +530,11 @@
       readout('Landscape saves must be under 100 KB.');
       return;
     }
-    if (!approveReplacement()) return;
+    if (!ready || busy) return;
     try {
-      await prepare(H.restore(JSON.parse(await f.text())));
+      const data = await f.text();
+      if (!approveReplacement()) return;
+      await prepare(H.restore(JSON.parse(data)));
     } catch (e) {
       readout('Import failed: ' + e.message);
     }
@@ -531,7 +596,7 @@
         return;
       }
       const q = worldAt(end.x, end.y);
-      if (placing) {
+      if (placing && !busy) {
         const m = map.markers.find(m => m.id === state.selected);
         if (m && q.x >= 0 && q.x <= S && q.y >= 0 && q.y <= S) {
           m.x = Math.round(q.x * 10) / 10;
@@ -586,14 +651,21 @@
     let saved, draft;
     const query = new URLSearchParams(location.search),
       requested = query.get('seed'),
-      seed = requested === null ? null : Number(requested);
+      seed = requested === null ? null : requested.trim() ? Number(requested) : NaN;
     // The query selects a view, not permission to replace an existing save.
     // Always read the saved draft, including through a matching seed link.
     try {
+      el('legacy').hidden = !localStorage.getItem(legacy);
       saved = localStorage.getItem(storage);
+      lastSaved = saved;
       if (saved) draft = H.restore(JSON.parse(saved));
     } catch {}
     try {
+      if (seed !== null && (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)) {
+        await prepare(draft || H.generate(), { persist: false, protect: !!saved && !draft });
+        readout('Invalid seed in link. Showing the saved or default landscape.');
+        return;
+      }
       if (draft && (seed === null || seed === draft.seed)) {
         await prepare(draft, { persist: false });
       } else {

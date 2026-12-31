@@ -29,6 +29,13 @@
     rail: [86, 986, 314, 33],
     post: [413, 969, 49, 50]
   };
+  const detailFrames = {
+    steeple: [850, 18, 377, 375],
+    awning: [866, 860, 350, 348],
+    dormer: [863, 456, 360, 353],
+    skylight: [440, 448, 363, 355],
+    vent: [25, 442, 362, 358]
+  };
   const crossingFrames = {
     shingle: [4, 631, 619, 619],
     reeds: [631, 4, 619, 619],
@@ -40,6 +47,7 @@
   const laneFrame = [0, 0, 512, 512];
   const sheetFrames = {
     'terrain-normandy': atlasFrames,
+    'normandy-details': Object.values(detailFrames),
     'normandy-village': Object.values(villageFrames),
     'normandy-grass': [[0, 0, 1254, 1254]],
     'normandy-earth': [[0, 0, 1254, 1254]],
@@ -132,7 +140,8 @@
         );
         g.drawImage(sprite, ...atlasFrames[n % atlasFrames.length], -r, -r, 2 * r, 2 * r);
         g.restore();
-      } else g.drawImage(sprite, ...atlasFrames[n % atlasFrames.length], x - r, y - r, 2 * r, 2 * r);
+      } else if (art.small) g.drawImage(art.small[n % atlasFrames.length], x - r, y - r, 2 * r, 2 * r);
+      else g.drawImage(sprite, ...atlasFrames[n % atlasFrames.length], x - r, y - r, 2 * r, 2 * r);
     } else {
       g.fillStyle = n % 2 ? '#536c33' : '#788848';
       g.beginPath();
@@ -152,6 +161,16 @@
       g.drawImage(art[k], 0, 0, 192, 192);
       mats[k] = c;
     }
+    // Pre-filter distant crowns once, avoiding repeated 414px source
+    // samples for every 3px tree. Keep the original frame coordinates.
+    if (art['terrain-normandy']) {
+      mats.small = atlasFrames.map(f => {
+        const c = createCanvas(22, 22);
+        c.getContext('2d').drawImage(art['terrain-normandy'], ...f, 0, 0, 22, 22);
+        return c;
+      });
+    }
+    mats.flow = softPatch(art['normandy-tide'], waterFrames.current, createCanvas);
     mats.water = croppedTile(art['normandy-seasons'], waterFrames.water, createCanvas);
     mats.current = croppedTile(art['normandy-tide'], waterFrames.current, createCanvas);
     for (const [k, f] of Object.entries(crossingFrames))
@@ -220,7 +239,9 @@
       water = index(),
       lots = index(),
       sites = new Map();
-    const roadSegments = [];
+    const roadSegments = [],
+      streets = [],
+      paths = index();
     function addPath(idx, points, radius, list) {
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1],
@@ -240,13 +261,13 @@
     }
     for (const r of map.roads) {
       addPath(roads, r.points, r.width * 0.72, roadSegments);
-      addPath(treeRoads, r.points, r.width * 0.48);
+      addPath(treeRoads, r.points, r.width * 0.48, streets);
     }
     for (const lane of map.lanes || []) addPath(roads, lane.points, laneWidth(lane) / 2 + 1, roadSegments);
     const allSites = [...map.settlements, ...map.farms];
     for (const site of allSites) {
       addPath(roads, site.local, 4.5 * 0.72, roadSegments);
-      addPath(treeRoads, site.local, 4.5 * 0.48);
+      addPath(treeRoads, site.local, 4.5 * 0.48, streets);
     }
     for (const w of map.waterways || []) addPath(water, w.points, w.width * 0.74 + 8);
     for (const p of map.ponds || []) {
@@ -303,6 +324,51 @@
       }
       sites.set(site.id, { ...site, buildings });
     }
+    // Find a clear approach to the nearest street for each garden gate.
+    // Keep paths out of neighbouring gardens and cut a gap in any hedge.
+    if (map.version >= 3)
+      for (const b of placed) {
+        let best = 86,
+          entry;
+        for (const { a, b: end } of streets) {
+          const dx = end[0] - a[0],
+            dy = end[1] - a[1];
+          const u = Math.min(
+            1,
+            Math.max(0, ((b.x - a[0]) * dx + (b.y - a[1]) * dy) / (dx * dx + dy * dy || 1))
+          );
+          const q = [a[0] + dx * u, a[1] + dy * u],
+            d = Math.hypot(q[0] - b.x, q[1] - b.y);
+          if (d >= best) continue;
+          const from = [b.x, b.y];
+          const boxRadius = d / 2 + 3;
+          if (
+            lots.any(
+              (q[0] + b.x) / 2,
+              (q[1] + b.y) / 2,
+              boxRadius,
+              o => o !== b && segmentDistance(o.x, o.y, from, q) < o.radius + 2
+            )
+          )
+            continue;
+          if (
+            water.any(
+              (q[0] + b.x) / 2,
+              (q[1] + b.y) / 2,
+              boxRadius,
+              o => segmentDistance(o.a[0], o.a[1], from, q) < o.radius + 16
+            )
+          )
+            continue;
+          best = d;
+          entry = q;
+        }
+        if (!entry) continue;
+        b.angle = Math.atan2(entry[1] - b.y, entry[0] - b.x) - Math.PI / 2;
+        const gate = [b.x - (Math.sin(b.angle) * b.yardH) / 2, b.y + (Math.cos(b.angle) * b.yardH) / 2];
+        b.drive = [gate, entry];
+        addPath(paths, b.drive, 1.6);
+      }
     for (const site of sites.values())
       site.orchard = site.orchard.filter(
         t => roadClear(t.x, t.y, t.r + 1) && lotClear(t.x, t.y, t.r + 1) && !nearPath(water, t.x, t.y, t.r)
@@ -330,7 +396,12 @@
           const x = (p[0] + q[0]) / 2,
             y = (p[1] + q[1]) / 2,
             r = pad + len / (steps * 2);
-          if (!roadClear(x, y, r + 1) || !lotClear(x, y, r)) {
+          if (
+            !roadClear(x, y, r + 1) ||
+            !lotClear(x, y, r) ||
+            nearPath(paths, x, y, r) ||
+            nearPath(water, x, y, r - 3)
+          ) {
             flush();
             continue;
           }
@@ -344,6 +415,7 @@
       // Canopies may shade the illustrated lane's outer foliage, unlike
       // garden lots which must clear its whole textured shoulder.
       !nearPath(treeRoads, x, y, r * 0.68 + 1) &&
+      !nearPath(paths, x, y, r * 0.55) &&
       lotClear(x, y, r * 1.24 + 1) &&
       !nearPath(water, x, y, r * 0.7);
     const result = {
@@ -354,7 +426,10 @@
       moved,
       omitted,
       roadClear,
-      treeClear
+      treeClear,
+      lotClear,
+      openGround: (x, y, r) =>
+        roadClear(x, y, r) && lotClear(x, y, r) && !nearPath(water, x, y, r) && !nearPath(paths, x, y, r)
     };
     sceneryCache.set(map, result);
     return result;
@@ -368,10 +443,8 @@
     if (
       motion &&
       motion.trees.length < motion.limit &&
-      (priority || motion.trees.length < 72) &&
-      (priority ||
-        (H.hash(921, Math.round(x), Math.round(y)) > 0.93 &&
-          !(motion.woodExclude || []).some(b => cover(b, [x, y, x, y], r + 3))))
+      cover([x, y, x, y], motion.view, 0) &&
+      (priority || H.hash(921, Math.round(x), Math.round(y)) > 0.64)
     ) {
       motion.trees.push({ x, y, r, n, phase: H.hash(337, Math.round(x), Math.round(y)) * Math.PI * 2 });
     } else paintTree(g, art, x, y, r, n);
@@ -417,7 +490,7 @@
         if (motion.water.length >= 320) return;
         const u = H.hash(map.seed ^ 587, i, j + Math.round(w.points[0][0]));
         const z = H.hash(map.seed ^ 289, i, j + Math.round(w.points[0][1]));
-        const off = (u - 0.5) * half * 1.45;
+        const off = (u - 0.5) * half * 0.85;
         motion.water.push({
           x: a[0],
           y: a[1],
@@ -452,6 +525,12 @@
         py = m.y + m.dy * t + ny * m.off;
       const glint = Math.min(m.len * 0.18, Math.max(0.6, m.half * (0.16 + 0.19 * m.seed)));
       if (a < 0.04 || inBridge(map, px, py, glint + 1)) continue;
+      // Move an actual feathered tide texture down each reach. Keep its
+      // footprint inside the stream and clear of the static bridge layer.
+      const radius = Math.min(5.8, m.half * 0.52, m.len * 0.29);
+      if (motion.flow && !inBridge(map, px, py, radius + 2)) {
+        drawBankPatch(g, motion.flow, px, py, radius, radius * 0.58, Math.atan2(m.dy, m.dx), a * 0.58);
+      }
       g.strokeStyle = 'rgba(206,223,193,' + (a * (0.12 + m.seed * 0.18)).toFixed(3) + ')';
       g.lineWidth = Math.max(0.22, Math.min(0.51, m.half * 0.065));
       g.beginPath();
@@ -640,6 +719,12 @@
     g.drawImage(img, -rx, -ry, rx * 2, ry * 2);
     g.restore();
   }
+  const shapes = new WeakMap();
+  function insideWater(w, seed, x, y) {
+    if (!cover(w.bounds, [x, y, x, y], w.width)) return false;
+    if (!shapes.has(w)) shapes.set(w, channelShape(w, seed, 0));
+    return H.inside(shapes.get(w), x, y);
+  }
   function paintBankRocks(g, map, w, v, mats, detailed) {
     for (let i = 1; i < w.points.length - 1; i++) {
       const p = w.points[i],
@@ -656,7 +741,12 @@
         const off = side * (profile.half + 2.9 + q * 3.5);
         const x = p[0] - (dy / len) * off,
           y = p[1] + (dx / len) * off;
-        if (inBridge(map, x, y, 7)) continue;
+        if (
+          inBridge(map, x, y, 7) ||
+          !scenery(map).roadClear(x, y, 4) ||
+          map.waterways.some(other => other !== w && insideWater(other, map.seed, x, y))
+        )
+          continue;
         const sand = w.kind === 'river' ? 3.8 : 2.1;
         if (q > 0.38)
           drawBankPatch(g, mats.shinglePatch, x, y, sand + q * 4, sand * 0.57 + q * 1.2, angle, 0.76);
@@ -693,7 +783,7 @@
             angle + q * 6,
             0.92
           );
-        if (detailed && q > 0.7 && mats.shingle) {
+        if (detailed && q > 0.48 && mats.shingle) {
           // A handful of distinct weathered stones with true shingle texture,
           // rather than repeated piles or painted rectangles.
           const r = 0.72 + q * 0.85;
@@ -762,12 +852,31 @@
           len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
         if (p[0] < v[0] - 35 || p[0] > v[2] + 35 || p[1] < v[1] - 35 || p[1] > v[3] + 35) continue;
         const q = H.hash(map.seed ^ 857, Math.round(p[0]), Math.round(p[1]));
-        if (q > 0.39) {
-          const off = (w.width / 2 + 6 + q * 10) * (q > 0.67 ? 1 : -1),
+        if (q > 0.17) {
+          const off = (channelProfile(w, map.seed, i).half + 7 + q * 8) * (q > 0.58 ? 1 : -1),
             x = p[0] - ((b[1] - a[1]) / len) * off,
             y = p[1] + ((b[0] - a[0]) / len) * off;
           if ((map.bridges || []).some(d => Math.hypot(d.x - x, d.y - y) < d.length / 2 + 7)) continue;
+          const layout = scenery(map);
+          if (
+            !layout.roadClear(x, y, 6) ||
+            !layout.lotClear(x, y, 8) ||
+            rivers.some(other => insideWater(other, map.seed, x, y))
+          )
+            continue;
           const r = 4.8 + q * 4;
+          if (detailed)
+            for (let j = 0; j < 4; j++) {
+              const z = H.hash(map.seed ^ 812, i, j),
+                bx = x + (z - 0.5) * 19,
+                by = y + Math.sin(j * 4 + q) * 8;
+              if (
+                layout.roadClear(bx, by, 4) &&
+                layout.lotClear(bx, by, 5) &&
+                !rivers.some(o => insideWater(o, map.seed, bx, by))
+              )
+                sceneTree(g, art, bx, by, 2.2 + z * 2, 3 + (j % 2), null);
+            }
           g.fillStyle = 'rgba(66,92,47,.3)';
           g.beginPath();
           g.ellipse(x, y, r * 1.8, r * 0.85, Math.atan2(b[1] - a[1], b[0] - a[0]), 0, Math.PI * 2);
@@ -825,7 +934,7 @@
       g.save();
       g.translate(b.x, b.y);
       g.rotate(b.angle);
-      g.fillStyle = '#36483c';
+      g.fillStyle = 'rgba(16,33,29,.47)';
       g.fillRect(-b.length / 2 + 2, -b.width / 2 + 2.5, b.length, b.width);
       const span = art['normandy-spans'];
       if (span) {
@@ -904,19 +1013,66 @@
             g.drawImage(
               sheet,
               0,
-              (phase / width) * 512,
+              36 + (phase / width) * 440,
               512,
-              (step / width) * 512,
+              (step / width) * 440,
               -width / 2,
               0,
               width,
-              step + 0.5
+              step + 0.87
             );
             g.restore();
             d += step;
           }
         }
         walked += len;
+      }
+    }
+  }
+  // Small vegetable beds, stacked firewood, cobbled entries and flowering
+  // fruit trees are all kept inside the same setback-tested garden.
+  function garden(g, b, art) {
+    const w = b.yardW / 2,
+      h = b.yardH / 2;
+    const rand = H.random(Math.round(b.x * 763 + b.y * 349));
+    g.fillStyle = '#b7a17c';
+    g.fillRect(-1.25, h - 3, 2.5, 3);
+    if (b.role === 'church' || b.role === 'market') {
+      g.fillStyle = '#aea68e';
+      g.fillRect(-w + 0.4, h - 3, w * 2 - 0.8, 2.8);
+      g.fillStyle = '#756c53';
+      for (let i = -w + 1; i < w - 1; i += 1.8) g.fillRect(i, h - 2.8, 0.13, 2.6);
+    }
+    if (b.role === 'cottage' && rand() > 0.35) {
+      g.fillStyle = '#544232';
+      g.fillRect(-3.7, -h + 1, 7.4, 0.16);
+      for (let k = 0; k < 4; k++) {
+        g.fillStyle = k % 3 ? '#e5dfcf' : '#91aab0';
+        g.fillRect(-3.4 + k * 1.8, -h + 1, 1.4, 0.8 + rand() * 0.6);
+      }
+    }
+    if (b.role === 'garden') {
+      g.fillStyle = '#684d36';
+      g.fillRect(-w + 0.7, -h + 0.6, 2, h * 1.5);
+      for (let j = 0; j < 2; j++)
+        for (let i = 0; i < h * 1.34; i += 0.8) {
+          g.fillStyle = rand() > 0.46 ? '#95a74f' : '#526635';
+          g.fillRect(-w + 0.9 + j * 0.83, -h + 0.8 + i, 0.64, 0.58);
+        }
+    } else if (b.role === 'cottage') {
+      for (let i = 0; i < 9; i++) {
+        g.fillStyle = i % 2 ? '#73583b' : '#a47e53';
+        g.fillRect(-w + 0.7, -h + 1 + i * 0.38, 1.8 + rand() * 0.4, 0.36);
+      }
+    }
+    const n = b.role === 'garden' ? 5 : 2;
+    for (let i = 0; i < n; i++) {
+      const x = w - 1.6,
+        y = -h + 1.8 + i * 2.35;
+      paintTree(g, art, x, y, 1.1 + rand() * 0.45, 3 + (i % 2));
+      if (b.role === 'garden') {
+        g.fillStyle = i % 2 ? '#eccf93' : '#c77963';
+        for (let j = 0; j < 7; j++) g.fillRect(x + rand() * 1.6 - 0.8, y + rand() * 1.6 - 0.8, 0.22, 0.22);
       }
     }
   }
@@ -930,6 +1086,7 @@
       y + height / (2 * scale)
     ];
     const m = materials(art, createCanvas, Matrix);
+    if (scale < 0.8 && m.small) art = { ...art, small: m.small };
     const layout = scenery(map),
       sites = layout.sites;
     g.save();
@@ -948,22 +1105,11 @@
 
     const motion = view.motion && map.waterways && scale >= 0.57 ? view.motion : null;
     if (motion) {
-      motion.woodExclude = [...map.roads, ...map.waterways, ...map.lanes]
-        .filter(o => cover(o.bounds, v, 35))
-        .map(o => o.bounds);
-      for (const site of sites) {
-        const b = [site.x - site.radius, site.y - site.radius, site.x + site.radius, site.y + site.radius];
-        if (cover(b, v, 48)) motion.woodExclude.push(b);
-      }
-    }
-    if (motion) {
-      for (const lot of layout.placed) {
-        const b = [lot.x - lot.radius, lot.y - lot.radius, lot.x + lot.radius, lot.y + lot.radius];
-        if (cover(b, v, 24)) motion.woodExclude.push(b);
-      }
+      motion.view = v;
+      motion.flow = m.flow;
     }
     const detailed = scale >= 0.57;
-    const near = scale >= 1.25;
+
     const crowns = [],
       clearings = index();
     // All parcel fills and crop strokes are ground artwork. The crown queue
@@ -986,8 +1132,9 @@
           g.fill();
           g.globalAlpha = 1;
         }
-        const spacing = near ? 10 : detailed ? 15 : 19;
-        const margin = spacing * 1.45;
+        // Same lattice and crown radii at every zoom. Never reseed on a camera change.
+        const spacing = 10;
+        const margin = spacing * 2.3;
         const x0 = Math.floor(Math.max(v[0] - margin, p.bounds[0] - spacing) / spacing) * spacing;
         const y0 = Math.floor(Math.max(v[1] - margin, p.bounds[1] - spacing) / spacing) * spacing;
         for (let yy = y0; yy <= Math.min(v[3] + margin, p.bounds[3] + spacing); yy += spacing)
@@ -997,7 +1144,7 @@
             const px = xx + (a - 0.5) * spacing,
               py = yy + (b - 0.5) * spacing;
             if (H.inside(p.points, px, py)) {
-              const r = near ? 5.8 + 6.3 * a : spacing * (0.51 + 0.34 * a);
+              const r = 5.8 + 6.3 * a;
               addCrown(px, py, r, Math.floor(b * 3), true);
             }
           }
@@ -1028,7 +1175,7 @@
           g.stroke();
           g.restore();
         }
-        if (map.version === 2 && (p.kind === 'pasture' || p.kind === 'meadow')) {
+        if (map.version >= 2 && (p.kind === 'pasture' || p.kind === 'meadow')) {
           const c = H.center(p.points),
             n = H.hash(map.seed ^ 537, Number(p.id.slice(1)), 0);
           if (n > 0.69) {
@@ -1065,6 +1212,34 @@
         }
       }
     }
+    // Feather road verges into the parcels. Short uneven runs of scrub
+    // fill the gaps between fields without growing into junctions.
+    if (map.version >= 3) {
+      for (const r of map.roads) {
+        if (!cover(r.bounds, v, 30)) continue;
+        const rand = H.random(map.seed ^ (Number(r.id.slice(1)) * 1307));
+        for (let i = 1; i < r.points.length; i++) {
+          const a = r.points[i - 1],
+            b = r.points[i],
+            dx = b[0] - a[0],
+            dy = b[1] - a[1],
+            len = Math.hypot(dx, dy);
+          if (len < 1) continue;
+          for (let k = 0; k < len; k += 7) {
+            const q = rand(),
+              t = rand(),
+              side = t > 0.5 ? 1 : -1;
+            const d = (r.width * 0.75 + 6 + q * 7) * side;
+            const x = a[0] + (k * dx - d * dy) / len,
+              y = a[1] + (k * dy + d * dx) / len;
+            if (!cover([x, y, x, y], v, 18)) continue;
+            if (detailed && layout.openGround(x, y, 2))
+              drawBankPatch(g, m.mossPatch, x, y, 9 + q * 8, 4 + t * 4, Math.atan2(dy, dx), 0.27);
+            if (q > 0.69 && layout.openGround(x, y, 4.5)) addCrown(x, y, 3.1 + 4 * t, Math.floor(t * 5));
+          }
+        }
+      }
+    }
     // Organic field-boundary texture. At overview zoom, paint lines only;
     // sprites are rendered at local scales and only for visible segments.
     g.lineCap = 'round';
@@ -1089,7 +1264,7 @@
             dx = b[0] - a[0],
             dy = b[1] - a[1],
             len = Math.hypot(dx, dy);
-          const step = near ? 4.2 : 7.1;
+          const step = 4.2;
           for (let k = 0; k < len; k += step) {
             const xx = a[0] + (dx * k) / len,
               yy = a[1] + (dy * k) / len;
@@ -1114,13 +1289,17 @@
       const clearing = { points: pts, bounds: H.bounds(pts) };
       clearings.add(clearing.bounds, clearing);
       polygon(g, pts);
-      g.fillStyle = '#82925f';
-      g.fill();
+      const green = g.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.radius);
+      green.addColorStop(0, '#898d58');
+      green.addColorStop(0.52, '#7c8b52ed');
+      green.addColorStop(0.93, '#7a8e5500');
+      g.fillStyle = green;
+      g.fillRect(s.x - s.radius, s.y - s.radius, 2 * s.radius, 2 * s.radius);
       if (detailed) {
         g.save();
         g.clip();
         const rand = H.random((map.seed ^ Math.round(s.x * 97 + s.y * 29)) >>> 0);
-        for (let i = 0; i < 22; i++) {
+        for (let i = 0; i < 38; i++) {
           const a = rand() * Math.PI * 2,
             d = Math.sqrt(rand()) * s.radius * 0.88,
             r = 16 + rand() * 33;
@@ -1135,12 +1314,89 @@
         g.restore();
       }
       if (grass) {
-        g.globalAlpha = 0.45;
+        g.globalAlpha = 0.13;
         g.fillStyle = grass;
         g.fill();
         g.globalAlpha = 1;
       }
+      if (map.version >= 3) {
+        // Old garden trees, scrub and worn ground around the green. Reject
+        // whole crowns that would grow into a house, road or driveway.
+        const rng = H.random(map.seed ^ Math.round(s.y * 309 + s.x));
+        for (let i = 0; i < s.radius * 2.7; i++) {
+          const a = rng() * Math.PI * 2,
+            d = Math.sqrt(rng()) * s.radius * 1.1;
+          const x = s.x + Math.cos(a) * d,
+            y = s.y + Math.sin(a) * d,
+            r = 2.2 + rng() * 5.7;
+          if (!layout.openGround(x, y, r)) continue;
+          addCrown(x, y, r, i % 5);
+          if (detailed) {
+            drawBankPatch(g, m.mossPatch, x, y, r * 1.8, r * 1.6, a, 0.64);
+            for (let j = 0; j < 3; j++) {
+              const xx = x + Math.sin(a + j * 1.5) * r,
+                yy = y + Math.cos(a + j * 1.5) * r;
+              if (layout.openGround(xx, yy, 2.1)) addCrown(xx, yy, 2.2 + j * 0.37, 3 + (j % 2));
+            }
+          }
+        }
+        if (detailed) {
+          drawBankPatch(g, m.shinglePatch, s.x, s.y, s.kind === 'village' ? 22 : 14, 13, s.x, 0.48);
+          drawBankPatch(g, m.mossPatch, s.x - 8, s.y + 8, 14, 10, s.y, 0.52);
+        }
+      }
       for (const b of s.buildings) {
+        if (b.role && detailed) {
+          // Blend the house into its surroundings with a trampled apron,
+          // scattered fruit trees and broken runs of shrubs beside the path.
+          const rand = H.random(Math.round(b.y * 937 + b.x * 127));
+          const ca = Math.cos(b.angle),
+            sa = Math.sin(b.angle);
+          const at = (u, v) => [b.x + u * ca - v * sa, b.y + u * sa + v * ca];
+          const w = b.yardW / 2,
+            h = b.yardH / 2;
+          const wash = g.createRadialGradient(b.x, b.y, 3, b.x, b.y, b.radius + 10);
+          wash.addColorStop(0, '#b89a60ac');
+          wash.addColorStop(0.61, '#998b5b68');
+          wash.addColorStop(1, '#8e7c4300');
+          g.fillStyle = wash;
+          g.fillRect(b.x - 26, b.y - 26, 52, 52);
+          for (const side of [-1, 1]) {
+            const sideTree = rand() > 0.47;
+            for (let j = 0; j < 7; j++) {
+              const [x, y] = at(side * (w + 2.7 + rand()), -h + j * 3);
+              if (!layout.openGround(x, y, 1.6)) continue;
+              drawBankPatch(g, m.fernPatch, x, y, 4, 3, rand() * 6, 0.62);
+              if (sideTree || j < 2) addCrown(x, y, 1.9 + rand() * 1.25, 3 + (j % 2));
+            }
+          }
+          if (b.drive) {
+            const d = Math.hypot(b.drive[1][0] - b.x, b.drive[1][1] - b.y);
+            const side = rand() > 0.5 ? -1 : 1;
+            for (let j = h + 6; j < d - 4; j += 3.2) {
+              const [x, y] = at(side * (4 + rand()), j);
+              if (!layout.openGround(x, y, 1.8)) continue;
+              addCrown(x, y, 2.1 + rand() * 1.1, 3);
+            }
+            const apron = at(0, h + 2);
+            drawBankPatch(g, m.shinglePatch, ...apron, 5, 7, b.angle, 0.51);
+            if (d > h + 16) {
+              const [x, y] = at(-side * 8, h + 9);
+              if (layout.openGround(x, y, 4.6)) addCrown(x, y, 5.5, 1);
+            }
+          }
+        }
+        if (b.drive && detailed) {
+          path(g, b.drive);
+          g.lineWidth = 3.8;
+          g.strokeStyle = 'rgba(133,116,79,.52)';
+          g.stroke();
+          g.lineWidth = 2.3;
+          g.globalAlpha = 0.74;
+          g.strokeStyle = earth || '#a19174';
+          g.stroke();
+          g.globalAlpha = 1;
+        }
         if (!cover([b.x - b.radius, b.y - b.radius, b.x + b.radius, b.y + b.radius], v, 15)) continue;
         if (!H.inside(pts, b.x, b.y)) {
           const r = b.radius + 6;
@@ -1154,7 +1410,7 @@
         g.save();
         g.translate(b.x, b.y);
         g.rotate(b.angle);
-        g.fillStyle = 'rgba(161,158,111,.66)';
+        g.fillStyle = b.role === 'garden' ? '#839052' : b.role === 'cottage' ? '#9a8c5c' : '#ae9e79';
         g.fillRect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
         if (grass) {
           g.globalAlpha = 0.31;
@@ -1162,7 +1418,38 @@
           g.fillRect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
           g.globalAlpha = 1;
         }
+        if (detailed && b.role) garden(g, b, art);
         g.restore();
+      }
+    }
+    if (map.version >= 3 && detailed) {
+      for (const p of map.parcels) {
+        if (!cover(p.bounds, v, 10) || p.kind !== 'wheat') continue;
+        const rand = H.random((map.seed ^ (Number(p.id.slice(1)) * 137)) >>> 0);
+        if (rand() > 0.44) continue;
+        const center = H.center(p.points);
+        for (let j = 0; j < 18; j++) {
+          const x = center[0] + (rand() - 0.5) * 130,
+            y = center[1] + (rand() - 0.5) * 120;
+          if (
+            !H.inside(p.points, x, y) ||
+            !layout.openGround(x, y, 6) ||
+            clearings.any(x, y, 0, c => H.inside(c.points, x, y))
+          )
+            continue;
+          g.save();
+          g.translate(x, y);
+          g.rotate(p.angle + 0.18 * rand());
+          g.fillStyle = 'rgba(49,38,15,.49)';
+          g.fillRect(-1, -1, 4, 5);
+          g.fillStyle = '#84612f';
+          g.fillRect(-1.6, -2.6, 3.2, 4.8);
+          g.fillStyle = '#dbc071';
+          g.fillRect(-1.75, -2.6, 2.9, 4.2);
+          g.fillStyle = '#a57a40';
+          for (const dy of [-1.7, 0.48]) g.fillRect(-1.75, dy, 3, 0.22);
+          g.restore();
+        }
       }
     }
     if (map.waterways) paintBanks(g, map, v, m, Matrix);
@@ -1170,7 +1457,19 @@
       if (cover(r.bounds, v, 16)) paintRoad(g, r, earth, detailed);
     }
     if (map.waterways) {
-      if (detailed) paintLaneArt(g, map, v, art);
+      if (detailed) {
+        paintLaneArt(g, map, v, art);
+        // Preserve junctions where a side street joins a sunken lane.
+        for (const r of map.roads)
+          if (cover(r.bounds, v, 14)) {
+            path(g, r.points);
+            g.strokeStyle = earth || '#897357';
+            g.globalAlpha = 0.46;
+            g.lineWidth = r.width * 0.54;
+            g.stroke();
+            g.globalAlpha = 1;
+          }
+      }
       for (const s of sites) {
         if (cover([s.x - s.radius, s.y - s.radius, s.x + s.radius, s.y + s.radius], v, 120))
           paintRoad(g, { points: s.local, width: 4.5 }, earth, detailed);
@@ -1201,13 +1500,21 @@
             w = b.yardW / 2,
             h = b.yardH / 2;
           const at = (x, y) => [b.x + x * c - y * si, b.y + x * si + y * c];
-          // Three garden sides plus a small open entrance on the fourth.
+          // Leave the entrance on the street side. Mix old stone enclosures,
+          // rails and mature hedging along the back fences.
+          const wall = b.role === 'church' || b.role === 'market';
+          if (b.role === 'garden' || b.role === 'cottage') {
+            for (let j = -w + 1; j < w; j += 2.3) {
+              const [tx, ty] = at(j, -h + 0.5);
+              paintTree(g, art, tx, ty, 1.7 + H.hash(map.seed, Math.round(tx), Math.round(ty)), 3);
+            }
+          }
           for (const points of [
             [at(-w, h), at(-w, -h), at(w, -h), at(w, h)],
             [at(-w, h), at(-2, h)],
             [at(2, h), at(w, h)]
           ])
-            paintBoundary(g, { kind: 'fence', points }, art, v, true);
+            paintBoundary(g, { kind: wall ? 'stone' : 'fence', points }, art, v, true);
         }
       }
       for (const t of s.orchard) sceneTree(g, art, t.x, t.y, t.r, 0, motion, true);
@@ -1232,6 +1539,18 @@
           g.fillRect(cx, cy, 1.4, 1.4);
           g.fillStyle = '#4b4434';
           g.fillRect(cx + 0.35, cy + 0.35, 0.7, 0.7);
+        }
+        if (b.role && art['normandy-details']) {
+          const draw = (frame, x, y, w, h) =>
+            g.drawImage(art['normandy-details'], ...detailFrames[frame], x, y, w, h);
+          if (b.role === 'church') {
+            g.fillStyle = 'rgba(27,28,25,.48)';
+            g.fillRect(3, -2, 10, 10);
+            draw('steeple', 0.5, -5, 10, 10);
+          } else if (b.role === 'market') {
+            draw('awning', -3.25, b.h / 2 - 1.2, 6.5, 3.3);
+          } else if (detailed && b.roof === 'tin') draw('skylight', 0, -b.h * 0.3, 3, 2);
+          else if (detailed) draw('dormer', 0.3, b.h * 0.12, 2.8, 2.5);
         }
         g.strokeStyle = 'rgba(227,207,170,.35)';
         g.lineWidth = 0.5;
@@ -1307,6 +1626,7 @@
     createMotion,
     paintMotion,
     scenery,
+    channelShape,
     validSheet,
     sheetFrames,
     sheetSizes
