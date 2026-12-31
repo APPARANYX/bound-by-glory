@@ -158,7 +158,7 @@
     });
   }
   // Go to an objective: defend it if the force believes it ours, else assault it.
-  function orderToObjective(rt, force, j, o, wave, salvo, hold) {
+  function orderToObjective(rt, force, j, o, wave, salvo, hold, away) {
     var f = rt.f,
       I = rt.i;
     var belief = rt.objBelief[force] || {};
@@ -193,6 +193,7 @@
           }
         : {}),
       ...(salvo && salvo.axis === o.id && owner !== sideName ? { salvoEnd: salvo.end } : {}),
+      ...(away ? { away: 1 } : {}), // saveObjective: it leaves the fight it is in, and gets there
       fromX: f.x[j],
       fromZ: f.z[j],
       rallyX: f.safeX[force],
@@ -285,6 +286,10 @@
     return owner !== 'neutral' && owner !== sideOf(rt, force) ? 0.5 : 0;
   }
   const enemyReportedAt = (rt, force, o) => believedThreat(rt, force, o) > flagThreat(rt, force, o);
+  // regroup: that was the attack before the squads gathered. They go back with more men, and this one is judged on its own.
+  function before(rt, force, r, id) {
+    return !!r?.culminated && r.culminated.t <= rt.ledgers?.[force]?.gathered?.[id];
+  }
   // A squad of this force reported its attack culminated here in the last 150 s.
   function culminatedAt(rt, force, id) {
     var reps = rt.reports[force];
@@ -293,6 +298,7 @@
         var r = reps[key];
         // renewedAttack: the word of one squad, on its own attack, stops the others no longer than the general stops himself.
         const holds = rt.flags.renewedAttack ? AXIS_DWELL : 150;
+        if (before(rt, force, r, id)) continue;
         if (r && r.culminated && r.culminated.obj === id && rt.t - r.culminated.t < holds) return true;
       }
     return false;
@@ -1094,7 +1100,8 @@
       fromX: at.x,
       fromZ: at.z,
       rallyX: rt.f.safeX[force],
-      rallyZ: rt.f.safeZ[force]
+      rallyZ: rt.f.safeZ[force],
+      ...(at.away ? { away: 1 } : {}) // regroup: break contact and get there, no fighting on the way
     });
     P.sent[j] = null;
   }
@@ -2087,6 +2094,7 @@
     for (var q = 0; q < kids.length; q++) {
       var j = kids[q];
       if (onMission(rt, P, j) || (j === P.reserve && !P.reserveOut)) continue;
+      if (rallying(P, j) || P.errand?.[j]?.save) continue; // regroup, saveObjective: it is on its way out already
       var d = distressOf(rt, force, j, cs) || consolidationHold(rt, force, P, j);
       if (!d) continue;
       var c =
@@ -2166,7 +2174,7 @@
     var m = P.g2[j],
       r = (rt.reports[force] || {})[rt.ext[j]];
     delete P.g2[j];
-    if (P.holdAt && P.holdAt[j]) P.holdAt[j] = groupPos(rt, j);
+    if (P.holdAt && P.holdAt[j] && !P.holdAt[j].away) P.holdAt[j] = groupPos(rt, j);
     rt.trace(
       force,
       'distress',
@@ -3561,6 +3569,7 @@
     if (P.consolidate && !going && old)
       for (var k = 0; k < old.effort.length; k++)
         if (rt.i.alive[old.effort[k]]) P.holdAt[old.effort[k]] = groupPos(rt, old.effort[k]);
+    if (rt.flags.regroup && P.consolidate) rallyCommit(rt, force, old, P, going);
     if (P.consolidate) {
       P.effort = [];
       P.consolidatedAt = going ? old.consolidatedAt : rt.t;
@@ -3635,6 +3644,7 @@
   }
   // What in the force's beliefs breaks the plan, or null.
   function planBroken(rt, force, P, pending) {
+    if (gathering(P)) return null; // regroup: they gather first (rallyDone)
     var mine = sideOf(rt, force);
     for (var h = 0; h < P.held.length; h++) {
       var ow = ownerOf(rt, force, P.held[h]);
@@ -3705,6 +3715,256 @@
     }
     return null;
   }
+  /* ---- regroup, saveObjective (spec 018; off, none of this runs) ----
+     How many of the enemy are round an objective, from what the men of his squads say they have seen (report.enemies): the most
+     they saw at one time in the COUNT_S s up to the last look, a group two squads both report counted once. Men see only part of what is there:
+     about 5 more than they report stood there on average (spec 018). */
+  const COUNT_S = 30,
+    SEEN_M = 50, // m from the objective's edge: the enemy who is there, and his men who hold it
+    ODDS_M = 100, // his men who attack it
+    UNSEEN = 5; // men there that nobody reports
+  function countUpdate(rt, force) {
+    const L = ledgerOf(rt, force),
+      P = rt.plans?.[force],
+      reports = [];
+    // Squads on their way out, and out of sight, say nothing about who is there.
+    for (const j of livingChildren(rt, force)) {
+      const r = rt.reports[force]?.[rt.ext[j]];
+      if (fresh(rt, r, true) && r.enemies && !(P && rallying(P, j))) reports.push(r);
+    }
+    L.counts ||= Object.create(null);
+    for (const o of objectiveList(rt)) {
+      const list = (L.counts[o.id] ||= []),
+        groups = [];
+      for (const r of reports)
+        for (const g of r.enemies) {
+          if (dist(g.x, g.z, o.x, o.z) > o.r + SEEN_M) continue;
+          const same = groups.find(h => h.from !== r && dist(h.x, h.z, g.x, g.z) <= 15);
+          if (same) same.n = Math.max(same.n, g.n);
+          else groups.push({ ...g, from: r });
+        }
+      // Nobody seen is a count too, from where a squad has the objective in view.
+      const inView = r => dist(r.x, r.z, o.x, o.z) <= o.r + EYES_M && rt.reports.exposed?.(o.x, o.z, [r]) !== 0;
+      if (!groups.length && !reports.some(inView)) continue;
+      list.push({ t: rt.t, n: groups.reduce((n, g) => n + g.n, 0) });
+      // When nobody looks any more the last look stays: it is what he knows, with its age.
+      while (rt.t - list[0].t > COUNT_S) list.shift();
+    }
+  }
+  // { men, seen, t }: how many he reckons are there, or null when nobody of his has looked.
+  function reckoned(rt, force, o) {
+    const list = ledgerOf(rt, force).counts?.[o.id];
+    if (!list?.length) return null;
+    const seen = Math.max(...list.map(c => c.n));
+    return { men: UNSEEN + seen, seen, t: list[list.length - 1].t };
+  }
+  /* An attack is hopeless when his men there are fewer than HOPELESS of the enemy he reckons there, all of HOPELESS_S s. Those
+     still on their way do not count: men who go in after the first have been beaten are beaten in their turn (spec 018). */
+  const HOPELESS = 0.75, // one in ten of those attacks succeeded within three minutes, and one in two with as many men or twice
+    HOPELESS_S = 10,
+    ENOUGH = 3; // times the enemy he reckons there: nine in ten of those attacks succeeded
+  function oddsAt(rt, force, o) {
+    const foe = reckoned(rt, force, o);
+    if (!foe || rt.t - foe.t > EVIDENCE_HOT) return null;
+    const men = menAt(rt, force, o, ODDS_M);
+    return { men, foe: foe.men, seen: foe.seen, ratio: men / foe.men };
+  }
+  /* What the men of an attack that is getting nowhere could do instead: the objective, not his, where he can bring the most men
+     for each enemy he reckons there, and at least as many. The same one counts when squads of his that are not in the fight yet
+     would make it so. Null when there is none: then nothing is gained by breaking off. Only squads of the line within REACH_M m
+     go, the nearest first, until they are ENOUGH, and only when the way there from the rally keeps clear of the enemy. */
+  function betterUse(rt, force, P) {
+    const cs = knownContacts(rt, force),
+      free = livingChildren(rt, force).filter(j => {
+        const r = rt.reports[force]?.[rt.ext[j]];
+        if ((j === P.reserve && !P.reserveOut) || P.garrison[j] != null || P.errand?.[j]) return false;
+        return fresh(rt, r, true) && r.transit === 0 && r.strength >= 0.3 && !P.g2?.[j]?.reaction?.partner;
+      });
+    let best = null;
+    for (const { steps } of planOptions(rt, force)) {
+      const o = steps.length ? rt.objectives.get(steps[0]) : null,
+        foe = o && reckoned(rt, force, o);
+      if (!foe || rt.t - foe.t > AXIS_DWELL || (o.id !== P.focus && culminatedAny(rt, force, o.id))) continue;
+      const at = j => rt.reports[force][rt.ext[j]],
+        far = j => dist(at(j).x, at(j).z, o.x, o.z);
+      let men = 0;
+      const members = [];
+      for (const j of free.slice().sort((x, y) => far(x) - far(y) || x - y)) {
+        if (men >= ENOUGH * foe.men || far(j) > REACH_M) break;
+        members.push(j);
+        men += believedMen(at(j));
+      }
+      if (men < foe.men) continue;
+      const ratio = men / foe.men;
+      if (best && ratio <= best.ratio) continue;
+      const rally = rallyPoint(rt, force, members, o);
+      if (!rally) continue;
+      // Not past the ones he breaks off from, nor past another objective of theirs.
+      if (o.id !== P.focus) {
+        if (wayBlocked(rally.x, rally.z, o.x, o.z, cs.filter(c => dist(c.x, c.z, o.x, o.z) > o.r), 0, PAST_M)) continue;
+        const theirs = objectiveList(rt).filter(b => b.id !== o.id && ![sideOf(rt, force), 'neutral'].includes(ownerOf(rt, force, b.id)));
+        if (wayBlocked(rally.x, rally.z, o.x, o.z, theirs, 0, PAST_M + o.r)) continue;
+      }
+      best = { id: o.id, steps, members, men, foe: foe.men, ratio, rally };
+    }
+    return best;
+  }
+  /* An attack that is hopeless is broken off when there is a better use for its men. The ledger shuts the axis as it does for any
+     attack that failed, and the squads gather for the other one (rallyCommit). */
+  function hopelessUpdate(rt, force) {
+    const P = rt.plans?.[force],
+      L = ledgerOf(rt, force),
+      o = P?.steps.length && !P.consolidate && P.focus ? rt.objectives.get(P.focus) : null,
+      odds =
+        o && ownerOf(rt, force, o.id) !== sideOf(rt, force) && !culminatedAny(rt, force, o.id) ? oddsAt(rt, force, o) : null;
+    if (!odds?.men || odds.ratio >= HOPELESS || onGoal(rt, force, P)) {
+      L.hopeless = null;
+      return;
+    }
+    if (L.hopeless?.id !== o.id) L.hopeless = { id: o.id, t: rt.t };
+    // Nor in the first minute after they gathered for it.
+    if (rt.t - L.hopeless.t < HOPELESS_S || rt.t - L.brokeAt < AXIS_DWELL) return;
+    if (rt.t - L.gathered?.[o.id] < AXIS_DWELL) return;
+    const use = betterUse(rt, force, P);
+    if (!use) return;
+    L.hopeless = null;
+    L.culm[o.id] = { t: rt.t, cost: 0, ground: 0, contact: 1, men: odds.men, use, ...balanceAt(rt, force, o) };
+    rt.trace(
+      force,
+      'regroup',
+      'break off at ' + o.id + ': ' + Math.round(odds.men) + ' men against about ' + odds.foe + ' (' + odds.seen + ' seen)',
+      odds.ratio
+    );
+  }
+  /* Where the squads of a broken-off attack gather: out of sight of every enemy they have reported, by the map, RALLY_CLEAR m or
+     more from all of them, and where the last squad is soonest there and they are soonest at the objective they go on to. */
+  const RALLY_M = [0, 40, 80, 120, 160], // m back from the middle of them
+    RALLY_CLEAR = 90,
+    RALLY_FAR = 180, // m the last of them has to go: RALLY_S s on foot
+    RALLY_R = 40,
+    RALLY_S = 90, // s they have to get there
+    PAST_M = 50; // m they keep from an enemy on the way from there
+  function rallyPoint(rt, force, squads, to) {
+    const report = j => rt.reports[force][rt.ext[j]],
+      at = meanPos(rt, force, squads),
+      enemy = [];
+    for (const r of Object.values(rt.reports[force] || {})) {
+      if (!fresh(rt, r)) continue;
+      for (const g of r.enemies || []) enemy.push(g);
+      if (r.contact) enemy.push(r.contact);
+    }
+    const hx = rt.f.safeX[force] - at.x,
+      hz = rt.f.safeZ[force] - at.z,
+      home = Math.hypot(hx, hz) || 1;
+    let ax = hx / home,
+      az = hz / home;
+    if (enemy.length) {
+      const ex = at.x - enemy.reduce((n, e) => n + e.x, 0) / enemy.length,
+        ez = at.z - enemy.reduce((n, e) => n + e.z, 0) / enemy.length,
+        off = Math.hypot(ex, ez) || 1;
+      if (Math.hypot(ax + ex / off, az + ez / off) > 0.4) {
+        ax += ex / off;
+        az += ez / off;
+      }
+    }
+    const along = Math.atan2(az, ax);
+    let best = null;
+    for (const turn of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2])
+      for (const far of RALLY_M) {
+        const x = at.x + Math.cos(along + turn) * far,
+          z = at.z + Math.sin(along + turn) * far,
+          exposed = rt.reports.exposed ? rt.reports.exposed(x, z, enemy) : 0;
+        if (exposed == null) continue; // off the map
+        const near = enemy.filter(e => dist(e.x, e.z, x, z) < RALLY_CLEAR).length,
+          last = Math.max(...squads.map(k => dist(report(k).x, report(k).z, x, z)));
+        if (last > RALLY_FAR) continue;
+        const score =
+          -exposed * 1.2 - near * 2 - Math.abs(turn) * 0.3 - (last + dist(x, z, to.x, to.z)) / 200;
+        if (!best || score > best.score) best = { x, z, score, exposed, near };
+      }
+    return best;
+  }
+  /* An attack is broken off, as hopeless or on its cost with fewer men than the enemy there. When there is a better use for its
+     squads they do not hold where they stand, in front of him. They get away first, with the others that go, to one place out of
+     his sight (P.rally), and nothing else reaches them. When they are there, or after RALLY_S s, they all go at once. */
+  function rallyCommit(rt, force, old, P, going) {
+    if (going) {
+      P.rally = old.rally;
+      return;
+    }
+    const o = rt.objectives.get(P.consolidate),
+      odds = old?.steps.length ? oddsAt(rt, force, o) : null;
+    if (!odds || odds.ratio >= 1) return;
+    const use = ledgerOf(rt, force).culm[o.id]?.use || betterUse(rt, force, { ...P, focus: o.id, effort: old.effort });
+    if (!use) return;
+    const at = use.rally;
+    P.rally = { x: at.x, z: at.z, at: rt.t, use };
+    for (const j of use.members) {
+      if (P.g2) delete P.g2[j];
+      P.holdAt[j] = { x: at.x, z: at.z, away: 1 };
+    }
+    rt.trace(
+      force,
+      'regroup',
+      'rally ' +
+        use.members.map(j => rt.ext[j]).join(',') +
+        ' at ' +
+        Math.round(at.x) +
+        ',' +
+        Math.round(at.z) +
+        (at.exposed ? ' (in sight of ' + at.exposed + ')' : ' (out of sight)') +
+        ' for ' +
+        use.id +
+        ': ' +
+        Math.round(use.men) +
+        ' men against about ' +
+        use.foe
+    );
+  }
+  // Squads are on their way to the rally, or wait there for the others: nothing else reaches them, and no plan is weighed.
+  const gathering = P => !!P.rally && !P.rally.gone,
+    rallying = (P, j) => gathering(P) && !!P.holdAt?.[j]?.away;
+  // The squads are gathered, or have had their time. Those still fit go together, straight from there.
+  function rallyDone(rt, force, P) {
+    const { rally } = P;
+    if (!rally || !P.consolidate || rally.gone) return P;
+    const { use } = rally,
+      report = j => rt.reports[force]?.[rt.ext[j]],
+      members = use.members.filter(j => P.holdAt[j]?.away && rt.i.alive[j] && report(j)?.strength >= 0.3),
+      there = members.filter(j => dist(report(j).x, report(j).z, rally.x, rally.z) <= RALLY_R);
+    if (there.length < members.length && rt.t - rally.at < RALLY_S) return P;
+    rally.gone = rt.t;
+    const mine = ownerOf(rt, force, use.id) === sideOf(rt, force);
+    if (!members.length || mine) {
+      rt.trace(force, 'regroup', mine ? use.id + ' is his already' : 'nobody left to go to ' + use.id);
+      return P;
+    }
+    const L = ledgerOf(rt, force);
+    if (use.id === P.consolidate && L.culm[use.id]) L.reopenedRec[use.id] = L.culm[use.id].t;
+    (L.gathered ||= Object.create(null))[use.id] = rt.t;
+    const { steps } = planOptions(rt, force).find(e => e.steps[0] === use.id);
+    return commitPlan(rt, force, 'gathered, ' + there.length + ' of ' + members.length + ' squads: on to ' + use.id, {
+      steps,
+      members,
+      garrison: P.garrison
+    });
+  }
+
+  // regroup: he was driven off by an enemy there not long ago. Out of sight is not gone.
+  function metThere(rt, force, o) {
+    const foe = rt.flags.regroup && reckoned(rt, force, o);
+    return !!(foe?.seen && rt.t - foe.t < AXIS_HOLD);
+  }
+  // His men within `m` m of its edge, on reports no older than EVIDENCE_HOT s.
+  function menAt(rt, force, o, m = SEEN_M) {
+    let men = 0;
+    for (const j of livingChildren(rt, force)) {
+      const r = rt.reports[force]?.[rt.ext[j]];
+      if (fresh(rt, r, true) && dist(r.x, r.z, o.x, o.z) <= o.r + m) men += believedMen(r);
+    }
+    return men;
+  }
+
   /* The main effort: named squads, kept while they live, are not spent (a
      sitrep under 30%) and have not reported their attack culminated on its
      objective in the last 150 s (that squad goes where the allocation
@@ -3716,6 +3976,7 @@
     if (!rt.i.alive[j] || P.garrison[j] != null) return false;
     if (g2On(rt) && onMission(rt, P, j)) return false; // on a distress mission (G2)
     if (r && r.strength < 0.3) return false;
+    if (before(rt, force, r, P.focus)) return true;
     return !(r && r.culminated && r.culminated.obj === P.focus && rt.t - r.culminated.t < 150);
   }
   // Size only the original assignment. Before any sitreps exist we can
@@ -3871,9 +4132,12 @@
     }
     if (blocked) return;
     if (selection) {
+      const foe = rt.flags.regroup ? reckoned(rt, force, fo) : null;
       for (const j of free) {
         P.effort.push(j);
-        if (coursePower(selection.picture, rt, P.effort).share >= EFFORT_SHARE) break;
+        const { share, power } = coursePower(selection.picture, rt, P.effort);
+        // regroup: he goes in with ENOUGH times the enemy he reckons there, or with all there are.
+        if (share >= EFFORT_SHARE && !(foe && power < ENOUGH * foe.men)) break;
       }
       return;
     }
@@ -4079,6 +4343,7 @@
       !P.consolidate ||
       P.steps.length ||
       decision.best.steps.length ||
+      gathering(P) ||
       rt.t - P.consolidatedAt < AXIS_DWELL ||
       !proposals ||
       !rt.reports.shiftAccess
@@ -4400,7 +4665,8 @@
       rt.flags.freeMarch &&
       P.march !== P.focus &&
       P.wave?.axis !== P.focus &&
-      !believedThreat(rt, force, o)
+      !believedThreat(rt, force, o) &&
+      !metThere(rt, force, o)
     ) {
       P.march = P.focus;
       rt.trace(force, 'assembly', 'straight to ' + P.focus + ': nobody believed there');
@@ -4572,6 +4838,7 @@
         r.transit === 0 &&
         r.strength >= 0.3 &&
         !onMission(rt, P, j) &&
+        !rallying(P, j) &&
         !activeLeg(rt, P, j) &&
         !P.wave?.members.includes(rt.ext[j])
       );
@@ -4612,6 +4879,85 @@
       );
     }
   }
+  /* saveObjective (spec 018): an objective of his that the enemy comes for with more men than he has there gets help. The nearest
+     squad that can be spared leaves what it is doing, a firefight too, and goes, and it keeps going until it is there. It can be
+     spared when it is in no attack, when the attack it is in is short of men anyway, and when that attack still has as many men as
+     the enemy without it, but not when another objective of his would be short of men without it. Nobody is sent past the enemy, farther than SAVE_REACH m, or where he would be hopelessly outnumbered
+     with them as well. */
+  const SAVE_REACH = 200, // m: a little over two minutes on foot
+    SHORT = 1, // times the enemy he reckons there: with fewer, 4 in 10 were lost within three minutes, with more, 1 in 12
+    TOO_LATE = 0.5; // with the help as well: 7 in 10 were lost
+  function saveObjectives(rt, force, P) {
+    const { errand } = P,
+      reps = rt.reports[force] || {},
+      kids = livingChildren(rt, force),
+      cs = knownContacts(rt, force),
+      report = j => reps[rt.ext[j]];
+    const needed = (j, elsewhere) => {
+      const k = rt.objectives.get(elsewhere),
+        r = report(j),
+        foe = dist(r.x, r.z, k.x, k.z) <= k.r + SEEN_M && reckoned(rt, force, k);
+      return foe?.seen && rt.t - foe.t <= EVIDENCE_HOT && menAt(rt, force, k) - believedMen(r) < SHORT * foe.men;
+    };
+    for (const id of heldBy(rt, force)) {
+      const o = rt.objectives.get(id),
+        foe = reckoned(rt, force, o),
+        away = r => dist(r.x, r.z, o.x, o.z);
+      if (!foe?.seen || rt.t - foe.t > EVIDENCE_HOT) continue;
+      // Those there, and those on their way.
+      let men = menAt(rt, force, o);
+      for (const j of kids)
+        if (P.garrison[j] === id && report(j) && away(report(j)) > o.r + SEEN_M) men += believedMen(report(j));
+      const attack =
+        P.steps.length && !P.consolidate && P.focus ? oddsAt(rt, force, rt.objectives.get(P.focus)) : null;
+      const spare = j => {
+        const r = report(j);
+        if (P.garrison[j] != null || errand[j] || onMission(rt, P, j) || rallying(P, j)) return false;
+        if (j === P.reserve && !P.reserveOut) return false;
+        if (!fresh(rt, r, true) || r.transit !== 0 || !(r.strength >= 0.3)) return false;
+        if (away(r) <= o.r + SEEN_M || away(r) > SAVE_REACH) return false;
+        if (wayBlocked(r.x, r.z, o.x, o.z, cs.filter(c => away(c) > o.r), 30, WAY_CLEAR)) return false;
+        if (heldBy(rt, force).some(k => k !== id && needed(j, k))) return false;
+        if (P.effort.includes(j) && attack?.men >= attack?.foe && attack.men - believedMen(r) < attack.foe) return false;
+        return men + believedMen(r) >= TOO_LATE * foe.men;
+      };
+      while (men < SHORT * foe.men) {
+        const go = kids.filter(spare).sort((a, b) => away(report(a)) - away(report(b)) || a - b)[0];
+        if (go == null) break;
+        const from = P.effort.includes(go) ? ' from the attack on ' + P.focus : '';
+        errand[go] = { id, save: true, at: rt.t, quiet: null };
+        P.garrison[go] = id;
+        if (from) P.effort.splice(P.effort.indexOf(go), 1);
+        if (P.holdAt) delete P.holdAt[go];
+        rt.trace(
+          force,
+          'errand',
+          rt.ext[go] + ' to save ' + id + ' (' + Math.round(away(report(go))) + ' m)' + from + ': ' +
+            Math.round(men) + ' men against about ' + foe.men
+        );
+        men += believedMen(report(go));
+        if (from && attack) attack.men -= believedMen(report(go));
+      }
+    }
+  }
+  // It is over when the objective is lost, when the squad is spent or in distress, or when no enemy was counted there for AXIS_DWELL s.
+  function endSave(rt, force, P, j) {
+    const { id } = P.errand[j],
+      r = rt.reports[force]?.[rt.ext[j]],
+      foe = reckoned(rt, force, rt.objectives.get(id));
+    const quiet = foe && !foe.seen && (P.errand[j].quiet ??= rt.t);
+    if (!quiet) P.errand[j].quiet = null;
+    let over;
+    if (!rt.i.alive[j]) over = 'nobody left';
+    else if (ownerOf(rt, force, id) !== sideOf(rt, force)) over = 'lost';
+    else if (onMission(rt, P, +j)) over = 'in distress';
+    else if (r?.strength < 0.3) over = 'spent';
+    else if (quiet && rt.t - quiet >= AXIS_DWELL) over = 'safe';
+    else return;
+    delete P.errand[j];
+    delete P.garrison[j];
+    rt.trace(force, 'errand', rt.ext[j] + ' at ' + id + ': ' + over);
+  }
   /* An errand is over when the objective is his, when the enemy has taken it or has stood on it for EVIDENCE_HOT s with none of
      his there, or when the squad is in distress. To one that the enemy holds it is over as soon as anybody reports an enemy
      there: taking it would be an attack. After one that failed he sends nobody until a squad of his sees the place without an
@@ -4621,6 +4967,10 @@
       lost = (ledgerOf(rt, force).lostErrand ||= Object.create(null)), // objective -> when an errand there failed
       mine = sideOf(rt, force);
     for (const j of Object.keys(errand)) {
+      if (errand[j].save) {
+        endSave(rt, force, P, j);
+        continue;
+      }
       const { id, since, owner: was } = errand[j],
         o = rt.objectives.get(id),
         owner = ownerOf(rt, force, id);
@@ -4649,7 +4999,7 @@
      and nobody attacks off its axis. */
   function goOn(rt, force, P) {
     const failed = P.consolidate;
-    if (P.steps.length || (failed && rt.t - P.consolidatedAt < AXIS_DWELL)) return P;
+    if (P.steps.length || gathering(P) || (failed && rt.t - P.consolidatedAt < AXIS_DWELL)) return P;
     const held = heldBy(rt, force),
       reps = rt.reports[force] || {},
       kids = livingChildren(rt, force);
@@ -4722,6 +5072,8 @@
       relieve();
     }
     if (rt.flags.axisLedger) ledgerUpdate(rt, force);
+    if (rt.flags.regroup || rt.flags.saveObjective) countUpdate(rt, force);
+    if (rt.flags.regroup) hopelessUpdate(rt, force);
     if (g2On(rt)) distressUpdate(rt, force, P);
     const pending = rt.flags.boundedProbe ? { plan: P } : null;
     var broken = planBroken(rt, force, P, pending);
@@ -4761,7 +5113,7 @@
         if (kidsAll[nk] > P.lastKid) newcomers.push(rt.ext[kidsAll[nk]]);
       P.lastKid = newest;
       if (rt.flags.renewedAttack) ledgerOf(rt, force).freshAt = rt.t;
-      P = commitPlan(rt, force, 'reinforced by ' + newcomers.join(', '));
+      if (!gathering(P)) P = commitPlan(rt, force, 'reinforced by ' + newcomers.join(', '));
     }
     /* Its objective taken (believed ours): the next step. The main-effort
        squad nearest it stays to hold it, if the main effort has another.
@@ -4811,6 +5163,7 @@
       }
     }
     if (P.steps.length && P.step >= P.steps.length) P = commitPlan(rt, force, 'plan done');
+    if (rt.flags.regroup) P = rallyDone(rt, force, P);
     if (rt.flags.nextObjective) P = goOn(rt, force, P);
     if (!P.steps.length) {
       var nf = planFocus(rt, force, P);
@@ -4882,6 +5235,7 @@
           : { legal: false, reason: 'no delivered rendezvous access/ETA contract' }
       }));
     }
+    if (rt.flags.saveObjective) saveObjectives(rt, force, P);
     if (rt.flags.freeObjective) sendToFree(rt, force, P);
     if (pending) updateProbe(rt, force, P, pending);
     // One support decision. Observe an existing barrage before requesting air.
@@ -4966,7 +5320,16 @@
         holdGround(rt, force, P, j);
         continue;
       }
-      orderToObjective(rt, force, j, o, wave, P.effort.includes(j) ? salvoFor(P) : null, !!P.errand?.[j]);
+      orderToObjective(
+        rt,
+        force,
+        j,
+        o,
+        wave,
+        P.effort.includes(j) ? salvoFor(P) : null,
+        !!P.errand?.[j],
+        P.errand?.[j]?.save
+      );
     }
   }
   /* axisLedger: a squad outside the main effort, the garrisons and the reserve. No secondary assault:

@@ -819,6 +819,7 @@
           report.reaction = reaction;
       }
       if (report.contact && rt.flags.evidenceAge) report.contact.observedAt = c.threat.seen;
+      if (rt.flags.regroup || rt.flags.saveObjective) report.enemies = enemiesSeen(rt, c.i);
       if (rt.flags.vehicleDemand && rt.armorNotices?.[c.i] != null) {
         report.armorAt = rt.armorNotices[c.i];
         report.armorEpoch = rt.epoch;
@@ -846,6 +847,29 @@
       rt.send(c.i, p, 'sitrep', report, 'radio');
       f.sitrepAt[c.i] = c.t;
     }
+  }
+
+  /* regroup, saveObjective (spec 018): how many of the enemy the men of a squad have seen with their own eyes in the last
+     COUNT_S s, by group: { x, z, n }. The same man told by two of them (within SAME_M m) counts once, and men within GROUP_M m
+     of the first of a group are that group. A man who is only heard, or told of by radio, is nobody's sighting. */
+  const COUNT_S = 10,
+    SAME_M = 3,
+    GROUP_M = 15;
+  function enemiesSeen(rt, squad) {
+    const seen = [],
+      groups = [];
+    for (const j of Core.livingChildren(rt, squad))
+      for (let q = j * 8; q < j * 8 + 8; q++) {
+        if (rt.tr.sub[q] === -1 || rt.tr.src[q] !== 0 || rt.t - rt.tr.seen[q] > COUNT_S) continue;
+        const x = rt.tr.x[q],
+          z = rt.tr.z[q];
+        if (seen.some(p => dist(p.x, p.z, x, z) < SAME_M)) continue;
+        seen.push({ x, z });
+        const group = groups.find(g => dist(g.x, g.z, x, z) <= GROUP_M);
+        if (group) group.n++;
+        else groups.push({ x, z, n: 1 });
+      }
+    return groups;
   }
 
   function post(c) {

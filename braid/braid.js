@@ -1598,6 +1598,7 @@
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;
       if (d.size !== undefined) kept.size = d.size;
+      if (d.enemies !== undefined) kept.enemies = d.enemies; // regroup, saveObjective: how many its men have seen, by group
       if (
         this.flags.vehicleDemand &&
         d.armorEpoch === this.epoch &&
