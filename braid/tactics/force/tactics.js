@@ -3493,7 +3493,8 @@
         row = { axis: o.id, opposition: round(opposition(rt, force, o)), reason: null };
       out.rows.push(row);
       if (row.opposition == null) row.reason = 'no current sighting';
-      else if (row.opposition >= there) row.reason = 'not weaker than the main objective';
+      // Rounded alike: where the same enemy is seen from both, neither is the weaker one.
+      else if (row.opposition >= out.opposition) row.reason = 'not weaker than the main objective';
       if (row.reason) continue;
       const first = all(o),
         onward = march(o, main);

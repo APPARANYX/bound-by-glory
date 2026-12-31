@@ -138,6 +138,14 @@ for (const [reason, change] of [
 for (const [reason, change] of [
   ['no current sighting', ({ inbox }) => delete inbox['us-s3']],
   ['not weaker than the main objective', ({ inbox }) => delete inbox['us-s5']],
+  // As strong as the main objective is not weaker, whatever the rounding of the record makes of it.
+  [
+    'not weaker than the main objective',
+    ({ inbox }) => {
+      delete inbox['us-s5'];
+      for (const s of ['us-s3', 'us-s4']) inbox[s].contact.conf = 0.8004;
+    }
+  ],
   ['no way by the map', ({ ways }) => delete ways['A>B']],
   ['too little time left', ({ account }) => (account.remaining = 190)]
 ])
