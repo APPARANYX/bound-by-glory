@@ -30,6 +30,15 @@ const options = more => ({
   areaFire: false,
   // Pinned for the same reason: men shaken by a comrade's fall (#1408) change who meets the tanks on these seeds.
   lossShock: false,
+  // Pinned for the same reason: the logic review's second round (12-31) changes who meets the tanks on these seeds.
+  fleeSilence: false,
+  deathSight: false,
+  seenFriends: false,
+  friendSight: false,
+  trackMotion: false,
+  squadReports: false,
+  // Pinned for the same reason: a squad's radio is its sergeant's, and one message in twenty is lost (radioMan).
+  radioMan: false,
   // Pinned for the same reason: point-blank fire and blows with the butt (closeQuarters).
   closeQuarters: false,
   ...more

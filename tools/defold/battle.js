@@ -539,8 +539,14 @@ function startBattle(options) {
       if (known && !known.has(u)) continue;
       if (u.aboard && u.alive) continue; // on a truck's bench: trucks.lua draws him there
       const n = indexOf.get(u);
-      if (!u.alive) draw([n, 0, u.x, u.z], BraidAtlas.corpse(u, poseTime), true, out);
-      else {
+      if (!u.alive) {
+        // He may have moved before falling this tick. Only interpolate that
+        // last interval, never replay it while the body is at rest.
+        const p = u.diedAt === b.time && u.fallFrom;
+        const x = p ? p.x + (u.x - p.x) * alpha : u.x;
+        const z = p ? p.z + (u.z - p.z) * alpha : u.z;
+        draw([n, 0, x, z], BraidAtlas.corpse(u, poseTime), true, out);
+      } else {
         const ps = renderPose(u, alpha);
         fxArt.holeLook(u, ps); // lab.js holeLook: low in a foxhole or crater, climbing in or out
         const lying = u.downed || u.dragging,

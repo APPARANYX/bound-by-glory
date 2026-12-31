@@ -179,7 +179,13 @@
     if (data.salvoEnd != null) key += '|salvo|' + data.salvoEnd;
     if (rt._orderKeys[to] !== key || rt.t - (rt._orderAt[to] || -1e9) > 5) {
       data.issuedAt = rt.t;
-      rt.send(from, to, 'directive', data, 'radio');
+      // Throttle queued copies only. A failed attempt leaves the next HQ decision
+      // free to retry, replace or withdraw it. Never replay a saved directive.
+      if (rt.send(from, to, 'directive', data, 'radio') === false && rt.flags.radioMan) {
+        rt._orderKeys[to] = undefined;
+        rt._orderAt[to] = undefined;
+        return;
+      }
       rt._orderKeys[to] = key;
       rt._orderAt[to] = rt.t;
     }
