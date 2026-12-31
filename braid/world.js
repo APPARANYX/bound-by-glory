@@ -536,6 +536,12 @@
          Off here by default; on in the Lab and the game (?ammoLoad=0 off). */
       var AMMO_LOAD = opts.ammoLoad === true && WEAPONS;
       rt.flags.ammoLoad = AMMO_LOAD;
+      /* lossShock (Ivan 2026-12-31): a man who sees a comrade fall near him, or hears him cry out, is shaken: his
+         stress rises, most for a man of his own squad close by (lossSeen in braid.js). Before, only rounds at
+         himself frightened a man; a squadmate killed beside him changed nothing. Off here by default; on in the Lab
+         and the game (?lossShock=0 off). */
+      var LOSS_SHOCK = opts.lossShock === true;
+      rt.flags.lossShock = LOSS_SHOCK;
       if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
        began on, even after an earlier round of it puts him down or kills
@@ -5151,8 +5157,32 @@
         if (b.helper && bodies[b.helper]) bodies[b.helper].dragging = null;
         b.helper = null;
       }
+      /* lossShock: the men of his side who see him fall (a line to him, and in their field of view beyond 12 m) or
+         hear his cry (within 20 m), out to 30 m: each is shaken by LOSS_NEAR within 10 m, less with distance to
+         nothing at 30 m, half as much for a man of another squad. stance: the victim's as he was hit. */
+      var LOSS_NEAR = 0.15; // stress: between a round cracking past him (0.09) and a hit on himself (0.2)
+      function lossShock(victim, stance) {
+        var all = bodyList(victim.side, true);
+        for (var k = 0; k < all.length; k++) {
+          var w = all[k];
+          if (w === victim || w.downed) continue;
+          var d = dist(w.x, w.z, victim.x, victim.z);
+          if (d > 30) continue;
+          var faces =
+              d <= 12 ||
+              ((victim.x - w.x) * Math.sin(w.heading) + (victim.z - w.z) * Math.cos(w.heading)) / (d || 1) >=
+                focusCos(w),
+            seen = faces && los(w.x, w.z, victim.x, victim.z, w.stance, stance);
+          if (!seen && d > 20) continue;
+          var amount = LOSS_NEAR * clamp(1 - (d - 10) / 20, 0, 1) * (w.squad === victim.squad ? 1 : 0.5);
+          if (amount <= 0) continue;
+          stats.lossShock = (stats.lossShock || 0) + 1;
+          rt.signal(w.idx, 'lossSeen', { amount: amount, sub: victim.idx });
+        }
+      }
       function downBody(victim, attacker, part) {
         if (!victim.alive || victim.downed) return;
+        if (LOSS_SHOCK) lossShock(victim, victim.stance);
         victim.downed = true;
         victim.downedAt = time;
         victim.downedBy = part;
@@ -5369,6 +5399,7 @@
       function kill(victim, killer, part) {
         if (!victim.alive) return;
         var wasDown = !!victim.downed;
+        if (LOSS_SHOCK && !wasDown) lossShock(victim, victim.stance); // a man down already shook them then
         release(victim);
         if (part === 'wounds') stats.care.diedOfWounds[sideName(victim.side)]++;
         victim.alive = false;
