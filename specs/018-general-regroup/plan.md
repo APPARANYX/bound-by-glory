@@ -38,8 +38,10 @@ Battles of 1,200 s against today's general with the game's own options, sides sw
 | 2. Both, enemy counted within 50 m, no men taken from beside a threatened objective | 28      | 14    | 14     |
 | 2. Both, the whole attack goes or none of it                                        | 4       | 1     | 3      |
 | 3. Attack with ENOUGH men or all he can spare                                       | 13      | 5     | 8      |
+| Final. Both, only a hopeless attack gathers                                         | 16      | 7     | 9      |
+| Final, with two tanks a side                                                        | 8       | 3     | 5      |
 
-None of it wins more. What each taught:
+None of it wins more: 39 ahead and 55 behind in 94 battles, so if anything a little less. What each taught:
 
 - With nothing better to do, breaking off gives ground for nothing. Hence `betterUse()`.
 - With three squads in all, one sent off alone and one left behind lose both places. Hence the whole attack or none of it.
@@ -56,6 +58,12 @@ None of it wins more. What each taught:
 | objective still his                       |                | 17 against 15 |
 
 One squad sent to an objective hardly ever changes who holds it. The saves that cost most took one of two squads from an attack that stood at two to one. So now an attack of two squads gives none up, and one that has met the enemy gives one up only when it is hopeless or keeps ENOUGH.
+
+## What it means for the flights and the scouts
+
+Both would tell him the rough strength at an objective nobody looks at. A trial, not in this branch, gave him that for free and at once: none, up to ten or more men within 50 m of each objective, true and always fresh, in the place of what he believes when he weighs his plans. In 24 battles (seed 158) he was ahead in 11 and behind in 13. Real flights know less, later and for points.
+
+What decides is earlier. In 81 of these battles one side held more objectives after four minutes, and 63 times that side was ahead at the end.
 
 ## Where it goes
 
