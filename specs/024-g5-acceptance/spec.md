@@ -33,4 +33,4 @@ Steps a to i write reports and read nothing back into a battle, but for one veto
 
 ## Out of scope
 
-Any change to the general, any default, the radio of #1429 (not merged: the marks are run again with it once it is), and the seeds held out for validation.
+Any change to the general, any default, and the seeds held out for validation. The hold of G6 (`cohesionHold`) is off in every battle.

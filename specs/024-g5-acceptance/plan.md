@@ -4,7 +4,7 @@ Written before the first battle. Results are added below and change nothing abov
 
 ## The battles
 
-The code of #1434 at `2cadfd61`, 1,200 s, two trucks a side, anti-aircraft guns with the headquarters' memory of them, everything else as the page sets it. Seeds from 183 up, never used before.
+The code of #1434 at `251e4b5e`, 1,200 s, two trucks a side, anti-aircraft guns with the headquarters' memory of them, everything else as the page sets it. Seeds from 183 up, never used before.
 
 | Map                                   | Seeds      | Why                                                      |
 | ------------------------------------- | ---------- | -------------------------------------------------------- |
@@ -15,6 +15,8 @@ The code of #1434 at `2cadfd61`, 1,200 s, two trucks a side, anti-aircraft guns 
 | bocage, urban-town, landing, crossing | 183 to 186 | never tried with the drops                               |
 
 50 battles, each fought four times: `none`, `both`, `us`, `ge`.
+
+They were begun on `2cadfd61`. After 20 of the 200 the game itself changed: #1423 to #1432 were merged, with a radio that can fail, new rules of sight and close combat. Those 20 were thrown away unjudged, and all 200 are fought on the game as it is now. Seeds and marks are the same.
 
 ## The marks
 
