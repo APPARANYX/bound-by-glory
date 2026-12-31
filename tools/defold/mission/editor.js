@@ -629,6 +629,9 @@ function showLibrary() {
 function templatePicker() {
   return (
     titleLine('Starter missions') +
+    '<button class="wide" data-do="hinterland">' +
+    icon('map') +
+    'Normandy Hinterland · 5 km landscape preview</button>' +
     [
       ['bocage', 'Bocage Crossroads', '3 objectives · 24 vs 24'],
       ['ridge', 'Hold the Ridge', '3 objectives · 32 vs 24'],
