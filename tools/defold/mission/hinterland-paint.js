@@ -614,19 +614,28 @@
   // Avoid transformed CanvasPatterns on touch devices. Reuse small blocks of
   // the original artwork at distant zooms to bound the number of image draws.
   const blocks = new WeakMap();
-  function directBrush(tile, meters, angle, { v, scale, createCanvas }) {
+  function directBrush(tile, meters, angle, { v, scale, density, createCanvas, scratch }) {
     if (meters * scale < 4) return null;
-    const brush = { tile, span: meters, angle, v, scale, source: tile };
-    if (meters * scale >= 32) return brush;
-    if (!blocks.has(tile)) {
-      const n = Math.min(32, tile.width);
-      const block = createCanvas(n * 8, n * 8);
-      const ctx = block.getContext('2d');
-      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) ctx.drawImage(tile, x * n, y * n, n, n);
-      blocks.set(tile, block);
+    const step = Math.min(tile.width, Math.max(1, Math.floor(meters * density)));
+    const brush = { tile, span: meters, angle, v, step, source: tile, scratch };
+    if (step >= 160 && step === tile.width) return brush;
+    // A single source can be used at two different spacings in one draw.
+    if (!blocks.has(tile)) blocks.set(tile, new Map());
+    const variants = blocks.get(tile);
+    let block = variants.get(meters);
+    if (!block || block.step !== step) {
+      // Align source edges on integer pixels at this zoom. Keep only the
+      // current resolution for each spacing. Most parcels fit in one block.
+      const size = step * (Math.ceil(160 / step) + 1);
+      const image = block?.image || createCanvas(size, size);
+      if (block) image.width = image.height = size;
+      const ctx = image.getContext('2d');
+      for (let y = 0; y < size; y += step)
+        for (let x = 0; x < size; x += step) ctx.drawImage(tile, x, y, step, step);
+      block = { image, step };
+      variants.set(meters, block);
     }
-    brush.tile = blocks.get(tile);
-    brush.span *= 8;
+    brush.tile = block.image;
     return brush;
   }
   function textureFill(g, brush, opacity, bounds, local = false) {
@@ -638,7 +647,7 @@
       g.globalAlpha = 1;
       return;
     }
-    const { tile, span, angle, v, scale } = brush;
+    const { tile, span, angle, v, step } = brush;
     // Clip the original path, then bound the repeat grid in texture coordinates.
     // Yards already have their own local transform and a small bounding box.
     let [l, t, r, b] = bounds || v;
@@ -655,14 +664,35 @@
       w = ((t + b) * c - (l + r) * s) / 2;
     const du = (Math.abs(c) * (r - l) + Math.abs(s) * (b - t)) / 2;
     const dw = (Math.abs(s) * (r - l) + Math.abs(c) * (b - t)) / 2;
+    // Applying opacity to overlapping, rotated images leaves a dark lattice.
+    // Assemble on integer pixels first. The final draw alone rotates, clips
+    // and tints, including at the edges of semitransparent grass relief.
+    let sheet = tile;
+    const k = step / span;
+    const left = Math.floor((u - du) * k) - 2,
+      top = Math.floor((w - dw) * k) - 2;
+    const width = Math.ceil((u + du) * k) - left + 2,
+      height = Math.ceil((w + dw) * k) - top + 2;
+    const phase = x => ((x % step) + step) % step;
+    let sx = phase(left),
+      sy = phase(top);
+    if (sx + width > tile.width || sy + height > tile.height) {
+      sheet = brush.scratch;
+      // A rotated yard can be wider than a very small viewport.
+      if (local && (width > sheet.width || height > sheet.height)) {
+        sheet.width = sheet.height = Math.max(width, height);
+      }
+      const ctx = sheet.getContext('2d');
+      ctx.clearRect(0, 0, width, height);
+      for (let y = -sy; y < height; y += tile.height)
+        for (let x = -sx; x < width; x += tile.width) ctx.drawImage(tile, x, y);
+      sx = sy = 0;
+    }
     g.save();
     g.clip();
     g.rotate(angle);
     g.globalAlpha = opacity;
-    const width = span + 0.5 / scale;
-    for (let y = Math.floor((w - dw) / span) * span; y < w + dw; y += span)
-      for (let x = Math.floor((u - du) / span) * span; x < u + du; x += span)
-        g.drawImage(tile, x, y, width, width);
+    g.drawImage(sheet, sx, sy, width, height, left / k, top / k, width / k, height / k);
     g.restore();
   }
   function pattern(g, tile, meters, Matrix, angle = 0) {
@@ -2293,7 +2323,17 @@
     g.clip();
     g.fillStyle = '#677c49';
     g.fillRect(0, 0, S, S);
-    const repeat = view.direct ? { direct: true, v, scale, createCanvas } : Matrix;
+    let repeat = Matrix;
+    if (view.direct) {
+      // One reusable scratch surface for all materials, bounded by the
+      // rotated viewport. No map-sized intermediate or per-parcel allocation.
+      const diagonal = Math.ceil(Math.hypot(width, height));
+      const side = Math.min(diagonal, 1536) + 6;
+      const density = scale * Math.min(1, 1536 / diagonal);
+      const scratch = (m.scratch ??= createCanvas(side, side));
+      if (scratch.width < side) scratch.width = scratch.height = side;
+      repeat = { direct: true, v, scale, density, createCanvas, scratch };
+    }
     const layers = grassLayers(g, m.relief, scale, repeat);
     const grass = pattern(g, m['normandy-grass'], 28, repeat, 0.19);
     const earth = pattern(g, m['normandy-earth'], 12, repeat, -0.31);

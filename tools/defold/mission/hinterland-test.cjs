@@ -226,6 +226,26 @@ async function raster(){
     }
   }
 
+  // A uniform sheet isolates repeat boundaries from the source texture.
+  // Exercise the rotated Oasis soil at 200 m and 50 m and a closer zoom.
+  const flat=createCanvas(192,192),ink=flat.getContext('2d');
+  ink.fillStyle='#422e23';
+  ink.fillRect(0,0,192,192);
+  const oasis={...fixture,options:{region:'desert'},parcels:[parcel('p6','soil',1800,3200)]};
+  const flatArt={'normandy-earth':flat};
+  for(const scale of [.58,2.32,4.5]){
+    const width=314,height=256,g=createCanvas(width,height).getContext('2d');
+    g.createPattern=()=>assert.fail('mobile repeats must work without CanvasPattern');
+    P.draw(g,oasis,{x:2500,y:2500,scale,width,height,direct:true,terrainOnly:true},flatArt,createCanvas,DOMMatrix);
+    const pixels=g.getImageData(2,2,width-4,height-4).data;
+    let min=255,max=0;
+    for(let i=0;i<pixels.length;i+=4){
+      min=Math.min(min,pixels[i]);
+      max=Math.max(max,pixels[i]);
+    }
+    console.log('Oasis repeat range',scale,min,max);
+    assert.ok(min>130&&max<155&&max-min<=1,'each pixel must receive the soil tint exactly once');
+  }
   // Both halves of a meadow must retain texture when painted together.
   const joinedGrass=createCanvas(320,160).getContext('2d');
   P.draw(joinedGrass,{...fixture,parcels:[parcel('p5','meadow',1800,2500),field]},
