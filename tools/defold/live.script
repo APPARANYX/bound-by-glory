@@ -439,6 +439,8 @@ local function reset(self, options)
     if not s.flag("charges", true) then opts.charges = false end
     -- ?tossLive=0: a man downed in mid-throw finishes it the moment he gets up (else the primed charge falls live).
     if not s.flag("tossLive", true) then opts.tossLive = false end
+    -- ?playerSmoke=0: the smoke grenades of the man you play are neither shown nor thrown by you.
+    if not s.flag("playerSmoke", true) then opts.playerSmoke = false end
     -- ?rifleGrenades=0: nor rifle grenades (the M9A1 and the Schiessbecher).
     if not s.flag("rifleGrenades", true) then opts.rifleGrenades = false end
     -- Tanks and infantry together: ?tankScreen=0 (men walk behind a tank, and go first between houses), ?tankFallback=0

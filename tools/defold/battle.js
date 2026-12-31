@@ -683,7 +683,9 @@ function startBattle(options) {
       nades = rt.f.grenades ? rt.f.grenades[played.idx] || 0 : 0,
       readied = !!(v && v.grenade),
       bagged = readied && !!(ctl.state() && ctl.state().bag),
-      lobbed = readied && !!(ctl.state() && ctl.state().lob);
+      lobbed = readied && !!(ctl.state() && ctl.state().lob),
+      smoking = readied && !!(ctl.state() && ctl.state().smoke),
+      smokes = b.playerSmoke ? rt.f.smokes[played.idx] || 0 : 0;
     if (armed(played)) {
       const w = armOf(played),
         empty = played.reload > 0 || ammoOf(played) === 0;
@@ -694,9 +696,17 @@ function startBattle(options) {
     } else out.weapon = part('unarmed', readied ? 'dim' : 'on');
     out.grenade = part(
       played.role === 4 && !nades ? '' : 'gren ' + nades,
-      readied && !bagged && !lobbed ? 'on' : 'dim',
+      readied && !bagged && !lobbed && !smoking ? 'on' : 'dim',
       'G' + nades
     );
+    if (smokes > 0) {
+      const [text, cls, short] = out.grenade;
+      out.grenade = part(
+        (text ? text + ' · ' : '') + (smoking ? 'SMOKE ' : 'smoke ') + smokes,
+        smoking ? 'on' : cls,
+        (short ? short + ' ' : '') + 'SM' + smokes
+      );
+    }
     if (played.satchels > 0) {
       const [text, cls, short] = out.grenade;
       out.grenade = part(
