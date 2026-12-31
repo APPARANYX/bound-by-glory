@@ -550,6 +550,47 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* closeQuarters (Ivan 2026-12-31, logic review item 13): close in, a fight is decided close in.
+         - Point blank: an aimed round at a man within CLOSE_M (8 m) hits more often the nearer he is, up to four
+           tries' worth at arm's length (1 - (1 - p)^k, k from 1 at 8 m to 5 at 0 m). Before, the roll at 2 m was
+           the one at 60 m.
+         - Hand to hand: a man with an empty or reloading weapon and an enemy he sees on his feet within MELEE_M
+           (2.5 m: two men pressed together stand about 2 m apart) goes for him with the butt or the bayonet, once every 1.2 s: 45% of the time a blow to the body or
+           the head (damage as a torso hit, 30-50). He shouts as he goes in.
+         The played man's own trigger is left to him. Off here by default; on in the Lab and the game
+         (?closeQuarters=0 off). */
+      var CLOSE_QUARTERS = opts.closeQuarters === true,
+        CLOSE_M = 8,
+        MELEE_M = 2.5;
+      rt.flags.closeQuarters = CLOSE_QUARTERS;
+      function closeOdds(p, d) {
+        if (!CLOSE_QUARTERS || !(d < CLOSE_M) || !(p > 0)) return p;
+        return 1 - Math.pow(1 - Math.min(p, 1), 1 + 4 * (1 - d / CLOSE_M));
+      }
+      function melee(b) {
+        if (time < (b.meleeAt || 0) || b.idx === rt.player || b.role === ROLE.medic || !b.visible) return;
+        var foe = null,
+          fd = MELEE_M;
+        b.visible.forEach(function (idx) {
+          var o = bodyAt(idx);
+          if (!o || !o.alive || o.downed || o.side === b.side) return;
+          var d = dist(b.x, b.z, o.x, o.z);
+          if (d < fd) {
+            fd = d;
+            foe = o;
+          }
+        });
+        if (!foe) return;
+        b.meleeAt = time + 1.2;
+        stats.melee = (stats.melee || 0) + 1;
+        sound({ kind: 'callout', event: 'melee', x: b.x, z: b.z, side: b.side, from: b.idx });
+        if (rng.next() >= 0.45) {
+          rt.signal(foe.idx, 'suppressed', { x: b.x, z: b.z });
+          return;
+        }
+        stats.meleeHits = (stats.meleeHits || 0) + 1;
+        strike(b, foe, { part: rng.next() < 0.2 ? 'head' : 'torso', damage: 30 + 20 * rng.next() });
+      }
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
@@ -4112,6 +4153,8 @@
           if (b.reload <= 0) b.ammo = refill(b);
         }
         if (AMMO_LOAD) resupply(b);
+        // closeQuarters: nothing to fire and an enemy within reach: the butt or the bayonet.
+        if (CLOSE_QUARTERS && (b.reload > 0 || b.ammo <= 0) && b.alive && !b.downed) melee(b);
         b.flash = Math.max(0, b.flash - dt);
         b.hitFlash = Math.max(0, b.hitFlash - dt);
         /* A burst lasts while he keeps firing it: a tick with none of its
@@ -4536,17 +4579,20 @@
         }
         var hit =
           rng.next() <
-          (headOnly ? 0.35 : 1) *
-            base *
-            rangeFactor *
-            shooterStance *
-            targetStance *
-            moveFactor *
-            shooterCalm *
-            shooterPinned *
-            settled *
-            (b.aimMul || 1) *
-            (headOnly ? 1 : Math.min(1, shows * 1.25));
+          closeOdds(
+            (headOnly ? 0.35 : 1) *
+              base *
+              rangeFactor *
+              shooterStance *
+              targetStance *
+              moveFactor *
+              shooterCalm *
+              shooterPinned *
+              settled *
+              (b.aimMul || 1) *
+              (headOnly ? 1 : Math.min(1, shows * 1.25)),
+            d
+          );
         hit = hit && aligned;
         if (hit && nestShields(target, b.x, b.z)) hit = false; // nestShield: into the bags; it pins him
         if (hit) {
