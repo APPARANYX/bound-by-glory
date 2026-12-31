@@ -1,6 +1,6 @@
 # The review on estimated marches: design and results
 
-**Answer.** On the 30 battles where G5h counted no comparison there are now 309, at least one in every battle. G5i has something to check.
+**Answer.** On the 30 battles where G5h counted no comparison there are now 206, in 28 of the 30. G5i has something to check.
 
 ## Design
 
@@ -18,39 +18,41 @@ The same maps, seeds and length, both sides. The battles are the same: 1,246 rev
 
 |                                      | Reported walks (G5h) | Estimated marches |
 | ------------------------------------ | -------------------- | ----------------- |
-| Comparisons                          | 0                    | 309               |
-| Reviews with one                     | 0                    | 227 of 1,246      |
-| Battles with one                     | 0 of 30              | 30 of 30          |
-| Different places, by battle and side | 0                    | 86                |
+| Comparisons                          | 0                    | 206               |
+| Reviews with one                     | 0                    | 173 of 1,246      |
+| Battles with one                     | 0 of 30              | 28 of 30          |
+| Different places, by battle and side | 0                    | 70                |
 
-Squads of the attack were in contact in 217 of the 227.
+Squads of the attack were in contact in 169 of the 173.
 
-Why the other reviews compared nothing: main objective already his 634, nothing else to take 88, opening plan 60, no squads to go 42, a squad's report too old 19, main objective reported empty 2, and in 174 no single place qualified. Of the 756 places weighed, 300 were in nobody's sight, 108 were not weaker than the main objective and 39 were too far for the time left.
+**The first count said 309, and that was wrong.** The strength of a place was rounded to three decimals before it was compared with the main objective's, which was not. Where the same enemy is seen from both, the two are equal, and rounding let the place pass as the weaker one about half the time: 103 of the 309. They are compared rounded alike now, and the regression holds a case. The numbers here are the first record with that rule applied to it. Four of the battles played again gave exactly the same.
+
+Why the other reviews compared nothing: main objective already his 634, nothing else to take 88, opening plan 60, no squads to go 42, a squad's report too old 19, main objective reported empty 2, and in 228 no single place qualified. Of the 756 places weighed, 300 were in nobody's sight, at least 211 were not weaker than the main objective and at most 39 were too far for the time left.
 
 | Map           | Battles | Comparisons |
 | ------------- | ------- | ----------- |
-| Port          | 4       | 59          |
-| Landing       | 3       | 49          |
-| Meeting       | 3       | 45          |
-| Bocage        | 3       | 40          |
-| Close village | 3       | 35          |
-| Defense       | 2       | 27          |
+| Landing       | 3       | 41          |
+| Port          | 4       | 40          |
+| Meeting       | 3       | 36          |
+| Bocage        | 3       | 26          |
 | Twin Valleys  | 6       | 22          |
-| Strongpoint   | 2       | 14          |
-| Village       | 2       | 11          |
+| Defense       | 2       | 14          |
+| Strongpoint   | 2       | 12          |
 | Countryside   | 2       | 7           |
+| Village       | 2       | 6           |
+| Close village | 3       | 2           |
 
 ## What they say
 
-- Going by way of the other place takes 126 s longer than going straight in the middle case, 24 s to 200 s for eight in ten.
-- **Money is hardly ever the reason.** In 16 of 309 would he have been able to buy something sooner. G5g was built around that gain. In 81 he would have had the same points in the end either way.
-- 33 of the places had seen an attack of his fail shortly before.
+- Going by way of the other place takes 128 s longer than going straight in the middle case, 33 s to 206 s for eight in ten.
+- **Money is hardly ever the reason.** In 11 of 206 would he have been able to buy something sooner. G5g was built around that gain. In 69 he would have had the same points in the end either way.
+- 19 of the places had seen an attack of his fail shortly before.
 
 ## What it means for G5i
 
 It can start. It should check the estimates against what happened: how long the marches took, whether the place was taken, and whether the main objective fell sooner or later than after going straight. Only the way he chose can be checked in a battle. The other one needs the same battle fought twice.
 
-Two warnings. The 309 are not independent: 86 places in 30 battles, 3 of them repeats of the others with recon flights. And a comparison on the points alone would nearly always say that it makes no difference, so G5i has to look at time and at objectives.
+Two warnings. The 206 are not independent: 70 places in 28 battles, 3 of them repeats of the others with recon flights. And a comparison on the points alone would nearly always say that it makes no difference, so G5i has to look at time and at objectives.
 
 ## Cost and equivalence
 
