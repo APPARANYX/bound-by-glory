@@ -6,14 +6,24 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const { Image, Path2D, DOMMatrix, createCanvas } = require('@napi-rs/canvas');
 
-let script;
+const emitted = new Map();
 require('./export.cjs')((file, page) => {
-  assert.equal(file, 'bundle/web/mission-builder.html');
-  assert.doesNotMatch(page, /BraidWorld =|data:image|data:font/);
-  assert.match(page, /data-do="back"/);
-  assert.equal(page.split('<script>')[0].match(/data-do="play"/g).length, 2);
-  script = new vm.Script(page.split('<script>')[1].split('</script>')[0]);
+  assert.ok(!emitted.has(file), 'Duplicate export: ' + file);
+  emitted.set(file, page);
 });
+const page = emitted.get('bundle/web/mission-builder.html');
+assert.ok(page, 'Mission Builder output missing');
+assert.doesNotMatch(page, /BraidWorld =|data:image|data:font/);
+assert.match(page, /data-do="back"/);
+assert.equal(page.split('<script>')[0].match(/data-do="play"/g).length, 2);
+const script = new vm.Script(page.split('<script>')[1].split('</script>')[0]);
+const landscape = emitted.get('bundle/web/hinterland.html');
+assert.ok(landscape, 'Hinterland output missing');
+for (const file of ['hinterland.js', 'hinterland-paint.js', 'hinterland-preview.js']) {
+  assert.ok(landscape.includes('src="' + file + '"'), 'Missing script reference: ' + file);
+  assert.ok(emitted.has('bundle/web/' + file), 'Missing exported script: ' + file);
+  new vm.Script(emitted.get('bundle/web/' + file));
+}
 
 const saved = new Map();
 async function editor(pending = null, blocked = false, menu, web) {
