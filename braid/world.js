@@ -550,6 +550,10 @@
          in the Lab and the game (?nestShield=0 off). */
       var NEST_SHIELD = opts.nestShield === true;
       rt.flags.nestShield = NEST_SHIELD;
+      /* fleeSilence (Ivan 2026-12-31, logic review item 7): a man who has broken or panics runs; he no longer calls
+         what he sees or hears up to his squad. Before, a man fleeing still sent every contact report. A man falling
+         back on an order still reports. Off here by default; on in the Lab and the game (?fleeSilence=0 off). */
+      if (opts.fleeSilence === true) rt.flags.fleeSilence = true;
       /* deathSight (Ivan 2026-12-31, logic review item 11): an enemy learns a man is down or dead only if he sees it
          happen: within 12 m, or in his field of view (the perception cone), with a line to him; the man who shot him
          always knows. Before, every enemy within 120 m with a line knew it, whichever way he faced. Off here by
