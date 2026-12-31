@@ -39,9 +39,9 @@ function createPlayer(b) {
     FPS_AHEAD = [40, 60, 75, 90, 130, 180],
     PHONE_AHEAD = [25].concat(FPS_AHEAD), // a phone's: one nearer
     DESK_HINT =
-      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then smoke, satchel · C crouch · Z prone · F dress / drag / man a gun / ride a truck · Q / E roll (prone) · P next · V exit',
+      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then satchel, smoke · C crouch · Z prone · F dress / drag / man a gun / ride a truck · Q / E roll (prone) · P next · V exit',
     PAD_HINT =
-      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then smoke, satchel (RS up / down: range) · A prone · B crouch · X dress / drag / man a gun / ride a truck · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel, smoke (RS up / down: range) · A prone · B crouch · X dress / drag / man a gun / ride a truck · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
   const rt = b.rt;
   let pl = null,
     jumping = false,
@@ -362,22 +362,22 @@ function createPlayer(b) {
     }
     if (inp.selector) say('No fire selector on this weapon', 900);
     if (inp.grenade) {
-      // His smoke comes after the grenade, then in a battle with tanks a satchel charge and a rifle grenade, if he has
-      // them: G again for the next he has, and again after the last to put it away.
+      // In a battle with tanks a satchel charge and a rifle grenade, if he has them, come after the grenade, and his
+      // smoke after those: G again for the next he has, and again after the last to put it away.
       const has = [
           rt.f.grenades[P.idx] > 0,
-          b.playerSmoke && rt.f.smokes[P.idx] > 0,
           m.satchels > 0,
-          m.rifleGrenades > 0
+          m.rifleGrenades > 0,
+          b.playerSmoke && rt.f.smokes[P.idx] > 0
         ],
-        next = has.indexOf(true, pl.grenade ? (pl.lob ? 4 : pl.bag ? 3 : pl.smoke ? 2 : 1) : 0),
+        next = has.indexOf(true, pl.grenade ? (pl.smoke ? 4 : pl.lob ? 3 : pl.bag ? 2 : 1) : 0),
         was = pl.grenade;
       pl.grenade = pl.bag = pl.lob = pl.lobFire = pl.smoke = false;
-      if (next === 3) {
+      if (next === 2) {
         pl.grenade = pl.lob = true;
         pl.fireHeld = firing;
         say('Rifle grenade · 2.5 s to fit · mouse or RS up / down: range · click / RT fires', 3200);
-      } else if (next === 2) {
+      } else if (next === 1) {
         pl.grenade = pl.bag = true;
         pl.place = false;
         pl.fireHeld = firing;
@@ -387,7 +387,7 @@ function createPlayer(b) {
             ' · then run',
           3200
         );
-      } else if (next === 1) {
+      } else if (next === 3) {
         pl.grenade = pl.smoke = true;
         pl.fireHeld = firing;
         const kind = b.smokeType(P.idx);

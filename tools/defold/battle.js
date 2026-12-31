@@ -700,17 +700,6 @@ function startBattle(options) {
       readied && !bagged && !lobbed && !smoking ? 'on' : 'dim',
       'G' + nades
     );
-    if (smokes > 0) {
-      const [text, cls, short] = out.grenade;
-      out.grenade = part(
-        (text ? text + ' · ' : '') +
-          (kind === 'smoke' ? '' : kind + ' ') +
-          (smoking ? 'SMOKE ' : 'smoke ') +
-          smokes,
-        smoking ? 'on' : cls,
-        (short ? short + ' ' : '') + 'SM' + smokes
-      );
-    }
     if (played.satchels > 0) {
       const [text, cls, short] = out.grenade;
       out.grenade = part(
@@ -728,6 +717,17 @@ function startBattle(options) {
         (text ? text + ' · ' : '') + (lobbed ? 'RIFLE GREN ' : 'rifle gren ') + played.rifleGrenades,
         lobbed ? 'on' : cls,
         (short ? short + ' ' : '') + 'R' + played.rifleGrenades
+      );
+    }
+    if (smokes > 0) {
+      const [text, cls, short] = out.grenade;
+      out.grenade = part(
+        (text ? text + ' · ' : '') +
+          (kind === 'smoke' ? '' : kind + ' ') +
+          (smoking ? 'SMOKE ' : 'smoke ') +
+          smokes,
+        smoking ? 'on' : cls,
+        (short ? short + ' ' : '') + 'SM' + smokes
       );
     }
     const stance = !played.alive
