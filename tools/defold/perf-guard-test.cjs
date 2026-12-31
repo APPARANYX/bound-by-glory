@@ -168,6 +168,7 @@ const OPTIONS = [
   'supportScene', // Explicit staged comparison T1, T2 or T3.
   'pixels',
   'radioMan', // Squad radio defaults on in the export. 0, off and false restore the legacy channel.
+  'smokeTypes', // Each army's own smoke grenades. Defaults on in the export, 0 off.
   'retreatSmoke', // The gunner's and riflemen's one smoke, for a retreat only. Defaults on in the export, 0 off.
   'respawn', // A3: respect the Lab's no-reinforcement setting for the drop preview
   'safe',
