@@ -42,7 +42,9 @@ function options(scenario) {
     enemySquads: 3,
     perSquad: 8,
     destruction: true,
-    trueFlight: true
+    trueFlight: true,
+    // Pinned, like the general: lost radio messages (radioMan) move the trench@250 window.
+    radioMan: false
   };
 }
 const atlases = {},
