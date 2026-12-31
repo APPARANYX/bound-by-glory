@@ -340,6 +340,8 @@ local function air_options(opts)
     if s.option("frontLine") == "1" then opts.frontLine = true end
     -- Spec 020, the same, and with frontLine only: he has his next objective ready for when an attack fails.
     if s.option("nextMove") == "1" then opts.nextMove = true end
+    -- Spec 023, off unless asked for: he sends 16 to 32 men in one flight, where he needs them.
+    if s.option("sizedDrop") == "1" then opts.sizedDrop = true end
     return opts
 end
 
@@ -670,7 +672,7 @@ function init(self)
     meshes.boat = msg.url("fxboat#mesh")
     fxl.init(meshes, tex, sun_tex)
     local support = air_options({})
-    air.init(support.airBombing, support.airDrop, support.airStrafe, support.supportPoints)
+    air.init(support.airBombing, support.airDrop, support.airStrafe, support.supportPoints, support.sizedDrop)
     ground.art = fxl.art_arrived
     water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
     local stalks = {}
