@@ -1058,9 +1058,17 @@
     var delay, radio;
     if (channel === 'radio' && this.flags.radioMan) {
       const byKind = this.stats.radio || (this.stats.radio = Object.create(null));
-      radio = byKind[kind] || (byKind[kind] = {
-        attempted: 0, fallback: 0, lost: 0, outOfRange: 0, queued: 0, arrived: 0, adopted: 0
-      });
+      radio =
+        byKind[kind] ||
+        (byKind[kind] = {
+          attempted: 0,
+          fallback: 0,
+          lost: 0,
+          outOfRange: 0,
+          queued: 0,
+          arrived: 0,
+          adopted: 0
+        });
       radio.attempted++;
       if (!this.hasRadio(from) || !this.hasRadio(to)) {
         channel = 'voice';
