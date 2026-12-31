@@ -334,7 +334,7 @@
         // ?radioMan=0 (or the token no-radio-man): every squad hears HQ by radio after 1.4 s, whoever is left alive.
         radioMan: !/[?&]radioMan=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
-        // axis ledger through objectiveSight. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
+        // axis ledger through lastOrder. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
         evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(search),
         ownForceReports: !/[?&](general|ownForceReports)=(0|false|off)(&|$)/i.test(search),
         shiftTies: !/[?&](general|shiftTies)=(0|false|off)(&|$)/i.test(search),
@@ -359,6 +359,7 @@
         freeObjective: !/[?&](general|freeObjective)=(0|false|off)(&|$)/i.test(search),
         renewedAttack: !/[?&](general|renewedAttack)=(0|false|off)(&|$)/i.test(search),
         objectiveSight: !/[?&](general|objectiveSight)=(0|false|off)(&|$)/i.test(search),
+        lastOrder: !/[?&](general|lastOrder)=(0|false|off)(&|$)/i.test(search),
         recoveryBarrage: !/[?&](general|recoveryBarrage)=(0|false|off)(&|$)/i.test(search),
         assemblyIntel: !/[?&](general|assemblyIntel)=(0|false|off)(&|$)/i.test(search),
         selectiveCommitment: !/[?&](general|selectiveCommitment)=(0|false|off)(&|$)/i.test(search),
@@ -537,6 +538,7 @@
       freeObjective: flags.freeObjective,
       renewedAttack: flags.renewedAttack,
       objectiveSight: flags.objectiveSight,
+      lastOrder: flags.lastOrder,
       strongpointEvidence: flags.strongpointEvidence,
       strongpointCourses: flags.strongpointCourses,
       strongpointLinks: flags.strongpointLinks,
@@ -617,6 +619,7 @@
     made.supportPoints = !airOff('supportPoints');
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
     if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
+    if (made.g5Diagnostics && airOn('g5Estimates')) made.g5Estimates = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
     if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
