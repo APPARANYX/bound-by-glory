@@ -389,4 +389,3 @@ boot().catch(err => {
   $('loading').textContent = 'Unable to load editor. ' + err.message;
   console.error(err);
 });
-

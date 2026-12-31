@@ -1,206 +1,444 @@
 /* Map-only authoring preview; no live simulation or browser QA launcher. */
 (function () {
   'use strict';
-  const H = BraidHinterland, Painter = BraidHinterlandPaint, S = H.SIZE;
-  const el = id => document.getElementById(id), canvas = el('map'), ctx = canvas.getContext('2d',{alpha:false});
-  const makeCanvas = (w,h) => {const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
-  const assets = {}, keys=['terrain-normandy','normandy-village','normandy-grass','normandy-earth','normandy-wheat','normandy-woodland'];
-  const state = {x:S/2,y:S/2,scale:0.2,width:1,height:1,labels:true,selected:null};
+  const H = BraidHinterland,
+    Painter = BraidHinterlandPaint,
+    S = H.SIZE;
+  const el = id => document.getElementById(id),
+    canvas = el('map'),
+    ctx = canvas.getContext('2d', { alpha: false });
+  const makeCanvas = (w, h) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  };
+  const assets = {},
+    keys = [
+      'terrain-normandy',
+      'normandy-village',
+      'normandy-grass',
+      'normandy-earth',
+      'normandy-wheat',
+      'normandy-woodland'
+    ];
+  const state = { x: S / 2, y: S / 2, scale: 0.2, width: 1, height: 1, labels: true, selected: null };
   const storage = 'bbg.hinterland.preview.v1';
-  let map, overview, frame=0, timer=0, ratio=1, placing=false, dirty=false, ready=false;
-  let lastRender=0;
+  let map,
+    overview,
+    frame = 0,
+    timer = 0,
+    ratio = 1,
+    placing = false,
+    dirty = false,
+    ready = false;
+  let lastRender = 0;
   const pointer = new Map();
-  const msg = (s, show=true) => {el('status').textContent=s;el('status').hidden=!show;};
-  const clamp=(n,l,h)=>Math.max(l,Math.min(h,n));
-  const fitScale=()=>Math.min(state.width,state.height)*.96/S;
-  const readout=s=>{el('readout').textContent=s;};
-  function limit(){
-    const mx=Math.min(S/2,state.width/(2*state.scale)),my=Math.min(S/2,state.height/(2*state.scale));
-    state.x=clamp(state.x,mx,S-mx);state.y=clamp(state.y,my,S-my);
+  const msg = (s, show = true) => {
+    el('status').textContent = s;
+    el('status').hidden = !show;
+  };
+  const clamp = (n, l, h) => Math.max(l, Math.min(h, n));
+  const fitScale = () => (Math.min(state.width, state.height) * 0.96) / S;
+  const readout = s => {
+    el('readout').textContent = s;
+  };
+  function limit() {
+    const mx = Math.min(S / 2, state.width / (2 * state.scale)),
+      my = Math.min(S / 2, state.height / (2 * state.scale));
+    state.x = clamp(state.x, mx, S - mx);
+    state.y = clamp(state.y, my, S - my);
   }
-  function setScale(s,px=state.width/2,py=state.height/2){
-    const a=worldAt(px,py), old=state.scale;
-    state.scale=clamp(s,fitScale(),8*ratio);
-    if(old!==state.scale){
-      state.x=a.x-(px-state.width/2)/state.scale;
-      state.y=a.y-(py-state.height/2)/state.scale;
-      limit(); schedule();
+  function setScale(s, px = state.width / 2, py = state.height / 2) {
+    const a = worldAt(px, py),
+      old = state.scale;
+    state.scale = clamp(s, fitScale(), 8 * ratio);
+    if (old !== state.scale) {
+      state.x = a.x - (px - state.width / 2) / state.scale;
+      state.y = a.y - (py - state.height / 2) / state.scale;
+      limit();
+      schedule();
     }
   }
-  function worldAt(px,py){return {x:state.x+(px-state.width/2)/state.scale,y:state.y+(py-state.height/2)/state.scale};}
-  function position(e){const b=canvas.getBoundingClientRect();return {x:(e.clientX-b.left)*ratio,y:(e.clientY-b.top)*ratio};}
-  function fit(){state.x=S/2;state.y=S/2;state.scale=fitScale();schedule();}
-  function scaleLabel(){
-    const candidates=[10,20,50,100,200,500,1000,2000];
-    const val=candidates.reduce((a,b)=>Math.abs(a*state.scale/ratio-105)<Math.abs(b*state.scale/ratio-105)?a:b);
-    el('distance').textContent=val>=1000?val/1000+' km':val+' m';
-    el('bar').style.width=(val*state.scale/ratio)+'px';
+  function worldAt(px, py) {
+    return {
+      x: state.x + (px - state.width / 2) / state.scale,
+      y: state.y + (py - state.height / 2) / state.scale
+    };
   }
-  function fast(){
-    if(!map||!overview)return;
-    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#171e19';ctx.fillRect(0,0,state.width,state.height);
-    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='low';
-    ctx.drawImage(overview,state.width/2-state.x*state.scale,state.height/2-state.y*state.scale,S*state.scale,S*state.scale);
-    Painter.overlay(ctx,map,state);scaleLabel();
+  function position(e) {
+    const b = canvas.getBoundingClientRect();
+    return { x: (e.clientX - b.left) * ratio, y: (e.clientY - b.top) * ratio };
   }
-  function detail(){
-    if(!map||!overview)return;
-    if(state.scale/fitScale()<1.65){fast();return;}
-    const start=performance.now();
-    Painter.draw(ctx,map,state,assets,makeCanvas,DOMMatrix);
-    lastRender=Math.round(performance.now()-start);scaleLabel();
+  function fit() {
+    state.x = S / 2;
+    state.y = S / 2;
+    state.scale = fitScale();
+    schedule();
   }
-  function schedule(){
-    if(!ready)return;
-    if(!frame)frame=requestAnimationFrame(()=>{frame=0;fast();});
-    clearTimeout(timer);timer=setTimeout(()=>{if(pointer.size===0)detail();},150);
+  function scaleLabel() {
+    const candidates = [10, 20, 50, 100, 200, 500, 1000, 2000];
+    const val = candidates.reduce((a, b) =>
+      Math.abs((a * state.scale) / ratio - 105) < Math.abs((b * state.scale) / ratio - 105) ? a : b
+    );
+    el('distance').textContent = val >= 1000 ? val / 1000 + ' km' : val + ' m';
+    el('bar').style.width = (val * state.scale) / ratio + 'px';
   }
-  function resize(){
-    const rect=canvas.getBoundingClientRect();
-    if(!rect.width||!rect.height)return;
-    const prior=fitScale();
-    ratio=Math.min(1.5,window.devicePixelRatio||1);
-    state.width=canvas.width=Math.max(1,Math.round(rect.width*ratio));
-    state.height=canvas.height=Math.max(1,Math.round(rect.height*ratio));
-    state.scale=clamp(state.scale/Math.max(prior,.00001)*fitScale(),fitScale(),8*ratio);
-    limit();schedule();
+  function fast() {
+    if (!map || !overview) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#171e19';
+    ctx.fillRect(0, 0, state.width, state.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'low';
+    ctx.drawImage(
+      overview,
+      state.width / 2 - state.x * state.scale,
+      state.height / 2 - state.y * state.scale,
+      S * state.scale,
+      S * state.scale
+    );
+    Painter.overlay(ctx, map, state);
+    scaleLabel();
+  }
+  function detail() {
+    if (!map || !overview) return;
+    if (state.scale / fitScale() < 1.65) {
+      fast();
+      return;
+    }
+    const start = performance.now();
+    Painter.draw(ctx, map, state, assets, makeCanvas, DOMMatrix);
+    lastRender = Math.round(performance.now() - start);
+    scaleLabel();
+  }
+  function schedule() {
+    if (!ready) return;
+    if (!frame)
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        fast();
+      });
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (pointer.size === 0) detail();
+    }, 150);
+  }
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const prior = fitScale();
+    ratio = Math.min(1.5, window.devicePixelRatio || 1);
+    state.width = canvas.width = Math.max(1, Math.round(rect.width * ratio));
+    state.height = canvas.height = Math.max(1, Math.round(rect.height * ratio));
+    state.scale = clamp((state.scale / Math.max(prior, 0.00001)) * fitScale(), fitScale(), 8 * ratio);
+    limit();
+    schedule();
   }
   new ResizeObserver(resize).observe(el('mapArea'));
-  function save(){
-    try{localStorage.setItem(storage,JSON.stringify(H.snapshot(map)));}
-    catch{readout('Storage unavailable. Export a copy to keep your edits.');}
-  }
-  function refresh(){
-    const stats=el('stats'); stats.replaceChildren();
-    const rows=[['25 km²','Map area'],[map.parcels.length.toLocaleString(),'Field parcels'],[map.settlements.length+map.farms.length,'Settlements & farms'],[map.markers.length,'Map markers']];
-    for(const [v,k] of rows){
-      const box=document.createElement('div');box.className='stat';
-      const b=document.createElement('b');b.textContent=v;const s=document.createElement('span');s.textContent=k;
-      box.append(b,s);stats.append(box);
+  function save() {
+    try {
+      localStorage.setItem(storage, JSON.stringify(H.snapshot(map)));
+    } catch {
+      readout('Storage unavailable. Export a copy to keep your edits.');
     }
-    const list=el('markers');list.replaceChildren();
-    for(const m of map.markers){
-      const b=document.createElement('button');b.type='button';b.className=state.selected===m.id?'active':'';
-      const tag=document.createElement('span'),name=document.createElement('span');tag.className='marker-id';tag.textContent=m.id;name.textContent=m.name;b.append(tag,name);
-      b.addEventListener('click',()=>focus(m.id));list.append(b);
+  }
+  function refresh() {
+    const stats = el('stats');
+    stats.replaceChildren();
+    const rows = [
+      ['25 km²', 'Map area'],
+      [map.parcels.length.toLocaleString(), 'Field parcels'],
+      [map.settlements.length + map.farms.length, 'Settlements & farms'],
+      [map.markers.length, 'Map markers']
+    ];
+    for (const [v, k] of rows) {
+      const box = document.createElement('div');
+      box.className = 'stat';
+      const b = document.createElement('b');
+      b.textContent = v;
+      const s = document.createElement('span');
+      s.textContent = k;
+      box.append(b, s);
+      stats.append(box);
     }
-    const m=map.markers.find(m=>m.id===state.selected);
-    el('editor').classList.toggle('open',!!m);if(m)el('markerName').value=m.name;
-    el('move').textContent=placing?'Cancel move':'Move marker';
-    const artCount=keys.filter(k=>assets[k]).length;
-    readout('Seed '+map.seed+'  ·  '+artCount+'/'+keys.length+' campaign sheets loaded  ·  Map-only preview');
+    const list = el('markers');
+    list.replaceChildren();
+    for (const m of map.markers) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = state.selected === m.id ? 'active' : '';
+      const tag = document.createElement('span'),
+        name = document.createElement('span');
+      tag.className = 'marker-id';
+      tag.textContent = m.id;
+      name.textContent = m.name;
+      b.append(tag, name);
+      b.addEventListener('click', () => focus(m.id));
+      list.append(b);
+    }
+    const m = map.markers.find(m => m.id === state.selected);
+    el('editor').classList.toggle('open', !!m);
+    if (m) el('markerName').value = m.name;
+    el('move').textContent = placing ? 'Cancel move' : 'Move marker';
+    const artCount = keys.filter(k => assets[k]).length;
+    readout(
+      'Seed ' +
+        map.seed +
+        '  ·  ' +
+        artCount +
+        '/' +
+        keys.length +
+        ' campaign sheets loaded  ·  Map-only preview'
+    );
   }
-  function focus(id, zoom=true){
-    const m=map.markers.find(m=>m.id===id);if(!m)return;
-    state.selected=id;state.labels=true;el('labels').setAttribute('aria-pressed','true');
-    if(zoom){state.x=m.x;state.y=m.y;state.scale=Math.max(fitScale()*4.8,1.0*ratio);limit();if(innerWidth<=780)el('sidebar').classList.remove('open');}
-    refresh();schedule();
+  function focus(id, zoom = true) {
+    const m = map.markers.find(m => m.id === id);
+    if (!m) return;
+    state.selected = id;
+    state.labels = true;
+    el('labels').setAttribute('aria-pressed', 'true');
+    if (zoom) {
+      state.x = m.x;
+      state.y = m.y;
+      state.scale = Math.max(fitScale() * 4.8, 1.0 * ratio);
+      limit();
+      if (innerWidth <= 780) el('sidebar').classList.remove('open');
+    }
+    refresh();
+    schedule();
   }
-  async function prepare(next){
-    ready=false;clearTimeout(timer);if(frame){cancelAnimationFrame(frame);frame=0;}
-    el('generate').disabled=el('random').disabled=true;
+  async function prepare(next) {
+    ready = false;
+    clearTimeout(timer);
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+    el('generate').disabled = el('random').disabled = true;
     msg('Drawing the new landscape…');
-    await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,10)));
-    try{
-      const start=performance.now();map=next;
-      if(!overview)overview=makeCanvas(1440,1440);
-      const og=overview.getContext('2d',{alpha:false});
-      Painter.draw(og,map,{width:1440,height:1440,x:S/2,y:S/2,scale:1440/S,labels:false,terrainOnly:true},assets,makeCanvas,DOMMatrix);
-      const ms=Math.round(performance.now()-start);
-      state.selected=null;placing=false;canvas.classList.remove('place');el('seed').value=map.seed;
-      state.x=state.y=S/2;state.scale=fitScale();ready=true;dirty=!!next.edited;
-      refresh();save();fast();
-      readout('Seed '+map.seed+'  ·  '+ms.toLocaleString()+' ms preview render  ·  '+keys.filter(k=>assets[k]).length+'/'+keys.length+' art sheets');
-      msg('',false);
-    }catch(e){msg('Could not draw the landscape: '+e.message);console.error(e);}
-    finally{el('generate').disabled=el('random').disabled=false;}
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
+    try {
+      const start = performance.now();
+      map = next;
+      if (!overview) overview = makeCanvas(1440, 1440);
+      const og = overview.getContext('2d', { alpha: false });
+      Painter.draw(
+        og,
+        map,
+        { width: 1440, height: 1440, x: S / 2, y: S / 2, scale: 1440 / S, labels: false, terrainOnly: true },
+        assets,
+        makeCanvas,
+        DOMMatrix
+      );
+      const ms = Math.round(performance.now() - start);
+      state.selected = null;
+      placing = false;
+      canvas.classList.remove('place');
+      el('seed').value = map.seed;
+      state.x = state.y = S / 2;
+      state.scale = fitScale();
+      ready = true;
+      dirty = !!next.edited;
+      refresh();
+      save();
+      fast();
+      readout(
+        'Seed ' +
+          map.seed +
+          '  ·  ' +
+          ms.toLocaleString() +
+          ' ms preview render  ·  ' +
+          keys.filter(k => assets[k]).length +
+          '/' +
+          keys.length +
+          ' art sheets'
+      );
+      msg('', false);
+    } catch (e) {
+      msg('Could not draw the landscape: ' + e.message);
+      console.error(e);
+    } finally {
+      el('generate').disabled = el('random').disabled = false;
+    }
   }
-  async function regenerate(seed){
-    if(dirty&&!confirm('Replace the current landscape and its marker edits?'))return;
-    try{
-      msg('Generating seed '+seed+'…');
-      await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,10)));
+  async function regenerate(seed) {
+    if (dirty && !confirm('Replace the current landscape and its marker edits?')) return;
+    try {
+      msg('Generating seed ' + seed + '…');
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
       await prepare(H.generate(seed));
-    }catch(e){msg(e.message);}
+    } catch (e) {
+      msg(e.message);
+    }
   }
-  el('generate').addEventListener('click',()=>regenerate(Number(el('seed').value)));
-  el('seed').addEventListener('keydown',e=>{if(e.key==='Enter')el('generate').click();});
-  el('random').addEventListener('click',()=>regenerate(crypto.getRandomValues(new Uint32Array(1))[0]));
-  el('fit').addEventListener('click',fit);el('plus').addEventListener('click',()=>setScale(state.scale*1.5));el('minus').addEventListener('click',()=>setScale(state.scale/1.5));
-  el('labels').addEventListener('click',()=>{state.labels=!state.labels;el('labels').setAttribute('aria-pressed',String(state.labels));schedule();});
-  el('drawer').addEventListener('click',()=>el('sidebar').classList.toggle('open'));el('mobileClose').addEventListener('click',()=>el('sidebar').classList.remove('open'));
-  el('rename').addEventListener('click',()=>{
-    const m=map.markers.find(m=>m.id===state.selected),name=el('markerName').value.trim();
-    if(m&&name&&name.length<=50){m.name=name;dirty=true;save();refresh();schedule();}
+  el('generate').addEventListener('click', () => regenerate(Number(el('seed').value)));
+  el('seed').addEventListener('keydown', e => {
+    if (e.key === 'Enter') el('generate').click();
   });
-  el('move').addEventListener('click',()=>{placing=!placing;canvas.classList.toggle('place',placing);refresh();if(placing&&innerWidth<=780)el('sidebar').classList.remove('open');if(placing)readout('Tap an open spot on the map to move the selected marker.');});
-  el('export').addEventListener('click',()=>{
-    if(!map)return;
-    const url=URL.createObjectURL(new Blob([JSON.stringify(H.snapshot(map),null,2)],{type:'application/json'})),a=document.createElement('a');
-    a.href=url;a.download='Normandy-Hinterland-'+map.seed+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  el('random').addEventListener('click', () => regenerate(crypto.getRandomValues(new Uint32Array(1))[0]));
+  el('fit').addEventListener('click', fit);
+  el('plus').addEventListener('click', () => setScale(state.scale * 1.5));
+  el('minus').addEventListener('click', () => setScale(state.scale / 1.5));
+  el('labels').addEventListener('click', () => {
+    state.labels = !state.labels;
+    el('labels').setAttribute('aria-pressed', String(state.labels));
+    schedule();
   });
-  el('import').addEventListener('click',()=>el('file').click());
-  el('file').addEventListener('change',async()=>{
-    const f=el('file').files[0];el('file').value='';if(!f)return;
-    if(f.size>100000){readout('Landscape saves must be under 100 KB.');return;}
-    if(dirty&&!confirm('Replace the current landscape and its marker edits?'))return;
-    try{await prepare(H.restore(JSON.parse(await f.text())));}
-    catch(e){readout('Import failed: '+e.message);}
+  el('drawer').addEventListener('click', () => el('sidebar').classList.toggle('open'));
+  el('mobileClose').addEventListener('click', () => el('sidebar').classList.remove('open'));
+  el('rename').addEventListener('click', () => {
+    const m = map.markers.find(m => m.id === state.selected),
+      name = el('markerName').value.trim();
+    if (m && name && name.length <= 50) {
+      m.name = name;
+      dirty = true;
+      save();
+      refresh();
+      schedule();
+    }
   });
-  canvas.addEventListener('wheel',e=>{e.preventDefault();const p=position(e);setScale(state.scale*Math.exp(-e.deltaY*.0018),p.x,p.y);},{passive:false});
-  canvas.addEventListener('pointerdown',e=>{
-    if(!ready)return;
-    canvas.setPointerCapture(e.pointerId);const p=position(e);pointer.set(e.pointerId,{...p,startX:p.x,startY:p.y});
+  el('move').addEventListener('click', () => {
+    placing = !placing;
+    canvas.classList.toggle('place', placing);
+    refresh();
+    if (placing && innerWidth <= 780) el('sidebar').classList.remove('open');
+    if (placing) readout('Tap an open spot on the map to move the selected marker.');
+  });
+  el('export').addEventListener('click', () => {
+    if (!map) return;
+    const url = URL.createObjectURL(
+        new Blob([JSON.stringify(H.snapshot(map), null, 2)], { type: 'application/json' })
+      ),
+      a = document.createElement('a');
+    a.href = url;
+    a.download = 'Normandy-Hinterland-' + map.seed + '.json';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  el('import').addEventListener('click', () => el('file').click());
+  el('file').addEventListener('change', async () => {
+    const f = el('file').files[0];
+    el('file').value = '';
+    if (!f) return;
+    if (f.size > 100000) {
+      readout('Landscape saves must be under 100 KB.');
+      return;
+    }
+    if (dirty && !confirm('Replace the current landscape and its marker edits?')) return;
+    try {
+      await prepare(H.restore(JSON.parse(await f.text())));
+    } catch (e) {
+      readout('Import failed: ' + e.message);
+    }
+  });
+  canvas.addEventListener(
+    'wheel',
+    e => {
+      e.preventDefault();
+      const p = position(e);
+      setScale(state.scale * Math.exp(-e.deltaY * 0.0018), p.x, p.y);
+    },
+    { passive: false }
+  );
+  canvas.addEventListener('pointerdown', e => {
+    if (!ready) return;
+    canvas.setPointerCapture(e.pointerId);
+    const p = position(e);
+    pointer.set(e.pointerId, { ...p, startX: p.x, startY: p.y });
     canvas.classList.add('drag');
   });
-  canvas.addEventListener('pointermove',e=>{
-    const prior=pointer.get(e.pointerId);if(!prior)return;
-    const p=position(e),dx=p.x-prior.x,dy=p.y-prior.y;
-    if(pointer.size===2){
-      const other=[...pointer.entries()].find(([id])=>id!==e.pointerId)[1];
-      const before=Math.hypot(prior.x-other.x,prior.y-other.y),now=Math.hypot(p.x-other.x,p.y-other.y);
-      if(before>6)setScale(state.scale*now/before,(p.x+other.x)/2,(p.y+other.y)/2);
-    }else if(!placing){state.x-=dx/state.scale;state.y-=dy/state.scale;limit();schedule();}
-    pointer.set(e.pointerId,{...prior,...p});
+  canvas.addEventListener('pointermove', e => {
+    const prior = pointer.get(e.pointerId);
+    if (!prior) return;
+    const p = position(e),
+      dx = p.x - prior.x,
+      dy = p.y - prior.y;
+    if (pointer.size === 2) {
+      const other = [...pointer.entries()].find(([id]) => id !== e.pointerId)[1];
+      const before = Math.hypot(prior.x - other.x, prior.y - other.y),
+        now = Math.hypot(p.x - other.x, p.y - other.y);
+      if (before > 6) setScale((state.scale * now) / before, (p.x + other.x) / 2, (p.y + other.y) / 2);
+    } else if (!placing) {
+      state.x -= dx / state.scale;
+      state.y -= dy / state.scale;
+      limit();
+      schedule();
+    }
+    pointer.set(e.pointerId, { ...prior, ...p });
   });
-  function release(e,cancelled=false){
-    const p=pointer.get(e.pointerId),wasSingle=pointer.size===1;pointer.delete(e.pointerId);
-    if(!pointer.size)canvas.classList.remove('drag');
-    if(p&&wasSingle&&!cancelled&&Math.hypot(p.x-p.startX,p.y-p.startY)<7*ratio){
-      const q=worldAt(p.x,p.y);
-      if(placing){
-        const m=map.markers.find(m=>m.id===state.selected);
-        if(m&&q.x>=0&&q.x<=S&&q.y>=0&&q.y<=S){m.x=Math.round(q.x*10)/10;m.y=Math.round(q.y*10)/10;placing=false;dirty=true;canvas.classList.remove('place');save();refresh();}
-      }else if(state.labels){
-        const m=map.markers.find(m=>Math.hypot(m.x-q.x,m.y-q.y)*state.scale<15*ratio);
-        if(m)focus(m.id,false);
+  function release(e, cancelled = false) {
+    const p = pointer.get(e.pointerId),
+      wasSingle = pointer.size === 1;
+    pointer.delete(e.pointerId);
+    if (!pointer.size) canvas.classList.remove('drag');
+    if (p && wasSingle && !cancelled && Math.hypot(p.x - p.startX, p.y - p.startY) < 7 * ratio) {
+      const q = worldAt(p.x, p.y);
+      if (placing) {
+        const m = map.markers.find(m => m.id === state.selected);
+        if (m && q.x >= 0 && q.x <= S && q.y >= 0 && q.y <= S) {
+          m.x = Math.round(q.x * 10) / 10;
+          m.y = Math.round(q.y * 10) / 10;
+          placing = false;
+          dirty = true;
+          canvas.classList.remove('place');
+          save();
+          refresh();
+        }
+      } else if (state.labels) {
+        const m = map.markers.find(m => Math.hypot(m.x - q.x, m.y - q.y) * state.scale < 15 * ratio);
+        if (m) focus(m.id, false);
       }
     }
     schedule();
   }
-  canvas.addEventListener('pointerup',e=>release(e));canvas.addEventListener('pointercancel',e=>release(e,true));
-  canvas.addEventListener('keydown',e=>{
-    if(e.key==='f'||e.key==='F')fit();
-    else if(e.key==='+'||e.key==='=')setScale(state.scale*1.5);
-    else if(e.key==='-')setScale(state.scale/1.5);
-    else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
-      e.preventDefault();state.x+=(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0)*120/state.scale;
-      state.y+=(e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0)*120/state.scale;limit();schedule();
+  canvas.addEventListener('pointerup', e => release(e));
+  canvas.addEventListener('pointercancel', e => release(e, true));
+  canvas.addEventListener('keydown', e => {
+    if (e.key === 'f' || e.key === 'F') fit();
+    else if (e.key === '+' || e.key === '=') setScale(state.scale * 1.5);
+    else if (e.key === '-') setScale(state.scale / 1.5);
+    else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      state.x += ((e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0) * 120) / state.scale;
+      state.y += ((e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0) * 120) / state.scale;
+      limit();
+      schedule();
     }
   });
-  async function start(){
+  async function start() {
     resize();
     // The packaged HTML uses the project's existing terrain sheets; the
     // portable preview can supply the same bytes as local data URLs.
-    await Promise.all(keys.map(k=>new Promise(resolve=>{
-      const image=new Image();image.onload=()=>{assets[k]=image;resolve();};image.onerror=resolve;
-      image.src=(globalThis.HinterlandArtSources||{})[k]||'sprites/terrain/'+k+'.webp?v=1';
-    })));
+    await Promise.all(
+      keys.map(
+        k =>
+          new Promise(resolve => {
+            const image = new Image();
+            image.onload = () => {
+              assets[k] = image;
+              resolve();
+            };
+            image.onerror = resolve;
+            image.src = (globalThis.HinterlandArtSources || {})[k] || 'sprites/terrain/' + k + '.webp?v=1';
+          })
+      )
+    );
     let draft;
-    const query=new URLSearchParams(location.search),requested=query.get('seed');
-    if(requested===null)try{const saved=localStorage.getItem(storage);if(saved)draft=H.restore(JSON.parse(saved));}catch{}
-    try{await prepare(draft||H.generate(requested===null?107:Number(requested)));}
-    catch(e){msg(e.message);}
+    const query = new URLSearchParams(location.search),
+      requested = query.get('seed');
+    if (requested === null)
+      try {
+        const saved = localStorage.getItem(storage);
+        if (saved) draft = H.restore(JSON.parse(saved));
+      } catch {}
+    try {
+      await prepare(draft || H.generate(requested === null ? 107 : Number(requested)));
+    } catch (e) {
+      msg(e.message);
+    }
   }
   start();
 })();
