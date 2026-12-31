@@ -333,6 +333,9 @@ local function air_options(opts)
         opts.strongpointComparison, opts.strongpointShelter, opts.strongpointCosts = true, true, true
         if s.option("g5Opportunity") == "1" then opts.g5Opportunity = true end
     end
+    -- Spec 019, off unless asked for: guards on his front line only, and the rest in the attack.
+    -- World checks that he has the general's other options.
+    if s.option("frontLine") == "1" then opts.frontLine = true end
     return opts
 end
 

@@ -346,8 +346,11 @@
                                               rt.flags.tankEffort = true;
                                               if (opts.freeObjective === true) {
                                                 rt.flags.freeObjective = true;
-                                                if (opts.renewedAttack === true)
+                                                if (opts.renewedAttack === true) {
                                                   rt.flags.renewedAttack = true;
+                                                  // Off by default, everywhere (spec 019).
+                                                  if (opts.frontLine === true) rt.flags.frontLine = true;
+                                                }
                                               }
                                             }
                                           }
