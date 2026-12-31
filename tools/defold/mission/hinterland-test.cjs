@@ -133,6 +133,43 @@ assert.equal(saved.edited,true);assert.deepEqual(saved.parcels,a.parcels);
 assert.deepEqual(H.snapshot(saved),snap);assert.throws(()=>H.restore({...snap,version:99}));
 assert.throws(()=>H.restore({...snap,markers:snap.markers.slice(0,6)}));
 const broken=structuredClone(snap);broken.markers[0].x=-1;assert.throws(()=>H.restore(broken));
+// The original map remains a stable reference even as conditions change.
+const {version:legacyVersion,...legacyGeometry}=a;
+const {version:newVersion,options:defaultSettings,...currentGeometry}=H.create(107);
+assert.equal(newVersion,4);
+assert.deepEqual(currentGeometry,legacyGeometry,'v4 default preserves the v3 landscape');
+for(const [i,size] of H.choices.size.entries()){
+  const region=H.choices.region[i];
+  const m=H.create(107,{size,region,weather:'mist',light:'dusk',season:'autumn'});
+  assert.equal(m.markers.length,[3,5,7,9,12][i]);
+  const valid=p=>p.every(x=>Number.isFinite(x)&&x>=0&&x<=size);
+  for(const f of [...m.parcels,...m.hedges,...m.roads,...m.waterways,...m.ponds,...m.lanes])
+    assert.ok(f.points.every(valid),size+' bounded '+f.id);
+  const wet=m.waterways.map(w=>P.channelShape(w,m.seed,0)).concat(m.ponds.map(w=>w.points));
+  for(const mark of m.markers){
+    assert.ok(valid([mark.x,mark.y]));
+    assert.ok(!wet.some(w=>H.inside(w,mark.x,mark.y)));
+  }
+  const connected=new Set([m.settlements[0].id]);
+  for(let pass=0;pass<m.settlements.length;pass++)for(const r of m.roads){
+    if(connected.has(r.from)||connected.has(r.to)){connected.add(r.from);connected.add(r.to);}
+  }
+  assert.ok(m.settlements.every(s=>connected.has(s.id)),size+' connected streets');
+  const copy=H.snapshot(m);
+  copy.markers[0].name='Meadow gate';
+  const restored=H.restore(copy);
+  assert.deepEqual(H.snapshot(restored),copy);
+  assert.deepEqual(restored.roads,m.roads);
+  assert.deepEqual(restored.parcels,m.parcels);
+}
+const small=H.create(0,{region:'desert',size:1000,settlement:'low',count:12,water:'low'});
+assert.equal(small.markers.length,12);
+assert.equal(small.waterways.length,1);
+const savedSmall=H.snapshot(small);
+for(const bad of [{size:2000},{size:1001},{count:13},{count:2},{weather:'foggy'},{season:null},{region:'moon'}])
+  assert.throws(()=>H.restore({...savedSmall,options:{...small.options,...bad}}));
+assert.throws(()=>H.restore({...savedSmall,markers:savedSmall.markers.map(m=>({...m,x:1001}))}));
+console.log('Five sizes and regions, dry markers, connected towns, legacy geometry and v4 round trips passed.');
 async function raster(){
   const art={},dir=path.resolve(__dirname,'../../../braid/sprites/terrain');
   const names=Object.keys(P.sheetFrames);
@@ -452,6 +489,25 @@ async function raster(){
   assert.deepEqual(f0,phase(0),'same time/view must reproduce identical artwork');
   assert.equal(JSON.stringify(H.snapshot(a)),geometry,'animation does not mutate save data');
   console.log('Motion raster passed: '+motion.trees.length+' tree crowns and '+motion.water.length+' bounded water glints');
+  const sample=H.create(108,{size:1000});
+  const sc=createCanvas(214,140),sg=sc.getContext('2d'),sv={width:214,height:140,x:500,y:500,scale:.14,terrainOnly:true};
+  P.draw(sg,sample,sv,art,createCanvas,DOMMatrix);
+  const original=sg.getImageData(0,0,214,140);
+  function climate(key,value,time=0){
+    sg.putImageData(original,0,0);
+    const options=H.settings({size:1000,[key]:value});
+    P.seasonSurface(sg,214,140,options.season,options.region);
+    P.atmosphere(sg,{...sample,options},sv,time);
+    return sc.toBuffer('image/png').toString('base64');
+  }
+  for(const key of ['light','weather','season']){
+    const choices=H.choices[key];
+    assert.equal(new Set(choices.map(v=>climate(key,v))).size,choices.length,key+' must change pixels');
+  }
+  for(const value of ['rain','storm','snow','mist']){
+    assert.ok(climate('weather',value)!==climate('weather',value,1.2),'moving '+value);
+  }
+  console.log('Climate pixels and motion passed.');
   console.log('Landscape geometry, persistence and all non-browser art rasters passed.');
 }
 raster().then(()=>require('./hinterland-preview-test.cjs')()).catch(e=>{console.error(e);process.exitCode=1;});

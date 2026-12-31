@@ -5,9 +5,43 @@
 })(globalThis, function () {
   'use strict';
   const SIZE = 5000,
-    VERSION = 3,
-    N = 33,
-    CELL = SIZE / N;
+    VERSION = 3;
+  const sizes = [1000, 2000, 3000, 4000, 5000];
+  const defaults = {
+    size: 5000,
+    settlement: 'normal',
+    woodland: 'normal',
+    water: 'normal',
+    count: 0,
+    region: 'normandy',
+    season: 'summer',
+    light: 'noon',
+    weather: 'clear'
+  };
+  const density = ['low', 'normal', 'high'];
+  const choices = {
+    size: sizes,
+    settlement: density,
+    woodland: density,
+    water: density,
+    count: Array.from({ length: 13 }, (_, i) => i),
+    region: ['normandy', 'ardennes', 'tuscany', 'polders', 'desert'],
+    season: ['summer', 'spring', 'autumn', 'winter'],
+    light: ['noon', 'dawn', 'sunset', 'dusk', 'night'],
+    weather: ['clear', 'overcast', 'mist', 'rain', 'storm', 'snow']
+  };
+  function settings(input = {}, strict = false) {
+    const result = {};
+    for (const key of Object.keys(defaults)) {
+      const value = Object.hasOwn(input, key) ? input[key] : strict ? undefined : defaults[key];
+      if (!choices[key].includes(value)) throw new Error('Invalid landscape setting: ' + key);
+      result[key] = value;
+    }
+    return result;
+  }
+  const markerCount = o => o.count || [3, 5, 7, 9, 12][o.size / 1000 - 1];
+  const amount = (key, low, medium, high) => (key === 'low' ? low : key === 'high' ? high : medium);
+
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   const round = n => Math.round(n * 10) / 10;
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -115,7 +149,53 @@
     'Les Fougères',
     'Rochebrune'
   ];
-  function generateV1(rawSeed = 107) {
+  // Fictional names and land-use profiles. Geometry and names share the
+  // seed, but none of the lighting or weather choices consume its draws.
+  const regions = {
+    normandy: { cells: 33, bend: 1, border: 0.84, flow: 1 },
+    ardennes: {
+      cells: 28,
+      bend: 1.12,
+      border: 0.53,
+      flow: 0.81,
+      roots: ['Bois', 'Roche', 'Val', 'Hêtre', 'Pré', 'Clos'],
+      ends: ['de la Fagne', 'des Rocs', 'du Cerf', 'des Sources', 'de la Haye', 'des Hauts']
+    },
+    tuscany: {
+      cells: 30,
+      bend: 0.86,
+      border: 0.63,
+      flow: 0.68,
+      roots: ['Poggio', 'Borgo', 'Colle', 'Monte', 'Casale', 'Piano'],
+      ends: ['del Sole', 'dei Pini', 'delle Viti', 'del Sasso', 'del Lago', 'degli Olivi']
+    },
+    polders: {
+      cells: 35,
+      bend: 0.14,
+      border: 0.33,
+      flow: 1.12,
+      roots: ['West', 'Oost', 'Zuid', 'Noord', 'Groen', 'Hoog'],
+      ends: ['dijk', 'veen', 'dam', 'meer', 'waard', 'brug']
+    },
+    desert: {
+      cells: 23,
+      bend: 0.7,
+      border: 0.11,
+      flow: 0.46,
+      roots: ['Bir', 'Aïn', 'Dar', 'Sidi', 'Ras', 'Ksar'],
+      ends: ['el Rimal', 'al Qamar', 'el Hamra', 'el Ain', 'es Safra', 'en Nakhil']
+    }
+  };
+  function siteName(profile, i, french) {
+    if (!profile.roots) return french;
+    return profile.roots[i % 6] + (profile === regions.polders ? '' : ' ') + profile.ends[Math.floor(i / 6)];
+  }
+  function generateV1(rawSeed = 107, options = defaults) {
+    const SIZE = options.size,
+      km = SIZE / 1000,
+      profile = regions[options.region],
+      N = Math.round((profile.cells * km) / 5),
+      CELL = SIZE / N;
     const seed = uint(rawSeed),
       rng = random(seed ^ 0x57be2b89);
     const rr = (a, b) => a + (b - a) * rng();
@@ -127,10 +207,11 @@
       for (let x = 0; x < N; x++) {
         // Larger pastures alternate with tight groups of smaller parcels.
         const compact = noise(seed ^ 203, x * CELL, y * CELL, 570);
-        const count = rng() < 0.15 ? 0 : compact > 0.53 && rng() < 0.42 ? 2 : 1;
+        const count =
+          options.region === 'polders' ? 1 : rng() < 0.15 ? 0 : compact > 0.53 && rng() < 0.42 ? 2 : 1;
         for (let j = 0; j < count; j++) {
-          const xx = (x + 0.5 + rr(-0.46, 0.46)) * CELL;
-          const yy = (y + 0.5 + rr(-0.46, 0.46)) * CELL;
+          const xx = (x + 0.5 + (options.region === 'polders' ? 0 : rr(-0.46, 0.46))) * CELL;
+          const yy = (y + 0.5 + (options.region === 'polders' ? 0 : rr(-0.46, 0.46))) * CELL;
           const item = { xy: [xx, yy], cx: x, cy: y };
           sites.push(item);
           buckets[y * N + x].push(item);
@@ -149,10 +230,25 @@
         [SIZE, SIZE],
         [0, SIZE]
       ];
-      for (let y = Math.max(0, cy - 4); y <= Math.min(N - 1, cy + 4); y++)
-        for (let x = Math.max(0, cx - 4); x <= Math.min(N - 1, cx + 4); x++) {
-          for (const other of buckets[y * N + x]) if (other !== site) poly = clip(poly, a, other.xy);
-        }
+      // Shared stagger-free dike strips with gently wandering banks.
+      if (options.region === 'polders') {
+        const strip = (n, axis) =>
+          n === 0 || n === N ? n * CELL : (n + 0.27 * (hash(seed, axis, n) - 0.5)) * CELL;
+        const a = strip(cx, 1),
+          b = strip(cx + 1, 1),
+          c = strip(cy, 2),
+          d = strip(cy + 1, 2);
+        poly = [
+          [a, c],
+          [b, c],
+          [b, d],
+          [a, d]
+        ];
+      } else
+        for (let y = Math.max(0, cy - 4); y <= Math.min(N - 1, cy + 4); y++)
+          for (let x = Math.max(0, cx - 4); x <= Math.min(N - 1, cx + 4); x++) {
+            for (const other of buckets[y * N + x]) if (other !== site) poly = clip(poly, a, other.xy);
+          }
       poly = poly.map(p => point(...p));
       const c = center(poly);
       const shade = 0.75 * noise(seed ^ 21, ...c, 660) + 0.25 * noise(seed ^ 37, ...c, 295);
@@ -189,7 +285,7 @@
         const key = [q.join(','), r.join(',')].sort().join('|');
         if (seen.has(key)) continue;
         seen.add(key);
-        if (rng() > 0.84) continue;
+        if (rng() > profile.border) continue;
         // Small, irregular breaks in the decorative field boundary.
         const t0 = rng() < 0.24 ? rr(0.025, 0.095) : 0;
         const t1 = rng() < 0.25 ? 1 - rr(0.025, 0.095) : 1;
@@ -216,10 +312,18 @@
       const j = Math.floor(rng() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    for (let y = 0; y < 5; y++)
-      for (let x = 0; x < 5; x++) {
-        const i = y * 5 + x;
-        const c = point((x + 0.5 + rr(-0.34, 0.34)) * 1000, (y + 0.5 + rr(-0.34, 0.34)) * 1000);
+    const side = Math.max(1, km + amount(options.settlement, -1, 0, 1));
+    const across = km === 1 ? amount(options.settlement, 1, 2, 2) : side;
+    const down = km === 1 ? amount(options.settlement, 1, 1, 2) : side;
+    for (let y = 0; y < down; y++)
+      for (let x = 0; x < across; x++) {
+        const i = y * across + x;
+        const sitePos = (i, num) => {
+          const cell = SIZE / num,
+            jitter = Math.min(0.34, 0.5 - 130 / cell);
+          return (i + 0.5 + rr(-jitter, jitter)) * cell;
+        };
+        const c = point(sitePos(x, across), sitePos(y, down));
         const kind = rng() < 0.27 ? 'village' : rng() < 0.57 ? 'hamlet' : 'farm';
         const radius = kind === 'village' ? rr(110, 150) : kind === 'hamlet' ? rr(70, 95) : rr(35, 52);
         const buildings = [],
@@ -259,7 +363,11 @@
         ];
         settlements.push({
           id: 's' + i,
-          name: shuffled[i],
+          name: siteName(
+            profile,
+            (i + (seed % 36)) % 36,
+            shuffled[i % shuffled.length] + (i >= shuffled.length ? ' Haute' : '')
+          ),
           kind,
           x: c[0],
           y: c[1],
@@ -381,27 +489,28 @@
     const markers = [];
     const landmarkNames = ['Old Orchard', 'Willow Meadow', 'Birch Copse', 'Mill Pond'];
     const usedTowns = new Set();
-    for (let y = 0; y < 3; y++)
-      for (let x = 0; x < 4; x++) {
-        const i = y * 4 + x;
-        const c = point(((x + rr(0.33, 0.67)) * SIZE) / 4, ((y + rr(0.33, 0.67)) * SIZE) / 3);
-        let name, p;
-        if (i % 3 === 1) {
-          const best = parcels
-            .slice()
-            .sort((a, b) => dist(center(a.points), c) - dist(center(b.points), c))[0];
-          p = point(...center(best.points));
-          name = landmarkNames[(i / 3) | 0];
-        } else {
-          const s = settlements
-            .filter(s => !usedTowns.has(s.id))
-            .sort((a, b) => dist(loc(a), c) - dist(loc(b), c))[0];
-          usedTowns.add(s.id);
-          p = loc(s);
-          name = s.name;
+    if (settlements.length >= 8)
+      for (let y = 0; y < 3; y++)
+        for (let x = 0; x < 4; x++) {
+          const i = y * 4 + x;
+          const c = point(((x + rr(0.33, 0.67)) * SIZE) / 4, ((y + rr(0.33, 0.67)) * SIZE) / 3);
+          let name, p;
+          if (i % 3 === 1) {
+            const best = parcels
+              .slice()
+              .sort((a, b) => dist(center(a.points), c) - dist(center(b.points), c))[0];
+            p = point(...center(best.points));
+            name = landmarkNames[(i / 3) | 0];
+          } else {
+            const s = settlements
+              .filter(s => !usedTowns.has(s.id))
+              .sort((a, b) => dist(loc(a), c) - dist(loc(b), c))[0];
+            usedTowns.add(s.id);
+            p = loc(s);
+            name = s.name;
+          }
+          markers.push({ id: String.fromCharCode(65 + i), name, x: p[0], y: p[1] });
         }
-        markers.push({ id: String.fromCharCode(65 + i), name, x: p[0], y: p[1] });
-      }
     return {
       format: 'braid-landscape',
       version: 1,
@@ -425,10 +534,19 @@
     const t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
     return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
   }
-  function generate(rawSeed = 107, version = VERSION) {
-    const map = generateV1(rawSeed);
+  // Existing callers retain v3. Configurable previews use a separate v4 contract.
+  function create(seed = 107, input = {}) {
+    const options = settings(input);
+    return generate(seed, 4, options);
+  }
+  function generate(rawSeed = 107, version = VERSION, options = defaults) {
+    const SIZE = options.size,
+      factor = SIZE / 5000,
+      profile = regions[options.region];
+    const map = generateV1(rawSeed, options);
+    if (version === 4) map.options = options;
     if (version === 1) return map;
-    if (version !== 2 && version !== VERSION) throw new Error('Unknown landscape version');
+    if (version !== 2 && version !== VERSION && version !== 4) throw new Error('Unknown landscape version');
     const seed = map.seed,
       rng = random(seed ^ 0x458a12b7);
     const rr = (a, b) => a + (b - a) * rng();
@@ -437,7 +555,7 @@
     // boundary, but acquire soft curves and a regional mixture of shapes.
     function warp(p) {
       const [x, y] = p;
-      const edge = n => Math.min(1, n / 240, (SIZE - n) / 240);
+      const edge = n => (options.region === 'polders' ? 0.12 : 1) * Math.min(1, n / 240, (SIZE - n) / 240);
       return [
         clamp(
           x +
@@ -479,6 +597,23 @@
       if (noise(seed ^ 827, ...c, 1150) > 0.73) p.kind = 'wood';
       if (p.kind === 'pasture' && noise(seed ^ 215, ...c, 810) < 0.31) p.kind = 'meadow';
     }
+    for (const p of map.parcels) {
+      const c = center(p.points),
+        n = noise(seed ^ 281, ...c, 450),
+        k = hash(seed, c[0] | 0, c[1] | 0);
+      if (options.region === 'ardennes' && n > 0.43) p.kind = 'wood';
+      if (options.region === 'tuscany')
+        p.kind = n > 0.76 ? 'wood' : k < 0.37 ? 'wheat' : k < 0.62 ? 'soil' : 'pasture';
+      if (options.region === 'polders')
+        p.kind = n > 0.8 ? 'wood' : k < 0.21 ? 'soil' : k < 0.33 ? 'wheat' : 'pasture';
+      if (options.region === 'desert') p.kind = k < 0.77 ? 'soil' : k < 0.82 ? 'wood' : 'pasture';
+    }
+    if (options.woodland !== 'normal')
+      for (const p of map.parcels) {
+        const t = noise(seed ^ 835, ...center(p.points), 290);
+        if (options.woodland === 'high' && t > 0.54) p.kind = 'wood';
+        if (options.woodland === 'low' && p.kind === 'wood' && t < 0.69) p.kind = 'pasture';
+      }
     for (const h of map.hedges) {
       h.points = curve(h.points);
       h.bounds = bounds(h.points);
@@ -486,6 +621,11 @@
         q = hash(seed ^ 212, Math.round(c[0]), Math.round(c[1]));
       const region = noise(seed ^ 224, ...c, 550);
       h.kind = q < 0.18 + 0.2 * region ? 'fence' : q > 0.87 && region > 0.37 ? 'stone' : 'hedge';
+    }
+    for (const h of map.hedges) {
+      const q = hash(seed ^ 145, Number(h.id.slice(1)), 0);
+      if (options.region === 'tuscany' || options.region === 'desert') h.kind = q < 0.77 ? 'stone' : 'hedge';
+      if (options.region === 'polders') h.kind = q < 0.87 ? 'fence' : 'hedge';
     }
     // A fictional meandering water landscape, not based on a real location.
     // The tributaries meet the drawn river at its own sampled vertices.
@@ -495,7 +635,7 @@
       lanes = [];
     const flip = rng() < 0.5;
     const coord = (a, b) => point(...(flip ? [b, a] : [a, b]));
-    const mid = rr(1850, 3150),
+    const mid = rr(1850, 3150) * factor,
       phase = rr(0, Math.PI * 2);
     const river = [];
     for (let i = 0; i <= 220; i++) {
@@ -503,10 +643,12 @@
         y = t * SIZE;
       const x =
         mid +
-        490 * Math.sin(t * 5.1 + phase) +
-        165 * Math.sin(t * 17 + phase * 0.7) +
-        90 * Math.sin(t * 35 + phase) +
-        24 * Math.sin(t * 71 + phase * 2);
+        factor *
+          profile.bend *
+          (490 * Math.sin(t * 5.1 + phase) +
+            165 * Math.sin(t * 17 + phase * 0.7) +
+            90 * Math.sin(t * 35 + phase) +
+            24 * Math.sin(t * 71 + phase * 2));
       river.push(coord(x, y));
     }
     const water = (kind, points, width) => ({
@@ -516,13 +658,19 @@
       width,
       bounds: bounds(points)
     });
-    waterways.push(water('river', river, round(rr(19, 32))));
-    for (let i = 0; i < 5; i++) {
-      const end = river[38 + i * 34 + Math.floor(rr(-9, 9))];
+    waterways.push(water('river', river, round(rr(19, 32) * profile.flow)));
+    const tributaries = amount(
+      options.water,
+      0,
+      options.region === 'desert' ? 0 : SIZE / 1000,
+      SIZE / 1000 + 2
+    );
+    for (let i = 0; i < tributaries; i++) {
+      const end = river[Math.round(38 + (i * 136) / Math.max(1, tributaries - 1)) + Math.floor(rr(-9, 9))];
       const side = i % 2 === 0 ? -1 : 1;
       const e = flip ? [end[1], end[0]] : end;
-      const startX = clamp(e[0] + side * rr(1000, 1700), 90, SIZE - 90);
-      const startY = clamp(e[1] + rr(-950, -300), 60, SIZE - 60);
+      const startX = clamp(e[0] + side * rr(1000, 1700) * factor, 90, SIZE - 90);
+      const startY = clamp(e[1] + rr(-950, -300) * factor, 60, SIZE - 60);
       const n = 90,
         pts = [];
       const ph = rr(0, Math.PI * 2);
@@ -532,6 +680,8 @@
           dy = e[1] - startY,
           len = Math.hypot(dx, dy) || 1;
         const wiggle =
+          factor *
+          profile.bend *
           Math.sin(t * Math.PI) *
           (145 * Math.sin(t * 8.4 + ph) + 58 * Math.sin(t * 18 + ph) + 19 * Math.sin(t * 39 + ph));
         pts.push(coord(startX + dx * t - (dy / len) * wiggle, startY + dy * t + (dx / len) * wiggle));
@@ -577,7 +727,7 @@
       const d = waterDistance(center(f.points), 120);
       if (d < 78 && hash(seed ^ 43, Number(f.id.slice(1)), 0) > 0.28) f.kind = 'meadow';
     }
-    if (version === 3) return finishLandscape({ ...map, version, waterways, ponds, bridges, lanes });
+    if (version >= 3) return finishLandscape({ ...map, version, waterways, ponds, bridges, lanes });
     function wet(p, pad = 0) {
       return waterDistance(p, pad) < pad || ponds.some(w => inside(w.points, ...p));
     }
@@ -645,7 +795,23 @@
   // v3. Use the old seeded parcel mosaic and town graph as a sketch.
   // The waterways now control final street alignments and building sites.
   function finishLandscape(map) {
-    const { seed, settlements, waterways, ponds, roads, bridges, lanes } = map;
+    const {
+      seed,
+      settlements,
+      waterways,
+      ponds,
+      roads,
+      bridges,
+      lanes,
+      size: SIZE,
+      options = defaults
+    } = map;
+    const pondLimit = amount(
+      options.water,
+      0,
+      Math.ceil(6 * (SIZE / 5000) ** 2),
+      Math.ceil(10 * (SIZE / 5000) ** 2) + 1
+    );
     const loc = s => [s.x, s.y];
     const xy = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     const shift = (p, angle, d) => [p[0] + Math.cos(angle) * d, p[1] + Math.sin(angle) * d];
@@ -685,7 +851,7 @@
     };
     // Leave an open shore for a path and a small mill yard.
     ponds.length = 0;
-    for (let i = 0; i < 24 && ponds.length < 6; i++) {
+    for (let i = 0; i < 24 && ponds.length < pondLimit; i++) {
       const a = waterways[0].points[14 + ((i * 57) % 191)],
         phase = hash(seed ^ 239, i, 7) * Math.PI * 2;
       const c = shift(a, phase, 165 + hash(seed, i, 56) * 230);
@@ -909,6 +1075,19 @@
     for (const f of map.parcels) {
       const p = center(f.points);
       if (clearance(p) < 58) f.kind = 'meadow';
+      if (
+        options.region === 'desert' &&
+        clearance(p) > 45 &&
+        !(f.kind === 'wood' && options.woodland === 'high')
+      )
+        f.kind = 'soil';
+      if (
+        options.region === 'desert' &&
+        clearance(p) <= 45 &&
+        options.woodland !== 'low' &&
+        hash(seed, 17, Number(f.id.slice(1))) < 0.22
+      )
+        f.kind = 'wood';
       const box = f.bounds;
       if (f.kind === 'wheat' || f.kind === 'soil') {
         f.angle =
@@ -985,7 +1164,10 @@
         b.x = clamp(p[0], 20, SIZE - 20);
         b.y = clamp(p[1], 20, SIZE - 20);
         b.angle = angle + (side > 0 ? Math.PI : 0) + (hash(seed ^ 118, i, j) - 0.5) * 0.18;
-        if (s.kind === 'village' && j === 4)
+        if (options.region === 'tuscany' || options.region === 'desert') b.roof = 'clay';
+        if (options.region === 'ardennes' && j % 5 !== 0) b.roof = 'slate';
+        if (options.region === 'polders' && j % 4 === 0) b.roof = 'tin';
+        if (s.kind === 'village' && j === 4 && options.region !== 'desert')
           Object.assign(b, { role: 'church', w: 23, h: 12, roof: 'slate' });
         else if (s.kind === 'village' && [5, 6, 7].includes(j)) b.role = 'market';
         else b.role = hash(seed ^ 19, i, j) > 0.55 ? 'garden' : 'cottage';
@@ -1013,13 +1195,16 @@
     }
     // Anchor labels to final features. Choose spread-out candidates with
     // seed jitter, then assign A–L in a consistent north-to-south order.
-    const selected = [];
+    const selected = [],
+      target = markerCount(options);
     function choose(name, options) {
+      if (selected.length >= target) return;
       let best,
         score = -1;
       for (const [j, p] of options.entries()) {
         if (!within(p, 90) || (name !== 'Mill Pond' && clearance(p) < 3)) continue;
         const gap = selected.length ? Math.min(...selected.map(m => dist(p, loc(m)))) : 1000;
+        if (gap < 1) continue;
         const value = gap * (0.8 + 0.4 * hash(seed ^ 46, selected.length, j));
         if (value > score) {
           best = p;
@@ -1056,8 +1241,26 @@
           .filter(p => !nearRoad(p, 38) && sites.every(s => dist(p, loc(s)) > s.radius + 50))
       );
     }
-    while (selected.length < 12)
+    // Keep settlement markers on small maps even when four rural sights exist.
+    if (target <= 4 && selected.length === target) selected.pop();
+    for (let i = 0; i < settlements.length && selected.length < target; i++) {
+      const n = selected.length;
       choose(null, settlements.filter(s => !selected.some(m => s.name === m.name)).map(loc));
+      if (n === selected.length) break;
+    }
+    if (selected.length < target) {
+      // Very small oasis maps may have fewer parcels than markers.
+      const fields = map.parcels.map(f => center(f.points));
+      for (let y = 100; y < SIZE; y += 150) for (let x = 100; x < SIZE; x += 150) fields.push([x, y]);
+      for (let i = 0; i < target && selected.length < target; i++) choose('Field ' + (i + 1), fields);
+      if (selected.length < target) throw new Error('Too few dry sites for these markers.');
+    }
+    if (options.region === 'desert')
+      for (const m of selected) {
+        if (m.name === 'Mill Pond') m.name = 'Oasis Pool';
+        if (m.name === 'Willow Meadow') m.name = 'Irrigated Garden';
+        if (m.name === 'Birch Copse') m.name = 'Shelter Grove';
+      }
     map.markers = selected
       .sort((a, b) => a.y - b.y || a.x - b.x)
       .map((m, i) => ({ id: String.fromCharCode(65 + i), ...m }));
@@ -1072,22 +1275,24 @@
       preset: map.preset,
       size: map.size,
       seed: map.seed,
+      ...(map.version === 4 ? { options: settings(map.options, true) } : {}),
       markers: map.markers.map(({ id, name, x, y }) => ({ id, name, x, y }))
     };
   }
   function restore(raw) {
+    const config = raw?.version === 4 ? settings(raw.options ?? {}, true) : defaults;
     if (
       !raw ||
       raw.format !== 'braid-landscape' ||
-      ![1, 2, VERSION].includes(raw.version) ||
+      ![1, 2, VERSION, 4].includes(raw.version) ||
       !Number.isInteger(raw.seed) ||
       raw.preset !== 'normandy-hinterland' ||
-      raw.size !== SIZE ||
+      raw.size !== config.size ||
       !Array.isArray(raw.markers) ||
-      raw.markers.length !== 12
+      raw.markers.length !== markerCount(config)
     )
-      throw new Error('Choose a Normandy Hinterland landscape, version 1, 2 or 3 with a valid seed.');
-    const map = generate(raw.seed, raw.version);
+      throw new Error('Choose a valid Hinterland landscape (versions 1–4).');
+    const map = raw.version === 4 ? create(raw.seed, config) : generate(raw.seed, raw.version);
     raw.markers.forEach((m, i) => {
       if (
         !m ||
@@ -1099,8 +1304,8 @@
         !Number.isFinite(m.y) ||
         m.x < 0 ||
         m.y < 0 ||
-        m.x > SIZE ||
-        m.y > SIZE
+        m.x > map.size ||
+        m.y > map.size
       )
         throw new Error('Invalid landscape marker ' + (i + 1) + '.');
     });
@@ -1111,6 +1316,10 @@
   return Object.freeze({
     SIZE,
     VERSION,
+    create,
+    settings,
+    choices,
+    markerCount,
     generate,
     snapshot,
     restore,

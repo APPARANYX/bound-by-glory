@@ -6,13 +6,25 @@
   else root.BraidHinterlandPaint = factory(root.BraidHinterland, root.BraidScenery);
 })(globalThis, function (H, library) {
   'use strict';
-  const S = H.SIZE;
+
   const colors = {
     pasture: [120, 139, 77],
     meadow: [102, 133, 90],
     wheat: [173, 151, 89],
     soil: [125, 102, 76],
     wood: [48, 78, 43]
+  };
+  const ground = {
+    ardennes: { ...colors, wood: [39, 67, 49], pasture: [102, 126, 75], meadow: [93, 124, 78] },
+    tuscany: {
+      ...colors,
+      pasture: [157, 149, 83],
+      wheat: [190, 156, 86],
+      soil: [148, 105, 73],
+      meadow: [134, 145, 78]
+    },
+    polders: { ...colors, pasture: [103, 145, 77], meadow: [96, 141, 91], soil: [114, 88, 65] },
+    desert: { ...colors, pasture: [188, 159, 109], soil: [202, 171, 118], meadow: [139, 151, 84] }
   };
   const { objects, atlasFrames, woodlandFrames, sheetFrames, sheetSizes, validSheet } = library;
   const { variants: roofFrames, detailFrames } = objects.house;
@@ -108,9 +120,17 @@
           wind * r * 0.065,
           -Math.abs(wind) * r * 0.025
         );
-        g.drawImage(sprite, ...atlasFrames[n % atlasFrames.length], -r, -r, 2 * r, 2 * r);
+        g.drawImage(sprite, ...(art.frames || atlasFrames)[n % atlasFrames.length], -r, -r, 2 * r, 2 * r);
         g.restore();
-      } else g.drawImage(sprite, ...atlasFrames[n % atlasFrames.length], x - r, y - r, 2 * r, 2 * r);
+      } else
+        g.drawImage(
+          sprite,
+          ...(art.frames || atlasFrames)[n % atlasFrames.length],
+          x - r,
+          y - r,
+          2 * r,
+          2 * r
+        );
     } else {
       g.fillStyle = n % 2 ? '#536c33' : '#788848';
       g.beginPath();
@@ -150,6 +170,7 @@
     return tile;
   }
   function furnishings(map, sites, available) {
+    const S = map.size ?? H.SIZE;
     const props = [],
       taken = index();
     const clear = (x, y, r) => !taken.any(x, y, r, o => Math.hypot(o.x - x, o.y - y) <= r + o.radius);
@@ -537,6 +558,15 @@
   function materials(art, createCanvas, Matrix) {
     if (materialCache.has(art)) return materialCache.get(art);
     const mats = { bridgeShadow: bridgeShadow(createCanvas) };
+    // Native gradients are dithered in device pixels. Bake the broad
+    // field wash once so its dither moves with the field when panning.
+    mats.fieldWash = createCanvas(192, 192);
+    const wash = mats.fieldWash.getContext('2d');
+    const tint = wash.createRadialGradient(76.8, 76.8, 0, 96, 96, 72);
+    tint.addColorStop(0, 'rgba(244,231,162,.08)');
+    tint.addColorStop(1, 'rgba(35,49,19,.15)');
+    wash.fillStyle = tint;
+    wash.fillRect(0, 0, 192, 192);
     for (const k of ['normandy-grass', 'normandy-earth', 'normandy-wheat']) {
       if (!art[k]) continue;
       const c = createCanvas(192, 192),
@@ -632,6 +662,7 @@
     };
   }
   function scenery(map) {
+    const S = map.size ?? H.SIZE;
     if (sceneryCache.has(map)) return sceneryCache.get(map);
     const roads = index(),
       treeRoads = index(),
@@ -869,7 +900,7 @@
     const key = p => Math.round(p[0] * 1000) + ',' + Math.round(p[1] * 1000);
     const distance = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
     for (const field of map.parcels) {
-      if (field.kind === 'wood') continue;
+      if (field.kind === 'wood' || (map.options?.region === 'desert' && field.kind === 'soil')) continue;
       const points = field.points;
       for (let i = 0; i < points.length; i++) {
         const p = key(points[i]),
@@ -884,7 +915,7 @@
     // Walk each shared run once, splitting at other boundary materials,
     // tracks and buildings. Do not fill intentional openings between rails.
     for (const field of map.parcels) {
-      if (field.kind === 'wood') continue;
+      if (field.kind === 'wood' || (map.options?.region === 'desert' && field.kind === 'soil')) continue;
       const points = field.points;
       const neighbours = points.map((a, i) => {
         const p = key(a),
@@ -937,6 +968,7 @@
   // at gates and ditch ends. Ditches, roads, water and crowns are drawn later.
   // A distance mask combines touching edges once, even at three-way joins.
   function featherFields(g, map, v, scale, width, height) {
+    const S = map.size ?? H.SIZE;
     const radius = Math.max(2, 4.5 * scale),
       pad = radius / scale;
     const mask = new Uint8Array(width * height);
@@ -1109,6 +1141,171 @@
 
   // Only the artwork moves; these lists are rebuilt for the visible camera.
   // Never change the generated map or persist animation phases in its save.
+  // Grade the finished terrain once per settled view. The same transform
+  // is applied to moving crowns before animation, never per animation frame.
+  function seasonSurface(g, width, height, season, region) {
+    if (season === 'summer' && region !== 'desert') return;
+    const data = g.getImageData(0, 0, width, height),
+      pixels = data.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (!pixels[i + 3]) continue;
+      const r = pixels[i],
+        green = pixels[i + 1],
+        b = pixels[i + 2],
+        value = 0.28 * r + 0.58 * green + 0.14 * b;
+      // Leave cool blue water and the near-black surround intact.
+      if (value < 32 || (b > r + 5 && green < b + 16)) continue;
+      const leaf =
+        Math.min(1, Math.max(0, (green - b - 5) / 26)) * Math.min(1, Math.max(0, (green - r + 13) / 13));
+      const sun = Math.max(0, Math.min(1, (value - 45) / 100));
+      let red = r,
+        gg = green,
+        blue = b;
+      if (region === 'desert') {
+        red += leaf * (33 + 41 * sun);
+        gg += leaf * sun * 17;
+        blue += leaf * (10 + 24 * sun);
+      }
+      if (season === 'autumn') {
+        red += leaf * (22 + 57 * sun);
+        gg -= leaf * (18 - 7 * sun);
+        blue -= leaf * 10;
+      } else if (season === 'spring') {
+        red += leaf * sun * 10;
+        gg += leaf * (9 + 19 * sun);
+        blue += leaf * 12;
+      } else if (season === 'winter') {
+        const frost = Math.min(0.91, Math.max(0, (value - 37) / 89)) * (0.48 + 0.52 * leaf);
+        const snow = 138 + value * 0.55;
+        red += (snow - red) * frost;
+        gg += (snow + 7 - gg) * frost;
+        blue += (snow + 15 - blue) * frost;
+        red += leaf * 6;
+        gg -= leaf * 7;
+        blue += leaf * 13;
+      }
+      pixels[i] = red;
+      pixels[i + 1] = gg;
+      pixels[i + 2] = blue;
+    }
+    g.putImageData(data, 0, 0);
+  }
+  function windSprites(art, opts, createCanvas) {
+    if (!opts || (opts.season === 'summer' && opts.region !== 'desert') || !art['terrain-normandy'])
+      return art;
+    const c = createCanvas(3 * 160, 320),
+      g = c.getContext('2d');
+    const frames = atlasFrames.map((frame, i) => {
+      const dest = [(i % 3) * 160, Math.floor(i / 3) * 160, 160, 160];
+      g.drawImage(art['terrain-normandy'], ...frame, ...dest);
+      return dest;
+    });
+    seasonSurface(g, c.width, c.height, opts.season, opts.region);
+    return { 'terrain-normandy': c, frames };
+  }
+  // Screen effects are clipped to the landscape and drawn below UI labels.
+  const lightWash = {
+    dawn: ['#ffca8e47', '#9173ab28'],
+    sunset: ['#95486624', '#ffab5255'],
+    dusk: ['#30467b85', '#a9677766'],
+    night: ['#0b193aba', '#17294aa9']
+  };
+  const skyWash = {
+    overcast: '#929caa2b',
+    mist: '#dce1d979',
+    rain: '#32486045',
+    storm: '#1d314b87',
+    snow: '#d6e8f059'
+  };
+  function atmosphere(g, map, view, time = 0) {
+    const opts = map.options;
+    if (!opts || (opts.light === 'noon' && opts.weather === 'clear')) return;
+    const { light, weather } = opts,
+      { width: w, height: h, x, y, scale } = view;
+    const span = map.size * scale,
+      left = w / 2 - x * scale,
+      top = h / 2 - y * scale;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.beginPath();
+    g.rect(left, top, span, span);
+    g.clip();
+    const wash = style => {
+      g.fillStyle = style;
+      g.fillRect(0, 0, w, h);
+    };
+    if (skyWash[weather]) wash(skyWash[weather]);
+    if (weather === 'mist' || weather === 'overcast' || weather === 'storm') {
+      const radius = Math.max(w, h) * 0.48;
+      for (let i = 0; i < 9; i++) {
+        const cx = ((H.hash(map.seed, i, 17) * (w + 2 * radius) + time * 5) % (w + 2 * radius)) - radius;
+        const cy = H.hash(map.seed, i, 56) * h;
+        const haze = g.createRadialGradient(cx, cy, 0, cx, cy, radius);
+        haze.addColorStop(0, weather === 'mist' ? '#f8f9ee63' : '#1a25432d');
+        haze.addColorStop(1, weather === 'mist' ? '#f8f9ee00' : '#1a254300');
+        wash(haze);
+      }
+    }
+    if (lightWash[light]) {
+      const gradient = g.createLinearGradient(0, h * 0.2, w, h * 0.75);
+      gradient.addColorStop(0, lightWash[light][0]);
+      gradient.addColorStop(1, lightWash[light][1]);
+      wash(gradient);
+      if (light === 'night' || light === 'dusk') {
+        const layout = scenery(map);
+        for (const b of layout.placed) {
+          const cx = left + (b.x - Math.sin(b.angle) * b.h * 0.52) * scale,
+            cy = top + (b.y + Math.cos(b.angle) * b.h * 0.52) * scale;
+          const r = Math.max(2, Math.min(70, scale * 8));
+          if (cx < -r || cx > w + r || cy < -r || cy > h + r || H.hash(map.seed, b.x | 0, b.y | 0) < 0.34)
+            continue;
+          const lamp = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+          lamp.addColorStop(0, '#ffde98ab');
+          lamp.addColorStop(0.13, '#ffb54f66');
+          lamp.addColorStop(1, '#ff923200');
+          g.fillStyle = lamp;
+          g.fillRect(cx - r, cy - r, r * 2, r * 2);
+          if (scale > 1) {
+            g.save();
+            g.translate(cx, cy);
+            g.rotate(b.angle);
+            g.fillStyle = '#ffe7ac';
+            g.fillRect(-scale * 0.6, -scale * 0.16, scale * 1.2, Math.max(0.85, scale * 0.32));
+            g.restore();
+          }
+        }
+      }
+    }
+    const snow = weather === 'snow',
+      storm = weather === 'storm';
+    if (snow || storm || weather === 'rain') {
+      const count = Math.min(storm ? 660 : 380, Math.ceil((w * h) / (storm ? 1850 : 3400)));
+      g.fillStyle = '#fffef1bb';
+      g.strokeStyle = storm ? '#c1d2ed66' : '#d2e2f555';
+      g.lineWidth = 1.05;
+      g.beginPath();
+      for (let i = 0; i < count; i++) {
+        const speed = 0.6 + H.hash(map.seed, i, 23) * 0.8;
+        const cx =
+          ((H.hash(map.seed, i, 19) * (w + 50) + time * (snow ? 18 : storm ? 302 : 117) * speed) % (w + 50)) -
+          24;
+        const cy =
+          ((H.hash(map.seed, i, 20) * (h + 40) + time * (snow ? 39 : storm ? 685 : 480) * speed) % (h + 40)) -
+          20;
+        if (snow) {
+          const sx = cx + Math.sin(time + i) * 7;
+          g.moveTo(sx + speed * 1.55, cy);
+          g.arc(sx, cy, speed * 1.55, 0, Math.PI * 2);
+        } else {
+          g.moveTo(cx, cy);
+          g.lineTo(cx + (storm ? 8 : 2.8) * speed, cy + (storm ? 17 : 11) * speed);
+        }
+      }
+      if (snow) g.fill();
+      else g.stroke();
+    }
+    g.restore();
+  }
   function createMotion() {
     return { trees: [], water: [], ripples: [], limit: 160 };
   }
@@ -1183,6 +1380,7 @@
     }
   }
   function paintMotion(g, map, view, art, motion, time = 0) {
+    const S = map.size ?? H.SIZE;
     if (!motion) return;
     const { width, height, x, y, scale } = view;
     g.save();
@@ -2004,6 +2202,7 @@
     return cover([Math.min(b.x, x), Math.min(b.y, y), Math.max(b.x, x), Math.max(b.y, y)], v, 20);
   }
   function draw(ctx, map, view, art, createCanvas, Matrix) {
+    const S = map.size ?? H.SIZE;
     const g = ctx,
       { width, height, x, y, scale } = view;
     const v = [
@@ -2012,8 +2211,10 @@
       x + width / (2 * scale),
       y + height / (2 * scale)
     ];
+    const region = map.options?.region,
+      palette = ground[region] || colors;
     const m = materials(art, createCanvas, Matrix);
-    art = { ...art, shadows: m.shadows, small: scale < 0.57 ? m.small : null };
+    art = { ...art, shadows: m.shadows, small: view.overview || scale < 0.57 ? m.small : null };
     const layout = scenery(map),
       sites = layout.sites;
     g.save();
@@ -2037,7 +2238,7 @@
       motion.flow = m.flow;
       motion.foam = m.foam;
     }
-    const detailed = scale >= 0.57;
+    const detailed = !view.overview && scale >= 0.57;
 
     const crowns = [],
       clearings = index();
@@ -2050,7 +2251,7 @@
     for (const p of map.parcels) {
       if (!cover(p.bounds, v, 26)) continue;
       polygon(g, p.points);
-      g.fillStyle = rgb(colors[p.kind], p.tone);
+      g.fillStyle = rgb(palette[p.kind], p.tone);
       g.fill();
       if (p.kind === 'wood') {
         // Wooded soil is not an image of treetops. Retain texture beneath
@@ -2075,7 +2276,7 @@
               py = yy + (b - 0.5) * spacing;
             if (H.inside(p.points, px, py)) {
               const r = 5.8 + 6.3 * a;
-              addCrown(px, py, r, Math.floor(b * 3), true);
+              addCrown(px, py, r, region === 'ardennes' && a > 0.23 ? 2 : Math.floor(b * 3), true);
             }
           }
       } else {
@@ -2089,7 +2290,11 @@
 
         g.fillStyle = '#000';
         // Distinct plough and crop stripes, clipped to each irregular field.
-        if (p.kind === 'wheat' || p.kind === 'soil' || (p.kind === 'pasture' && p.tone > 8)) {
+        if (
+          p.kind === 'wheat' ||
+          (p.kind === 'soil' && region !== 'desert') ||
+          (p.kind === 'pasture' && p.tone > 8)
+        ) {
           g.save();
           g.clip();
           const c = H.center(p.points),
@@ -2131,12 +2336,11 @@
         if (p.kind !== 'soil') {
           const c = H.center(p.points),
             d = Math.max(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1]);
-          const grad = g.createRadialGradient(c[0] - d * 0.2, c[1] - d * 0.2, 0, c[0], c[1], d * 0.75);
-          grad.addColorStop(0, 'rgba(244,231,162,.08)');
-          grad.addColorStop(1, 'rgba(35,49,19,.15)');
+          g.save();
           polygon(g, p.points);
-          g.fillStyle = grad;
-          g.fill();
+          g.clip();
+          g.drawImage(m.fieldWash, c[0] - d, c[1] - d, 2 * d, 2 * d);
+          g.restore();
         }
       }
     }
@@ -2174,7 +2378,8 @@
             if (!cover([x, y, x, y], v, 18)) continue;
             if (detailed && layout.openGround(x, y, 2))
               drawBankPatch(g, m.mossPatch, x, y, 9 + q * 8, 4 + t * 4, Math.atan2(dy, dx), 0.27);
-            if (q > 0.69 && layout.openGround(x, y, 4.5)) addCrown(x, y, 3.1 + 4 * t, Math.floor(t * 5));
+            if (q > (region === 'desert' ? 0.965 : 0.69) && layout.openGround(x, y, 4.5))
+              addCrown(x, y, 3.1 + 4 * t, Math.floor(t * 5));
           }
         }
       }
@@ -2456,12 +2661,17 @@
       }
     }
     g.restore();
-    if (!view.terrainOnly) overlay(g, map, view);
+    if (!view.terrainOnly) {
+      if (map.options) seasonSurface(g, width, height, map.options.season, map.options.region);
+      atmosphere(g, map, view);
+      overlay(g, map, view);
+    }
     return v;
   }
   // The DOM can reuse a bounded terrain raster during interaction while labels
   // are always drawn fresh in screen space.
   function overlay(g, map, view) {
+    const S = map.size ?? H.SIZE;
     const { width, height, x, y, scale } = view;
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -2520,6 +2730,9 @@
   return Object.freeze({
     draw,
     overlay,
+    seasonSurface,
+    windSprites,
+    atmosphere,
     createMotion,
     paintMotion,
     scenery,

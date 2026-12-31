@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const H = require('./hinterland.js');
 const script = new vm.Script(fs.readFileSync(path.join(__dirname, 'hinterland-preview.js'), 'utf8'));
-const key = 'bbg.hinterland.preview.v3';
+const key = 'bbg.hinterland.preview.v4';
 
 function disposableStorage(saved = null) {
   const data = new Map(saved === null ? [] : [[key, saved]]);
@@ -113,6 +113,11 @@ async function page(storage, search = '', replies = [], loading = false) {
     BraidHinterlandPaint: {
       sheetFrames: loading ? { 'terrain-normandy': [] } : {},
       draw() {},
+      atmosphere() {},
+      windSprites(a) {
+        return a;
+      },
+      seasonSurface() {},
       overlay(_ctx, _map, s) {
         view = { ...s };
       },
@@ -341,7 +346,66 @@ async function saveRegression() {
   );
 }
 
+async function settingsRegression() {
+  const storage = disposableStorage();
+  const preview = await page(storage, '?seed=107&size=1000&region=tuscany&count=4');
+  const before = await preview.export();
+  assert.equal(before.size, 1000);
+  assert.equal(before.options.region, 'tuscany');
+  assert.equal(before.markers.length, 4);
+  await preview.rename(0, 'Gate');
+  const camera = preview.camera();
+  for (const [key, value] of [
+    ['season', 'winter'],
+    ['weather', 'snow'],
+    ['light', 'night']
+  ]) {
+    preview.el(key).value = value;
+    await preview.fire(key, 'change');
+  }
+  const snow = await preview.export();
+  assert.equal(snow.options.season, 'winter');
+  assert.equal(snow.options.weather, 'snow');
+  assert.equal(snow.options.light, 'night');
+  assert.equal(snow.markers[0].name, 'Gate');
+  assert.deepEqual(preview.camera(), camera);
+  assert.deepEqual(await (await page(storage)).export(), snow);
+  const other = await page(storage, '?seed=107&size=2000');
+  assert.equal((await other.export()).size, 2000);
+  assert.equal(other.el('keepMap').hidden, false);
+  assert.deepEqual(JSON.parse(storage.getItem(key)), snow);
+  const fresh = await page(disposableStorage(), '?size=1000');
+  for (const [k, v] of Object.entries({
+    size: '2000',
+    region: 'polders',
+    count: '7',
+    woodland: 'low',
+    water: 'high',
+    settlement: 'high'
+  })) {
+    fresh.el(k).value = v;
+    await fresh.fire(k, 'change');
+  }
+  assert.equal((await fresh.export()).size, 1000);
+  await fresh.fire('apply', 'click');
+  const generated = await fresh.export();
+  assert.equal(generated.size, 2000);
+  assert.equal(generated.options.region, 'polders');
+  assert.equal(generated.markers.length, 7);
+  const v3 = disposableStorage(),
+    old = H.snapshot(H.generate(107));
+  old.markers[0].name = 'Original v3';
+  v3.setItem('bbg.hinterland.preview.v3', JSON.stringify(old));
+  const upgrade = await page(v3);
+  assert.equal(upgrade.markerName(0), 'Original v3');
+  upgrade.el('season').value = 'spring';
+  await upgrade.fire('season', 'change');
+  assert.equal((await upgrade.export()).version, 4);
+  assert.deepEqual(JSON.parse(v3.getItem('bbg.hinterland.preview.v3')), old);
+  console.log('Live climate, size controls, v3 upgrade and same-seed draft protection PASS');
+}
 async function run() {
+  await settingsRegression();
   await pinchRegression();
   await saveRegression();
   const legacy = disposableStorage(),
@@ -356,7 +420,7 @@ async function run() {
   assert.deepEqual(await recovered.export(), old);
   assert.equal(legacy.getItem(olderKey), JSON.stringify(old));
   assert.equal(legacy.getItem(key), current);
-  console.log('Older draft recovery and v3 isolation PASS');
+  console.log('Older draft recovery and v4 isolation PASS');
   const storage = disposableStorage(),
     first = await page(storage);
   await first.rename(0, 'Initial edit');

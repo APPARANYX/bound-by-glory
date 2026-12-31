@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const H = BraidHinterland,
-    Painter = BraidHinterlandPaint,
-    S = H.SIZE;
+    Painter = BraidHinterlandPaint;
+  let S = H.SIZE;
   const el = id => document.getElementById(id),
     canvas = el('map'),
     ctx = canvas.getContext('2d', { alpha: false });
@@ -16,18 +16,31 @@
   const assets = {},
     keys = Object.keys(Painter.sheetFrames);
   const state = { x: S / 2, y: S / 2, scale: 0.2, width: 1, height: 1, labels: true, selected: null };
-  const storage = 'bbg.hinterland.preview.v3',
+  const storage = 'bbg.hinterland.preview.v4',
+    priorStorage = 'bbg.hinterland.preview.v3',
     legacy = 'bbg.hinterland.preview.v2';
   let lastSaved = null,
     saveWarning = '',
     busy = true;
   function lockControls(value) {
     busy = value;
-    for (const id of ['generate', 'random', 'import', 'move', 'rename', 'keepMap']) el(id).disabled = value;
+    for (const id of [
+      'generate',
+      'apply',
+      'random',
+      'import',
+      'move',
+      'rename',
+      'keepMap',
+      ...Object.keys(H.choices)
+    ])
+      el(id).disabled = value;
   }
   lockControls(true);
   let map,
     overview,
+    rawOverview,
+    windArt,
     frame = 0,
     timer = 0,
     ratio = 1,
@@ -53,7 +66,8 @@
     const { view, motion } = scene;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(detailCanvas, 0, 0);
-    Painter.paintMotion(ctx, map, view, assets, motion, time);
+    if (motion) Painter.paintMotion(ctx, map, view, windArt, motion, time);
+    Painter.atmosphere(ctx, map, view, time);
     Painter.overlay(ctx, map, state);
   }
   function animationTick(now) {
@@ -229,6 +243,79 @@
     el('distance').textContent = val >= 1000 ? val / 1000 + ' km' : val + ' m';
     el('bar').style.width = (val * state.scale) / ratio + 'px';
   }
+  const titles = {
+    normandy: 'Normandy',
+    ardennes: 'Ardennes',
+    tuscany: 'Italy · Tuscany',
+    polders: 'Netherlands · Polders',
+    desert: 'North Africa · Oasis',
+    normal: 'Standard'
+  };
+  const caption = v => titles[v] || v[0].toUpperCase() + v.slice(1);
+  const sky = ['season', 'light', 'weather'];
+  const picking = () =>
+    H.settings(
+      Object.fromEntries(
+        Object.keys(H.choices).map(k => [
+          k,
+          ['size', 'count'].includes(k) ? Number(el(k).value) : el(k).value
+        ])
+      )
+    );
+  function summary() {
+    const o = map.options || H.settings();
+    el('place').textContent = o.region === 'normandy' ? 'Normandy Hinterland' : caption(o.region);
+    el('conditions').textContent = [S / 1000 + ' × ' + S / 1000 + ' km', ...sky.map(k => caption(o[k]))].join(
+      ' · '
+    );
+    el('pending').hidden = Object.keys(H.choices).every(k => sky.includes(k) || String(o[k]) === el(k).value);
+  }
+  function syncChoices() {
+    const o = map.options || H.settings();
+    for (const k of Object.keys(o)) el(k).value = String(o[k]);
+    summary();
+  }
+  function seasonOverview() {
+    const opts = map.options;
+    overview = rawOverview;
+    if (opts && (opts.season !== 'summer' || opts.region === 'desert')) {
+      const n = rawOverview.width;
+      overview = makeCanvas(n, n);
+      const g = overview.getContext('2d');
+      g.drawImage(rawOverview, 0, 0);
+      Painter.seasonSurface(g, n, n, opts.season, opts.region);
+    }
+    windArt = Painter.windSprites(assets, opts, makeCanvas);
+  }
+  for (const [key, values] of Object.entries(H.choices)) {
+    const control = el(key);
+    control.innerHTML = values
+      .map(v => {
+        const text = key === 'size' ? v / 1000 + ' km' : key === 'count' ? v || 'Auto' : caption(v);
+        return '<option value="' + v + '">' + text + '</option>';
+      })
+      .join('');
+    control.addEventListener('change', async () => {
+      if (!ready || busy) return;
+      if (!sky.includes(key)) {
+        summary();
+        return;
+      }
+      if (map.version < 3) {
+        readout('Generate a new landscape to use conditions with this older layout.');
+        return;
+      }
+      // Preserve the layout identity and its cached scenery, even after marker edits.
+      const previous = map.options || H.settings();
+      map.options = H.settings({ ...previous, [key]: control.value });
+      map.version = 4;
+      stopMotion();
+      if (key === 'season') seasonOverview();
+      summary();
+      schedule();
+      await save();
+    });
+  }
   function fast() {
     if (!map || !overview) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -243,37 +330,47 @@
       S * state.scale,
       S * state.scale
     );
+    Painter.atmosphere(ctx, map, state);
     Painter.overlay(ctx, map, state);
     scaleLabel();
   }
   function detail() {
     if (!map || !overview) return;
-    if (state.scale / fitScale() < 1.65) {
+    const full = state.scale / fitScale() >= 1.65;
+    const moving = motionEnabled && !document.hidden;
+    const skyMoves = moving && map.options && !['clear', 'overcast'].includes(map.options.weather);
+    if (!full && !skyMoves) {
       fast();
       return;
     }
     const start = performance.now();
     stopMotion();
-    if (motionEnabled && !document.hidden && map.waterways && state.scale >= 0.57) {
-      if (!detailCanvas) detailCanvas = makeCanvas(state.width, state.height);
-      if (detailCanvas.width !== state.width) detailCanvas.width = state.width;
-      if (detailCanvas.height !== state.height) detailCanvas.height = state.height;
-      const view = { ...state, terrainOnly: true },
-        motion = Painter.createMotion();
-      Painter.draw(
-        detailCanvas.getContext('2d', { alpha: false }),
-        map,
-        { ...view, motion },
-        assets,
-        makeCanvas,
-        DOMMatrix
+    if (!detailCanvas) detailCanvas = makeCanvas(state.width, state.height);
+    if (detailCanvas.width !== state.width) detailCanvas.width = state.width;
+    if (detailCanvas.height !== state.height) detailCanvas.height = state.height;
+    const view = { ...state, terrainOnly: true };
+    const motion = full && moving && map.waterways && state.scale >= 0.57 ? Painter.createMotion() : null;
+    const base = detailCanvas.getContext('2d', { alpha: false });
+    if (full) {
+      Painter.draw(base, map, { ...view, motion }, assets, makeCanvas, DOMMatrix);
+      if (map.options)
+        Painter.seasonSurface(base, state.width, state.height, map.options.season, map.options.region);
+    } else {
+      base.setTransform(1, 0, 0, 1, 0, 0);
+      base.fillStyle = '#171e19';
+      base.fillRect(0, 0, state.width, state.height);
+      base.drawImage(
+        overview,
+        state.width / 2 - state.x * state.scale,
+        state.height / 2 - state.y * state.scale,
+        S * state.scale,
+        S * state.scale
       );
-      scene = { view, motion };
-      composeScene(performance.now() / 1000);
-      if (motion.trees.length || motion.water.length || motion.ripples.length)
-        motionFrame = requestAnimationFrame(animationTick);
-    } else Painter.draw(ctx, map, state, assets, makeCanvas, DOMMatrix);
-
+    }
+    scene = { view, motion };
+    composeScene(moving ? performance.now() / 1000 : 0);
+    if (skyMoves || (motion && (motion.trees.length || motion.water.length || motion.ripples.length)))
+      motionFrame = requestAnimationFrame(animationTick);
     lastRender = Math.round(performance.now() - start);
     scaleLabel();
   }
@@ -367,7 +464,7 @@
     const stats = el('stats');
     stats.replaceChildren();
     const rows = [
-      ['25 km²', 'Map area · v' + map.version],
+      [(S / 1000) ** 2 + ' km²', 'Map area · v' + map.version],
       [map.parcels.length.toLocaleString(), 'Field parcels'],
       [map.settlements.length + map.farms.length, 'Settlements & farms'],
       [map.markers.length, 'Map markers']
@@ -446,18 +543,32 @@
     try {
       const start = performance.now();
       const candidate = next;
-      if (!overview) overview = makeCanvas(1440, 1440);
-      const og = overview.getContext('2d', { alpha: false });
+      const n = Math.min(1440, Math.round(next.size * 1.08));
+      const surface = makeCanvas(n, n);
+      const og = surface.getContext('2d', { alpha: false });
       Painter.draw(
         og,
         candidate,
-        { width: 1440, height: 1440, x: S / 2, y: S / 2, scale: 1440 / S, labels: false, terrainOnly: true },
+        {
+          width: n,
+          height: n,
+          x: next.size / 2,
+          y: next.size / 2,
+          scale: n / next.size,
+          overview: true,
+          labels: false,
+          terrainOnly: true
+        },
         assets,
         makeCanvas,
         DOMMatrix
       );
       const ms = Math.round(performance.now() - start);
       map = candidate;
+      S = map.size;
+      rawOverview = surface;
+      seasonOverview();
+      syncChoices();
       saveWarning = '';
       state.selected = null;
       placing = false;
@@ -475,6 +586,7 @@
       refresh();
       if (persist) await save();
       fast();
+      if (motionEnabled && map.options?.weather !== 'clear') schedule();
       readout(
         'Seed ' +
           map.seed +
@@ -506,7 +618,9 @@
     try {
       msg('Generating seed ' + seed + '…');
       await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
-      await prepare(H.generate(seed));
+      const o = picking();
+      await prepare(H.create(seed, o));
+      if (innerWidth <= 780 && ready) el('sidebar').classList.remove('open');
     } catch (e) {
       msg(e.message);
       lockControls(false);
@@ -515,6 +629,7 @@
   el('generate').addEventListener('click', () =>
     regenerate(String(el('seed').value).trim() ? Number(el('seed').value) : NaN)
   );
+  el('apply').addEventListener('click', () => el('generate').click());
   el('seed').addEventListener('keydown', e => {
     if (e.key === 'Enter') el('generate').click();
   });
@@ -575,7 +690,8 @@
       ),
       a = document.createElement('a');
     a.href = url;
-    a.download = 'Normandy-Hinterland-' + map.seed + '.json';
+    a.download =
+      'Hinterland-' + (map.options?.region || 'normandy') + '-' + S / 1000 + 'km-' + map.seed + '.json';
     document.body.append(a);
     a.click();
     a.remove();
@@ -728,19 +844,43 @@
       el('legacy').hidden = !localStorage.getItem(legacy);
       saved = localStorage.getItem(storage);
       lastSaved = saved;
+      if (!saved) saved = localStorage.getItem(priorStorage);
       if (saved) draft = H.restore(JSON.parse(saved));
     } catch {}
     try {
       if (seed !== null && (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)) {
-        await prepare(draft || H.generate(), { persist: false, protect: !!saved && !draft });
+        await prepare(draft || H.create(), { persist: false, protect: !!saved && !draft });
         readout('Invalid seed in link. Showing the saved or default landscape.');
         return;
       }
-      if (draft && (seed === null || seed === draft.seed)) {
-        await prepare(draft, { persist: false });
+      const match = draft && (seed === null || seed === draft.seed);
+      const input = match ? { ...draft.options } : {};
+      let geometry = false,
+        changed = false;
+      for (const key of Object.keys(H.choices)) {
+        if (!query.has(key)) continue;
+        const raw = query.get(key);
+        const val = ['size', 'count'].includes(key) && raw.trim() ? Number(raw) : raw;
+        if (!H.choices[key].includes(val)) {
+          await prepare(draft || H.create(), { persist: false, protect: !!saved && !draft });
+          readout('Invalid ' + key + ' in link. Using saved or default settings.');
+          return;
+        }
+        if ((input[key] ?? H.settings()[key]) !== val) {
+          changed = true;
+          if (!sky.includes(key)) geometry = true;
+        }
+        input[key] = val;
+      }
+      if (match && !geometry && (!changed || draft.version >= 3)) {
+        if (changed) {
+          draft.options = H.settings(input);
+          draft.version = 4;
+        }
+        await prepare(draft, { persist: false, protect: changed });
       } else {
         const protect = !!saved;
-        await prepare(H.generate(seed === null ? 107 : seed), { persist: !protect, protect });
+        await prepare(H.create(seed ?? draft?.seed ?? 107, input), { persist: !protect, protect });
       }
       const initial = query.get('view') || globalThis.HinterlandInitialView;
       if (ready && initial === 'river') showRiver();
