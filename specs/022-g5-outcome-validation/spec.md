@@ -25,6 +25,8 @@ Only one of the two ways can happen in a battle, and the general nearly always t
 - **FR-004** What the review said is set against what happened: how long the squads took, how many of the enemy stood at each place, whether each place was taken, and which way was worth more. The original battle stands beside them.
 - **FR-005** What counts as right is written down in the [plan](plan.md) before the battles are fought. A rule for G5j that these battles suggest is written down too, and then tried on battles that nobody has looked at.
 
+Beside the results: [what G5j has to start from](for-g5j.md) and [how the general decides, and where a decision framework could start](decision-models.md).
+
 ## Acceptance Evidence
 
 - SC-001. Regression: `node braid/opportunity-trials-check.cjs`. Which reviews are fought out, that both battles are the same as the original up to the moment, that the squads of the review go the way that was asked, and the arithmetic of the judgment.
