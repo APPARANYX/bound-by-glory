@@ -558,6 +558,14 @@
          there. Off here by default; on in the Lab and the game (?seenFriends=0 off). */
       var SEEN_FRIENDS = opts.seenFriends === true;
       rt.flags.seenFriends = SEEN_FRIENDS;
+      // seenFriends: he says this line (audio.js plays it), at most once in gap seconds. Presentation only.
+      function sayFriend(b, event, gap) {
+        if (!b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < gap) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
       function knowsFriend(b, m) {
         return dist(b.x, b.z, m.x, m.z) <= 20 || los(b.x, b.z, m.x, m.z, b.stance, m.stance);
       }
@@ -4294,6 +4302,7 @@
             qz = b.z + lz * mu - mt.z;
           if (qx * qx + qz * qz > 0.36) continue;
           if (SEEN_FRIENDS && !knowsFriend(b, mt)) continue; // he does not know he is there
+          if (SEEN_FRIENDS) sayFriend(b, 'holdFire', 12);
           return false;
         }
         return true;
@@ -6372,6 +6381,9 @@
             b.hitAt = time;
             out.hits++;
             if (barrage && b.side === side) barrage.friendlyHits++;
+            // seenFriends: hurt by his own side's burst, he shouts for it to stop.
+            if (SEEN_FRIENDS && b.side === side && damage > 18 && b.hp > INCAPACITATED)
+              sayFriend(b, 'friendlyFire', 10);
             rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', what?.air ? {} : { x: x, z: z });
             bloodAt(b.x, b.z, Math.atan2(b.x - x, b.z - z), damage > 40 ? 1.4 : 0.8);
             var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;
