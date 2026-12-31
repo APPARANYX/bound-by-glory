@@ -489,6 +489,7 @@
     model: model,
     hitScale: hitScale,
     burstAt: burstAt,
-    sigmaAt: sigmaAt
+    sigmaAt: sigmaAt,
+    erf: erf
   };
 });

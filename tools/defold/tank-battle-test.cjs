@@ -26,6 +26,10 @@ const options = more => ({
   tankInside: false,
   roofGun: false,
   hedgerows: false,
+  // Pinned for the same reason: rounds into a beaten zone that can wound (#1406) change who meets the tanks here.
+  areaFire: false,
+  // Pinned for the same reason: men shaken by a comrade's fall (#1408) change who meets the tanks on these seeds.
+  lossShock: false,
   ...more
 });
 const start = more => {
