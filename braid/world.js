@@ -7242,13 +7242,14 @@
             g.h = 0;
           }
           g.landed = g.t >= g.flight;
+          const type = g.type || SMOKE.plain;
           if (g.kind === 'satchel' && g.landed) ride(g);
-          if (g.kind === 'smoke' && g.landed && !g.popped && g.t >= g.type.fuse) {
+          if (g.kind === 'smoke' && g.landed && !g.popped && g.t >= type.fuse) {
             /* A smoke grenade starts to burn as it lands: the cloud builds
              over about 6 s to 8 m across, drifts downwind and thins out
              over half a minute. The canister keeps hissing in the middle. */
             g.popped = true;
-            smokeAt(g.tx, g.tz, g.type);
+            smokeAt(g.tx, g.tz, type);
             if (g.request && bodies[g.from]) {
               var landed = dist(g.tx, g.tz, g.requestedX, g.requestedZ) < 10;
               reportSmokeResult(
@@ -7256,7 +7257,7 @@
                 g.request,
                 landed ? 'landed' : 'rejected',
                 landed
-                  ? { x: g.tx, z: g.tz, readyAt: time + g.type.grow, expiresAt: time + g.type.burn[0] }
+                  ? { x: g.tx, z: g.tz, readyAt: time + type.grow, expiresAt: time + type.burn[0] }
                   : { reason: 'off-target' }
               );
             }
