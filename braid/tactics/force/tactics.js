@@ -4939,7 +4939,8 @@
      whichever he sees more of the enemy at. Where his men see fewer at another that is not his, he wants a flight there: the one
      nobody holds first, then the weakest. Out of sight is unknown, never weak. How many men: by who holds the place, which he
      knows, and what stood there on average (spec 022). The air general (air-general.js) knows his means, and decides when it
-     goes and how big it is. While he waits for one he stays with its place, until that is his or no longer the weaker one. */
+     goes and how big it is. While he waits for one he stays with its place, until that is his or for EVIDENCE_HOT s no longer the
+     weaker one. */
   const DROP_MEN = { free: 16, held: 24, seen: 32 },
     DROP_REST = 180, // s after a flight or a wait before he saves up for the next
     DROP_STAY = 240; // s the men of a flight stay with the place they were sent to
@@ -4979,10 +4980,15 @@
     const { flight } = L;
     if (flight && rt.t < flight.until) {
       const o = rt.objectives.get(flight.axis);
-      if (notHis(o) && !(up && (o === up.o || seen(o) >= up.n))) {
+      const weaker = !(up && (o === up.o || seen(o) >= up.n));
+      if (notHis(o) && weaker) {
+        delete flight.doubt;
         L.wish = wish(o);
         return;
       }
+      // One look is not enough to call it off: what his men see there changes by the second.
+      flight.doubt ??= rt.t;
+      if (notHis(o) && rt.t - flight.doubt < EVIDENCE_HOT) return;
       flight.until = rt.t;
       rt.trace(force, 'drop', 'no longer for ' + flight.axis);
       return;

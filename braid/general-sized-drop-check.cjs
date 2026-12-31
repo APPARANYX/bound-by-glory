@@ -117,7 +117,7 @@ for (const squads of [2, 3, 4]) {
   const { men } = w.reserve(),
     first = w.b.stats.airSupport.jumpers[3],
     { free } = w.b.terrain;
-  w.b.terrain.free = (x, z, ...rest) => Math.hypot(x - first.x, z - first.z) > 0.1 && free(x, z, ...rest);
+  w.b.terrain.free = (x, z, ...rest) => Math.hypot(x - first.x, z - first.z) > 6 && free(x, z, ...rest);
   runTo(w, end);
   assert.equal(w.air.result(w.us, 'lift', w.rt.epoch).squads.length, 1);
   assert.equal(w.reserve().men, men + 8);
@@ -197,12 +197,13 @@ assert.equal(decide({ near: { B: 0.9, A: 0.5 }, changes: {} }).wish, undefined);
   const hidden = waits({ near: { B: 0.9, C: 0.3 } });
   assert.equal(hidden.L.wish.axis.id, 'A');
   assert.ok(!('source' in hidden.L.wish), 'nothing goes there unseen');
-  for (const given of [{ near: { B: 0.5, A: 0.9 } }, { near: { B: 0.9, A: 0.5 }, his: ['A'] }]) {
-    const { L, traced } = waits(given);
-    assert.equal(L.wish, null);
-    assert.equal(L.flight.until, 65);
-    assert.deepEqual(traced, ['no longer for A']);
-  }
+  const his = waits({ near: { B: 0.9, A: 0.5 }, his: ['A'] });
+  assert.deepEqual([his.L.wish, his.L.flight.until, his.traced], [null, 65, ['no longer for A']]);
+  const strong = waits({ near: { B: 0.5, A: 0.9 } });
+  strong.act(79);
+  assert.deepEqual([strong.L.wish, strong.L.flight.until], [null, 160], 'he does not go, and looks again');
+  strong.act(80);
+  assert.deepEqual([strong.L.flight.until, strong.traced], [80, ['no longer for A']]);
 }
 
 // ---- his means ---------------------------------------------------------------------------------------------------------

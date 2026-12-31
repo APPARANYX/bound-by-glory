@@ -423,11 +423,9 @@
           const touch = round(m.receipt.end - FLARE_TIME);
           playerGlide(m, now, touch);
           if (m.squads !== undefined) {
-            // The last step under the canopy. A squad that still has no clear ground does not land (land()), the others do.
-            if (now >= touch && !m.settled) {
-              m.settled = true;
-              m.points = m.drop.steer(m.points, 4);
-            }
+            // Somebody may have stepped in the way since the last look. A squad that still has no clear ground when it touches
+            // down does not land (land()), the others do.
+            if (now >= touch) m.points = m.drop.steer(m.points, 4);
           } else if (now >= touch && !m.drop.clear(m.points)) {
             cancel(m);
             continue;
@@ -453,6 +451,7 @@
           }
           continue;
         }
+        if (m.squads !== undefined) m.points = m.drop.steer(m.points, 4);
         const landed = m.drop && m.drop.land(m.points, !!m.pilot);
         if (m.drop && !landed) {
           cancel(m);
