@@ -1292,6 +1292,7 @@ end
 local function draw(self, alpha)
     local px, pz, face, heading = camera(alpha)
     local now = s.frame.time + alpha * TICK
+    air.frame(alpha * TICK)
     -- The tanks: the range's, made up, or the battle's own (those he sees, and all of them for the ear).
     local states = range.on and range.states(now, tanks.spec) or nil
     local heard, bursts, booms = states, nil, nil
