@@ -583,11 +583,12 @@
     if (!rt.flags.retreatSmoke) return null;
     const walls = rt.retreatWalls || (rt.retreatWalls = []),
       last = walls[i];
-    // The last one still serves: thrown less than 20 s ago, or standing between them (not left behind).
+    // The last one still serves: thrown less than 20 s ago, or standing between them, or he is on his way back under it.
     const result = last && rt.smokeResults[i],
       until = result?.request === last?.at && result?.status === 'landed' ? result.expiresAt : 0,
       covered = !h || rt.adapter.screened?.(h.x, h.z, c.x, c.z);
-    if (last && t >= last.at && (t < last.at + 20 || (t < until && covered))) return last;
+    if (last && t >= last.at && (t < last.at + 20 || (t < until && (covered || t < last.gone + 30))))
+      return last;
     walls[i] = null;
     const fired = c.underFire || kids.some(j => rt.i.underFire[j]);
     if (!h || !(t - h.seen <= (fired ? 15 : 3)) || !(fired || c.contact)) return null;
