@@ -108,15 +108,21 @@ async function page(storage, search = '', replies = [], loading = false) {
         delayed = this;
       }
     },
+    BraidScenery: require('./scenery-library.js'),
     BraidHinterland: H,
     BraidHinterlandPaint: {
-      sheetFrames: loading ? { pending: [] } : {},
+      sheetFrames: loading ? { 'terrain-normandy': [] } : {},
       draw() {},
       overlay(_ctx, _map, s) {
         view = { ...s };
       },
       scenery(map) {
-        return { sites: [...map.settlements, ...map.farms] };
+        return {
+          sites: [...map.settlements, ...map.farms],
+          placed: map.settlements.flatMap(s => s.buildings),
+          hedges: map.hedges,
+          ditches: []
+        };
       }
     },
     document: {
@@ -195,6 +201,7 @@ async function page(storage, search = '', replies = [], loading = false) {
     rename,
     tap,
     screen,
+    camera: () => [view.x, view.y],
     prompts,
     blobs,
     markerName(i) {
@@ -275,6 +282,16 @@ async function saveRegression() {
   assert.equal(same.markerName(0), 'Dummy orchard draft', 'same-seed link must restore edits');
   assert.equal(storage.getItem(key), saved);
   assert.equal(storage.writes, writes, 'restoring a draft must not rewrite it');
+  const ponds = await page(storage, '?seed=107&view=pond');
+  const choices = ponds.el('sceneryType');
+  assert.equal(choices.value, 'pond');
+  assert.equal((choices.innerHTML.match(/>Tree</g) || []).length, 1);
+  const first = ponds.camera();
+  await ponds.fire('nextScenery', 'click');
+  assert.notDeepEqual(ponds.camera(), first);
+  for (let i = 0; i < 5; i++) await ponds.fire('nextScenery', 'click');
+  assert.deepEqual(ponds.camera(), first);
+  assert.equal(storage.writes, writes);
   const other = await page(storage, '?seed=108&view=lane', [false, true]);
   assert.equal(Number(other.el('seed').value), 108);
   assert.equal(storage.getItem(key), saved, 'different seed must not silently replace existing draft');

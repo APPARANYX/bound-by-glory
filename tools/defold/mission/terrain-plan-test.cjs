@@ -13,7 +13,12 @@ const files = [
 ];
 const art = {};
 function load(file, plan) {
-  const scope = { Path2D, DOMMatrix, document: { createElement: () => createCanvas(1, 1) } };
+  const scope = {
+    BraidScenery: require('./scenery-library.js'),
+    Path2D,
+    DOMMatrix,
+    document: { createElement: () => createCanvas(1, 1) }
+  };
   scope.window = scope;
   if (plan) vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'terrain-plan.js'), 'utf8'), scope);
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), scope);

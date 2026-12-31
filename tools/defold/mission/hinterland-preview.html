@@ -21,6 +21,7 @@ aside{width:245px;background:var(--surface);border-left:1px solid var(--border);
 footer{color:var(--muted);padding:6px 12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:12px;gap:10px;background:#202822}#drawer{display:none}#mobileClose{display:none}
 @media(max-width:780px){header{padding:9px 10px;gap:7px}header p{font-size:11px}.toolbar{gap:5px;width:100%}.toolbar button{padding:8px 9px;font-size:12px}#seed{width:96px;padding:8px}aside{display:none;position:absolute;right:0;top:0;bottom:0;width:min(85vw,300px);z-index:2;box-shadow:-8px 0 25px #0008}aside.open{display:block}#drawer,#mobileClose{display:block}#mobileClose{float:right;padding:4px 9px}footer{font-size:11px}#mapTools{top:8px;left:8px;gap:4px}#mapTools button{padding:8px;font-size:12px}#mapScale{bottom:9px;left:9px}}
 @media(max-width:420px){header h1{font-size:20px}.toolbar label{display:none}#seed{width:86px}.toolbar button{padding:7px 8px}footer span:last-child{display:none}}
+.finder{display:flex;gap:6px;margin-bottom:16px}.finder select{flex:1;min-width:0;color:var(--ink);background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:8px;font:inherit;font-size:14px}
 </style>
 </head>
 <body>
@@ -31,9 +32,10 @@ footer{color:var(--muted);padding:6px 12px;border-top:1px solid var(--border);di
 <div id="mapTools"><button id="minus" class="zoom" aria-label="Zoom out">−</button><button id="plus" class="zoom" aria-label="Zoom in">+</button><button id="fit">Fit map</button><button id="villageView">Village</button><button id="riverView">River</button><button id="laneView">Lane</button><button id="fieldView">Fields</button><button id="motion" class="toggle" aria-pressed="true">Motion on</button><button id="labels" class="toggle" aria-pressed="true">Markers</button><button id="drawer">Locations</button></div>
 <div id="mapScale"><b id="distance">1 km</b><div class="bar" id="bar"></div></div>
 <div id="status" role="status">Preparing landscape…</div></section>
-<aside id="sidebar"><button id="mobileClose" aria-label="Close locations">×</button><h2>LANDSCAPE</h2><div class="stats" id="stats"></div><h2>OBJECTIVE MARKERS</h2><div class="marker-list" id="markers"></div>
+<aside id="sidebar"><button id="mobileClose" aria-label="Close locations">×</button><h2>LANDSCAPE</h2><div class="stats" id="stats"></div><h2>SCENERY</h2><div class="finder"><select id="sceneryType" aria-label="Scenery type"></select><button id="nextScenery">Next</button></div><h2>OBJECTIVE MARKERS</h2><div class="marker-list" id="markers"></div>
 <div id="editor"><label class="small-label" for="markerName">Marker name</label><input id="markerName" maxlength="50"><div class="editor-tools"><button id="rename">Save name</button><button id="move">Move marker</button></div></div></aside></main>
 <footer><span id="readout" role="status">Loading campaign art…</span><span>Drag to pan · Scroll / pinch to zoom · F to fit</span></footer>
+<script src="scenery-library.js"></script>
 <script src="hinterland.js"></script>
 <script src="hinterland-paint.js"></script>
 <script src="hinterland-preview.js"></script>

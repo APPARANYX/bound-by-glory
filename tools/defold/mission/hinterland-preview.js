@@ -107,6 +107,59 @@
     limit();
     schedule();
   }
+  // Browse the visible landscape, including relocated lots and clipped hedges.
+  // This index holds references only and never becomes part of a saved map.
+  const finder = el('sceneryType');
+  let samples, example;
+  function indexScenery() {
+    const layout = Painter.scenery(map);
+    const plots = layout.placed;
+    samples = {
+      pond: map.ponds || [],
+      tree: layout.sites.flatMap(s => s.orchard || []),
+      garden: plots.filter(b => b.role === 'cottage' || b.role === 'garden'),
+      house: plots,
+      bridge: map.bridges || [],
+      river: (map.waterways || []).filter(w => w.kind === 'river'),
+      stream: (map.waterways || []).filter(w => w.kind === 'stream'),
+      road: map.roads,
+      lane: map.lanes || [],
+      field: map.parcels.filter(f => f.kind !== 'wood'),
+      ditch: layout.ditches,
+      fence: layout.hedges.filter(h => h.kind === 'fence'),
+      hedge: layout.hedges.filter(h => h.kind === 'hedge'),
+      wall: layout.hedges.filter(h => h.kind === 'stone')
+    };
+    example = -1;
+    const ids = Object.keys(samples).filter(k => samples[k].length);
+    finder.innerHTML = ids
+      .map(k => '<option value="' + k + '">' + BraidScenery.objects[k].label + '</option>')
+      .join('');
+    finder.value = ids[0];
+  }
+  function showExample(k) {
+    if (!ready || !Object.hasOwn(samples, k) || !samples[k].length) return;
+    if (finder.value !== k) example = -1;
+    finder.value = k;
+    example = (example + 1) % samples[k].length;
+    const o = samples[k][example];
+    const point =
+      k === 'pond' || k === 'field'
+        ? H.center(o.points)
+        : o.points
+          ? o.points[Math.floor(o.points.length / 2)]
+          : [o.x, o.y];
+    [state.x, state.y] = point;
+    state.scale = ({ garden: 8, tree: 8, house: 7, field: 2, pond: 3.5 }[k] || 4) * ratio;
+    if (innerWidth <= 780) el('sidebar').classList.remove('open');
+    limit();
+    schedule();
+  }
+  finder.addEventListener('change', () => {
+    example = -1;
+    showExample(finder.value);
+  });
+  el('nextScenery').addEventListener('click', () => showExample(finder.value));
   function showFields() {
     const ditches = map && Painter.scenery(map).ditches;
     if (!ditches?.length) return;
@@ -410,6 +463,7 @@
       state.scale = fitScale();
       el('riverView').disabled = !map.waterways;
       el('laneView').disabled = !map.lanes?.length;
+      indexScenery();
       el('fieldView').disabled = !Painter.scenery(map).ditches?.length;
       ready = true;
       dirty = !!next.edited;
@@ -656,7 +710,7 @@
               resolve();
             };
             image.onerror = resolve;
-            image.src = (globalThis.HinterlandArtSources || {})[k] || 'sprites/terrain/' + k + '.webp?v=1';
+            image.src = (globalThis.HinterlandArtSources || {})[k] || BraidScenery.sheetUrl(k);
           })
       )
     );
@@ -689,6 +743,7 @@
       else if (ready && initial === 'village') showVillage();
       else if (ready && initial === 'lane') showLane();
       else if (ready && initial === 'fields') showFields();
+      else if (ready && initial) showExample(initial);
     } catch (e) {
       msg(e.message);
     }

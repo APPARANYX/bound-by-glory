@@ -1,0 +1,132 @@
+// Shared authoring catalog. A sprite choice is a variation of an object,
+// never a second tool or a new mission type.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BraidScenery = factory();
+})(globalThis, function () {
+  'use strict';
+  const trees = { oak: [0, 0, 414, 417], ash: [418, 0, 411, 417], spruce: [840, 0, 414, 417] };
+  const shrubs = { thorn: [0, 418, 414, 412], bramble: [418, 418, 418, 412] };
+  const atlasFrames = [...Object.values(trees), ...Object.values(shrubs)];
+  // Keep the existing painter's sprite order and facade-inclusive building crops.
+  const missionFrames = [...atlasFrames, [842, 424, 412, 406], [0, 835, 415, 419], [432, 875, 380, 358]];
+  const facades = { clay: [20, 23], slate: [644, 23], tin: [644, 425], broken: [20, 425] };
+  const gardenFrames = { flowers: [619, 416, 307, 318] };
+  const setts = [0, 0, 512, 512];
+  // Campaign source rectangles: terrain-art.js, woodland.js and climate.js.
+  // Keep the original sheet pixels, not approximated whole-quadrant crops.
+  const roofFrames = { clay: [277, 24, 332, 367], slate: [893, 24, 341, 367], tin: [646, 426, 588, 367] };
+  const villageFrames = {
+    ...roofFrames,
+    limestone: [20, 840, 1214, 83],
+    rail: [86, 986, 314, 33],
+    post: [413, 969, 49, 50]
+  };
+  const detailFrames = {
+    steeple: [850, 16, 381, 375],
+    awning: [845, 850, 395, 382],
+    hatch: [19, 849, 374, 384],
+    skylight: [439, 432, 369, 380]
+  };
+  const crossingFrames = {
+    shingle: [4, 631, 619, 619],
+    reeds: [631, 4, 619, 619],
+    soil: [631, 631, 619, 619]
+  };
+  const spanFrames = { stone: [3, 627, 623, 616], timber: [633, 3, 623, 616] };
+  const woodlandFrames = {
+    leaves: [240, 4, 230, 228],
+    logs: [0, 282, 237, 134],
+    moss: [478, 481, 238, 237],
+    fern: [4, 4, 223, 233]
+  };
+  const waterFrames = {
+    water: [4, 4, 619, 619],
+    current: [631, 4, 619, 619],
+    pavers: [643, 649, 588, 508],
+    foam: [4, 631, 619, 619]
+  };
+  const laneFrame = [0, 36, 512, 440];
+  const sheetFrames = {
+    'terrain-normandy': missionFrames,
+    'normandy-gardens': Object.values(gardenFrames),
+    'normandy-setts': [setts],
+    'normandy-details': Object.values(detailFrames),
+    'normandy-village': Object.values(villageFrames),
+    'normandy-grass': [[0, 0, 1254, 1254]],
+    'normandy-earth': [[0, 0, 1254, 1254]],
+    'normandy-wheat': [[0, 0, 1254, 1254]],
+    'normandy-woodland': Object.values(woodlandFrames),
+    'normandy-crossings': Object.values(crossingFrames),
+    'normandy-spans': Object.values(spanFrames),
+    'normandy-lanes': [laneFrame],
+    'normandy-seasons': [waterFrames.water],
+    'normandy-tide': [waterFrames.current, waterFrames.foam, waterFrames.pavers]
+  };
+  const sheetSizes = Object.fromEntries(Object.keys(sheetFrames).map(k => [k, [1254, 1254]]));
+  Object.assign(sheetSizes, {
+    'normandy-setts': [512, 512],
+    'normandy-woodland': [720, 720],
+    'normandy-lanes': [1536, 1024],
+    'normandy-spans': [1261, 1247]
+  });
+  function validSheet(k, image) {
+    const size = sheetSizes[k];
+    return !!(
+      size &&
+      image &&
+      image.width === size[0] &&
+      image.height === size[1] &&
+      sheetFrames[k].every(
+        ([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= image.width && y + h <= image.height
+      )
+    );
+  }
+
+  const missionSheets = [
+    'terrain-normandy',
+    'normandy-village',
+    'normandy-grass',
+    'normandy-earth',
+    'normandy-wheat',
+    'normandy-woodland'
+  ];
+  function sheetUrl(k) {
+    if (!Object.hasOwn(sheetFrames, k)) throw Error('Unknown terrain sheet ' + k);
+    return 'sprites/terrain/' + k + '.webp?v=1';
+  }
+  const water = { waterFrames, crossingFrames };
+  // Only objects already supported by the mission schema are placeable there.
+  const objects = {
+    tree: { label: 'Tree', mission: true, variants: trees },
+    field: { label: 'Field', mission: true },
+    road: { label: 'Road', mission: true },
+    house: { label: 'House', mission: true, variants: roofFrames, facades, detailFrames },
+    hedge: { label: 'Hedgerow', mission: true, variants: shrubs },
+    wall: { label: 'Wall', mission: true, frame: villageFrames.limestone },
+    trench: { label: 'Trench', mission: true },
+    foxhole: { label: 'Foxhole', mission: true },
+    crater: { label: 'Crater', mission: true },
+    pond: { label: 'Pond', surface: water },
+    river: { label: 'River', surface: water },
+    stream: { label: 'Stream', surface: water },
+    bridge: { label: 'Bridge', variants: spanFrames },
+    lane: { label: 'Sunken lane', frame: laneFrame },
+    fence: { label: 'Fence', rail: villageFrames.rail, post: villageFrames.post },
+    ditch: { label: 'Ditch' },
+    garden: { label: 'Garden', gardenFrames, setts }
+  };
+  const missionTypes = Object.keys(objects).filter(k => objects[k].mission);
+  return {
+    objects,
+    missionTypes,
+    missionSheets,
+    missionFrames,
+    sheetFrames,
+    sheetSizes,
+    sheetUrl,
+    validSheet,
+    atlasFrames,
+    woodlandFrames
+  };
+});

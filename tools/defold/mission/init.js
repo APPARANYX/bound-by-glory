@@ -350,14 +350,7 @@ async function boot() {
     storage = false;
   }
   await Promise.all(
-    [
-      'terrain-normandy',
-      'normandy-village',
-      'normandy-grass',
-      'normandy-earth',
-      'normandy-wheat',
-      'normandy-woodland'
-    ].map(
+    BraidScenery.missionSheets.map(
       k =>
         new Promise((resolve, reject) => {
           const image = new Image();
@@ -366,7 +359,7 @@ async function boot() {
             resolve();
           };
           image.onerror = () => reject(Error('Could not read artwork ' + k));
-          image.src = 'sprites/terrain/' + k + '.webp?v=1';
+          image.src = BraidScenery.sheetUrl(k);
         })
     )
   );

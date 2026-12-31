@@ -6,6 +6,24 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const { Image, Path2D, DOMMatrix, createCanvas } = require('@napi-rs/canvas');
 
+const catalog = require('./scenery-library.js');
+assert.deepEqual(catalog.missionTypes, [
+  'tree',
+  'field',
+  'road',
+  'house',
+  'hedge',
+  'wall',
+  'trench',
+  'foxhole',
+  'crater'
+]);
+assert.deepEqual(catalog.missionFrames.slice(0, 3), Object.values(catalog.objects.tree.variants));
+for (const variant of Object.keys(catalog.objects.tree.variants))
+  assert.ok(!Object.hasOwn(catalog.objects, variant));
+assert.equal(catalog.objects.pond.surface, catalog.objects.river.surface);
+assert.equal(catalog.objects.stream.surface, catalog.objects.river.surface);
+assert.throws(() => catalog.sheetUrl('unknown'));
 const emitted = new Map();
 require('./export.cjs')((file, page) => {
   assert.ok(!emitted.has(file), 'Duplicate export: ' + file);
@@ -19,7 +37,7 @@ assert.equal(page.split('<script>')[0].match(/data-do="play"/g).length, 2);
 const script = new vm.Script(page.split('<script>')[1].split('</script>')[0]);
 const landscape = emitted.get('bundle/web/hinterland.html');
 assert.ok(landscape, 'Hinterland output missing');
-for (const file of ['hinterland.js', 'hinterland-paint.js', 'hinterland-preview.js']) {
+for (const file of ['scenery-library.js', 'hinterland.js', 'hinterland-paint.js', 'hinterland-preview.js']) {
   assert.ok(landscape.includes('src="' + file + '"'), 'Missing script reference: ' + file);
   assert.ok(emitted.has('bundle/web/' + file), 'Missing exported script: ' + file);
   new vm.Script(emitted.get('bundle/web/' + file));

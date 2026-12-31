@@ -56,16 +56,7 @@
     const earth = sample('normandy-earth', 384, 384, [0, 0, 1254, 1254], [1.13, 1.1, 1.04, 6, 4, 0]);
     const wheat = sample('normandy-wheat', 512, 512, [0, 0, 1254, 1254], [0.64, 0.63, 0.59, 107, 95, 57]);
     const road = sample('normandy-earth', 384, 384, [0, 0, 1254, 1254], [1.29, 1.28, 1.21, 41, 41, 32]);
-    const frames = [
-      [0, 0, 414, 417],
-      [418, 0, 411, 417],
-      [840, 0, 414, 417],
-      [0, 418, 414, 412],
-      [418, 418, 418, 412],
-      [842, 424, 412, 406],
-      [0, 835, 415, 419],
-      [432, 875, 380, 358]
-    ];
+    const frames = BraidScenery.missionFrames;
     const sprites = frames.map((f, i) =>
       sample('terrain-normandy', 128, 128, f, i < 5 ? [1.12, 1.19, 1.1, -30, -14, 4] : null)
     );
@@ -294,7 +285,8 @@
       x = -w / 2,
       y = -h / 2;
     const roof = o.roof || ['clay', 'slate', 'clay', 'slate', 'tin'][Math.floor(rand() * 5)];
-    const frame = { clay: [20, 23], slate: [644, 23], tin: [644, 425], broken: [20, 425] }[roof] || [20, 23];
+    const { facades } = BraidScenery.objects.house;
+    const frame = facades[roof] || facades.clay;
     g.rotate(a);
     g.globalAlpha = 0.73;
     dab(g, t.dust, 0, 0, w + 14, h + 12);

@@ -1,9 +1,10 @@
 // Viewport-only art for the landscape prototype. The production Defold
 // renderer is not replaced or mutated by this authoring preview.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./hinterland.js'));
-  else root.BraidHinterlandPaint = factory(root.BraidHinterland);
-})(globalThis, function (H) {
+  if (typeof module === 'object' && module.exports)
+    module.exports = factory(require('./hinterland.js'), require('./scenery-library.js'));
+  else root.BraidHinterlandPaint = factory(root.BraidHinterland, root.BraidScenery);
+})(globalThis, function (H, library) {
   'use strict';
   const S = H.SIZE;
   const colors = {
@@ -13,70 +14,11 @@
     soil: [125, 102, 76],
     wood: [48, 78, 43]
   };
-  const atlasFrames = [
-    [0, 0, 414, 417],
-    [418, 0, 411, 417],
-    [840, 0, 414, 417],
-    [0, 418, 414, 412],
-    [418, 418, 418, 412]
-  ];
-  // Campaign source rectangles: terrain-art.js, woodland.js and climate.js.
-  // Keep the original sheet pixels, not approximated whole-quadrant crops.
-  const roofFrames = { clay: [277, 24, 332, 367], slate: [893, 24, 341, 367], tin: [646, 426, 588, 367] };
-  const villageFrames = {
-    ...roofFrames,
-    limestone: [20, 840, 1214, 83],
-    rail: [86, 986, 314, 33],
-    post: [413, 969, 49, 50]
-  };
-  const detailFrames = {
-    steeple: [850, 18, 377, 375],
-    awning: [866, 860, 350, 348],
-    dormer: [863, 456, 360, 353],
-    skylight: [440, 448, 363, 355],
-    vent: [25, 442, 362, 358]
-  };
-  const crossingFrames = {
-    shingle: [4, 631, 619, 619],
-    reeds: [631, 4, 619, 619],
-    soil: [631, 631, 619, 619]
-  };
-  const spanFrames = { stone: [3, 627, 623, 616], timber: [633, 3, 623, 616] };
-  const woodlandFrames = { moss: [478, 481, 238, 237], fern: [4, 4, 223, 233] };
-  const waterFrames = { water: [4, 4, 619, 619], current: [631, 4, 619, 619], foam: [4, 631, 619, 619] };
-  const laneFrame = [0, 0, 512, 512];
-  const sheetFrames = {
-    'terrain-normandy': atlasFrames,
-    'normandy-details': Object.values(detailFrames),
-    'normandy-village': Object.values(villageFrames),
-    'normandy-grass': [[0, 0, 1254, 1254]],
-    'normandy-earth': [[0, 0, 1254, 1254]],
-    'normandy-wheat': [[0, 0, 1254, 1254]],
-    'normandy-woodland': Object.values(woodlandFrames),
-    'normandy-crossings': Object.values(crossingFrames),
-    'normandy-spans': Object.values(spanFrames),
-    'normandy-lanes': [laneFrame],
-    'normandy-seasons': [waterFrames.water],
-    'normandy-tide': [waterFrames.current, waterFrames.foam]
-  };
-  const sheetSizes = Object.fromEntries(Object.keys(sheetFrames).map(k => [k, [1254, 1254]]));
-  Object.assign(sheetSizes, {
-    'normandy-woodland': [720, 720],
-    'normandy-lanes': [1536, 1024],
-    'normandy-spans': [1261, 1247]
-  });
-  function validSheet(k, image) {
-    const size = sheetSizes[k];
-    return !!(
-      size &&
-      image &&
-      image.width === size[0] &&
-      image.height === size[1] &&
-      sheetFrames[k].every(
-        ([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= image.width && y + h <= image.height
-      )
-    );
-  }
+  const { objects, atlasFrames, woodlandFrames, sheetFrames, sheetSizes, validSheet } = library;
+  const { variants: roofFrames, detailFrames } = objects.house;
+  const { waterFrames, crossingFrames } = objects.river.surface;
+  const { variants: spanFrames } = objects.bridge;
+  const laneFrame = objects.lane.frame;
   function croppedTile(image, frame, createCanvas) {
     if (!image) return null;
     const c = createCanvas(192, 192),
@@ -230,6 +172,11 @@
         return c;
       });
     }
+    mats.flowers = softPatch(art['normandy-gardens'], objects.garden.gardenFrames.flowers, createCanvas);
+    mats.setts = croppedTile(art['normandy-setts'], objects.garden.setts, createCanvas);
+    mats.pavers = croppedTile(art['normandy-tide'], waterFrames.pavers, createCanvas);
+    mats.leaves = croppedTile(art['normandy-woodland'], woodlandFrames.leaves, createCanvas);
+    mats.logPatch = croppedTile(art['normandy-woodland'], woodlandFrames.logs, createCanvas);
     mats.foam = softPatch(art['normandy-tide'], waterFrames.foam, createCanvas);
     mats.soilPatch = softPatch(art['normandy-crossings'], crossingFrames.soil, createCanvas);
     mats.flow = softPatch(art['normandy-tide'], waterFrames.current, createCanvas);
@@ -493,8 +440,8 @@
           ],
           t.r
         );
-    const openGround = (x, y, r) =>
-      roadClear(x, y, r) && lotClear(x, y, r) && !nearPath(water, x, y, r) && !nearPath(paths, x, y, r);
+    const clearOfAccess = (x, y, r) => roadClear(x, y, r) && lotClear(x, y, r) && !nearPath(paths, x, y, r);
+    const openGround = (x, y, r) => clearOfAccess(x, y, r) && !nearPath(water, x, y, r);
     const ditches =
       map.version >= 3
         ? fieldDitches(map, (x, y, r) => openGround(x, y, r) && !nearPath(occupied, x, y, r))
@@ -510,6 +457,7 @@
       roadClear,
       treeClear,
       lotClear,
+      clearOfAccess,
       openGround
     };
     sceneryCache.set(map, result);
@@ -887,12 +835,14 @@
     const sheet = art['normandy-village'],
       stone = h.kind === 'stone',
       width = stone ? 1.9 : 0.68;
-    path(g, h.points);
-    g.strokeStyle = stone ? '#68675a' : '#756449';
-    g.lineWidth = width;
-    g.stroke();
-    if (!sheet || !detailed) return;
-    const frame = stone ? villageFrames.limestone : villageFrames.rail;
+    if (!sheet || !detailed) {
+      path(g, h.points);
+      g.strokeStyle = stone ? '#68675a' : '#756449';
+      g.lineWidth = width;
+      g.stroke();
+      return;
+    }
+    const frame = stone ? objects.wall.frame : objects.fence.rail;
     const repeat = stone ? 12 : 5.5;
     for (let i = 1; i < h.points.length; i++) {
       const a = h.points[i - 1],
@@ -910,8 +860,11 @@
       g.rotate(Math.atan2(dy, dx));
       for (let x = 0; x < len; x += repeat) {
         const d = Math.min(repeat, len - x);
-        g.fillStyle = 'rgba(25,29,20,.28)';
-        g.fillRect(x, -width / 2 + 0.3, d + 0.3, width + 0.4);
+        const shade = g.createLinearGradient(0, 0, 0, width * 0.5 + 0.62);
+        shade.addColorStop(0, 'rgba(25,29,20,.46)');
+        shade.addColorStop(1, 'rgba(25,29,20,0)');
+        g.fillStyle = shade;
+        g.fillRect(x, 0, d, width * 0.5 + 0.62);
         g.drawImage(
           sheet,
           frame[0],
@@ -926,7 +879,7 @@
       }
       if (!stone) {
         for (let x = 0; x < len; x += repeat)
-          g.drawImage(sheet, ...villageFrames.post, x - 0.53, -0.53, 1.06, 1.06);
+          g.drawImage(sheet, ...objects.fence.post, x - 0.53, -0.53, 1.06, 1.06);
       }
       g.restore();
     }
@@ -1123,15 +1076,16 @@
   }
   // Use the actual paired edges of the visible channel. The reverse bank
   // runs in the opposite direction, so +normal always points into water.
-  function shoreline(g, map, w, v, mats, motion, detailed) {
-    const poly = waterOutline(w, map.seed),
+  function shoreline(g, map, w, v, mats, motion, detailed, pond = false) {
+    // A pond has a single closed perimeter wound like the channel polygon.
+    const poly = pond ? w.points : waterOutline(w, map.seed),
       half = poly.length / 2;
     const river = w.kind === 'river',
       atlas = mats.shingle;
-    for (let i = 0; i < poly.length - 1; i++) {
-      if (i === half - 1) continue;
+    for (let i = 0; i < (pond ? poly.length : poly.length - 1); i++) {
+      if (!pond && i === half - 1) continue;
       const a = poly[i],
-        b = poly[i + 1],
+        b = poly[(i + 1) % poly.length],
         x = (a[0] + b[0]) / 2,
         y = (a[1] + b[1]) / 2;
       if (!cover([x, y, x, y], v, 12) || inBridge(map, x, y, 5)) continue;
@@ -1144,11 +1098,13 @@
         uy = dy / len,
         angle = Math.atan2(dy, dx);
       const opposite = poly[poly.length - 1 - i];
-      const depth = Math.min(river ? 1.65 : 0.68, Math.hypot(opposite[0] - a[0], opposite[1] - a[1]) * 0.2);
+      const depth = pond
+        ? 1.15
+        : Math.min(river ? 1.65 : 0.68, Math.hypot(opposite[0] - a[0], opposite[1] - a[1]) * 0.2);
       const rand = H.random((map.seed ^ Math.imul(i + 1, 37397) ^ Math.round(w.points[0][0] * 907)) >>> 0);
       const q = rand(),
         grit = H.noise(map.seed ^ 553, x, y, 17);
-      const scale = (river ? 1 : 0.62) * (0.67 + grit * 0.72);
+      const scale = (pond ? 0.93 : river ? 1 : 0.62) * (0.67 + grit * 0.72);
       // Ragged shallows: a broken gravel shelf, wet earth and isolated reeds
       // straddle the real waterline instead of tracing it with another fill.
       if (!detailed && i % 2) continue;
@@ -1206,9 +1162,9 @@
         depth: depth * (0.63 + 0.37 * grit + 0.17 * q),
         span: len * (0.16 + 0.17 * rand()),
         phase: rand(),
-        rate: 0.24 + rand() * 0.16,
-        strength: cluster ? 0.85 : 0.55,
-        sign: i < half ? 1 : -1
+        rate: pond ? 0.12 + rand() * 0.09 : 0.24 + rand() * 0.16,
+        strength: pond ? 0.3 + q * 0.23 : cluster ? 0.85 : 0.55,
+        sign: pond ? 0 : i < half ? 1 : -1
       };
       if (motion && motion.ripples.length < 192) motion.ripples.push(ripple);
       else lap(g, mats.foam, ripple, 0);
@@ -1357,30 +1313,80 @@
       }
     }
     for (const p of ponds) {
-      if (!cover(p.bounds, v, 12)) continue;
-      polygon(g, p.points);
-      g.strokeStyle = '#657c4c';
-      g.lineWidth = 11;
-      g.stroke();
-      g.strokeStyle = '#a09d73';
-      g.lineWidth = 2.5;
-      g.stroke();
-      g.fillStyle = '#486c60';
-      g.fill();
-      const pondTexture = pattern(g, mats.current, 7, Matrix, 0.08);
-      if (pondTexture) {
-        g.fillStyle = pondTexture;
-        g.globalAlpha = 0.69;
-        g.fill();
-        g.globalAlpha = 1;
+      if (!cover(p.bounds, v, 30)) continue;
+      const c = H.center(p.points);
+      // Vary the width of damp soil and emergent vegetation around each bay.
+      // Keep the original polygon as the true waterline.
+      const fringe = [];
+      for (const [x, y] of p.points) {
+        const dx = x - c[0],
+          dy = y - c[1],
+          len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len,
+          uy = dy / len,
+          angle = Math.atan2(dy, dx) + Math.PI / 2;
+        const q = H.noise(map.seed ^ 492, x, y, 18),
+          j = H.hash(map.seed ^ 183, Math.round(x), Math.round(y));
+        const d = 1.5 + q * 4;
+        drawBankPatch(g, mats.soilPatch, x, y, 10, 6 + j * 4, angle, 0.66);
+        drawBankPatch(g, mats.reedPatch, x + ux * d, y + uy * d, 6 + j * 6, 3 + q * 6, angle, 0.43 + q * 0.5);
+        if (q > 0.48 && j > 0.31) {
+          const r = 2.2 + j * 4,
+            tx = x + ux * (d + r + 1 + 4 * j),
+            ty = y + uy * (d + r + 1 + 4 * j);
+          if (scenery(map).clearOfAccess(tx, ty, r + 2) && !H.inside(p.points, tx, ty))
+            fringe.push({ x: tx, y: ty, r, n: j > 0.87 ? 1 : 3 + (j > 0.62 ? 1 : 0) });
+        }
       }
-      const c = H.center(p.points),
-        r = Math.max(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1]) / 2;
-      const grad = g.createRadialGradient(c[0], c[1], 0, c[0], c[1], r);
-      grad.addColorStop(0, 'rgba(39,69,62,.24)');
-      grad.addColorStop(1, 'rgba(130,153,110,.55)');
+      polygon(g, p.points);
+      g.fillStyle = '#39594f';
+      g.fill();
+      for (const [tile, size, opacity] of [
+        [mats.water, 14, 0.39],
+        [mats.current, 8, 0.49]
+      ]) {
+        const texture = pattern(g, tile, size, Matrix, 0.17);
+        if (texture) {
+          g.fillStyle = texture;
+          g.globalAlpha = opacity;
+          g.fill();
+          g.globalAlpha = 1;
+        }
+      }
+      const radius = Math.max(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1]) / 2;
+      const grad = g.createRadialGradient(...c, 0, ...c, radius);
+      grad.addColorStop(0, 'rgba(23,45,45,.38)');
+      grad.addColorStop(1, 'rgba(125,146,92,.22)');
       g.fillStyle = grad;
       g.fill();
+      shoreline(g, map, p, v, mats, motion, detailed, true);
+      // A light breeze catches the centre of the pond. The short travel
+      // stays within the inner basin and never follows the perimeter.
+      if (motion) {
+        const wind = H.random(map.seed ^ Math.round(c[0] * 581 + c[1]));
+        const basin = Math.min(
+          ...p.points.map((a, i) => segmentDistance(c[0], c[1], a, p.points[(i + 1) % p.points.length]))
+        );
+        for (let i = 0; i < Math.floor(basin * 0.62) && motion.water.length < 320; i++) {
+          const theta = wind() * Math.PI * 2,
+            r = Math.sqrt(wind()) * (basin - 7);
+          const dx = 7,
+            dy = 1.65;
+          motion.water.push({
+            x: c[0] + Math.cos(theta) * r - dx / 2,
+            y: c[1] + Math.sin(theta) * r - dy / 2,
+            dx,
+            dy,
+            len: Math.hypot(dx, dy),
+            off: 0,
+            half: 5,
+            phase: wind(),
+            seed: wind(),
+            speed: 0.74 + wind() * 0.43
+          });
+        }
+      }
+      for (const t of fringe) sceneTree(g, art, t.x, t.y, t.r, t.n, motion);
     }
     for (const b of map.bridges || []) {
       if (!cover([b.x, b.y, b.x, b.y], v, b.length)) continue;
@@ -1469,10 +1475,10 @@
             g.globalAlpha = Math.min(1, (walked + d + step / 2) / 7, (total - walked - d - step / 2) / 7);
             g.drawImage(
               sheet,
-              0,
-              36 + (phase / width) * 440,
-              512,
-              (step / width) * 440,
+              laneFrame[0],
+              laneFrame[1] + (phase / width) * laneFrame[3],
+              laneFrame[2],
+              (step / width) * laneFrame[3],
               -width / 2,
               0,
               width,
@@ -1486,52 +1492,110 @@
       }
     }
   }
-  // Small vegetable beds, stacked firewood, cobbled entries and flowering
-  // fruit trees are all kept inside the same setback-tested garden.
-  function garden(g, b, art) {
+  // Front doors, gates and the first point of the drive share the same
+  // local axis. Leave the gate clear even on narrow plots.
+  function entrance(g, b, m, rand) {
+    const w = b.yardW / 2,
+      h = b.yardH / 2,
+      door = b.h / 2 - 0.15;
+    const publicFront = b.role === 'market' || b.role === 'church';
+    const extent = b.drive ? Math.hypot(b.drive[1][0] - b.x, b.drive[1][1] - b.y) : h;
+    // Broken gravel edges flank a compacted centre. The street draws over
+    // the meeting point so the end of the path disappears into the verge.
+    for (let y = door; y < extent; y += 1.25) {
+      const drift = (rand() - 0.5) * 0.38;
+      drawBankPatch(g, m.soilPatch, drift, y, 2.1 + rand() * 0.48, 2.9, Math.PI, 0.87);
+      drawBankPatch(g, m.shinglePatch, drift, y, 1.5 + rand() * 0.3, 2.4, rand() * 0.4, 0.61);
+      drawBankPatch(g, m.soilPatch, drift, y, 1.23, 1.92, 0, 0.65);
+      if (rand() < 0.42)
+        drawBankPatch(g, m.mossPatch, (rand() < 0.5 ? 1 : -1) * 1.36, y, 0.62, 1.03, rand(), 0.86);
+    }
+    if (!m.pavers) return;
+    // Weathered limestone has individual joints, worn edges and lichen.
+    // Use a broad apron outside shops and smaller landings at cottages.
+    if (publicFront) {
+      for (let x = 1 - w; x < w - 1; x += 5) {
+        const d = Math.min(5, w - 1 - x);
+        g.drawImage(m.setts || m.pavers, 0, 0, (192 * d) / 5, 192, x, door, d, 2.58);
+      }
+    }
+    const n = publicFront ? 2 : 3 + Math.floor(rand() * 3);
+    const length = Math.min(extent - door, 3.1 + rand() * 2.3);
+    for (let i = 0; i < n; i++) {
+      const width = (publicFront ? 2.6 : 1.45) + rand() * 0.43;
+      const depth = Math.min(1.28, (length / n) * 0.91);
+      g.save();
+      g.translate((rand() - 0.5) * 0.2, door + ((i + 0.5) * length) / n);
+      g.rotate((rand() - 0.5) * 0.14);
+      g.fillStyle = 'rgba(38,31,20,.47)';
+      g.fillRect(-width / 2 + 0.07, -depth / 2 + 0.13, width, depth);
+      g.drawImage(m.pavers, rand() * 102, rand() * 120, 88, 55, -width / 2, -depth / 2, width, depth);
+      g.fillStyle = 'rgba(244,223,176,.46)';
+      g.fillRect(-width / 2, -depth / 2, width, 0.09);
+      g.restore();
+    }
+  }
+
+  // Shade and plant each plot in local metres. Small groups, bare spots
+  // and a change of sides keep neighbours from sharing a planting pattern.
+  function garden(g, b, m, seed) {
     const w = b.yardW / 2,
       h = b.yardH / 2;
-    const rand = H.random(Math.round(b.x * 763 + b.y * 349));
-    g.fillStyle = '#b7a17c';
-    g.fillRect(-1.25, h - 3, 2.5, 3);
-    if (b.role === 'church' || b.role === 'market') {
-      g.fillStyle = '#aea68e';
-      g.fillRect(-w + 0.4, h - 3, w * 2 - 0.8, 2.8);
-      g.fillStyle = '#756c53';
-      for (let i = -w + 1; i < w - 1; i += 1.8) g.fillRect(i, h - 2.8, 0.13, 2.6);
-    }
-    if (b.role === 'cottage' && rand() > 0.35) {
-      g.fillStyle = '#544232';
-      g.fillRect(-3.7, -h + 1, 7.4, 0.16);
-      for (let k = 0; k < 4; k++) {
-        g.fillStyle = k % 3 ? '#e5dfcf' : '#91aab0';
-        g.fillRect(-3.4 + k * 1.8, -h + 1, 1.4, 0.8 + rand() * 0.6);
+    const rand = H.random((seed ^ Math.round(b.x * 763 + b.y * 349)) >>> 0);
+    const residential = b.role === 'garden' || b.role === 'cottage';
+    const side = rand() < 0.5 ? -1 : 1;
+    for (const sign of [-1, 1]) {
+      const x = sign * (w - 1.55);
+      const kitchen = residential && sign === side && (b.role === 'garden' || rand() < 0.48);
+      const start = -h + 1.25 + rand() * 2;
+      const end = h - 1.3 - rand() * 2;
+      for (let y = start; y < end; y += 1 + rand() * 0.85) {
+        drawBankPatch(
+          g,
+          kitchen ? m.soilPatch : m.mossPatch,
+          x + rand() * 0.37 - 0.18,
+          y,
+          1.6,
+          2.3,
+          rand() * 0.38,
+          0.91
+        );
+        if (kitchen) drawBankPatch(g, m.mossPatch, x, y, 1.4, 1.9, rand(), 0.72);
       }
-    }
-    if (b.role === 'garden') {
-      g.fillStyle = '#684d36';
-      g.fillRect(-w + 0.7, -h + 0.6, 2, h * 1.5);
-      for (let j = 0; j < 2; j++)
-        for (let i = 0; i < h * 1.34; i += 0.8) {
-          g.fillStyle = rand() > 0.46 ? '#95a74f' : '#526635';
-          g.fillRect(-w + 0.9 + j * 0.83, -h + 0.8 + i, 0.64, 0.58);
+      if (!kitchen && b.role === 'cottage' && rand() < 0.55)
+        drawBankPatch(g, m.logPatch, x, start + 1.3, 2.25, 1.08, Math.PI / 2, 0.95);
+      for (let y = start; y < end; y += 1.55 + rand() * 2.6) {
+        const centre = x + rand() * 0.7 - 0.35;
+        const count = 2 + Math.floor(rand() * 4);
+        for (let i = 0; i < count; i++) {
+          const px = centre + rand() * 1.05 - 0.52,
+            py = y + rand() * 1.45 - 0.72;
+          const r = 0.44 + rand() * (kitchen ? 0.53 : 0.86);
+          drawBankPatch(g, m.mossPatch, px + 0.15, py + 0.18, r * 1.18, r, rand() * 6, 0.95);
+          drawBankPatch(g, rand() < 0.52 ? m.leaves : m.fernPatch, px, py, r, r * 0.93, rand() * 6);
+          if (!kitchen && rand() < 0.52) drawBankPatch(g, m.flowers, px, py, r * 1.22, r, rand() * 6, 0.94);
         }
-    } else if (b.role === 'cottage') {
-      for (let i = 0; i < 9; i++) {
-        g.fillStyle = i % 2 ? '#73583b' : '#a47e53';
-        g.fillRect(-w + 0.7, -h + 1 + i * 0.38, 1.8 + rand() * 0.4, 0.36);
       }
     }
-    const n = b.role === 'garden' ? 5 : 2;
-    for (let i = 0; i < n; i++) {
-      const x = w - 1.6,
-        y = -h + 1.8 + i * 2.35;
-      paintTree(g, art, x, y, 1.1 + rand() * 0.45, 3 + (i % 2));
-      if (b.role === 'garden') {
-        g.fillStyle = i % 2 ? '#eccf93' : '#c77963';
-        for (let j = 0; j < 7; j++) g.fillRect(x + rand() * 1.6 - 0.8, y + rand() * 1.6 - 0.8, 0.22, 0.22);
+    for (const sign of [-1, 1]) {
+      drawBankPatch(g, m.mossPatch, sign * w * 0.55, h - 1.08, w * 0.34, 1.52, 0, 0.84);
+      if (rand() < 0.7) drawBankPatch(g, m.leaves, sign * 2.73, h - 1.25, 1.12, 1.1, rand() * 6, 0.98);
+    }
+    if (b.role === 'cottage' && rand() < 0.58) {
+      // Laundry hangs in the gap between the roof and the back hedge.
+      const offset = rand() * 1.4 - 0.7;
+      g.fillStyle = '#584832';
+      g.fillRect(offset - 3.4, -h + 1.92, 6.8, 0.11);
+      for (let i = 0; i < 4; i++) {
+        const x = offset - 3.15 + 1.65 * i,
+          y = -h + 1.95;
+        g.fillStyle = 'rgba(28,32,18,.37)';
+        g.fillRect(x + 0.13, y + 0.15, 1.26, 0.85);
+        g.fillStyle = i % 3 ? '#e7dfc7' : '#93acb4';
+        g.fillRect(x, y, 1.26, 0.55 + rand() * 0.34);
       }
     }
+    entrance(g, b, m, rand);
   }
   function draw(ctx, map, view, art, createCanvas, Matrix) {
     const g = ctx,
@@ -1805,9 +1869,9 @@
           g.fillStyle = wash;
           g.fillRect(b.x - 26, b.y - 26, 52, 52);
           for (const side of [-1, 1]) {
-            const sideTree = rand() > 0.47;
+            const sideTree = rand() > 0.56;
             for (let j = 0; j < 7; j++) {
-              const [x, y] = at(side * (w + 2.7 + rand()), -h + j * 3);
+              const [x, y] = at(side * (w + 2 + rand() * 2.8), -h + j * 3 + rand() * 1.7);
               if (!layout.openGround(x, y, 1.6)) continue;
               drawBankPatch(g, m.fernPatch, x, y, 4, 3, rand() * 6, 0.62);
               if (sideTree || j < 2) addCrown(x, y, 1.9 + rand() * 1.25, 3 + (j % 2));
@@ -1829,18 +1893,9 @@
             }
           }
         }
-        if (b.drive && detailed) {
-          path(g, b.drive);
-          g.lineWidth = 3.8;
-          g.strokeStyle = 'rgba(133,116,79,.52)';
-          g.stroke();
-          g.lineWidth = 2.3;
-          g.globalAlpha = 0.74;
-          g.strokeStyle = earth || '#a19174';
-          g.stroke();
-          g.globalAlpha = 1;
-        }
-        if (!cover([b.x - b.radius, b.y - b.radius, b.x + b.radius, b.y + b.radius], v, 15)) continue;
+        // Include the street end when culling a yard whose gate is off screen.
+        if (!cover([b.x - b.radius, b.y - b.radius, b.x + b.radius, b.y + b.radius], v, b.drive ? 90 : 15))
+          continue;
         if (!H.inside(pts, b.x, b.y)) {
           const r = b.radius + 6;
           const lawn = g.createRadialGradient(b.x, b.y, b.radius * 0.55, b.x, b.y, r);
@@ -1861,7 +1916,9 @@
           g.fillRect(-b.yardW / 2, -b.yardH / 2, b.yardW, b.yardH);
           g.globalAlpha = 1;
         }
-        if (detailed && b.role) garden(g, b, art);
+        if (detailed && b.role) garden(g, b, m, map.seed);
+        // Keep the house shadow under trees and enclosures.
+        g.drawImage(m.bridgeShadow, -b.w * 0.62 + 1.6, -b.h * 0.79 + 1.95, b.w * 1.24, b.h * 1.58);
         g.restore();
       }
     }
@@ -1946,18 +2003,35 @@
           // Leave the entrance on the street side. Mix old stone enclosures,
           // rails and mature hedging along the back fences.
           const wall = b.role === 'church' || b.role === 'market';
-          if (b.role === 'garden' || b.role === 'cottage') {
-            for (let j = -w + 1; j < w; j += 2.3) {
-              const [tx, ty] = at(j, -h + 0.5);
-              paintTree(g, art, tx, ty, 1.7 + H.hash(map.seed, Math.round(tx), Math.round(ty)), 3);
-            }
-          }
           for (const points of [
             [at(-w, h), at(-w, -h), at(w, -h), at(w, h)],
             [at(-w, h), at(-2, h)],
             [at(2, h), at(w, h)]
           ])
             paintBoundary(g, { kind: wall ? 'stone' : 'fence', points }, art, v, true);
+          if (b.role === 'garden' || b.role === 'cottage') {
+            const rand = H.random(map.seed ^ Math.round(b.x * 594 + b.y * 13));
+            for (let j = -w + 1; j < w; j += 1.8 + rand() * 1.9) {
+              const [tx, ty] = at(j, -h + 0.22 + rand() * 0.75);
+              const high = rand() > 0.78;
+              paintTree(
+                g,
+                art,
+                tx,
+                ty,
+                high ? 2.9 + rand() * 0.85 : 1.5 + rand() * 0.96,
+                high ? Math.floor(rand() * 3) : 3 + Math.floor(rand() * 2)
+              );
+            }
+            for (const side of [-1, 1]) {
+              const start = rand() * (h * 0.5);
+              for (let y = -h + 3 + start; y < h - 2; y += 2.1 + rand() * 3.7) {
+                if (rand() < 0.28) continue;
+                const [tx, ty] = at(side * (w - 1.06 - rand() * 0.78), y);
+                paintTree(g, art, tx, ty, 1.04 + rand() * 0.75, 3 + Math.floor(rand() * 2));
+              }
+            }
+          }
         }
       }
       for (const t of s.orchard) sceneTree(g, art, t.x, t.y, t.r, 0, motion, true);
@@ -1965,8 +2039,6 @@
         g.save();
         g.translate(b.x, b.y);
         g.rotate(b.angle);
-        g.fillStyle = 'rgba(14,23,16,.46)';
-        g.fillRect(-b.w / 2 + 2.6, -b.h / 2 + 3, b.w, b.h);
         if (art['normandy-village']) {
           g.drawImage(art['normandy-village'], ...roofFrames[b.roof], -b.w / 2, -b.h / 2, b.w, b.h);
         } else {
@@ -1993,7 +2065,7 @@
           } else if (b.role === 'market') {
             draw('awning', -3.25, b.h / 2 - 1.2, 6.5, 3.3);
           } else if (detailed && b.roof === 'tin') draw('skylight', 0, -b.h * 0.3, 3, 2);
-          else if (detailed) draw('dormer', 0.3, b.h * 0.12, 2.8, 2.5);
+          else if (detailed) draw('hatch', 0.3, b.h * 0.12, 2.8, 2.5);
         }
         g.strokeStyle = 'rgba(227,207,170,.35)';
         g.lineWidth = 0.5;

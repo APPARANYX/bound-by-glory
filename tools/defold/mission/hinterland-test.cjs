@@ -255,6 +255,62 @@ async function raster(){
     }
   }
   console.log('Soft stone and timber deck shadows passed along and across both spans.');
+  // Tint the source sheets to distinguish rail pixels from leaves along
+  // the exact back edge of a real rotated garden on seed 107.
+  const plot=P.scenery(a).sites.find(s=>s.id==='s9').buildings.find(b=>b.role==='garden');
+  const yardView={width:320,height:320,scale:9,x:plot.x,y:plot.y,terrainOnly:true};
+  const solid=async color=>{
+    const t=createCanvas(1254,1254),g=t.getContext('2d');
+    g.fillStyle=color;g.fillRect(0,0,t.width,t.height);
+    return loadImage(t.toBuffer('image/png'));
+  };
+  const gardenRaster=assets=>{
+    const c=createCanvas(320,320),g=c.getContext('2d');
+    P.draw(g,a,yardView,assets,createCanvas,DOMMatrix);
+    return g.getImageData(0,0,320,320).data;
+  };
+  const fenceArt={...art,'normandy-village':await solid('#ff0000')};
+  const rail=gardenRaster({...fenceArt,'terrain-normandy':await solid('transparent')});
+  const leaves=gardenRaster({...fenceArt,'terrain-normandy':await solid('#00ff00')});
+  const gardenPixel=(x,y)=>{
+    const c=Math.cos(plot.angle),s=Math.sin(plot.angle);
+    return 4*(320*Math.floor(160+9*(x*s+y*c))+Math.floor(160+9*(x*c-y*s)));
+  };
+  let fenceCount=0,overlap=0;
+  for(let x=1-plot.yardW/2;x<plot.yardW/2-1;x+=.12){
+    const i=gardenPixel(x,-plot.yardH/2);
+    if(rail[i]>230&&rail[i+1]<20){
+      fenceCount++;
+      // Shadowed green still occludes the red rail.
+      if(leaves[i+1]>leaves[i]+80&&leaves[i]<20)overlap++;
+    }
+  }
+  assert.ok(fenceCount>80&&overlap>fenceCount*.65,'back fence must sit below crowns '+overlap+'/'+fenceCount);
+  const plain=gardenRaster(art),missing=gardenRaster({...art,'normandy-tide':createCanvas(1254,1254)});
+  let paving=0;
+  for(let y=plot.h/2+.2;y<plot.yardH/2;y+=.12){
+    const i=gardenPixel(0,y);
+    if(Math.abs(plain[i]-missing[i])>5)paving++;
+  }
+  assert.ok(paving>10,'campaign paving visible between roof and gate');
+  console.log('Back fence under foliage',overlap,'of',fenceCount,'samples, paved landing',paving);
+  for(const pond of a.ponds){
+    const [x,y]=H.center(pond.points),pv={width:310,height:250,x,y,scale:2,terrainOnly:true};
+    const pm=P.createMotion(),surface=createCanvas(pv.width,pv.height);
+    const pondMap={...groundMap,ponds:[pond],parcels:[]};
+    P.draw(surface.getContext('2d'),pondMap,{...pv,motion:pm},art,createCanvas,DOMMatrix);
+    assert.ok(pm.water.length>0&&pm.ripples.length>0,'both wind glints and shoreline ripples');
+    for(const m of pm.ripples){
+      assert.ok(H.inside(pond.points,m.x-m.uy*m.depth,m.y+m.ux*m.depth),'pond crest faces inward');
+    }
+    const drawPond=t=>{
+      const c=createCanvas(pv.width,pv.height);
+      P.paintMotion(c.getContext('2d'),pondMap,pv,art,{...pm,trees:[],water:[]},t);
+      return c.toBuffer('image/png');
+    };
+    assert.ok(!drawPond(0).equals(drawPond(2)),'pond edge moves without trees or wind glints');
+  }
+  console.log('Pond shoreline and motion passed on',a.ponds.length,'ponds');
   const lane=a.lanes.find(l=>l.points.length>=5),[lx,ly]=lane.points[Math.floor(lane.points.length/2)];
   const lv={width:760,height:500,x:lx,y:ly,scale:3.4,terrainOnly:true};
   const lc=createCanvas(lv.width,lv.height), lm=P.createMotion();

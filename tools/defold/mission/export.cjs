@@ -17,6 +17,7 @@ module.exports = function missionBuilder(write) {
     require('../road/field/shingle.cjs').adaptArmor(read('../../../braid/armor.js')),
     read('orders.js'),
     read('terrain-plan.js'),
+    read('scenery-library.js'),
     read('paint.js'),
     read('templates.js'),
     "(() => { 'use strict';",
@@ -38,7 +39,6 @@ module.exports = function missionBuilder(write) {
   // Separate map-only landscape preview; existing mission validation and
   // executable scenario formats stay unchanged.
   write('bundle/web/hinterland.html', read('hinterland-preview.html'));
-  for (const file of ['hinterland.js', 'hinterland-paint.js', 'hinterland-preview.js'])
+  for (const file of ['scenery-library.js', 'hinterland.js', 'hinterland-paint.js', 'hinterland-preview.js'])
     write('bundle/web/' + file, read(file));
 };
-
