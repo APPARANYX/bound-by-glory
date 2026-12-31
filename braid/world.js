@@ -554,6 +554,33 @@
          what he sees or hears up to his squad. Before, a man fleeing still sent every contact report. A man falling
          back on an order still reports. Off here by default; on in the Lab and the game (?fleeSilence=0 off). */
       if (opts.fleeSilence === true) rt.flags.fleeSilence = true;
+      /* deathSight (Ivan 2026-12-31, logic review item 11): an enemy learns a man is down or dead only if he sees it
+         happen: within 12 m, or in his field of view (the perception cone), with a line to him; the man who shot him
+         always knows. Before, every enemy within 120 m with a line knew it, whichever way he faced. Off here by
+         default; on in the Lab and the game (?deathSight=0 off). */
+      var DEATH_SIGHT = opts.deathSight === true;
+      rt.flags.deathSight = DEATH_SIGHT;
+      // deathSight: he says this line (audio.js plays it), at most once in gap seconds. Presentation only.
+      function sayDeath(b, event, gap) {
+        if (!b || !b.alive || b.downed) return;
+        var at = b.lineAt || (b.lineAt = {});
+        if (at[event] != null && time - at[event] < gap) return;
+        at[event] = time;
+        sound({ kind: 'callout', event: event, x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      function seesFall(w, victim, stance, attacker) {
+        if (attacker === w) return true;
+        var d = dist(w.x, w.z, victim.x, victim.z);
+        if (d >= 120) return false;
+        if (
+          DEATH_SIGHT &&
+          d > 12 &&
+          ((victim.x - w.x) * Math.sin(w.heading) + (victim.z - w.z) * Math.cos(w.heading)) / (d || 1) <
+            focusCos(w)
+        )
+          return false;
+        return los(w.x, w.z, victim.x, victim.z, w.stance, stance);
+      }
       // nestShield: does the nest keep this small-arms round, from (x, z), off him? Counted when it does.
       function nestShields(m, x, z) {
         if (!NEST_SHIELD || !m.gun || !nests || !nests.shields(m, x, z)) return false;
@@ -5246,7 +5273,11 @@
           if (w.downed || w === victim) continue;
           var d = dist(w.x, w.z, victim.x, victim.z);
           if (w.side !== victim.side) {
-            if (d < 120 && los(w.x, w.z, victim.x, victim.z, w.stance, 'prone'))
+            if (
+              DEATH_SIGHT
+                ? seesFall(w, victim, 'prone', attacker)
+                : d < 120 && los(w.x, w.z, victim.x, victim.z, w.stance, 'prone')
+            )
               rt.signal(w.idx, 'down', { sub: victim.idx });
           } else if (d < nd) {
             nd = d;
@@ -5482,14 +5513,25 @@
         } else stats.friendlyKills = (stats.friendlyKills || 0) + 1;
         rt.signal(victim.idx, 'death', {});
         effects.push({ kind: 'death', x: victim.x, z: victim.z, side: victim.side, life: 4 });
+        // deathSight: the man who killed him, and saw it, calls it (about a third of the time).
+        if (
+          DEATH_SIGHT &&
+          killer &&
+          killer.idx != null &&
+          killer.side !== victim.side &&
+          hash01(victim.idx + time) < 0.35
+        )
+          sayDeath(killer, 'killConfirm', 8);
         if (wasDown) return; // his enemies saw him go down already
         var witnesses = bodyList(null, true);
         for (var k = 0; k < witnesses.length; k++) {
           var w = witnesses[k];
           if (w.side === victim.side || w.downed) continue;
           if (
-            dist(w.x, w.z, victim.x, victim.z) < 120 &&
-            los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
+            DEATH_SIGHT
+              ? seesFall(w, victim, victim.stance, killer)
+              : dist(w.x, w.z, victim.x, victim.z) < 120 &&
+                los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
           )
             rt.signal(w.idx, 'down', { sub: victim.idx });
         }
