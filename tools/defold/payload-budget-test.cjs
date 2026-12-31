@@ -111,7 +111,7 @@ function measure(spec) {
     // moves it.
     trackMotion: false,
     // Pinned: the trench@250 window is measured on the fire it had; lost radio messages (radioMan) move it.
-    radioMan: false
+    radioMan: false,
     // Pinned: the trench@250 window is measured on the fire it had; point-blank fire (closeQuarters) moves it.
     closeQuarters: false
   };

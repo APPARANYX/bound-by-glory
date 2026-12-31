@@ -30,7 +30,7 @@ const options = scenario => ({
   trackMotion: false,
   squadReports: false,
   // Pinned for the same reason: a squad's radio is its sergeant's, and one message in twenty is lost (radioMan).
-  radioMan: false
+  radioMan: false,
   // Pinned for the same reason: point-blank fire and blows with the butt (closeQuarters).
   closeQuarters: false
 });
