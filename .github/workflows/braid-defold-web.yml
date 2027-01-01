@@ -47,7 +47,12 @@ permissions:
   contents: read
 
 jobs:
+  route:
+    uses: ./.github/workflows/risk-route.yml
+
   plan:
+    needs: route
+    if: needs.route.outputs.battle_checks == 'true'
     name: Test publisher and resolve destination
     runs-on: ubuntu-latest
     outputs:
