@@ -4,7 +4,7 @@
 
 Ivan on 2026-12-31, after the numbers of [spec 022](../022-g5-outcome-validation/plan.md) had shown that walking to a weaker objective first does not pay: "Airborne drops don't need to be just a squad of 8, they can be multiples of it, like if he wanted to drop 32 guys from reinforcements on or near an objective outside of aa range he should do that". On the size: "He should judge how big of a drop he needs, if he needs 32 he should hold any other support until he can do that if it's a reasonable wait, almost like taking a risk, which he should be doing sometimes". On the price: "one drop of fuel but reserves are spent". This is slice G5j of [BRAID #905](https://github.com/APPARANYX/bound-by-glory/pull/905). It starts from [these numbers](../022-g5-outcome-validation/for-g5j.md). Its own are in [plan](plan.md).
 
-It is all behind `?sizedDrop=1`, off by default. Without it every drop is a squad of eight, as before.
+It began behind `?sizedDrop=1`, off by default. Ivan switched it on for everybody on 2027-01-01, with [spec 025](../025-two-sides/spec.md). With `?sizedDrop=0` every drop is a squad of eight, as before.
 
 ### User Story 1 — One flight, 16 to 32 men
 

@@ -30,6 +30,7 @@ local made = 0
 
 local air_base
 local page = false -- the page's Web Audio plays (page-sound.js)
+local hand_enabled, hand_active = false, false
 local foley = true -- ?foley=0 (braid.foley=0): no footsteps, cloth or gear (audio.js)
 local falloff = "" -- ?foleyFalloff=linear: the first foley falloff (audio.js foleyLevel)
 
@@ -45,6 +46,7 @@ end
 function M.init(url, loops)
     factory_url, loop_url = url, loops
     foley = s.flag("foley", true)
+    hand_enabled = s.flag("handSound", true)
     falloff = s.option("foleyFalloff")
     local tanks, there = s.option("tankAudio"), s.option("foleyAudio")
     if html5 then
@@ -168,6 +170,7 @@ function M.input(on, x, z, alt)
     end
     if page and manifest_given then page_events() end
     local i = {on = on, at = socket.gettime(), x = x, z = z, alt = alt, foley = foley, foleyFalloff = falloff}
+    if page and hand_enabled then i.handSound = true end
     if manifest_json and not manifest_given then
         i.manifest = manifest_json
         manifest_given = true
@@ -194,6 +197,11 @@ function M.output(out)
         end
     end
     pump()
+    if page and out.hand and s.sound_on and not s.paused and not s.menu then
+        hand_active = true
+        local rows = #out.hand > 0 and json.encode(out.hand) or "[]"
+        html5.run("window.__braidSound.hand(" .. rows .. ");void 0")
+    end
     if page and out.tick then
         html5.run(("window.__braidSound.tick(%d,%.4f);void 0"):format(out.tick[1], out.tick[2]))
     end
@@ -266,9 +274,16 @@ function M.tanks(plays, loops)
     end
 end
 
+function M.quiet_hand()
+    if not hand_active then return end
+    hand_active = false
+    html5.run("window.__braidSound.quietHand();void 0")
+end
+
 -- A new battle: the manifest goes to its bundle again (the clips stay fetched, and are handed over as it
 -- asks for them).
 function M.reset()
+    hand_active = false
     if manifest_state == "failed" then manifest_state, retry_delay = nil, 2 end
     manifest_given = false
     loaded, ended = {}, {}

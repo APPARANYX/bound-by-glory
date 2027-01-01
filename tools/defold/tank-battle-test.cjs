@@ -41,6 +41,11 @@ const options = more => ({
   radioMan: false,
   // Pinned for the same reason: point-blank fire and blows with the butt (closeQuarters).
   closeQuarters: false,
+  // Pinned for the same reason: a smoke for every rifleman's retreat, and each army's own (retreatSmoke, smokeTypes).
+  retreatSmoke: false,
+  smokeTypes: false,
+  blendkorper: false,
+  m15Weapon: false,
   ...more
 });
 const start = more => {

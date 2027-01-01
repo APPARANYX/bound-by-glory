@@ -637,7 +637,18 @@
         )
       );
     }
+    /* blendkorper (world.js): a Blendkoerper's cloud at (x, z), r m wide, over the hull. Until `until` it stands still,
+       its commander under the hatch, the crew seeing and firing nothing. had: whom that cloud has had already. */
+    function blind(x, z, r, until, had) {
+      for (const k of tanks) {
+        if (k.wreck || had[k.id] || hypot(k.x - x, k.z - z) > r + k.spec.half[1]) continue;
+        had[k.id] = 1;
+        k.blindUntil = until;
+        stats.blinded = (stats.blinded || 0) + 1;
+      }
+    }
     function look(k, men) {
+      if (k.blindUntil > time) return;
       const up = k.crew.exposed && !k.crew.down;
       const knows = (key, x, z, what) => {
         const e = k.known.get(key) || {};
@@ -1513,7 +1524,7 @@
         k.rounds[k.aimAt.ammo] > 0 &&
         k.gun;
       k.foughtFor = fights ? k.foughtFor + dt : Math.max(0, k.foughtFor - 2 * dt);
-      if (!k.tracks) want = 0;
+      if (!k.tracks || k.blindUntil > time) want = 0;
       else if (k.falling) {
         // Backward over its own tracks, as far as it remembers them, then straight back.
         const t = k.trail;
@@ -1766,6 +1777,15 @@
         c.crew++;
         c.exposed = false;
         c.upAt = time + 6;
+      }
+      if (k.blindUntil > time) {
+        c.exposed = c.firing = false;
+        c.role = 'scan';
+        c.upAt = time + 4;
+        k.burst = 0;
+        k.reload = Math.max(0, k.reload - dt);
+        if (w.roofGun && k.spec.roof) roofGun(k, dt);
+        return;
       }
       const foe = k.aimAt && k.aimAt.now ? k.aimAt : null,
         free = w.roofGun && k.spec.roof, // his gun turns on its own
@@ -2811,6 +2831,7 @@
       stats,
       step,
       part,
+      blind,
       shows,
       round: round_,
       place,
