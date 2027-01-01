@@ -351,6 +351,8 @@
         retreatSmoke: !/[?&]retreatSmoke=(0|false|off)(&|$)/i.test(search),
         // ?smokeTypes=0 (or the token no-smoke-types): one kind of smoke for all, 32 s, thrown up to 75 m.
         smokeTypes: !/[?&]smokeTypes=(0|false|off)(&|$)/i.test(search),
+        // ?blendkorper=0 (or the token no-blendkorper): the German sergeant and scout carry no glass smoke grenade.
+        blendkorper: !/[?&]blendkorper=(0|false|off)(&|$)/i.test(search),
         // ?closeQuarters=0 (or the token no-close-quarters): a round at 2 m is rolled like one at 60 m, and an empty rifle does nothing close in.
         closeQuarters: !/[?&]closeQuarters=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
@@ -501,6 +503,7 @@
       else if (v === 'no-radio-man') flags.radioMan = false;
       else if (v === 'no-retreat-smoke') flags.retreatSmoke = false;
       else if (v === 'no-smoke-types') flags.smokeTypes = false;
+      else if (v === 'no-blendkorper') flags.blendkorper = false;
       else if (v === 'no-close-quarters') flags.closeQuarters = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
@@ -649,6 +652,7 @@
       radioMan: flags.radioMan,
       retreatSmoke: flags.retreatSmoke,
       smokeTypes: flags.smokeTypes,
+      blendkorper: flags.blendkorper,
       closeQuarters: flags.closeQuarters
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(search);

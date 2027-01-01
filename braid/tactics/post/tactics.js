@@ -158,6 +158,47 @@
      stands, and the grenade's value there 0.6 or more), he bombs the place
      though he is less sure of the man than for a shot: heard or told,
      confidence over 0.3. Defenders behind walls are seldom seen. */
+  /* blendkorper (world.js): where he throws his glass smoke grenade now, {x, z}, or null. He has only one: it goes on
+     an enemy tank near, on men he cannot get at with a rifle (in a house, a hole, a trench), on two or more
+     together, or on one within 20 m, by what he himself saw or was told; never where a friend he knows of stands, or one is going down. */
+  function bottleTarget(c, name) {
+    const rt = c.rt,
+      f = rt.f,
+      I = rt.i,
+      A = rt.adapter;
+    if (!A.bottleAt || c.t < f.throwAt[c.i]) return null;
+    if (/^(break|panic|fallback|grenade|satchel|rifle-grenade)$/.test(name)) return null;
+    const clear = at => {
+      for (let j = 0; j < rt.n; j++)
+        if (
+          j !== c.i &&
+          I.kind[j] === 0 &&
+          I.side[j] === I.side[c.i] &&
+          (I.alive[j] || rt.actionName[j] === 'down') &&
+          dist(f.x[j], f.z[j], at.x, at.z) < at.r + 3
+        )
+          return false;
+      return true;
+    };
+    const tank = A.bottleTank ? A.bottleTank(rt.ext[c.i]) : null;
+    if (tank) {
+      const at = A.bottleAt(rt.ext[c.i], tank.x, tank.z);
+      if (at && dist(at.x, at.z, tank.x, tank.z) < at.r && clear(at)) return { x: tank.x, z: tank.z };
+    }
+    const th = c.threat;
+    if (!th || th.d < 9 || th.d > 29 || spared(c, th.sub)) return null;
+    if (th.src !== 0 && !(th.conf > 0.5) && !wallTarget(c)) return null;
+    const dug = A.grenadeValue ? A.grenadeValue(rt.ext[c.i], th.x, th.z) >= 0.6 : false;
+    if (!dug && th.d >= 20) {
+      let many = 0;
+      for (const t of rt.beliefs(c.i))
+        if (t.source !== 'heard' && t.age < 6 && dist(t.x, t.z, th.x, th.z) < 5) many++;
+      if (many < 2) return null;
+    }
+    const at = A.bottleAt(rt.ext[c.i], th.x, th.z);
+    return at && at.gets && clear(at) ? { x: th.x, z: th.z } : null;
+  }
+
   function wallTarget(c) {
     var th = c.threat,
       rt = c.rt,
@@ -530,6 +571,11 @@
         if (parent >= 0) f.squadGrenadeAt[parent] = c.t;
       }
     }
+
+    // His Blendkoerper, if this is the moment for it. One throw at a time: then no grenade.
+    const bulb = f.bottles[c.i] > 0 && !gun && !clearFrag ? bottleTarget(c, name) : null;
+    rt.bottleIntents[c.i] = bulb;
+    if (bulb) I.throw[c.i] = 0;
 
     I.smoke[c.i] = 0;
     rt.smokeIntents[c.i] = null;

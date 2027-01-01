@@ -129,6 +129,8 @@ function createPlayer(b) {
       bagDist: 9,
       // Or a smoke grenade, thrown as far as the other.
       smoke: false,
+      // Or his Blendkoerper (blendkorper).
+      glass: false,
       // He sets it down before him instead of throwing it.
       place: false,
       // Or it is his rifle grenade: how far he aims it, and whether he has pulled the trigger (it goes once fitted).
@@ -286,6 +288,14 @@ function createPlayer(b) {
       return;
     }
     const m = P.body;
+    // Blinded: whatever he had ready goes back, and he is told once.
+    const blind = b.blindLeft(m) > 0;
+    if (blind && !pl.blind) say('BLINDED · the glass smoke is in your eyes · 45 seconds', 3500);
+    pl.blind = blind;
+    if (blind) {
+      pl.grenade = pl.bag = pl.lob = pl.lobFire = pl.smoke = pl.glass = false;
+      inp.grenade = false;
+    }
     // With the charge in hand the right mouse button and Y change between throwing it and setting it down.
     const bagUp = pl.grenade && pl.bag && b.charges;
     if (bagUp && (inp.swap || inp.selector)) {
@@ -368,11 +378,15 @@ function createPlayer(b) {
           rt.f.grenades[P.idx] > 0,
           m.satchels > 0,
           m.rifleGrenades > 0,
-          b.playerSmoke && rt.f.smokes[P.idx] > 0
+          b.playerSmoke && rt.f.smokes[P.idx] > 0,
+          b.playerSmoke && rt.f.bottles[P.idx] > 0
         ],
-        next = has.indexOf(true, pl.grenade ? (pl.smoke ? 4 : pl.lob ? 3 : pl.bag ? 2 : 1) : 0),
+        next = has.indexOf(
+          true,
+          pl.grenade ? (pl.glass ? 5 : pl.smoke ? 4 : pl.lob ? 3 : pl.bag ? 2 : 1) : 0
+        ),
         was = pl.grenade;
-      pl.grenade = pl.bag = pl.lob = pl.lobFire = pl.smoke = false;
+      pl.grenade = pl.bag = pl.lob = pl.lobFire = pl.smoke = pl.glass = false;
       if (next === 2) {
         pl.grenade = pl.lob = true;
         pl.fireHeld = firing;
@@ -386,6 +400,13 @@ function createPlayer(b) {
             (b.charges ? ' · Y / right click: set it down instead' : '') +
             ' · then run',
           3200
+        );
+      } else if (next === 4) {
+        pl.grenade = pl.glass = true;
+        pl.fireHeld = firing;
+        say(
+          'Blendkörper ready · breaks where it lands, blinds for 45 s · stay out of the cloud · RT / click throws',
+          2600
         );
       } else if (next === 3) {
         pl.grenade = pl.smoke = true;
@@ -438,7 +459,7 @@ function createPlayer(b) {
       if (inp.care) {
         m.wantsGun = nest;
         pl.stance = 1;
-        pl.grenade = pl.bag = pl.lob = pl.smoke = false;
+        pl.grenade = pl.bag = pl.lob = pl.smoke = pl.glass = false;
         say(
           nest.role === 'gunner'
             ? 'Machine gun · yours · F / X or walk to leave it'
@@ -521,7 +542,7 @@ function createPlayer(b) {
       pl.grenadeDist = Math.max(
         5,
         Math.min(
-          pl.smoke ? Math.min(40, b.smokeType(P.idx).range) : 40,
+          pl.glass ? b.bottleRange : pl.smoke ? Math.min(40, b.smokeType(P.idx).range) : 40,
           pl.grenadeDist + inp.rz * 18 * dt + inp.range
         )
       );
@@ -576,9 +597,9 @@ function createPlayer(b) {
         pl.grenade = pl.bag = false;
         pl.spent = true;
       } else if (firing && !pl.fireHeld) {
-        const of = pl.smoke ? rt.f.smokes : rt.f.grenades;
-        p[pl.smoke ? 'smokeAt' : 'throwAt'] = view.grenade;
-        pl.grenade = pl.smoke = false;
+        const of = pl.glass ? rt.f.bottles : pl.smoke ? rt.f.smokes : rt.f.grenades;
+        p[pl.glass ? 'bottleAt' : pl.smoke ? 'smokeAt' : 'throwAt'] = view.grenade;
+        pl.grenade = pl.smoke = pl.glass = false;
         pl.spent = true;
         pl.thrown = { of, n: of[P.idx], at: now };
       }

@@ -203,6 +203,11 @@
          the retreat and the medics the AN-M8 (HC: a thick screen for two minutes); the Germans the Nebelhandgranate
          39B for everything. Unset: one kind, 32 s, thrown up to 75 m. */
         SMOKE_TYPES = opts.smokeTypes === true,
+        /* blendkorper:true (?blendkorper=0 off; Ivan 2026-12-31): the German sergeant and scout carry one
+         Blendkoerper 2H each, a glass bulb that breaks where it strikes. Whoever is in its cloud or walks into it
+         goes down for 45 s: he sees, fires and reports nothing, and a tank stands still, shut and silent. The
+         thrower's side keeps out of it until it is gone. Unset: nobody has one. */
+        BLENDKORPER = opts.blendkorper === true,
         /* medicProtect:false (Lab ?medicProtect=0): the medic as before, unarmed and a target like any man. On
          (Ivan 2026-12-16): he carries his side's pistol, holstered, and is a protected noncombatant: no
          soldier deliberately shoots at or bombs a medic he has made out (rt.adapter.spares, from his own
@@ -637,7 +642,7 @@
         var all = bodyList(victim.side, true);
         for (var k = 0; k < all.length; k++) {
           var w = all[k];
-          if (w === victim || w.downed || w.squad !== victim.squad) continue;
+          if (w === victim || w.downed || w.squad !== victim.squad || isBlind(w)) continue;
           var d = dist(w.x, w.z, victim.x, victim.z);
           if (d <= 20) return w;
           if (d > 120) continue;
@@ -714,6 +719,7 @@
       }
       function seesFall(w, victim, stance, attacker) {
         if (attacker === w) return true;
+        if (isBlind(w)) return false;
         var d = dist(w.x, w.z, victim.x, victim.z);
         if (d >= 120) return false;
         if (
@@ -841,6 +847,7 @@
       rt.flags.medicSmoke = MEDIC_SMOKE;
       if (RETREAT_SMOKE) rt.flags.retreatSmoke = true;
       if (SMOKE_TYPES) rt.flags.smokeTypes = true;
+      if (BLENDKORPER) rt.flags.blendkorper = true;
       rt.flags.medicRoute = MEDIC_ROUTE;
       rt.flags.getUpClean = GET_UP_CLEAN;
       rt.flags.dragFixes = DRAG_FIXES;
@@ -1229,6 +1236,20 @@
         m8: { label: 'AN-M8', burn: [105, 150], grow: 6.5, fuse: 1.6, range: 27, hides: 0.85, alpha: 0.72 },
         nb39: { label: 'Nb 39B', burn: [90, 150], grow: 6.5, fuse: 4.5, range: 35, hides: 0.85, alpha: 0.72 }
       };
+      /* The Blendkoerper 2H: r: m, its cloud (10 to 15 yards across); burn: s, it hangs; blind: s, what it does to a
+         man; weight for a throw of `range` m. */
+      const BOTTLE = { r: 6, burn: [15, 20], grow: 0.5, range: 30, hides: 0.95, alpha: 0.95, blind: 45 };
+      const stinging = []; // its clouds, while they hang
+      const isBlind = b => rt.f.blindUntil[b.idx] > time;
+      /* Does a cloud at (x, z), in a room or out of doors, get to a man at (mx, mz)? Walls keep it in the room it
+         broke in, and out of a house but for a man at the window beside it. A hole keeps nothing out. */
+      function breathes(x, z, r, mx, mz) {
+        const d = dist(x, z, mx, mz);
+        if (d > r) return false;
+        const room = terrain.buildingAt(x, z) || null,
+          his = terrain.buildingAt(mx, mz) || null;
+        return room === his || (d < 2.5 && !terrain.segmentBlocked(x, z, mx, mz, 0.05));
+      }
       function smokeType(i) {
         if (!SMOKE_TYPES) return SMOKE.plain;
         if (rt.i.side[i] === 1) return SMOKE.nb39;
@@ -1955,7 +1976,8 @@
             nerve: build.nerve,
             grenades: role === ROLE.medic ? 0 : undefined,
             smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : reserve ? 1 : undefined,
-            smokeReserve: reserve
+            smokeReserve: reserve,
+            bottles: BLENDKORPER && side === 1 && (role === ROLE.sergeant || role === ROLE.scout) ? 1 : 0
           });
           bodies[id] = {
             id: id,
@@ -2035,11 +2057,19 @@
         var SAFE = 13;
         for (var k = 0; k < grenades.length; k++) {
           var g = grenades[k];
-          if (g.kind === 'smoke' || g.side !== b.side || g.t >= g.fuse) continue;
+          if (g.kind === 'smoke' || g.kind === 'bottle' || g.side !== b.side || g.t >= g.fuse) continue;
           var from = dist(b.x, b.z, g.tx, g.tz),
             to = dist(x, z, g.tx, g.tz);
           // Outside: never enter. Inside: only a step or goal farther out is legal.
           if (from >= SAFE ? to < SAFE : to <= from + 1e-6) return false;
+        }
+        // Nor into their own Blendkoerper's cloud while it hangs.
+        for (const s of stinging) {
+          if (s.side !== b.side) continue;
+          const from = dist(b.x, b.z, s.x, s.z),
+            to = dist(x, z, s.x, s.z),
+            keep = BOTTLE.r + 1;
+          if (from >= keep ? to < keep : to <= from + 1e-6) return false;
         }
         return true;
       }
@@ -2638,6 +2668,7 @@
       /* Machine guns in sandbagged nests (nests.js; opts.nests false: none), for whoever comes by. The soldier's own
          action (tactics/soldier 'man-gun') goes to one; his rounds from it are his fire like any other (fireBody). */
       var atGun = function (b) {
+        if (isBlind(b)) return false; // he lets go of it
         return b.idx === rt.player ? !!b.wantsGun : rt.actionName[b.idx] === 'man-gun';
       };
       var nests = nestPlaces.length
@@ -3346,6 +3377,28 @@
         for (var a = 0; a < all.length; a++) {
           var b = all[a];
           if (b.downed) continue; // out of the fight: no longer looks or reports
+          if (BLENDKORPER && isBlind(b)) {
+            // Blinded: he hears the men about him, and that is all.
+            rt.observe(b.idx, {
+              x: b.x,
+              z: b.z,
+              heading: b.heading,
+              hp: b.hp,
+              ammo: b.ammo,
+              stamina: b.stamina,
+              grenade: null,
+              visible: [],
+              downEnemy: null,
+              friends: all
+                .filter(o => o !== b && o.side === b.side && !o.downed && dist(o.x, o.z, b.x, b.z) < 20)
+                .map(o => ({ id: o.id, x: o.x, z: o.z, heard: true, withdrawing: false })),
+              casualty: null
+            });
+            b.visible = new Set();
+            b.downSeen = -1;
+            if (DOWNED_SIGHT) b.visibleDown = new Set();
+            continue;
+          }
           var visible = [];
           var friends = [];
           var downEnemy = null,
@@ -3502,7 +3555,7 @@
           hd = Infinity;
         for (var k = 0; k < grenades.length; k++) {
           var g = grenades[k];
-          if (g.kind === 'smoke') continue;
+          if (g.kind === 'smoke' || g.kind === 'bottle') continue;
           /* His own side's grenade he knows from the thrower's shout ("Fire
            in the hole!") as it leaves the hand, and where it is going; an
            enemy one only once it lands. */
@@ -6424,7 +6477,7 @@
             for (const b of men) {
               const j = b.side === side ? rt.i.parent[b.idx] : -1,
                 d = j < 0 ? Infinity : dist(b.x, b.z, rt.f.x[j], rt.f.z[j]);
-              if (d >= near) continue;
+              if (d >= near || isBlind(b)) continue;
               if (!beside(b, o) && !on.some(e => b.visible.has(e.idx))) continue;
               witness = b;
               near = d;
@@ -6693,6 +6746,94 @@
         rt.metrics.smokesThrown++;
         effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
       }
+
+      /* The Blendkoerper (BLENDKORPER). Thrown like a grenade; it breaks where it strikes. No friend may be where it
+         will hang (the played man decides that himself). */
+      function throwBottle(b, it) {
+        rt.bottleIntents[b.idx] = b.idx === rt.player ? rt.bottleIntents[b.idx] : null;
+        if (time < rt.f.throwAt[b.idx] || rt.f.bottles[b.idx] <= 0) return;
+        const d = dist(b.x, b.z, it.bottle.x, it.bottle.z);
+        if (d < 5 || d > BOTTLE.range) return;
+        const spread = 1 + d * 0.05,
+          x = clamp(it.bottle.x + rng.range(-spread, spread), 2, size - 2),
+          z = clamp(it.bottle.z + rng.range(-spread, spread), 2, size - 2),
+          p = lobPath(b.x, b.z, x, z);
+        const near = m =>
+          dist(m.x, m.z, p.ix, p.iz) < BOTTLE.r + 2 && (m === b || !SEEN_FRIENDS || knowsFriend(b, m));
+        if (!it.direct && bodyList(b.side, true).some(near)) {
+          rt.f.throwAt[b.idx] = time + 3;
+          return;
+        }
+        rt.f.bottles[b.idx]--;
+        rt.f.throwAt[b.idx] = time + 6;
+        const g = launch({ kind: 'bottle', side: b.side, from: b.id }, b, x, z, 45);
+        g.tx = g.ix;
+        g.tz = g.iz;
+        g.flight = g.fuse = g.flightA; // no fuse: glass
+        grenades.push(g);
+        stats.bottles = (stats.bottles || 0) + 1;
+        effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
+        sound({ kind: 'throw', x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      function breakBottle(g) {
+        const life = rng.range(BOTTLE.burn[0], BOTTLE.burn[1]);
+        const cloud = {
+          x: g.ix,
+          z: g.iz,
+          r: 0.6,
+          rMax: BOTTLE.r,
+          age: 0,
+          life,
+          max: life,
+          grow: BOTTLE.grow
+        };
+        cloud.hides = BOTTLE.hides;
+        cloud.alpha = BOTTLE.alpha;
+        cloud.still = true; // it hangs where it broke
+        cloud.side = g.side;
+        cloud.blinds = BOTTLE.blind;
+        cloud.had = Object.create(null); // who has breathed it: once is enough
+        smokes.push(cloud);
+        stinging.push(cloud);
+        effects.push({ kind: 'smokePuff', x: g.ix, z: g.iz, life: 1.2, max: 1.2 });
+      }
+      function blindIn(s) {
+        for (const b of bodyList(null, true)) {
+          if (b.downed || b.aboard || s.had[b.id] || !breathes(s.x, s.z, s.r, b.x, b.z)) continue;
+          s.had[b.id] = 1;
+          if (!rt.blindMan(b.idx, time + s.blinds)) continue;
+          stats.blinded = stats.blinded || [0, 0];
+          stats.blinded[b.side]++;
+        }
+        if (armor) armor.blind(s.x, s.z, s.r, time + s.blinds, s.had);
+        if (trucks) trucks.blind(s.x, s.z, s.r, time + s.blinds, s.had);
+      }
+      // An enemy tank he sees within his throw, its crew not blinded yet (armor only).
+      if (BLENDKORPER)
+        rt.adapter.bottleTank = function (id) {
+          const b = bodies[id];
+          if (!armor || !b) return null;
+          const near = armor.tanks.find(
+            k =>
+              !k.wreck &&
+              k.side !== b.side &&
+              !(k.blindUntil > time) &&
+              dist(k.x, k.z, b.x, b.z) < BOTTLE.range - 1 &&
+              armor.shows(b, k)
+          );
+          return near ? { x: near.x, z: near.z } : null;
+        };
+      /* What a throw at (x, z) by this man would come to: where it breaks and whether that gets to a man there. */
+      if (BLENDKORPER)
+        rt.adapter.bottleAt = function (id, x, z) {
+          const b = bodies[id],
+            d = b ? dist(b.x, b.z, x, z) : 0;
+          if (d < 9 || d > BOTTLE.range - 1 || stinging.some(s => dist(s.x, s.z, x, z) < BOTTLE.r))
+            return null;
+          const p = lobPath(b.x, b.z, x, z);
+          if (dist(b.x, b.z, p.ix, p.iz) < BOTTLE.r + 3) return null;
+          return { x: p.ix, z: p.iz, r: BOTTLE.r, gets: breathes(p.ix, p.iz, BOTTLE.r - 1, x, z) };
+        };
 
       /* Mk II / M24: lethal within about 2 m whatever his posture (blast
        and the full fragment cone), then falling off to light wounds at
@@ -7265,6 +7406,7 @@
           }
           if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t + (g.kind === 'satchel' ? 1e-6 : 0) >= g.fuse) {
             if (g.kind === 'satchel') explodeSatchel(g);
+            else if (g.kind === 'bottle') breakBottle(g);
             else if (g.kind !== 'smoke') explodeGrenade(g);
             grenades.splice(k, 1);
           }
@@ -7277,14 +7419,18 @@
             sm.r =
               sm.rMax *
               Math.min(1, 0.1 + sm.age / (sm.grow || 6.5)) *
-              (sm.life < 8 ? 1 + (8 - sm.life) * 0.03 : 1);
+              (sm.life < 8 && !sm.still ? 1 + (8 - sm.life) * 0.03 : 1);
             // A canister that burns for two minutes feeds its cloud where it lies: it leans downwind, then goes.
-            if (sm.max < 60 || sm.age < 10 || sm.life < 8) {
+            if (!sm.still && (sm.max < 60 || sm.age < 10 || sm.life < 8)) {
               sm.x += WIND.x * dt;
               sm.z += WIND.z * dt;
             }
           }
-          if (sm.life <= 0) smokes.splice(s2, 1);
+          if (sm.blinds) blindIn(sm);
+          if (sm.life <= 0) {
+            smokes.splice(s2, 1);
+            if (sm.blinds) stinging.splice(stinging.indexOf(sm), 1);
+          }
         }
       }
 
@@ -7510,6 +7656,7 @@
           if (b.gun) nests.after(b, dt);
           if (it.throw) throwGrenade(b, it);
           if (it.smoke) throwSmoke(b, it);
+          if (it.bottle) throwBottle(b, it);
           b.moved = { x: b.x, z: b.z }; // where his own movement left him
           if (CARE) {
             careActions(b, it);
@@ -7793,6 +7940,8 @@
         ...(airSupport && opts.airStrafe === true && opts.airBattery === true ? { airBattery: true } : {}),
         stats: stats,
         charges: CHARGES,
+        blindLeft: b => Math.max(0, rt.f.blindUntil[b.idx] - time), // blendkorper: s until he sees again
+        bottleRange: BOTTLE.range, // m, how far a Blendkoerper is thrown
         playerSmoke: opts.playerSmoke !== false, // ?playerSmoke=0: the played man cannot throw or see his smoke
         smokeType, // the smoke a man carries: its name, how far it goes, how long it burns
         nests: nests, // the guns in their nests (nests.js), or null
