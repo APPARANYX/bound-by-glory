@@ -526,7 +526,7 @@ function startBattle(options) {
   }
   /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
      facing, which points up the screen, and his heading, where his focus cone points). */
-  function view(alpha, known, withFog, keepFog, mid) {
+  function view(alpha, known, withFog, keepFog, mid, rest) {
     const poseTime = BraidPresentation.actionTime(b, alpha),
       out = [],
       warps = [];
@@ -549,12 +549,23 @@ function startBattle(options) {
       if (u.aboard && u.alive) continue; // on a truck's bench: trucks.lua draws him there
       const n = indexOf.get(u);
       if (!u.alive) {
+        if (rest && rest.ids.has(n)) continue;
         // He may have moved before falling this tick. Only interpolate that
         // last interval, never replay it while the body is at rest.
         const p = u.diedAt === b.time && u.fallFrom;
         const x = p ? p.x + (u.x - p.x) * alpha : u.x;
         const z = p ? p.z + (u.z - p.z) * alpha : u.z;
-        draw([n, 0, x, z], BraidAtlas.corpse(u, poseTime), true, out);
+        const pose = BraidAtlas.corpse(u, poseTime);
+        draw([n, 0, x, z], pose, true, out);
+        // Only a final, motionless map pose can be shared across all samples.
+        // Publish one complete snapshot per tick so skipped ticks and resets
+        // cannot strand a missing or stale body. Preserve the living Z order.
+        if (rest && alpha === 0 && !p && pose?.p === 1 && out[out.length - 1][4]) {
+          const row = out.pop();
+          row.push(out.length + rest.rows.length + 1);
+          rest.ids.add(n);
+          rest.rows.push(row);
+        }
       } else {
         const ps = renderPose(u, alpha);
         fxArt.holeLook(u, ps); // lab.js holeLook: low in a foxhole or crater, climbing in or out
@@ -1131,6 +1142,8 @@ function startBattle(options) {
       const viewsAt = measured ? Date.now() : 0,
         fogBefore = measured ? measured.fog : 0;
       data.views = [];
+      // Player view and its fog memory always use the original actor path.
+      const rest = options.corpseBatch && !m && !mem ? { ids: new Set(), rows: [] } : null;
       /* The fog shade (input.fog: how far the screen reaches from his eye, metres) at every moment
          (input.fogEach: lab.js draws it from his eye every frame), each only when it changed; else at the
          middle and last ones. The game draws the nearest. */
@@ -1152,9 +1165,11 @@ function startBattle(options) {
             known,
             (input.fogEach || k === input.views || 2 * k === input.views) && input.fog,
             input.fogEach && input.fogReuse !== false,
-            !input.fogEach && input.fogReuse && k === input.views && data.views[input.views / 2]
+            !input.fogEach && input.fogReuse && k === input.views && data.views[input.views / 2],
+            rest
           )
         );
+      if (rest?.rows.length) data.views[0].settled = rest.rows;
       if (measured) measured.views += Date.now() - viewsAt - (measured.fog - fogBefore);
     }
     if (measured) {
@@ -1507,7 +1522,7 @@ function startBattle(options) {
           data.views
             .map(v =>
               serializeObject(v, (name, text) => {
-                if (name === 'm') actors.push(text);
+                if (name === 'm' || name === 'settled') actors.push(text);
                 if (name === 'f') fog.push(text);
               })
             )
