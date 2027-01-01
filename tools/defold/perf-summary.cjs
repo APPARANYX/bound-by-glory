@@ -169,10 +169,239 @@ function markdown(r) {
   return out.join('\n');
 }
 
-module.exports = { parse, markdown, blind, FIELDS };
+// One independent hardware/browser/cache cell. The harness supplies external
+// frame intervals and a copy of braidGraphics. Do not derive these from PERF.
+function assessCell(cell, revision) {
+  const pairs = [],
+    reasons = [],
+    seen = new Set(),
+    wasm = new Map();
+  const check = (value, message) => {
+    if (!value) throw new Error(message);
+  };
+  const number = x => Number.isFinite(x) && x > 0;
+  const named = x => typeof x === 'string' && x.trim() && !/^(unknown|unavailable|n\/a)$/i.test(x.trim());
+  const hash = x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
+  const { isDeepStrictEqual } = require('node:util');
+  const gl = 'webgl2',
+    gpu = 'webgpu',
+    mib = 1048576;
+  let phase = 'cell',
+    control,
+    resources;
+  try {
+    check(/^[a-f0-9]{40}$/.test(revision) && cell.sha === revision, 'wrong revision');
+    const { conditions: c, safe } = cell;
+    const phone = c.platform === 'iphone';
+    check(c.physical === true && (phone || c.platform === 'desktop'), 'physical platform required');
+    for (const k of ['hardware', 'deviceId', 'os', 'browser', 'viewport', 'power', 'camera'])
+      check(named(c[k]), 'missing ' + k);
+    check(!phone || /^Safari\b/i.test(c.browser), 'physical iPhone Safari only');
+    check(
+      number(c.dpr) &&
+        ['cold', 'warm'].includes(c.cache) &&
+        c.speed === 1 &&
+        c.tick === 0.1 &&
+        c.scenario === 'meeting' &&
+        c.seed === 7 &&
+        c.textureMode === 'astc4x4+png',
+      'unqualified conditions'
+    );
+    check(
+      named(safe?.raw) && number(safe.retained) && number(safe.peak) && safe.retained <= safe.peak,
+      'missing accepted safe memory reference'
+    );
+    seen.add(safe.raw);
+    const scene = cell.controls[0].graphics;
+    const caps = {
+      medianMs: 20,
+      p95Ms: phone ? 33.34 : 25,
+      slowest1Ms: phone ? 50 : 40,
+      startMs: phone ? 20000 : 15000
+    };
+    const metrics = [...Object.keys(caps), 'fps', 'pace'];
+    function identify(run, actual, mode) {
+      const g = run.graphics;
+      check(named(run.raw) && !seen.has(run.raw), 'duplicate or missing raw sample');
+      seen.add(run.raw);
+      check(isDeepStrictEqual(run.conditions, c), 'different conditions');
+      check(
+        g.sha === revision &&
+          g.variant === 'release' &&
+          g.actual === actual &&
+          g.standardTextures === true &&
+          g.context === actual &&
+          g.engine?.family === (actual === gl ? 'opengl' : 'webgpu') &&
+          g.engine.sha === revision &&
+          g.engine.version === '1.14.2' &&
+          g.engine.variant === 'release' &&
+          g.engine.preset === g.graphicsPreset &&
+          g.firstFrame === true &&
+          !g.error &&
+          g.graphicsPreset === (actual === gl ? 'webgl' : 'dual') &&
+          g.observations === mode,
+        'identity, preset or instrumentation'
+      );
+      check(
+        hash(g.scene) &&
+          hash(g.textureSet) &&
+          g.scene === scene.scene &&
+          g.textureSet === scene.textureSet &&
+          g.textureMode === c.textureMode &&
+          hash(g.wasm),
+        'build or content mismatch'
+      );
+      if (!wasm.has(actual)) wasm.set(actual, g.wasm);
+      check(wasm.size < 2 || wasm.get(gl) !== wasm.get(gpu), 'identical engine binaries');
+      check(wasm.get(actual) === g.wasm, 'engine changed within arm');
+      check(
+        run.visual === true && run.crash === false && run.thermal === 'stable',
+        'visual, stability or thermal evidence'
+      );
+    }
+    function timing(run, arm) {
+      identify(run, arm, 'identity');
+      const f = run.frameMs;
+      check(
+        number(run.warmupS) &&
+          run.warmupS >= 10 &&
+          number(run.startMs) &&
+          number(run.battleS) &&
+          Array.isArray(f) &&
+          f.length &&
+          f.every(number),
+        'missing warm-up or timings'
+      );
+      const ms = f.reduce((s, x) => s + x, 0);
+      check(ms >= 60000 - 1e-5 && ms <= 60100, 'require 60 seconds of raw frames');
+      const sorted = f.slice().sort((a, b) => a - b),
+        tail = sorted.slice(-Math.ceil(f.length / 100));
+      const m = {
+        medianMs: stats(f).median,
+        p95Ms: sorted[Math.ceil(f.length * 0.95) - 1],
+        slowest1Ms: tail.reduce((s, x) => s + x, 0) / tail.length,
+        fps: (1000 * f.length) / ms,
+        pace: (1000 * run.battleS) / ms,
+        startMs: run.startMs
+      };
+      for (const k of Object.keys(caps)) check(m[k] <= caps[k], k + ' exceeds limit');
+      check(m.fps >= 50 && Math.abs(m.pace - 1) <= 0.02, 'cadence or simulation pace');
+      return m;
+    }
+    phase = 'control calibration';
+    check(cell.controls.length >= 3, 'need three control repeats');
+    control = cell.controls.map(r => timing(r, gl));
+    for (const k of metrics) {
+      const values = control.map(m => m[k]);
+      check(Math.max(...values) <= Math.min(...values) * 1.05, 'unstable control ' + k);
+    }
+    phase = 'matched pairs';
+    check(Array.isArray(cell.pairs) && cell.pairs.length >= 3, 'need three alternating pairs');
+    for (const [i, pair] of cell.pairs.entries()) {
+      phase = 'pair ' + (i + 1);
+      check(Array.isArray(pair) && pair.length === 2, 'incomplete pair');
+      const result = {};
+      for (const [j, arm] of (i % 2 ? [gpu, gl] : [gl, gpu]).entries()) result[arm] = timing(pair[j], arm);
+      pairs.push(result);
+      for (const k of metrics) {
+        const a = result[gl][k],
+          b = result[gpu][k];
+        const reference = stats(control.map(m => m[k])).median;
+        check(Math.abs(a / reference - 1) <= 0.05, 'control drift ' + k);
+        check(k === 'fps' || k === 'pace' ? b >= a * 0.95 : b <= a * 1.05, 'regression ' + k);
+      }
+    }
+    phase = 'resource soaks';
+    check(Array.isArray(cell.resources) && cell.resources.length === 2, 'need separate resource runs');
+    resources = cell.resources.map((run, i) => {
+      const arm = i ? gpu : gl;
+      phase = arm + ' resources';
+      identify(run, arm, 'resources');
+      check(
+        number(run.durationS) &&
+          run.durationS >= 600 &&
+          Number.isInteger(run.suspends) &&
+          run.suspends >= 3 &&
+          run.restored === true,
+        'soak or resume missing'
+      );
+      check(
+        Number.isSafeInteger(run.astcWrites) && run.astcWrites > 0 && run.png === 0,
+        'compression parity unproven'
+      );
+      const samples = run.checkpoints;
+      check(Array.isArray(samples) && samples.length >= 3, 'need repeated settled traversals');
+      for (const s of samples) {
+        for (const k of [
+          'liveBytes',
+          'peakBytes',
+          'residentTiles',
+          'cacheBytes',
+          'uploads',
+          'handles',
+          'queueDepth',
+          'pendingBytes',
+          'losses',
+          'recoveries'
+        ]) {
+          check(Number.isSafeInteger(s[k]) && s[k] >= 0, 'unknown ' + k);
+        }
+        check(
+          s.state === 'active' &&
+            !s.partial &&
+            s.liveBytes > 0 &&
+            s.peakBytes >= s.liveBytes &&
+            s.handles > 0 &&
+            s.uploads > 0,
+          'invalid memory snapshot'
+        );
+        check(
+          s.losses === 0 && s.recoveries === 0 && s.queueDepth === 0 && s.pendingBytes === 0,
+          'loss or undrained work'
+        );
+        check(
+          s.tileLimit === (phone ? 64 : 112) &&
+            s.cacheLimit === (phone ? 160 : 400) * mib &&
+            s.residentTiles <= s.tileLimit &&
+            s.cacheBytes <= s.cacheLimit,
+          'cache limit'
+        );
+        check(
+          s.liveBytes <= Math.min(safe.retained, (phone ? 224 : 512) * mib) &&
+            s.peakBytes <= Math.min(safe.peak, (phone ? 256 : 576) * mib),
+          'safe memory ceiling'
+        );
+        check(s.liveBytes <= samples[0].liveBytes && s.handles <= samples[0].handles, 'retained growth');
+      }
+      return { arm, retained: samples[0].liveBytes, peak: Math.max(...samples.map(s => s.peakBytes)) };
+    });
+    for (const k of ['retained', 'peak'])
+      check(resources[1][k] <= resources[0][k] * 1.05, 'resource regression ' + k);
+  } catch (error) {
+    reasons.push(phase + ' — ' + error.message);
+  }
+  return {
+    decision: reasons.length ? 'hold' : 'pass',
+    revision,
+    conditions: cell?.conditions,
+    reasons,
+    control,
+    pairs,
+    resources
+  };
+}
+
+module.exports = { parse, markdown, blind, FIELDS, assessCell };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
+  // node perf-summary.cjs --cell FULL_SHA raw-cell.json
+  if (args[0] === '--cell') {
+    const result = assessCell(JSON.parse(fs.readFileSync(args[2], 'utf8')), args[1]);
+    console.log(JSON.stringify(result, null, 2));
+    process.exitCode = result.decision === 'pass' ? 0 : 1;
+    return;
+  }
   const json = args.includes('--json');
   const si = args.indexOf('--skip');
   const skip = si >= 0 ? Number(args.splice(si, 2)[1]) : 0;

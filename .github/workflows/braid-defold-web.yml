@@ -20,6 +20,7 @@ on:
       - work/braid-024-r1-backends
       - work/braid-024-r2-ktx2
       - work/braid-024-r3-memory
+      - work/braid-024-r4-devices
     paths:
       - braid/**
       - tools/defold/**
@@ -47,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: ${{ fromJSON(github.event_name == 'push' && (github.ref_name == 'work/braid-024-r1-backends' || (github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory')) && '["webgl","dual"]' || '["ordinary"]') }}
+        preset: ${{ fromJSON(github.event_name == 'push' && (github.ref_name == 'work/braid-024-r1-backends' || (github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory' || github.ref_name == 'work/braid-024-r4-devices')) && '["webgl","dual"]' || '["ordinary"]') }}
     name: Build and upload (${{ matrix.preset }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -81,6 +82,7 @@ jobs:
               work/braid-024-r1-backends) slug="braid-024-r1-$PRESET" ;;
               work/braid-024-r2-ktx2) slug="braid-024-r2-$PRESET" ;;
               work/braid-024-r3-memory) slug="braid-024-r3-$PRESET" ;;
+              work/braid-024-r4-devices) slug="braid-024-r4-$PRESET" ;;
               *) exit 1 ;;
             esac
           fi
@@ -110,7 +112,7 @@ jobs:
           node fieldworks/world.cjs "$RUNNER_TEMP/braid"
           node fieldworks/breakable.cjs "$RUNNER_TEMP/braid"
           args=()
-          if [[ "$PRESET" != ordinary && "$GITHUB_REF_NAME" == work/braid-024-r3-memory ]]; then args+=(--resources); fi
+          if [[ "$PRESET" != ordinary && ( "$GITHUB_REF_NAME" == work/braid-024-r3-memory || "$GITHUB_REF_NAME" == work/braid-024-r4-devices ) ]]; then args+=(--resources); fi
           node fieldworks/memory.cjs "$RUNNER_TEMP/braid" "${args[@]}"
           node fieldworks/defaults-test.cjs "$RUNNER_TEMP/braid"
           node fieldworks/memory-test.cjs
@@ -127,13 +129,13 @@ jobs:
           node backend.cjs prepare "$RUNNER_TEMP/braid" "$PRESET" "$RUNNER_TEMP/r1.json"
 
       - name: Encode ASTC KTX2
-        if: ((github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory') && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
+        if: ((github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory' || github.ref_name == 'work/braid-024-r4-devices') && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
         working-directory: tools/defold
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y astcenc python3-pil lua5.1
           /usr/bin/python3 ktx2/check.py lua5.1
-          if [[ "$PRESET" != ordinary && "$GITHUB_REF_NAME" == work/braid-024-r3-memory ]]; then
+          if [[ "$PRESET" != ordinary && ( "$GITHUB_REF_NAME" == work/braid-024-r3-memory || "$GITHUB_REF_NAME" == work/braid-024-r4-devices ) ]]; then
             lua5.1 fieldworks/memory-check.lua "$RUNNER_TEMP/braid"
           fi
           if [[ "$PRESET" != ordinary ]]; then
@@ -373,7 +375,7 @@ jobs:
               cmp "$build_json" "$local_site/build.json"
               grep -Fq "$SHA" "$page_html"
               grep -Fq '"graphicsPreset":"'"$PRESET"'"' "$page_html"
-              if [[ "$GITHUB_REF_NAME" == work/braid-024-r2-ktx2 || "$GITHUB_REF_NAME" == work/braid-024-r3-memory ]]; then
+              if [[ "$GITHUB_REF_NAME" == work/braid-024-r2-ktx2 || "$GITHUB_REF_NAME" == work/braid-024-r3-memory || "$GITHUB_REF_NAME" == work/braid-024-r4-devices ]]; then
                 grep -Fq '"textureMode":"astc4x4+png"' "$page_html"
                 grep -Eq '"textureSet":"[a-f0-9]{64}"' "$build_json"
               fi
