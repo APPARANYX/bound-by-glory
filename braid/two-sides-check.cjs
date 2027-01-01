@@ -8,14 +8,13 @@ const { KIND } = require('./braid.js');
 const Tactics = require('./tactics.js');
 
 const setup = (search, scenario = 'countryside', seed = 7) =>
-  battleOptions({ scenario, seed, search: '?sizedDrop=1&radioMan=0' + search });
-assert.equal(setup('').twoSides, undefined);
+  battleOptions({ scenario, seed, search: '?radioMan=0' + search });
+assert.equal(setup('').twoSides, true, 'on since 2027-01-01');
 assert.equal(setup('&twoSides=0').twoSides, undefined);
-assert.equal(createBattle(setup('&twoSides=1')).rt.flags.twoSides, true);
-assert.ok(
-  !createBattle({ ...setup('&twoSides=1'), sizedDrop: false }).rt.flags.twoSides,
-  'with sizedDrop only'
-);
+assert.equal(setup('&twoSides=0').sizedDrop, true);
+assert.equal(setup('&sizedDrop=0').twoSides, undefined);
+assert.equal(createBattle(setup('')).rt.flags.twoSides, true);
+assert.ok(!createBattle({ ...setup(''), sizedDrop: false }).rt.flags.twoSides, 'with sizedDrop only');
 
 /* He attacks B with his first squads, and his last two came down at A. The reports are the test's. */
 function battle(search) {
@@ -83,7 +82,7 @@ function battle(search) {
 }
 
 for (const on of [true, false]) {
-  const w = battle(on ? '&twoSides=1' : ''),
+  const w = battle(on ? '' : '&twoSides=0'),
     focus = w.plan().focus;
   assert.ok(!w.plan().effort.some(j => w.down.includes(j)), 'they take A first');
   w.owners.A = 'us';
@@ -100,7 +99,7 @@ for (const on of [true, false]) {
 
 // An attack that bleeds: with the men on their way he goes on with it, and after JOIN_S s he judges it as ever.
 const failed = (on, from) => {
-  const w = battle(on ? '&twoSides=1' : '');
+  const w = battle(on ? '' : '&twoSides=0');
   w.owners.A = 'us';
   w.act(70);
   const start = w.traced.length;

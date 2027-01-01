@@ -340,10 +340,11 @@ local function air_options(opts)
     if s.option("frontLine") == "1" then opts.frontLine = true end
     -- Spec 020, the same, and with frontLine only: he has his next objective ready for when an attack fails.
     if s.option("nextMove") == "1" then opts.nextMove = true end
-    -- Spec 023, off unless asked for: he sends 16 to 32 men in one flight, where he needs them.
-    if s.option("sizedDrop") == "1" then opts.sizedDrop = true end
-    -- Spec 025, the same, and with sizedDrop only: the place they win is a second side from which to attack the main one.
-    if s.option("twoSides") == "1" then opts.twoSides = true end
+    -- G5, on for everybody since 2027-01-01. Spec 023: he sends 16 to 32 men in one flight, where he needs them.
+    -- ?sizedDrop=0 turns this and the next one off.
+    opts.sizedDrop = enabled(s.option("sizedDrop"))
+    -- Spec 025: the place they win is a second side from which to attack the main one. ?twoSides=0: not.
+    opts.twoSides = opts.sizedDrop and enabled(s.option("twoSides"))
     return opts
 end
 
