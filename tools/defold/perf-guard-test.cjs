@@ -155,6 +155,7 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
+  'g55', // Spec 026. Opt in to the G5.5 force review only with 1.
   'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
   'g5Diagnostics', // Opt in to the G5h record of why a G5g review compared nothing.
@@ -436,6 +437,26 @@ assert(check("", nil) == nil and check("", true) == true)
 assert(check("?radioMan=1", false) == false)
 for _, value in ipairs({"0", "off", "FALSE"}) do
     assert(check("?general=off&radioMan=" .. value, true) == false)
+end
+return "ok"`),
+  'ok'
+);
+
+// Read the G5.5 assignment from the same reset function that starts the game.
+const g55Option = live.match(/^\s*opts\.g55 = [^\n]+/m)[0];
+assert.equal(
+  run(`
+sys = {get_config_string=function(_, default) return default end}
+local function check(query)
+    html5 = {run=function() return query end}
+    local s = (function() ${read('state.lua')} end)()
+    local opts = {}
+    ${g55Option}
+    return opts.g55
+end
+assert(check("?menus=0&g55=1") == true)
+for _, query in ipairs({"", "?g55=0", "?g55=false", "?g55=off", "?g55=2", "?g5Assessment=1"}) do
+    assert(check(query) == nil)
 end
 return "ok"`),
   'ok'
