@@ -39,6 +39,7 @@ function startBattle(options) {
       sees: (m, x, z, st) => sees(m, x, z, st),
       seesEffect: (m, e) => seesEffect(m, e),
       memo: () => mem,
+      smokeArt: options.smokeArt !== false,
       memory: MEM
     },
     typeof BraidClimate !== 'undefined' ? BraidClimate : null
@@ -67,9 +68,12 @@ function startBattle(options) {
   function stateOf(u) {
     return u.alive ? (u.downed ? 1 : 2) : 0;
   }
+  // blendkorper: he is blinded (world.js blindLeft). Fog of war: he sees nobody and nothing but his own place.
+  const isBlind = m => b.blindLeft(m) > 0;
   function sees(m, x, z, stance) {
     const d = Math.hypot(x - m.x, z - m.z);
     if (d < 0.5) return true;
+    if (isBlind(m)) return false;
     if (d > SIGHT * (stance === 'prone' ? 0.5 : stance === 'crouch' ? 0.75 : 1)) return false;
     if (d > NEAR_ALL) {
       const dot = ((x - m.x) * Math.sin(m.heading || 0) + (z - m.z) * Math.cos(m.heading || 0)) / d;
@@ -89,7 +93,7 @@ function startBattle(options) {
     return yes;
   }
   function knowsQuiet(m, o) {
-    return Math.hypot(o.x - m.x, o.z - m.z) < FRIEND_HEARD || sees(m, o.x, o.z, o.stance);
+    return (!isBlind(m) && Math.hypot(o.x - m.x, o.z - m.z) < FRIEND_HEARD) || sees(m, o.x, o.z, o.stance);
   }
   function knows(m, o) {
     if (o === m) return true;
@@ -481,6 +485,7 @@ function startBattle(options) {
     if (h && (h.type === 'foxhole' || h.type === 'crater') && m.stance === 'prone') d = [1, h.x, h.z, h.r];
     if (h && h.type === 'trench' && (m.stance === 'prone' || m.stance === 'crouch'))
       d = [2, h.x, h.z, h.w, h.x2, h.z2];
+    if (isBlind(m)) d = blindHole(ex, ez);
     const out = { v, p, t, d };
     if (profileSections) profileSections.fog += Date.now() - profileAt;
     return out;
@@ -491,6 +496,8 @@ function startBattle(options) {
      shade, for the shades of what he sees over) and the hole he is down in (lab.js dugInHole). */
   let fogGpu = false,
     fogGeoRev = null;
+  // Blinded: the blur round a man deep in a hole, closed in to arm's length.
+  const blindHole = (x, z) => [1, r2(x), r2(z), 1.2];
   function fogLight(m, ex, ez) {
     const eye = b.terrain.eye ? b.terrain.eye(ex, ez, m.stance) : null;
     let d = null;
@@ -498,6 +505,7 @@ function startBattle(options) {
     if (h && (h.type === 'foxhole' || h.type === 'crater') && m.stance === 'prone') d = [1, h.x, h.z, h.r];
     if (h && h.type === 'trench' && (m.stance === 'prone' || m.stance === 'crouch'))
       d = [2, h.x, h.z, h.w, h.x2, h.z2];
+    if (isBlind(m)) d = blindHole(ex, ez);
     return { g: 1, e: eye, d };
   }
   /* The houses the world counts for sight (fog.js houses: x, z, turn, half width, half depth, wall) and the shade
@@ -584,7 +592,8 @@ function startBattle(options) {
         fogKey = key;
         return { m: out, c, f, w: warps };
       }
-      const key = [c[0], c[1], m.stance, withFog, b.terrain.damage ? b.terrain.damage.revision : 0].join();
+      const key =
+        [c[0], c[1], m.stance, withFog, b.terrain.damage ? b.terrain.damage.revision : 0].join() + isBlind(m);
       f = keepFog && key === fogKey ? 1 : fogShade(m, c[0], c[1], withFog);
       fogKey = key;
     }
@@ -683,7 +692,13 @@ function startBattle(options) {
       nades = rt.f.grenades ? rt.f.grenades[played.idx] || 0 : 0,
       readied = !!(v && v.grenade),
       bagged = readied && !!(ctl.state() && ctl.state().bag),
-      lobbed = readied && !!(ctl.state() && ctl.state().lob);
+      lobbed = readied && !!(ctl.state() && ctl.state().lob),
+      smoking = readied && !!(ctl.state() && ctl.state().smoke),
+      glass = readied && !!(ctl.state() && ctl.state().glass),
+      bottles = b.playerSmoke ? rt.f.bottles[played.idx] || 0 : 0,
+      blind = Math.ceil(b.blindLeft(played)),
+      smokes = b.playerSmoke ? rt.f.smokes[played.idx] || 0 : 0,
+      kind = smokes && b.smokeType(played.idx).label; // 'M15', 'AN-M8', 'Nb 39B', or plain 'smoke'
     if (armed(played)) {
       const w = armOf(played),
         empty = played.reload > 0 || ammoOf(played) === 0;
@@ -694,7 +709,7 @@ function startBattle(options) {
     } else out.weapon = part('unarmed', readied ? 'dim' : 'on');
     out.grenade = part(
       played.role === 4 && !nades ? '' : 'gren ' + nades,
-      readied && !bagged && !lobbed ? 'on' : 'dim',
+      readied && !bagged && !lobbed && !smoking && !glass ? 'on' : 'dim',
       'G' + nades
     );
     if (played.satchels > 0) {
@@ -714,6 +729,25 @@ function startBattle(options) {
         (text ? text + ' · ' : '') + (lobbed ? 'RIFLE GREN ' : 'rifle gren ') + played.rifleGrenades,
         lobbed ? 'on' : cls,
         (short ? short + ' ' : '') + 'R' + played.rifleGrenades
+      );
+    }
+    if (smokes > 0) {
+      const [text, cls, short] = out.grenade;
+      out.grenade = part(
+        (text ? text + ' · ' : '') +
+          (kind === 'smoke' ? '' : kind + ' ') +
+          (smoking ? 'SMOKE ' : 'smoke ') +
+          smokes,
+        smoking ? 'on' : cls,
+        (short ? short + ' ' : '') + 'SM' + smokes
+      );
+    }
+    if (bottles > 0) {
+      const [text, cls, short] = out.grenade;
+      out.grenade = part(
+        (text ? text + ' · ' : '') + (glass ? 'BLENDKÖRPER ' : 'Blendkörper ') + bottles,
+        glass ? 'on' : cls,
+        (short ? short + ' ' : '') + 'B' + bottles
       );
     }
     const stance = !played.alive
@@ -746,7 +780,8 @@ function startBattle(options) {
     );
     if (fps) {
       const contacts = rt.beliefs(played.idx).length;
-      out.fog = part(contacts + ' seen', '', '◉' + contacts);
+      if (blind && alert) out.fog = part('BLINDED ' + blind + ' s', 'warn on', 'BLIND ' + blind);
+      else out.fog = part(contacts + ' seen', '', '◉' + contacts);
     } else out.fog = part('map view', 'dim');
     return out;
   }
@@ -831,6 +866,7 @@ function startBattle(options) {
       return null;
     return data;
   }
+  const handFoley = soundHost && audio ? createHandFoley(b, globalThis.BraidAudio.groundAt) : null;
   // One cue per crossed second on the simulation clock. Never queue missed
   // ticks after a pause or mute. Coalesce simultaneous cues to the nearest.
   const heardBags = new WeakMap();
@@ -863,10 +899,11 @@ function startBattle(options) {
       audio.setEnabled(on, b);
     }
     if (s.foley != null) audio.setFoley(s.foley, s.foleyFalloff); // listen.lua: ?foley=0 off, ?foleyFalloff=linear
-    if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt }, 1);
+    if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt, handSound: s.handSound }, 1);
     const out = soundHost.drain();
     if (s.manifest && !manifest) out.invalidManifest = true;
     out.tick = countdown(s, m);
+    if (s.handSound) out.hand = handFoley(s, m);
     out.status = audio.status();
     return out;
   }

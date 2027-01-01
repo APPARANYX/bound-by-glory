@@ -6,7 +6,7 @@
 
 ## Setup and ownership
 
-Ivan approved #1439 and authorized R1, then R2 on the [R1 draft](https://github.com/APPARANYX/bound-by-glory/pull/1440) at `0b736c2fc44acd9110918f1d2bd70a8d70bb0378`. This leaves T003 open. The comparison uses #905 at `32a27decbf2882874c47fb8ff5585efddf15f506` plus the documentation in #1439. Pin the current #905 base and check overlapping branches first. Each slice depends on the previous evidence decision. A documented R4 hold retains WebGL and permits M1. Reconcile the #1418 stack before using its code. No deployment or merge authority transfers through this list.
+Ivan approved #1439 and authorized R1, then R2 on the [R1 draft](https://github.com/APPARANYX/bound-by-glory/pull/1440) at `0b736c2fc44acd9110918f1d2bd70a8d70bb0378`. This leaves T003 open. The restacked comparison uses #905 at `44c8200a664be5964fa3e860dd2944ac45ce6940` plus the documentation in #1439. Evidence recorded before this restack applies only to its original revision. Fresh CI and Kit results are tracked on each PR and #1438. Pin the current #905 base and check overlapping branches first. Each slice depends on the previous evidence decision. A documented R4 hold retains WebGL and permits M1. Reconcile the #1418 stack before using its code. No deployment or merge authority transfers through this list.
 
 ## User Story 1 · Graphics comparison
 

@@ -150,7 +150,7 @@
     if (!rt.adapter.exposure(cs.x, cs.z, [c.threat])) return null;
     var p = { x: cs.x + (tx / tl) * 7, z: cs.z + (tz / tl) * 7 },
       md = dist(c.x, c.z, p.x, p.z);
-    return md >= 5 && md <= 40 ? p : null;
+    return md >= 5 && md <= (rt.adapter.smokeRange ? rt.adapter.smokeRange(c.i) : 40) ? p : null;
   }
 
   /* wallGrenade: within 30 m of an enemy believed behind a wall, hedge or
@@ -158,6 +158,65 @@
      stands, and the grenade's value there 0.6 or more), he bombs the place
      though he is less sure of the man than for a shot: heard or told,
      confidence over 0.3. Defenders behind walls are seldom seen. */
+  // No man of his own side, on his feet or lying wounded, where a throw that reaches at.r m would come down.
+  function noFriendBy(c, at) {
+    const { f, i: I } = c.rt;
+    for (let j = 0; j < c.rt.n; j++)
+      if (
+        j !== c.i &&
+        I.kind[j] === 0 &&
+        I.side[j] === I.side[c.i] &&
+        (I.alive[j] || c.rt.actionName[j] === 'down') &&
+        dist(f.x[j], f.z[j], at.x, at.z) < at.r + 3
+      )
+        return false;
+    return true;
+  }
+  /* m15Weapon (world.js): where he throws an M15 to burn men out of a house, a hole or a trench, {x, z}, or null. Not
+     while his squad waits for that smoke. */
+  function phosTarget(c, name) {
+    const rt = c.rt,
+      A = rt.adapter,
+      th = c.threat;
+    if (!A.phosAt || c.t < rt.f.smokeAt[c.i] || rt.f.smokeReserve[c.i] || c.role === ROLE.medic) return null;
+    if (/^(break|panic|fallback|grenade|satchel|rifle-grenade)$/.test(name)) return null;
+    if (!th || th.d < 11 || th.d > 26 || spared(c, th.sub) || (c.task && c.t - c.task.smokeReq < 20))
+      return null;
+    if (th.src !== 0 && !(th.conf > 0.5) && !wallTarget(c)) return null;
+    if (!A.grenadeValue || A.grenadeValue(rt.ext[c.i], th.x, th.z) < 0.6) return null;
+    const at = A.phosAt(rt.ext[c.i], th.x, th.z);
+    return at && at.gets && noFriendBy(c, at) ? { x: th.x, z: th.z } : null;
+  }
+  /* blendkorper (world.js): where he throws his glass smoke grenade now, {x, z}, or null. He has only one: it goes on
+     an enemy tank near, on men he cannot get at with a rifle (in a house, a hole, a trench), on two or more
+     together, or on one within 20 m, by what he himself saw or was told; never where a friend he knows of stands, or one is going down. */
+  function bottleTarget(c, name) {
+    const rt = c.rt,
+      f = rt.f,
+      I = rt.i,
+      A = rt.adapter;
+    if (!A.bottleAt || c.t < f.throwAt[c.i]) return null;
+    if (/^(break|panic|fallback|grenade|satchel|rifle-grenade)$/.test(name)) return null;
+    const clear = at => noFriendBy(c, at);
+    const tank = A.bottleTank ? A.bottleTank(rt.ext[c.i]) : null;
+    if (tank) {
+      const at = A.bottleAt(rt.ext[c.i], tank.x, tank.z);
+      if (at && dist(at.x, at.z, tank.x, tank.z) < at.r && clear(at)) return { x: tank.x, z: tank.z };
+    }
+    const th = c.threat;
+    if (!th || th.d < 9 || th.d > 29 || spared(c, th.sub)) return null;
+    if (th.src !== 0 && !(th.conf > 0.5) && !wallTarget(c)) return null;
+    const dug = A.grenadeValue ? A.grenadeValue(rt.ext[c.i], th.x, th.z) >= 0.6 : false;
+    if (!dug && th.d >= 20) {
+      let many = 0;
+      for (const t of rt.beliefs(c.i))
+        if (t.source !== 'heard' && t.age < 6 && dist(t.x, t.z, th.x, th.z) < 5) many++;
+      if (many < 2) return null;
+    }
+    const at = A.bottleAt(rt.ext[c.i], th.x, th.z);
+    return at && at.gets && clear(at) ? { x: th.x, z: th.z } : null;
+  }
+
   function wallTarget(c) {
     var th = c.threat,
       rt = c.rt,
@@ -531,6 +590,11 @@
       }
     }
 
+    // His Blendkoerper, if this is the moment for it. One throw at a time: then no grenade.
+    const bulb = f.bottles[c.i] > 0 && !gun && !clearFrag ? bottleTarget(c, name) : null;
+    rt.bottleIntents[c.i] = bulb;
+    if (bulb) I.throw[c.i] = 0;
+
     I.smoke[c.i] = 0;
     rt.smokeIntents[c.i] = null;
     /* The squad leader asked for smoke on a fire lane: the first man of the
@@ -540,8 +604,17 @@
        state: a man out of contact with his leader never hears of it. */
     var sp0 = I.parent[c.i],
       stk = c.task,
-      screen = medicScreen(c, name);
-    if (screen) {
+      screen = medicScreen(c, name),
+      // smokeCraft (world.js): on the sand he keeps his smoke for the ground behind it.
+      beach = rt.adapter.onBeach?.(c.i) === true,
+      phos = f.smokes[c.i] > 0 && !gun && !clearFrag ? phosTarget(c, name) : null;
+    if (phos) {
+      I.smoke[c.i] = 1;
+      I.throw[c.i] = 0;
+      f.smokeX[c.i] = phos.x;
+      f.smokeZ[c.i] = phos.z;
+      rt.smokeIntents[c.i] = { weapon: true };
+    } else if (screen) {
       I.smoke[c.i] = 1;
       f.smokeX[c.i] = screen.x;
       f.smokeZ[c.i] = screen.z;
@@ -552,27 +625,31 @@
       stk &&
       stk.smokeReq > 0 &&
       (stk.rearUntil == null || c.t < stk.rearUntil) &&
-      stk.roleCode === TASK.support &&
+      (stk.roleCode === TASK.support || stk.retreatSmoke) &&
+      // A smoke kept for the retreat goes on no attack lane.
+      (stk.retreatSmoke || stk.rearUntil != null
+        ? Core.screenSmokes(rt, c.i) > 0
+        : !beach && Core.spareSmokes(rt, c.i) > 0) &&
       c.t - stk.smokeReq < 20 &&
-      f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
       name !== 'break' &&
       name !== 'panic' &&
       name !== 'grenade' &&
       dist(c.x, c.z, stk.smokeX, stk.smokeZ) > 6 &&
-      dist(c.x, c.z, stk.smokeX, stk.smokeZ) < 70
+      dist(c.x, c.z, stk.smokeX, stk.smokeZ) < (rt.adapter.smokeRange ? rt.adapter.smokeRange(c.i) : 70)
     ) {
       I.smoke[c.i] = 1;
       f.smokeX[c.i] = stk.smokeX;
       f.smokeZ[c.i] = stk.smokeZ;
-      rt.smokeIntents[c.i] = { request: stk.smokeReq, parent: sp0 };
+      rt.smokeIntents[c.i] = { request: stk.smokeReq, parent: sp0, slot: stk.retreatSmoke || 0 };
     } else if (
       c.role !== ROLE.medic &&
       name !== 'break' &&
       name !== 'panic' &&
       name !== 'fallback' &&
       !gun &&
-      f.smokes[c.i] > 0 &&
+      !beach &&
+      Core.spareSmokes(rt, c.i) > 0 &&
       c.t >= f.smokeAt[c.i] &&
       c.contact &&
       c.underFire &&

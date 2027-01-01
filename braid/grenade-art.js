@@ -39,7 +39,7 @@
       });
     }
     const h = gr.h || 0,
-      smoke = gr.kind === 'smoke';
+      smoke = gr.kind === 'smoke' || gr.kind === 'bottle'; // (the glass bulb: the same small round thing in the air)
     if (gr.landed && !smoke) {
       // The existing danger ring belongs to the ground, independent of the sprite.
       const left = Math.max(0, gr.fuse - gr.t),

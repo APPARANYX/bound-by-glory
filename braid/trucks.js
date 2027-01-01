@@ -676,6 +676,7 @@
         }
       } else k.jam = 0;
       if (front) want = Math.min(want, Math.max(front.men && want > 0 ? 0.6 : 0, (front.gap - 1.5) * 1.2));
+      if (k.blindUntil > time) want = k.backUntil = 0;
       const dv = want - k.v;
       k.v += clamp(dv, -TRUCK.BRAKE * dt, TRUCK.ACCEL * dt);
       if (k.v < 0.05 && want === 0) k.v = 0;
@@ -1119,6 +1120,14 @@
     }
 
     // ---- men in its way step aside (as from a tank: armor.js part), and those on it sit
+    // blendkorper (world.js): its driver is blinded by a Blendkoerper's cloud at (x, z), and it stands still until `until`.
+    function blind(x, z, r, until, had) {
+      for (const k of trucks) {
+        if (k.wreck || had[k.id] || hypot(k.x - x, k.z - z) > r + TRUCK.half[1]) continue;
+        had[k.id] = 1;
+        k.blindUntil = until;
+      }
+    }
     function part(men, step) {
       for (const k of trucks) {
         if (k.wreck || Math.abs(k.v) < 0.2) continue;
@@ -1187,6 +1196,7 @@
       stats,
       step,
       part,
+      blind,
       struck,
       fits, // (checks) is its body clear at (x, z, heading)
       markFor,
