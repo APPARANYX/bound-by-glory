@@ -48,7 +48,18 @@ try {
   const control = prepare(tmp, 'webgl', sha);
   assert.equal(read('braid.appmanifest'), String(original['braid.appmanifest']));
   for (const name of ['view.script', 'fx/braid.render_script']) write(name, original[name]);
+  const shaders = ['fx/composite.fp', 'fx/shade.fp'];
+  for (const name of shaders) assert.equal(read(name), String(original[name]));
   const dual = prepare(tmp, 'dual', sha);
+  for (const name of shaders) {
+    const fp = read(name);
+    assert.doesNotMatch(fp, /sampler2D t,|blur(?:Lod)?\(/);
+    for (const call of String(original[name]).matchAll(/(blur(?:Lod)?)\((small|mask), ([^;]+)/g)) {
+      const [, fn, sampler, args] = call;
+      assert(fp.includes(fn + '_' + sampler + '(' + args));
+      assert(fp.includes((fn === 'blur' ? 'texture' : 'textureLod') + '(' + sampler + ', uv + DISC[i] * s'));
+    }
+  }
   assert.equal(control.scene, dual.scene);
   assert.equal(read('game.project'), String(original['game.project']));
   const manifest = read('braid.appmanifest');

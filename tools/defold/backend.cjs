@@ -14,6 +14,29 @@ function insert(file, anchor, addition) {
   );
 }
 
+// Bob splits samplers for WGSL at uniform reads, but cannot pass a split texture
+// to a sampler2D parameter. Specialize only the dual export, keeping every tap and LOD.
+function specializeBlur(file, helpers) {
+  let fp = fs.readFileSync(file, 'utf8');
+  for (const [fn, samplers] of Object.entries(helpers)) {
+    const signature = 'mediump vec4 ' + fn + '(mediump sampler2D t, ';
+    const start = fp.indexOf(signature);
+    const end = fp.indexOf('\n}', start);
+    assert(start >= 0 && end > start, 'Missing ' + fn + ' in ' + file);
+    const body = fp.slice(start, end + 2);
+    const versions = samplers.map(sampler => {
+      const name = fn + '_' + sampler;
+      const call = fn + '(' + sampler + ', ';
+      assert(fp.includes(call), 'Missing ' + call);
+      fp = fp.replaceAll(call, name + '(');
+      return body.replace(signature, 'mediump vec4 ' + name + '(').replace(/\bt\b/g, sampler);
+    });
+    fp = fp.replace(body, () => versions.join('\n\n'));
+  }
+  assert(!/\bblur(?:Lod)?\(/.test(fp), 'Unhandled blur sampler in ' + file);
+  fs.writeFileSync(file, fp);
+}
+
 function prepare(dir, graphicsPreset, sha) {
   assert(['webgl', 'dual'].includes(graphicsPreset));
   assert.match(sha, /^[0-9a-f]{40}$/);
@@ -28,6 +51,10 @@ function prepare(dir, graphicsPreset, sha) {
   const manifest = require('./project.cjs').manifest;
   assert.equal(fs.readFileSync(file('braid.appmanifest'), 'utf8'), manifest('webgl'));
   fs.writeFileSync(file('braid.appmanifest'), manifest(graphicsPreset));
+  if (graphicsPreset === 'dual') {
+    specializeBlur(file('fx/composite.fp'), { blur: ['small'], blurLod: ['small'] });
+    specializeBlur(file('fx/shade.fp'), { blur: ['small', 'mask'] });
+  }
   const view = file('view.script');
   assert(!/function\s+on_message\s*\(/.test(fs.readFileSync(view, 'utf8')));
   insert(
