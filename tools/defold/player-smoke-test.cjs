@@ -72,10 +72,12 @@ assert.equal(bulb.seen, 1);
 assert.doesNotMatch(throwOne('ge-s0-m3', 1).start, /Blend/);
 assert.doesNotMatch(throwOne('ge-s0-m0', 1, { blendkorper: false }).start, /Blend/);
 
-// Thrown at his own feet, near enough: he is blinded, told so, and the fog of war closes in to arm's length.
-{
+// Thrown as short as it goes, or farther and walked into: he is blinded, told so, and the fog of war closes in to
+// arm's length. The general's men keep out of their own side's cloud; the man you play goes where you steer him.
+for (const range of [-20, -6]) {
   const step = play('ge-s0-m0'),
-    line = (f, k) => f.line.find(p => p[0] === k);
+    line = (f, k) => f.line.find(p => p[0] === k),
+    blind = f => /^BLINDED/.test(line(f, 'fog')[1]);
   let f;
   for (let k = 0; k < 3; k++) f = step();
   assert.ok(f.men.filter(Boolean).length > 1, 'he sees the men about him');
@@ -83,16 +85,18 @@ assert.doesNotMatch(throwOne('ge-s0-m0', 1, { blendkorper: false }).start, /Blen
     step({ grenade: true });
     step();
   }
-  step({ range: -20 });
+  step({ range });
   step({ firing: true });
-  for (let k = 0; k < 40 && !/BLINDED/.test(line(f, 'fog')[1]); k++) f = step({ my: 1 });
+  for (let k = 0; k < 10; k++) f = step();
+  if (range === -6) assert.ok(!blind(f), 'it broke well ahead of him');
+  for (let k = 0; k < 90 && !blind(f); k++) f = step({ mz: 1 });
   assert.match(line(f, 'fog')[1], /^BLINDED 4[45] s$/);
   f = step();
   assert.match(f.toast.text, /^BLINDED/);
   assert.equal(f.men.filter(Boolean).length, 1, 'nobody but himself');
   f = step({ grenade: true, firing: true });
   assert.equal(line(f, 'stance')[1], 'prone');
-  for (let k = 0; k < 455 && /BLINDED/.test(line(f, 'fog')[1]); k++) f = step();
+  for (let k = 0; k < 455 && blind(f); k++) f = step();
   assert.match(line(f, 'fog')[1], /seen$/, 'and he sees again');
 }
 

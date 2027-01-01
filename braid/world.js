@@ -2078,7 +2078,9 @@
           // Outside: never enter. Inside: only a step or goal farther out is legal.
           if (from >= SAFE ? to < SAFE : to <= from + 1e-6) return false;
         }
-        // Nobody walks into burning phosphorus.
+        // The played man walks where he is steered: into the fire, and into the smoke that blinds him.
+        if (b.idx === rt.player) return true;
+        // Nobody else walks into burning phosphorus.
         for (const s of burning) {
           const from = dist(b.x, b.z, s.x, s.z),
             to = dist(x, z, s.x, s.z),
