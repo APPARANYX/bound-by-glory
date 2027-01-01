@@ -1,0 +1,19 @@
+{
+  "revision": "8308aafefe9eb7ad2ba4b723b079eb83034738a0",
+  "files": {
+    "braid/braid.js": "ee96242f76a4b9289be741864a1cb6beac2bced0",
+    "braid/landscapes.js": "4ef1f28bd55f54ec3db8756bfd7209d2fb5b786b",
+    "braid/terrain.js": "800801ec502a592bf7a686556e571e33026deb61",
+    "braid/terrain-art.js": "684f543e729b1653033d222f07c70fbac454829c",
+    "braid/trucks.js": "e01dae76102a069ef211c26e75da361c8682afaa",
+    "braid/watercourse.js": "8c595e5f669acdc1d67db1ed9cdd73c1a849eb00",
+    "braid/sprites/trucks/trucks.json": "6d7f41246d7bdfc757b8eec27a532be8fba5623e",
+    "tools/defold/fieldworks/layout.cjs": "2f60485790754f7d6bb5a63e868a21e913520bc8",
+    "tools/defold/mission/hinterland.js": "1227fbc62e366e430af8894009fae4d1468d6655",
+    "tools/defold/mission/hinterland-game.cjs": "da23c7bc91f0a7fa3fc096febc78d125cfb05539",
+    "tools/defold/mission/hinterland-paint.js": "27c2611073f58b7b3b41a64ec934337e1a3c2c32",
+    "tools/defold/mission/scenery-library.js": "e8217661bee05516c388b09cefdabb2f2a7a1f98",
+    "tools/defold/mission/export.cjs": "c2250641338dd8e0a338e28fdbe4d3aded7661f9",
+    "tools/defold/mission/editor.js": "41956d93ab9e3ecf63d1487b6b3c6381808e4ab3"
+  }
+}

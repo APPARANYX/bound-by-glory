@@ -2,7 +2,7 @@
 
 [Tracker #1438](https://github.com/APPARANYX/bound-by-glory/issues/1438) · [Plan and exit criteria](plan.md) · [Protocol](quickstart.md)
 
-**Status** R4 draft on `work/braid-024-r4-devices`, initial decision **hold** for desktop and iPhone ([scope and prediction](https://github.com/APPARANYX/bound-by-glory/issues/1438#issuecomment-8284939918)). This is the only implementation checklist. Owners below are proposed until assignment on a slice branch. Each slice has a pre-change check, one implementation and an evidence decision. The source path is the starting point. New check paths are proposed where needed. Cite a PR or commit when ticking an implementation task. Keep validation and acceptance distinct.
+**Status** M1 offline inventory on `work/braid-024-m1-inventory`. [R4 #1451](https://github.com/APPARANYX/bound-by-glory/pull/1451) merged with a **hold** for desktop and iPhone ([scope and prediction](https://github.com/APPARANYX/bound-by-glory/issues/1438#issuecomment-8284939918)). This is the only implementation checklist. Owners below are proposed until assignment on a slice branch. Each slice has a pre-change check, one implementation and an evidence decision. The source path is the starting point. New check paths are proposed where needed. Cite a PR or commit when ticking an implementation task. Keep validation and acceptance distinct.
 
 ## Setup and ownership
 
@@ -40,9 +40,11 @@ Ivan approved #1439 and authorized R1, then R2 on the [R1 draft](https://github.
 
 ### M1 · Inventory every object source
 
-- [ ] T013 [US2] [EV] Capture unresolved sources and reject duplicate picker entries, cyclic aliases and missing ownership in `braid/scenery/inventory-check.cjs`. FR-005 · Owner: Astra · Depends: T012 · Status: Planned
-- [ ] T014 [US2] Inventory all object references and reconcile #905 with #1418. Start at `braid/terrain.js` and `tools/defold/mission/scenery-library.js`. Apply the full [M1 contract](plan.md#m1--inventory-every-object-source). FR-005 · Owner: Astra · Depends: T013 · Status: Planned
-- [ ] T015 [US2] [EV] Produce source-to-ID counts and an unresolved list. Fail duplicate IDs, alias cycles, collisions and unclassified source entries. Verify oak, ash and spruce produce one Tree picker entry. Record offline results on the slice PR. FR-005 · Owner: Astra · Depends: T014 · Status: Planned
+- [X] T013 [US2] [EV] Capture unresolved sources and reject duplicate picker entries, cyclic aliases and missing ownership in `braid/scenery/inventory-check.cjs`. FR-005 · Owner: Astra · Depends: T012 · Status: Implemented · [4bc6ce1e](https://github.com/APPARANYX/bound-by-glory/commit/4bc6ce1ed3096ebb19a1a258a2828a954b4c71e9)
+- [X] T014 [US2] Inventory all object references and reconcile #905 with #1418. Start at `braid/terrain.js` and `tools/defold/mission/scenery-library.js`. Apply the full [M1 contract](plan.md#m1--inventory-every-object-source). FR-005 · Owner: Astra · Depends: T013 · Status: Implemented · [4bc6ce1e](https://github.com/APPARANYX/bound-by-glory/commit/4bc6ce1ed3096ebb19a1a258a2828a954b4c71e9)
+- [X] T015 [US2] [EV] Produce source-to-ID counts and an unresolved list. Fail duplicate IDs, alias cycles, collisions and unclassified source entries. Verify oak, ash and spruce produce one Tree picker entry. Record offline results on the slice PR. FR-005 · Owner: Astra · Depends: T014 · Status: Implemented · [4bc6ce1e](https://github.com/APPARANYX/bound-by-glory/commit/4bc6ce1ed3096ebb19a1a258a2828a954b4c71e9)
+
+**M1 offline evidence** · On [#905 at f2fea949](https://github.com/APPARANYX/bound-by-glory/commit/f2fea94952bdb725272bb87f8843d33d7311cdd1) and the separate [#1418 snapshot](https://github.com/APPARANYX/bound-by-glory/commit/8308aafefe9eb7ad2ba4b723b079eb83034738a0), `node braid/scenery-check.cjs --json` reported 751 mapped source/key pairs, 100 owned exclusions and zero unresolved pairs. The 76 IDs include seven non-placeable references. Oak, ash and spruce yield one Tree. Adding `--hinterland /path/to/pinned-checkout` produced identical output. See the slice PR for the matrix, limitations and CI. The R4 hold permits this offline step. [Software WebGPU](https://github.com/APPARANYX/bound-by-glory/pull/1451#issuecomment-8292071253) adds functional evidence only. WebGL remains the default.
 
 ### M2 · Unify artwork and transforms
 
