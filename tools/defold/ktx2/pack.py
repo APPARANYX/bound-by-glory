@@ -96,6 +96,26 @@ def install_actor(actor):
             '    local tex, img = require("ktx").create(path .. ".texturec", e.png, e)\n')
 
 
+def install_terrain(root):
+    # Only the paired exports opt in. Keep the ordinary game and its shaders untouched.
+    world = root / 'world.lua'
+    replace(world, '    go.set(base, "u_world", vmath.vector4(setup.size, 0, 0, 0))',
+            '    local stampScale, grainScale, grainLimit = require("ktx").terrain_uv()\n'
+            '    go.set(base, "u_world", vmath.vector4(setup.size, grainScale, grainLimit, 0))')
+    # Apply scale AFTER the vertical flip. The added rows sit above the logical image.
+    for coord in ('(a[6]+.5+u*(a[8]-1))/1254', '1-(a[7]+.5+(1-v)*(a[9]-1))/1254'):
+        replace(world, coord, '(' + coord + ')*stampScale')
+    # Keep both grass taps on the original 28 m period. The physical texture
+    # clamps at its padded boundary, so clamp to the last real texel center first.
+    soil = root / 'soil.fp'
+    replace(soil, 'void main() {', """highp vec2 grain_uv(highp vec2 p) {
+    return min(fract(p) * u_world.y, vec2(u_world.z));
+}
+void main() {""")
+    for point in ('p', 'p + vec2(.008, .005)'):
+        replace(soil, f'texture(grain, fract({point}))', f'texture(grain, grain_uv({point}))')
+
+
 def install(root, comparison=None):
     from verify import check_meshes, inputs, verify
     check_meshes(root, packed=False)
@@ -135,7 +155,8 @@ def install(root, comparison=None):
     init = '    perf.init(s.flag("perf", false))'
     args = 's.option("ktx2") ~= "0"'
     if comparison:
-        args += ', s.option("ktxFault"), s.option("ktxEdges") ~= "0"'
+        install_terrain(root)
+        args += ', s.option("ktxFault"), s.option("ktxEdges") ~= "0", s.option("ktxTerrain") ~= "0"'
     replace(view, init, init + f'\n    require("ktx").init({args})')
     if comparison:
         replace(view, 'function update(self, dt)', """function update(self, dt)

@@ -3,6 +3,15 @@
 local M = {}
 local index, mode, family, reason, alignSheets
 local packed, fallback = 0, 0
+-- The stamp atlas and grain are square. Only these two consumers remap
+-- normalized coordinates after a successful padded WebGPU upload.
+local terrain = {["/data/terrain/terrain-normandy.png"]=true, ["/data/terrain/normandy-grass.png"]=true}
+local terrainSide = 1254
+local alignTerrain, stampScale, grainScale, grainLimit
+
+function M.terrain_uv()
+    return stampScale, grainScale, grainLimit
+end
 local function u32(s, i)
     return s[i] + 256*s[i+1] + 65536*s[i+2] + 16777216*s[i+3]
 end
@@ -53,8 +62,9 @@ local function compressed(path, name, sheet)
     if meta == nil then return nil, "missing-entry" end
     if not valid(meta, sheet) then return nil, "invalid-entry" end
     local pad = family == "webgpu" and (meta[1]%4 ~= 0 or meta[2]%4 ~= 0)
-    -- Only atlas geometry can compensate the physical edge. Fixed textures use normalized UVs.
-    if pad and not (sheet and alignSheets) then return nil, "block-edge" end
+    local fixed = alignTerrain and terrain[name]
+    if fixed and (meta[1]~=terrainSide or meta[2]~=terrainSide) then return nil, "invalid-entry" end
+    if pad and not (fixed or (sheet and alignSheets)) then return nil, "block-edge" end
     local ok, img = pcall(decode, name, meta)
     if not ok then return nil, "corrupt" end
     local top = 0
@@ -67,7 +77,7 @@ local function compressed(path, name, sheet)
     end
     local created, tex = pcall(upload, path, img)
     if not created or not tex then return nil, "upload" end
-    return tex, {width=meta[1], height=meta[2], payload=meta[3], padTop=top}
+    return tex, {width=meta[1], height=meta[2], payload=meta[3], padTop=top, storage=img.width}
 end
 
 function M.create(path, name, sheet)
@@ -86,7 +96,9 @@ function M.create(path, name, sheet)
     return upload(path, img), img
 end
 
-function M.init(enabled, fault, edges)
+function M.init(enabled, fault, edges, terrainEdges)
+    alignTerrain = terrainEdges == true and edges == true
+    stampScale, grainScale, grainLimit = 1, 1, 1
     alignSheets = edges == true
     index, reason, packed, fallback = nil, nil, 0, 0
     -- In Defold 1.14.2 the ASTC enum is registered only for formats supported
@@ -112,13 +124,20 @@ function M.init(enabled, fault, edges)
         end
     end
     local function bind(key, name, target, slot)
-        local tex = M.create("/braid/ktx_" .. key .. ".texturec", "/data/" .. name .. ".png")
+        local tex, img = M.create("/braid/ktx_" .. key .. ".texturec", "/data/" .. name .. ".png")
         go.set(target .. "#mesh", slot or "texture0", tex)
-        return tex
+        return tex, img
     end
     bind("field", "works", "fieldworks")
-    bind("pits", "terrain/terrain-normandy", "pits")
-    bind("grain", "terrain/normandy-grass", "soil", "texture1")
+    local _, pits = bind("pits", "terrain/terrain-normandy", "pits")
+    local _, grain = bind("grain", "terrain/normandy-grass", "soil", "texture1")
+    if alignTerrain and family == "webgpu" then
+        if pits.storage then stampScale = pits.width/pits.storage end
+        if grain.storage then
+            grainScale = grain.width/grain.storage
+            grainLimit = (grain.width-.5)/grain.storage
+        end
+    end
     local damage = bind("damage", "breakables", "remnants")
     go.set("caps#mesh", "texture0", damage)
 end
