@@ -52,6 +52,15 @@ function prepare(dir, graphicsPreset, sha) {
   assert.equal(fs.readFileSync(file('braid.appmanifest'), 'utf8'), manifest('webgl'));
   fs.writeFileSync(file('braid.appmanifest'), manifest(graphicsPreset));
   if (graphicsPreset === 'dual') {
+    // 1.14.2 ShaderUtil pairs texture() and textureLod() but skips textureSize().
+    // Reconstruct the same sampler Bob generates for the four neighboring reads.
+    const down = file('fx/down.fp');
+    const source = fs.readFileSync(down, 'utf8');
+    assert.equal(source.split('textureSize(scene, 0)').length, 2);
+    fs.writeFileSync(
+      down,
+      source.replace('textureSize(scene, 0)', 'textureSize(sampler2D(scene, scene_separated), 0)')
+    );
     specializeBlur(file('fx/composite.fp'), { blur: ['small'], blurLod: ['small'] });
     specializeBlur(file('fx/shade.fp'), { blur: ['small', 'mask'] });
   }

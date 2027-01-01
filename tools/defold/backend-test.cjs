@@ -50,7 +50,13 @@ try {
   for (const name of ['view.script', 'fx/braid.render_script']) write(name, original[name]);
   const shaders = ['fx/composite.fp', 'fx/shade.fp'];
   for (const name of shaders) assert.equal(read(name), String(original[name]));
+  assert.equal(read('fx/down.fp'), String(original['fx/down.fp']));
   const dual = prepare(tmp, 'dual', sha);
+  assert.equal(
+    read('fx/down.fp').replace('sampler2D(scene, scene_separated)', 'scene'),
+    String(original['fx/down.fp'])
+  );
+  assert.match(read('fx/down.fp'), /textureSize\(sampler2D\(scene, scene_separated\), 0\)/);
   for (const name of shaders) {
     const fp = read(name);
     assert.doesNotMatch(fp, /sampler2D t,|blur(?:Lod)?\(/);
