@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from verify import check_meshes, inputs, verify
-from pack import Image, container, pixels, MAGIC
+from pack import Image, container, pixels, MAGIC, stamp
 
 pic = Image.new('RGBA', (1, 2))
 pic.putdata([(255, 0, 0, 128), (255, 255, 255, 0)])
@@ -25,7 +25,11 @@ here = Path(__file__).parent
 with tempfile.TemporaryDirectory() as tmp:
     test = Path(tmp) / 'test.ktx2'
     test.write_bytes(ktx)
-    subprocess.run([sys.argv[1], here / 'check.lua', test, here / 'ktx.lua'], check=True)
+    aligned = Path(tmp) / 'aligned.ktx2'
+    aligned.write_bytes(container(8, 8, bytes.fromhex('13aba15c040401080000080000010000') + bytes(range(64))))
+    reader = here / 'ktx.lua'
+    assert 'getContext' not in reader.read_text(), 'Never probe GL on a WebGPU surface'
+    subprocess.run([sys.argv[1], here / 'check.lua', test, reader, aligned], check=True)
 
 
 # Test the pack gate without invoking an encoder. Only the layout is under test.
@@ -64,6 +68,21 @@ with tempfile.TemporaryDirectory() as tmp:
     index = data / 'ktx-index.json'
     index.write_text(json.dumps(expected))
     verify(root, expected)
+    metadata = root / 'build.json'
+    def signature(preset):
+        metadata.write_text(json.dumps(dict(graphicsPreset=preset, sha='a'*40, textureMode='decoded')))
+        stamp(root, expected, metadata)
+        build = json.loads(metadata.read_text())
+        assert build['textureCount'] == 7 and build['textureMode'] == 'astc4x4+png'
+        return build['textureSet']
+    control = signature('webgl')
+    assert signature('dual') == control
+    (data / 'fx.ktx2').write_bytes(ktx[:-1] + b'X')
+    assert signature('dual') != control
+    (data / 'fx.ktx2').write_bytes(ktx)
+    for bad in ([6, 4, 33], [8, 4, 32], [6, 4, 32.0], [True, 4, 32], None):
+        index.write_text(json.dumps({**expected, sheet: bad}))
+        reject(lambda: verify(root, expected))
     index.write_text('{}')
     reject(lambda: verify(root, expected))
     index.write_text(json.dumps(expected))

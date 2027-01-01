@@ -116,13 +116,18 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-function run({ gpu = true, requested = 'auto', preset = 'dual', stats = 1 } = {}) {
-  const canvas = { getContext: type => ({ type }) },
+function run({ gpu = true, requested = 'auto', preset = 'dual', stats = 1, surface } = {}) {
+  const canvas = { getContext: type => surface || { type } },
     card = { style: {} },
     params = { engine_arguments: [] };
   const window = {};
   let timeout;
-  const build = { sha, variant: 'release', graphicsPreset: preset, textureMode: 'decoded' };
+  const build = {
+    sha,
+    variant: 'release',
+    graphicsPreset: preset,
+    textureMode: surface ? 'astc4x4+png' : 'decoded'
+  };
   vm.runInNewContext(
     '(' + fs.readFileSync(require.resolve('./backend.js'), 'utf8') + ')(' + JSON.stringify(build) + ')',
     {
@@ -131,7 +136,7 @@ function run({ gpu = true, requested = 'auto', preset = 'dual', stats = 1 } = {}
       Module: { hasWebGPUSupport: () => gpu },
       CUSTOM_PARAMETERS: params,
       URLSearchParams,
-      location: { search: '?graphicsAdapter=' + requested + '&graphicsStats=' + stats },
+      location: { search: '?perf=1&graphicsAdapter=' + requested + '&graphicsStats=' + stats },
       setTimeout(fn) {
         timeout = fn;
       },
@@ -209,3 +214,42 @@ assert.equal(t.record, undefined);
 console.log(
   'R1 ordinary settings, matched snapshot, dual manifest, bundle stamps, selection, failure and first draw passed'
 );
+
+// R2 must count actual API writes independently of the number of created resources.
+const calls = [];
+const queue = {
+  writeTexture(d) {
+    calls.push(d);
+    return 42;
+  }
+};
+const gpuSurface = { configure() {} };
+t = run({ surface: gpuSurface });
+t.init('webgpu', 'webgpu');
+const device = { queue, features: new Set(['texture-compression-astc']) };
+gpuSurface.configure({ device });
+gpuSurface.configure({ device });
+for (const format of ['rgba8unorm', 'astc-4x4-unorm'])
+  assert.equal(queue.writeTexture({ texture: { format } }), 42);
+t.window.braidTextureStats('webgpu', 'ASTC', 9, 3, 'block-edge', 60);
+assert.equal(t.record.deviceASTC, true);
+assert.equal(t.record.textures.astcWrites, 1);
+assert.equal(t.record.textures.packed, 9);
+assert.equal(calls.length, 2);
+assert.match(t.card.textContent, /WebGPU · 60 FPS · aaaaaaaa\nASTC writes 1 · PNG 3 · block-edge/);
+const glSurface = { compressedTexImage2D() {} };
+t = run({ surface: glSurface, gpu: false });
+t.init('opengl', 'webgl2');
+glSurface.compressedTexImage2D(0, 0, 0x93b0);
+glSurface.compressedTexImage2D(0, 0, 0x93b1);
+t.window.braidTextureStats('opengl', 'ASTC', 1, 0, '', 57);
+assert.equal(t.record.textures.astcWrites, 1);
+assert.match(t.card.textContent, /WebGL 2 · 57 FPS/);
+t = run({ surface: Object.freeze({ configure() {} }) });
+t.init('webgpu', 'webgpu');
+t.window.braidTextureStats('webgpu', 'off', 0, 6, 'off', 55);
+assert.equal(t.record.textures.astcWrites, null);
+assert.match(t.card.textContent, /ASTC writes [\?] · PNG 6 · off/);
+t = run({ surface: gpuSurface, stats: 0 });
+assert.equal(t.window.braidTextureStats, undefined);
+console.log('R2 upload counters, unreadable counters, stats off and phone readout passed');

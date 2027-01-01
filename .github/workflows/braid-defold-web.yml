@@ -9,7 +9,7 @@ name: Braid Defold web build
 # braid.appmanifest means the engine is built by Defold's build server, which GitHub runners reach.
 
 on:
-  # The stable BRAID branch and isolated R1 pair upload on push (same folder, overwritten
+  # The stable BRAID branch and isolated R1 and R2 pairs upload on push (same folder, overwritten
   # in place, so the stable link stays current). Every other branch builds on
   # demand: dispatch this workflow with ref=<branch> (slug optional). One-off
   # preview branches used to add themselves here and their defold/<slug> folders
@@ -18,6 +18,7 @@ on:
     branches:
       - experiment/braid-solid-world
       - work/braid-024-r1-backends
+      - work/braid-024-r2-ktx2
     paths:
       - braid/**
       - tools/defold/**
@@ -45,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: ${{ fromJSON(github.event_name == 'push' && github.ref_name == 'work/braid-024-r1-backends' && '["webgl","dual"]' || '["ordinary"]') }}
+        preset: ${{ fromJSON(github.event_name == 'push' && (github.ref_name == 'work/braid-024-r1-backends' || github.ref_name == 'work/braid-024-r2-ktx2') && '["webgl","dual"]' || '["ordinary"]') }}
     name: Build and upload (${{ matrix.preset }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -75,7 +76,11 @@ jobs:
           [[ "$slug" =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "::error::Invalid folder slug"; exit 1; }
           if [[ "$PRESET" != ordinary ]]; then
             [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-            slug="braid-024-r1-$PRESET"
+            case "$GITHUB_REF_NAME" in
+              work/braid-024-r1-backends) slug="braid-024-r1-$PRESET" ;;
+              work/braid-024-r2-ktx2) slug="braid-024-r2-$PRESET" ;;
+              *) exit 1 ;;
+            esac
           fi
           echo "slug=$slug" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -109,8 +114,8 @@ jobs:
           node road/field/build.cjs "$RUNNER_TEMP/braid"
           node road/field/worker-test.cjs "$RUNNER_TEMP/braid/data/battle.js"
 
-      # Both comparison arms use the original decoded assets. The GL-only ASTC probe belongs to R2.
-      - name: Prepare R1 comparison after all scene writers
+      # Capture the same decoded scene before optionally packing both R2 arms.
+      - name: Prepare backend comparison after all scene writers
         if: matrix.preset != 'ordinary'
         working-directory: tools/defold
         run: |
@@ -118,13 +123,17 @@ jobs:
           node backend.cjs prepare "$RUNNER_TEMP/braid" "$PRESET" "$RUNNER_TEMP/r1.json"
 
       - name: Encode ASTC KTX2
-        if: (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
+        if: (github.ref_name == 'work/braid-024-r2-ktx2' && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
         working-directory: tools/defold
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y astcenc python3-pil lua5.1
           /usr/bin/python3 ktx2/check.py lua5.1
-          /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid"
+          if [[ "$PRESET" != ordinary ]]; then
+            /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid" --comparison "$RUNNER_TEMP/r1.json"
+          else
+            /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid"
+          fi
           for file in ktx.lua actors.lua view.script; do luac5.1 -p "$RUNNER_TEMP/braid/$file"; done
 
       - name: Build the HTML5 bundles
@@ -357,6 +366,10 @@ jobs:
               cmp "$build_json" "$local_site/build.json"
               grep -Fq "$SHA" "$page_html"
               grep -Fq '"graphicsPreset":"'"$PRESET"'"' "$page_html"
+              if [[ "$GITHUB_REF_NAME" == work/braid-024-r2-ktx2 ]]; then
+                grep -Fq '"textureMode":"astc4x4+png"' "$page_html"
+                grep -Eq '"textureSet":"[a-f0-9]{64}"' "$build_json"
+              fi
               for file in "$local_site/dmloader.js" "$local_site"/*.wasm; do
                 curl -fsSL --retry 2 "$url${file##*/}?sha=$SHA" -o "$RUNNER_TEMP/served"
                 cmp "$RUNNER_TEMP/served" "$file"

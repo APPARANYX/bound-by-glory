@@ -42,9 +42,89 @@ function observeBackend(build) {
   const canvas = document.getElementById('canvas');
   const get = canvas.getContext;
   let context;
+  const textures = build.textureMode === 'astc4x4+png';
+  // Count API calls on the engine's own GL context / configured WebGPU queue.
+  // These are submitted writes, distinct from Lua resource creation and GPU completion.
+  let writes = null;
+  const observed = new WeakSet();
+  function observe(target, method, after) {
+    if (!target || observed.has(target) || typeof target[method] !== 'function') return false;
+    const original = target[method];
+    const wrapper = function (...args) {
+      const result = original.apply(this, args);
+      try {
+        after(...args);
+      } catch {
+        record.uploadObservationError = true;
+      }
+      return result;
+    };
+    try {
+      target[method] = wrapper;
+    } catch {
+      return false;
+    }
+    if (target[method] !== wrapper) return false;
+    observed.add(target);
+    return true;
+  }
+  function observeSurface(surface, type) {
+    if (type === 'webgl2') {
+      if (
+        observe(surface, 'compressedTexImage2D', (_target, _level, format) => {
+          if (format === 0x93b0) writes++;
+        })
+      )
+        writes = 0;
+    } else if (type === 'webgpu') {
+      observe(surface, 'configure', ({ device }) => {
+        record.deviceASTC = device.features.has('texture-compression-astc');
+        if (
+          observe(device.queue, 'writeTexture', destination => {
+            if (destination.texture.format === 'astc-4x4-unorm') writes++;
+          })
+        )
+          writes = 0;
+      });
+    }
+  }
+  if (textures) {
+    let badge;
+    const fault = options.get('ktxFault') || '';
+    window.braidTextureStats = (family, mode, packed, png, reason, fps) => {
+      if (!record.actual || record.error) return;
+      if (record.engine.family !== family && family !== 'unknown') return fail('Texture adapter mismatch.');
+      const submitted = record.uploadObservationError ? null : writes;
+      record.textures = { family, mode, packed, png, reason, astcWrites: submitted, fault };
+      if (options.get('perf') !== '1') return;
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.id = 'braid-texture-status';
+        badge.style.cssText =
+          'position:fixed;z-index:9998;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12%);background:#101711e8;color:#f7dda6;font:600 12px/1.5 monospace;text-align:center;padding:4px 9px;border-radius:4px;pointer-events:none;white-space:pre';
+        document.body.appendChild(badge);
+      }
+      const api = record.actual === 'webgpu' ? 'WebGPU' : 'WebGL 2';
+      badge.textContent =
+        api +
+        ' · ' +
+        (fps || '…') +
+        ' FPS · ' +
+        build.sha.slice(0, 8) +
+        '\nASTC writes ' +
+        (submitted ?? '?') +
+        ' · PNG ' +
+        png +
+        (reason ? ' · ' + reason : '') +
+        (fault ? ' [test]' : '');
+    };
+  }
   canvas.getContext = function (type, ...args) {
     const result = get.call(this, type, ...args);
-    if (result) context = type;
+    if (result) {
+      context = type;
+      if (textures) observeSurface(result, type);
+    }
     return result;
   };
   CUSTOM_PARAMETERS.start_success = () => {
