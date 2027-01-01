@@ -1,7 +1,7 @@
 -- Allocate a stable slot per feature, including one shadow quad. Retire a
 -- broken slot with degenerate triangles. Only changed layers are uploaded.
 local M = {}
-local body, top, scale, owner
+local body, top, scale, owner, depth
 local crowns, cells, under, last_men, wind
 local CELL = 16
 local corners = {{0,0},{1,0},{1,1},{0,0},{1,1},{0,1}}
@@ -154,7 +154,7 @@ function M.apply(delta, triangles)
         end
     end
     if not delta then return end
-    for _,r in ipairs(delta) do
+    for _,r in ipairs(depth and depth.features(delta) or delta) do
         local id=r[1]
         if not r[2] then
             local ref=owner[id]
@@ -200,7 +200,8 @@ function M.apply(delta, triangles)
     upload(top)
     upload_trees()
 end
-function M.reset(frame,ppm)
+function M.reset(frame,ppm,policy)
+    depth=policy
     scale,owner=ppm,{}
     local climate=frame.setup and frame.setup.climate or {}
     wind=climate.still and 0 or climate.weather=="storm" and 1.8 or 1

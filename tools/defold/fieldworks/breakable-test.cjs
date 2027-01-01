@@ -59,6 +59,25 @@ module.exports = (original, js) => {
     assert(shown["canopies#mesh"]=="disable")
   `);
   console.log('Tree coverage, overlapping crowns, fade reversal, removal and reset passed');
+  run('D=(function() ' + fs.readFileSync(__dirname + '/../scene_depth.lua', 'utf8') + '\nend)()');
+  run(`
+    local a={1,2,15,15,11,11,0,802,1202,396,396,1,-1,5}
+    local b={2,2,20,15,11,11,0,1202,1202,396,396,1,-1,5}
+    local function read(rows)
+        M.reset({breakables=rows},2.048,D)
+        local body=meshes["remnants#mesh"]
+        local tops=meshes["canopies#mesh"]
+        local before=table.concat(body.position,",")..":"..table.concat(tops.position,",")
+        M.apply({{1}})
+        gone(1)
+        assert(tops.position[1]==0 and tops.position[19]~=0)
+        return before
+    end
+    local rows={b,a}
+    assert(read({a,b})==read(rows) and rows[1]==b,"unstable crown, body or shadow order")
+    M.reset({},2.048)
+  `);
+  console.log('M3 reversed tree buffers, owner retirement and original input passed');
   const table = a => JSON.stringify(a).replaceAll('[', '{').replaceAll(']', '}');
   require('./contact-test.cjs')(js, run, table);
   for (const scenario of ['meeting', 'bocage']) {

@@ -321,6 +321,7 @@ function install(write, tmp, world, q, packed) {
     'truck_sound.lua',
     'vehicle_sound.lua',
     'ground.lua',
+    'scene_depth.lua',
     'scenery.lua',
     'fx.lua',
     'air.lua',

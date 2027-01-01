@@ -184,6 +184,8 @@ const OPTIONS = [
   'respawn', // A3: respect the Lab's no-reinforcement setting for the drop preview
   'safe',
   'scenario',
+  'sceneDepth', // 1 selects the new scenery order.
+  'sceneDepthLog', // 1 logs the active scene policy.
   'scenery',
   'seed',
   'tankAudio',
