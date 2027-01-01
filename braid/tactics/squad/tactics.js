@@ -558,7 +558,7 @@
       f = rt.f;
     if (!rt.adapter.smokeRange) return 0.35;
     const men = livingChildren(rt, i).filter(
-      j => rt.i.role[j] !== ROLE.medic && f.smokes[j] > 0 && !f.smokeReserve[j]
+      j => rt.i.role[j] !== ROLE.medic && f.smokes[j] > 0 && !f.smokeReserve[j] && !rt.adapter.onBeach?.(j)
     );
     for (let share = 0.35; share > 0.04; share -= 0.05) {
       const x = from.x + (to.x - from.x) * share,

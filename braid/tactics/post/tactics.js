@@ -605,6 +605,8 @@
     var sp0 = I.parent[c.i],
       stk = c.task,
       screen = medicScreen(c, name),
+      // smokeCraft (world.js): on the sand he keeps his smoke for the ground behind it.
+      beach = rt.adapter.onBeach?.(c.i) === true,
       phos = f.smokes[c.i] > 0 && !gun && !clearFrag ? phosTarget(c, name) : null;
     if (phos) {
       I.smoke[c.i] = 1;
@@ -626,6 +628,7 @@
       (stk.roleCode === TASK.support || stk.retreatSmoke) &&
       // A smoke kept for the retreat goes on no attack lane.
       (!f.smokeReserve[c.i] || stk.retreatSmoke || stk.rearUntil != null) &&
+      (!beach || stk.retreatSmoke || stk.rearUntil != null) &&
       c.t - stk.smokeReq < 20 &&
       f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
@@ -645,6 +648,7 @@
       name !== 'panic' &&
       name !== 'fallback' &&
       !gun &&
+      !beach &&
       !f.smokeReserve[c.i] &&
       f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&

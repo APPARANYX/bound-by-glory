@@ -212,6 +212,14 @@
          and scout also throw it at men dug in or in a house. It burns whoever is within a few metres, a hole is no
          shelter from it, and nobody can stay where it burns. Needs smokeTypes. Unset: it only smokes. */
         M15_WEAPON = opts.smokeTypes === true && opts.m15Weapon === true,
+        /* smokeCraft:true (?smokeCraft=0 off; Ivan 2027-01-01), how the grenades of smokeTypes are made and used. The
+         M15 smokes as long and as thick as the plain one did and the AN-M8 hides the whole width of its cloud ("the
+         same amount of smoke we had originally and the an-m8 thicker"). An M15 burns where it is thrown at the enemy,
+         or by the played man; one that screens his own side only smokes, since its fire 20 m in front of them stopped
+         their own attack in the open. On the sand of a landing nobody smokes his own way up or a squad's lane: he
+         keeps it for the ground behind ("infantry saved hand grenades for breaking inland off the sand"); a retreat
+         and a medic's screen stay. Needs smokeTypes. Unset: as in #1435 and #1437. */
+        SMOKE_CRAFT = opts.smokeTypes === true && opts.smokeCraft === true,
         /* medicProtect:false (Lab ?medicProtect=0): the medic as before, unarmed and a target like any man. On
          (Ivan 2026-12-16): he carries his side's pistol, holstered, and is a protected noncombatant: no
          soldier deliberately shoots at or bombs a medic he has made out (rt.adapter.spares, from his own
@@ -853,6 +861,7 @@
       if (SMOKE_TYPES) rt.flags.smokeTypes = true;
       if (BLENDKORPER) rt.flags.blendkorper = true;
       if (M15_WEAPON) rt.flags.m15Weapon = true;
+      if (SMOKE_CRAFT) rt.flags.smokeCraft = true;
       rt.flags.medicRoute = MEDIC_ROUTE;
       rt.flags.getUpClean = GET_UP_CLEAN;
       rt.flags.dragFixes = DRAG_FIXES;
@@ -1241,6 +1250,10 @@
         m8: { label: 'AN-M8', burn: [105, 150], grow: 6.5, fuse: 1.6, range: 27, hides: 0.85, alpha: 0.72 },
         nb39: { label: 'Nb 39B', burn: [90, 150], grow: 6.5, fuse: 4.5, range: 35, hides: 0.85, alpha: 0.72 }
       };
+      if (SMOKE_CRAFT) {
+        Object.assign(SMOKE.m15, { burn: SMOKE.plain.burn, hides: SMOKE.plain.hides, alpha: 0.62 });
+        Object.assign(SMOKE.m8, { hides: 1, alpha: 0.85 });
+      }
       /* The Blendkoerper 2H: r: m, its cloud (10 to 15 yards across); burn: s, it hangs; blind: s, what it does to a
          man; weight for a throw of `range` m. */
       const BOTTLE = { r: 6, burn: [15, 20], grow: 0.5, range: 30, hides: 0.95, alpha: 0.95, blind: 45 };
@@ -1250,7 +1263,7 @@
       const PHOS = { damage: 45, core: 1.5, reach: 7, rains: true },
         PHOS_FIRE = { damage: 4, core: 5, reach: 5.01, rains: true, lasts: 15 };
       const burning = []; // where it burns: {x, z, side, until, next}
-      const isPhos = g => M15_WEAPON && g.kind === 'smoke' && g.type === SMOKE.m15;
+      const isPhos = g => M15_WEAPON && g.kind === 'smoke' && g.type === SMOKE.m15 && g.burns;
       const isBlind = b => rt.f.blindUntil[b.idx] > time;
       /* Does a cloud at (x, z), in a room or out of doors, get to a man at (mx, mz)? Walls keep it in the room it
          broke in, and out of a house but for a man at the window beside it. A hole keeps nothing out. */
@@ -1742,6 +1755,9 @@
       };
       // How far he throws the smoke he carries (smokeTypes), m.
       if (SMOKE_TYPES) rt.adapter.smokeRange = i => smokeType(i).range;
+      // He stands in the surf or on the sand of a landing (smokeCraft).
+      if (SMOKE_CRAFT && terrain.watercourse?.sea)
+        rt.adapter.onBeach = i => /^(surf|sand)$/.test(terrain.watercourse.surface(rt.f.x[i], rt.f.z[i]));
       // Is the line between two points behind a smoke cloud now?
       rt.adapter.screened = function (ax, az, bx, bz) {
         return smokeBlocks(ax, az, bx, bz);
@@ -6757,6 +6773,7 @@
             side: b.side,
             from: b.id,
             request: request,
+            burns: !SMOKE_CRAFT || own || !!it.smokeRequest?.weapon,
             type,
             fuse: type.fuse, // (read only of phosphorus)
             requestedX: it.smokeX,
