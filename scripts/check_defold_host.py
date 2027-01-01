@@ -89,3 +89,25 @@ DocumentRoot "{web}"
 
 if __name__ == "__main__":
     main()
+
+# Temporary read-only comparison on the incident build. Remove after recording results.
+if __name__ == "__main__":
+    import json
+    import time
+    import urllib.error
+    import urllib.request
+    base = "https://test.ivandpopov.com/bound-by-glory/defold/experiment-braid-solid-world/"
+    try:
+        with urllib.request.urlopen(base + "index.html?verify=" + str(time.time_ns()), timeout=30) as response:
+            print("Previous index verifier HTTP", response.status)
+    except urllib.error.HTTPError as error:
+        print("Previous index verifier HTTP", error.code)
+    entries = json.loads(job.fetch_url(base + job.INDEX)[0])
+    job.verify_payload(base, False, {k: v for k, v in entries.items()
+                                    if job.safe(k) and isinstance(v, list)}, {})
+    print("Hosted release shell and engines match uploaded index")
+    for path in ("Assets/audio/open-the-road/voices/m01.mp3", "foley-audio/foley/buckle-01.mp3",
+                 "air-audio/aircraft/bomb-drop-01.mp3", "tank-audio/tank-cannon-heavy-01.mp3"):
+        data, mime = job.fetch_url(base + path)
+        assert mime.startswith("audio/") and data
+        print(path.split("/")[0], mime, len(data))
