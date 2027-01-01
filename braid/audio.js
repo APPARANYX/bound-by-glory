@@ -479,7 +479,7 @@
     }
     var airGain = {
       bombExplosion: 0.9,
-      bombDrop: 0.24,
+      bombDrop: 0.35,
       bomberPass: 0.5,
       transportPass: 0.46,
       canopyOpen: 0.26,
@@ -492,6 +492,9 @@
       mg131: 0.36,
       mg151: 0.48
     };
+    // Three pitches for one two-second clip. Rotate per side without drawing simulation RNG.
+    const whistleRates = [1, 1.07, 1.035];
+    const nextWhistle = [0, 1];
     function airCue(e, L, n) {
       // Only the bomber art has an upstream offset. Other cues already carry their source position.
       var blast = e.air === 'bombExplosion',
@@ -509,7 +512,13 @@
       }
       if (!ready(path)) path = clips.find(ready);
       if (!path && blast) path = pick(list('grenades', 'explosion'), n);
-      if (path) play(path, gain * MIX.combat * linear(d, reach, 1), src, L, { d: d, air: true });
+      if (!path) return;
+      const options = { d, air: true };
+      if (e.air === 'bombDrop') {
+        options.rate = whistleRates[nextWhistle[e.side]];
+        nextWhistle[e.side] = (nextWhistle[e.side] + 1) % whistleRates.length;
+      }
+      play(path, gain * MIX.combat * linear(d, reach, 1), src, L, options);
     }
     function explosion(e, L, n) {
       const d = distTo(L, e.x, e.z);
@@ -832,6 +841,8 @@
       }
       if (reset) {
         stopAir();
+        nextWhistle[0] = 0;
+        nextWhistle[1] = 1;
         airEnabled = false;
       }
       // The first request can arrive well after the battle starts. Load during the launch delay.

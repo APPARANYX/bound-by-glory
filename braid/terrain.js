@@ -1418,8 +1418,10 @@
        roofs, doors and rooms alone unless the wall itself gives; 'ram', a tank with prongs through a hedgerow:
        RAM_HALF m of it to each side, at once. A hedgerow on a bank (f.bank) stands four times what another does. */
     const RAM_HALF = 2.9;
-    function impact(x, z, time, mode) {
+    function impact(x, z, time, mode, core = 0) {
       if (!opts.destruction || !Number.isFinite(x + z + time)) return;
+      // Only air and mortar impacts supply a core. Outside it use ordinary shell wear.
+      const reach = Math.max(3.2, core);
       const candidates = region(x, z, 12).slice();
       const owners = new Set(),
         gone = []; // what this impact broke, as it stood
@@ -1428,11 +1430,12 @@
         if (tileSet) tileSet.invalidate(f);
       }
       for (const f of candidates) {
-        if (f.type === 'building' && mode !== 'ap' && rectDist(x, z, f) < 3.6) owners.add(f);
+        if (f.type === 'building' && mode !== 'ap' && rectDist(x, z, f) < Math.max(3.6, core)) owners.add(f);
         if (!sections.has(f.type)) continue;
         const d = isRect(f) ? rectDist(x, z, f) : Math.max(0, dist(f.x, f.z, x, z) - f.r);
         if (mode === 'ram' && f.type !== 'hedgerow') continue;
-        if (d > (mode === 'ap' ? 0.3 : mode === 'ram' ? RAM_HALF : 3.2)) continue;
+        if (d > (mode === 'ap' ? 0.3 : mode === 'ram' ? RAM_HALF : reach)) continue;
+        const crushed = d < core;
         const kind = f.type;
         const wood = kind === 'hedge' || kind === 'hedgerow' || f.bench || f.skin === 26;
         const fragile = f.bench || kind === 'sill';
@@ -1452,7 +1455,7 @@
           cracks.push(crack);
         }
         crack.wear += step;
-        const broken = crack.wear >= (fragile ? 2 : f.bank ? 16 : 4);
+        const broken = crushed || crack.wear >= (fragile ? 2 : f.bank ? 16 : 4);
         const art = kind === 'sill' ? 4 : kind === 'hedge' ? 8 : wood ? 7 : f.parked ? 6 : 3;
         const scar = {
           x: at.x,
@@ -1479,8 +1482,11 @@
         let lo = -f.hw,
           hi = f.hw;
         if (isRect(f) && f.hw > 2.5 && !f.skin && !f.parked) {
-          const mid = mode === 'ram' ? toLocal(f, x, z).x : local,
-            half = mode === 'ram' ? RAM_HALF : 2.1;
+          const hit = toLocal(f, x, z);
+          const mid = crushed || mode === 'ram' ? hit.x : local;
+          // Intersect the core circle with the nearest face, including oblique and end hits.
+          const across = Math.max(0, Math.abs(hit.z) - f.hd);
+          const half = crushed ? Math.sqrt(core * core - across * across) : mode === 'ram' ? RAM_HALF : 2.1;
           lo = Math.max(-f.hw, mid - half);
           hi = Math.min(f.hw, mid + half);
           if (lo + f.hw < 0.65) lo = -f.hw;
@@ -1530,7 +1536,7 @@
       }
       for (const b of owners) {
         for (const door of b.doors)
-          if (!door.breach && !door.broken && dist(door.x, door.z, x, z) < 3.6) {
+          if (!door.breach && !door.broken && dist(door.x, door.z, x, z) < Math.max(3.6, core)) {
             door.broken = true;
             addScar({ x: door.x, z: door.z, a: b.a, art: 5, size: 2.3, time, broken: true });
           }

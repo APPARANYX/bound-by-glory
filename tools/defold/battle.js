@@ -48,9 +48,10 @@ function startBattle(options) {
      battle (paint below): terrain.impact is deterministic, so replaying them gives the same ruins. */
   const impacts = [],
     impact = b.terrain.impact;
-  b.terrain.impact = function (x, z, time) {
-    impacts.push(arguments[3] ? [x, z, time, arguments[3]] : [x, z, time]);
-    return impact.apply(this, arguments);
+  b.terrain.impact = function (...args) {
+    // Include the optional support core so the painter opens the same gap.
+    impacts.push(args);
+    return impact.apply(this, args);
   };
 
   // lab.js player view constants (perception's numbers).
@@ -989,6 +990,9 @@ function startBattle(options) {
     if (fresh.length) data.joined = fresh;
     if (b.armor) data.armor = armorFrame(m);
     if (b.engineers || data.armor?.e || satchelArt.length) demolitionFrame(data);
+    // Only resolved impacts. World expires them at two seconds and owns the clock.
+    if (b.mortar?.bursts.length)
+      data.mortars = b.mortar.bursts.map(({ x, z, t, variant }) => ({ x, z, age: data.time - t, variant }));
     if (b.trucks) data.trucks = trucksFrame(m);
     // The effects for the game's view (input.view: its centre, scale, turn and screen), as the Lab draws them.
     if (input && input.view) {

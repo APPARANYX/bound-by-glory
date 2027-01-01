@@ -7071,14 +7071,14 @@
                 sound({ kind: 'air', air, x, z, side });
               },
               impact(x, z, side) {
-                const bomb = { damage: 185, core: 4, reach: 24 };
+                const bomb = { damage: 185, core: 4, reach: 32 };
                 shellBurst(x, z, side, bomb);
                 if (armor) armor.airBlast(x, z);
                 sound({ kind: 'explosion', air: 'bombExplosion', x, z, side });
                 mark({ kind: 'scorch', x, z, r: 6 });
                 if (terrain.damage) {
                   const before = terrain.damage.revision;
-                  terrain.impact(x, z, time, 'shell');
+                  terrain.impact(x, z, time, 'shell', bomb.core);
                   if (terrain.damage.revision !== before) groundChanged(x, z, bodyList(null, true));
                 }
               }
@@ -7429,7 +7429,7 @@
           mark({ kind: 'scorch', x, z, r: 2.4 });
           if (terrain.damage) {
             const before = terrain.damage.revision;
-            terrain.impact(x, z, time, 'shell');
+            terrain.impact(x, z, time, 'shell', shell.core);
             if (terrain.damage.revision !== before) groundChanged(x, z, bodyList(null, true));
           }
         }
