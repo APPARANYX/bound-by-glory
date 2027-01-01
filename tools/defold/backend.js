@@ -22,11 +22,24 @@ function observeBackend(build) {
     card.id = 'braid-graphics-error';
     card.setAttribute?.('role', 'alert');
     card.style.cssText =
-      'position:fixed;inset:10% 6% auto;z-index:2147483647;background:#191f20;color:white;padding:1.5em;font:16px/1.5 sans-serif';
-    card.textContent =
-      'BRAID graphics check stopped. ' +
-      record.error +
-      ' Try the WebGL control in a WebGL 2 browser with hardware acceleration enabled.';
+      'position:fixed;inset:8% 4% auto;z-index:2147483647;background:#191f20;color:white;padding:1em;' +
+      'font:14px/1.45 monospace;max-height:74vh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;' +
+      'box-sizing:border-box;touch-action:pan-y;user-select:text;-webkit-user-select:text';
+    // Keep the original on record.error. Omit the CI checkout path on narrow screens.
+    const message = record.error.replace(/\/home\/runner\/work\/defold\/defold\/(?:[\w.-]+\/)*/g, '');
+    const title = record.firstFrame ? 'Runtime error' : stats ? 'Graphics startup stopped' : 'Engine stopped';
+    const lines = [
+      'BRAID · ' + title + ' · ' + build.sha.slice(0, 8),
+      [record.actual || 'unconfirmed', build.graphicsPreset, 'requested ' + requested, build.variant].join(' · '),
+      message
+    ];
+    const texture = record.textures;
+    if (texture) {
+      lines.push('ASTC writes ' + (texture.astcWrites ?? '?') + ' · PNG ' + texture.png + ' · ' + texture.mode);
+    }
+    if (!record.actual && !record.firstFrame && requested === 'webgpu')
+      lines.push('Try the WebGL control in a WebGL 2 browser.');
+    card.textContent = lines.join('\n');
     document.body.appendChild(card);
   }
   CUSTOM_PARAMETERS.start_error = fail;

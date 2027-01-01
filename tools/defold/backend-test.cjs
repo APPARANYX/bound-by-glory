@@ -253,3 +253,32 @@ assert.match(t.card.textContent, /ASTC writes [\?] · PNG 6 · off/);
 t = run({ surface: gpuSurface, stats: 0 });
 assert.equal(t.window.braidTextureStats, undefined);
 console.log('R2 upload counters, unreadable counters, stats off and phone readout passed');
+
+// Release assertions may contain a path much wider than the phone. Preserve
+// the original for QA and keep the useful part above any long function signature.
+const phone = { compressedTexImage2D() {} };
+t = run({ requested: 'opengl', surface: phone });
+t.init('opengl', 'webgl2');
+t.window.braidGraphicsFrame();
+for (let i = 0; i < 422; i++) phone.compressedTexImage2D(0, 0, 0x93b0);
+t.window.braidTextureStats('opengl', 'ASTC', 422, 0, '', 60);
+const abort =
+  'Error: Engine aborted: Assertion failed: info != 0, at: ' +
+  '/home/runner/work/defold/defold/engine/gamesys/src/gamesys/components/comp_mesh.cpp,820,RenderBatchLocalVS';
+t.params.start_error(abort);
+assert.equal(t.record.error, abort);
+assert.match(t.card.textContent, /Runtime error/);
+assert.match(t.card.textContent, /comp_mesh\.cpp,820,RenderBatchLocalVS/);
+assert.doesNotMatch(t.card.textContent, /home\/runner|Try the WebGL control/);
+assert.match(t.card.textContent, /webgl2.*dual.*opengl/);
+assert.match(t.card.textContent, /ASTC writes 422.*PNG 0/);
+assert.match(t.card.style.cssText, /overflow-wrap:anywhere/);
+assert.match(t.card.style.cssText, /overflow:auto/);
+const originalError = t.card.textContent;
+t.params.start_error('secondary error');
+assert.equal(t.card.textContent, originalError);
+t = run({ stats: 0 });
+t.params.start_error('No supported graphics adapter.');
+assert.match(t.card.textContent, /No supported graphics adapter/);
+assert.doesNotMatch(t.card.textContent, /Runtime error/);
+console.log('Mobile runtime errors retain the source site, adapter, first error and texture counts');
