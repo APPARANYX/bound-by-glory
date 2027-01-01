@@ -105,4 +105,30 @@ assert.doesNotMatch(throwOne('us-s0-m3', 1, { retreatSmoke: false }).start, /smo
 const off = throwOne('us-s0-m0', 2, { playerSmoke: false });
 assert.doesNotMatch(off.start + off.ready[0] + off.after, /smoke/i);
 assert.equal(off.seen, 0);
+
+// On screen an AN-M8's cloud is one full body to its rim; an M15's thins out from its middle, as the first smoke did.
+function rim(id) {
+  const tick = vm.runInNewContext(
+    bundle({
+      ...exported.labOptions(''),
+      ...exported.scenarios().get('meeting'),
+      scenario: 'meeting',
+      seed: 7,
+      destruction: true
+    })
+  )('{}');
+  const view = { cx: 250, cz: 250, s: 4, rot: 0, ax: 500, ay: 500, x0: 0, y0: 0, x1: 1000, y1: 1000 };
+  const step = (k, pl) => JSON.parse(tick(JSON.stringify({ pl: { now: k * 100, ...pl }, views: 1, view })));
+  let f;
+  for (let k = 0; k < 220; k++)
+    f = step(k, k ? { grenade: k === 3 || k === 5, firing: k === 8 } : { next: true, id });
+  const [cloud] = f.effects.filter(e => e[0] === 4),
+    middle = f.fx.s.find(d => Math.hypot(d[1] - cloud[1], d[2] - cloud[2]) < 0.05);
+  return { reach: middle[3] / cloud[3], inside: middle[10], at70: middle[15] };
+}
+const thick = rim('us-s0-m3'),
+  thin = rim('us-s0-m0');
+assert.ok(thick.reach > 1 && thick.at70 === thick.inside && thick.inside === 0.85, JSON.stringify(thick));
+assert.ok(thin.reach === 0.75 && thin.at70 < 0.45 && thin.inside === 0.62, JSON.stringify(thin));
+
 console.log('player smoke: ok');
