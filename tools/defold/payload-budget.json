@@ -109,6 +109,23 @@
         "line": 0.24,
         "pv": 0.13
       }
+    },
+    "trench@250+flight": {
+      "totalKB": 11.08,
+      "maxKB": 17.6,
+      "parts": {
+        "views.men": 4.08,
+        "views.warps": 0.24,
+        "views.camera": 0.54,
+        "fx.ob": 0.09,
+        "men": 0.49,
+        "line": 0.25,
+        "pv": 0.14,
+        "air": 3.6,
+        "fx.e": 0.24,
+        "fx.u": 0.08,
+        "fx.s": 0.98
+      }
     }
   }
 }

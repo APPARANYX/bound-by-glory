@@ -35,7 +35,7 @@ const BUDGET_FILE = path.join(__dirname, 'payload-budget.json');
 // glints at sunset and dawn), so a change to either is held to its own budget.
 const MAPS = (
   process.env.MAPS ||
-  'metropolitan,meeting,trench@250,metropolitan~sunset,metropolitan~autumn,desert,desert^phone,desert~rain'
+  'metropolitan,meeting,trench@250,trench@250+flight,metropolitan~sunset,metropolitan~autumn,desert,desert^phone,desert~rain'
 ).split(',');
 // live.script's fx_view for a 1440 x 900 window in the player view, 75 m ahead.
 const VIEW = {
@@ -74,7 +74,8 @@ for (const book of roleBooks) {
 const len = v => (v === undefined ? 0 : JSON.stringify(v).length);
 
 // name, name@startTick, name~climate, name^phone, or together (metropolitan~sunset, trench@250~autumn, desert^phone):
-// a climate's own scenery, a phone's view. `desert` is the North Africa map: its dust (the effects' layer x) is the heaviest
+// a climate's own scenery, a phone's view. +flight: with the general's own flights, here 16 men and more under parachutes
+// (trench@250+flight); every other window is measured without them. `desert` is the North Africa map: its dust (the effects' layer x) is the heaviest
 // single layer of any map, and is a function of the view; `desert~rain` is its control (dust is not drawn wet).
 const CLIMATES = {
   sunset: { light: 'sunset', weather: 'clear' },
@@ -87,7 +88,9 @@ const CLIMATES = {
 // over the town). The desert's dust is a function of the window, so its size is a function of the view.
 const PHONE = (cx, cz) => ({ ...VIEW, cx, cz, ax: 195, ay: 600, x0: 0, y0: 0, x1: 390, y1: 844, reach: 45 });
 function measure(spec) {
-  const [spec1, view] = spec.split('^');
+  const [spec0, flight] = spec.split('+');
+  assert.ok(!flight || flight === 'flight', 'unknown addition ' + flight + ' (flight)');
+  const [spec1, view] = spec0.split('^');
   assert.ok(!view || view === 'phone', 'unknown view ' + view + ' (phone)');
   const phone = view === 'phone';
   const [head, climate] = spec1.split('~');
@@ -113,7 +116,10 @@ function measure(spec) {
     // Pinned: the trench@250 window is measured on the fire it had; lost radio messages (radioMan) move it.
     radioMan: false,
     // Pinned: the trench@250 window is measured on the fire it had; point-blank fire (closeQuarters) moves it.
-    closeQuarters: false
+    closeQuarters: false,
+    // Pinned: the same, for the general's own flights (G5); +flight is the window that has one.
+    sizedDrop: flight === 'flight',
+    twoSides: flight === 'flight'
   };
   // The same realm as the game's worker: vm.runInNewContext is several times slower for this code.
   const tick = vm.runInThisContext(bundle(opts, { sheets, atlases }))('{}');
