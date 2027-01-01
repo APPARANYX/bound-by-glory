@@ -550,6 +550,143 @@
     rt.trace(i, 'replan', 'smoke-confirmed');
     return false;
   }
+  /* How far out along the lane, from the crossing to the enemy, the smoke goes: 0.35 of the way. smokeTypes: no farther
+     than one of them can throw it, since a screen nearer the crossing stands on the same line; 0 with nobody near
+     enough or no smoke left, and he does not wait for one. */
+  function laneSmoke(c, from, to) {
+    const { rt, i } = c,
+      f = rt.f;
+    if (!rt.adapter.smokeRange) return 0.35;
+    const men = livingChildren(rt, i).filter(
+      j => rt.i.role[j] !== ROLE.medic && f.smokes[j] > 0 && !f.smokeReserve[j]
+    );
+    for (let share = 0.35; share > 0.04; share -= 0.05) {
+      const x = from.x + (to.x - from.x) * share,
+        z = from.z + (to.z - from.z) * share;
+      if (
+        men.some(
+          j => dist(f.x[j], f.z[j], x, z) > 7 && dist(f.x[j], f.z[j], x, z) < rt.adapter.smokeRange(j) - 1
+        )
+      )
+        return share;
+    }
+    return 0;
+  }
+  /* retreatSmoke: a squad that goes back under fire puts a wall of smoke between it and the nearest enemy it knows of:
+     up to three clouds side by side, 14 m out, each from the man nearest to it who has a smoke left, the kept ones
+     first. The request, the throw and the report are the lane smoke's own. One wall in 20 s. */
+  const SMOKE_WALL = [0, -11, 11]; // m along the wall; a cloud is 16 m across
+  function retreatSmoke(c, kids) {
+    const { rt, i, t } = c,
+      f = rt.f,
+      h = c.threat;
+    if (!rt.flags.retreatSmoke) return null;
+    const walls = rt.retreatWalls || (rt.retreatWalls = []),
+      last = walls[i];
+    // The last one still serves: thrown less than 20 s ago, or standing between them, or he is on his way back under it.
+    const result = last && rt.smokeResults[i],
+      until = result?.request === last?.at && result?.status === 'landed' ? result.expiresAt : 0,
+      covered = !h || rt.adapter.screened?.(h.x, h.z, c.x, c.z);
+    if (last && t >= last.at && (t < last.at + 20 || (t < until && (covered || t < last.gone + 30))))
+      return last;
+    walls[i] = null;
+    const fired = c.underFire || kids.some(j => rt.i.underFire[j]);
+    if (!h || !(t - h.seen <= (fired ? 15 : 3)) || !(fired || c.contact)) return null;
+    const range = dist(c.x, c.z, h.x, h.z);
+    if (range < 12 || covered) return null;
+    const ux = (h.x - c.x) / range,
+      uz = (h.z - c.z) / range,
+      out = Math.min(range / 2, 14),
+      men = kids.filter(j => rt.i.role[j] !== ROLE.medic && f.smokes[j] > 0 && f.smokeAt[j] < t + 3),
+      spots = {};
+    for (let n = 0; n < SMOKE_WALL.length; n++) {
+      const x = c.x + ux * out - uz * SMOKE_WALL[n],
+        z = c.z + uz * out + ux * SMOKE_WALL[n];
+      let man = -1,
+        cost = Infinity;
+      for (const j of men) {
+        const d = dist(f.x[j], f.z[j], x, z);
+        if (spots[j] || d < 7 || d > (rt.adapter.smokeRange?.(j) ?? 60)) continue;
+        if (d + (f.smokeReserve[j] ? 0 : 20) < cost) {
+          cost = d + (f.smokeReserve[j] ? 0 : 20);
+          man = j;
+        }
+      }
+      if (man >= 0) spots[man] = { x, z, n: n + 1 };
+    }
+    if (!Object.keys(spots).length) return null;
+    const own = Object.values(spots)[0];
+    f.smokeX[i] = own.x;
+    f.smokeZ[i] = own.z;
+    f.smokeWant[i] = rt.smokePending[i] = t;
+    rt.smokeResults[i] = null;
+    rt.trace(i, 'smoke', 'retreat ' + Object.keys(spots).length);
+    return (walls[i] = { at: t, spots });
+  }
+  // The throw asked of this man, in the order that takes him back (or holds him till the smoke stands).
+  function smokeAsked(wall, j, t, data) {
+    const spot = wall && t - wall.at < 12 && wall.spots[j];
+    if (spot) {
+      data.smokeReq = wall.at;
+      data.smokeX = spot.x;
+      data.smokeZ = spot.z;
+      data.retreatSmoke = spot.n;
+    }
+    return data;
+  }
+  /* A squad told to pull back that is under fire: hold for the smoke, then all run for the new place while it stands.
+     False: no smoke to be had, or it is spent; back to the bounds from cover to cover. */
+  function smokeRetreat(c, kids, d) {
+    const { rt, i, t, order: o } = c,
+      f = rt.f,
+      wall = retreatSmoke(c, kids),
+      result = rt.smokeResults[i];
+    if (!wall) return false;
+    const landed = result && result.request === wall.at && result.status === 'landed',
+      go = landed && t >= result.readyAt - 3 && t < result.expiresAt;
+    if (!go && !(landed ? t < result.readyAt : t - wall.at < 10)) return false;
+    for (const j of kids) {
+      let x = f.x[j],
+        z = f.z[j];
+      if (go) {
+        // As they stand, closed up a little, at the new place.
+        x = o.x + clamp((x - c.x) * 0.6, -12, 12);
+        z = o.z + clamp((z - c.z) * 0.6, -12, 12);
+        if (rt.adapter.rearFree && !rt.adapter.rearFree(x, z)) {
+          x = o.x;
+          z = o.z;
+        }
+      } else {
+        x = Math.round(x / 5) * 5;
+        z = Math.round(z / 5) * 5;
+      }
+      const data = {
+        x,
+        z,
+        dx: d.x,
+        dz: d.z,
+        r: 10,
+        posture: 'defend',
+        roleCode: go ? TASK.withdraw : TASK.hold,
+        rallyX: go ? x : f.safeX[i],
+        rallyZ: go ? z : f.safeZ[i],
+        lookX: o.lookX != null ? o.lookX : null,
+        lookZ: o.lookZ != null ? o.lookZ : null
+      };
+      if (go) data.smokeDash = result.expiresAt;
+      sendTask(rt, i, j, smokeAsked(wall, j, t, data));
+    }
+    if (go && !wall.gone) {
+      wall.gone = t;
+      // Answered: what he asks for next waits for no word on this one.
+      if (rt.smokePending[i] === wall.at) {
+        rt.smokePending[i] = null;
+        rt.smokeResolvedAt[i] = t;
+      }
+      rt.trace(i, 'smoke', 'going back under it');
+    }
+    return true;
+  }
   function issueSquadTask(c, roleCode, extra) {
     // The world resolves the last round in execute(), after this tick's think.
     const salvo = c.order && c.t <= c.order.salvoEnd;
@@ -562,6 +699,7 @@
       o = squadOrder(c),
       d = orderDir(o);
     var kids = livingChildren(rt, c.i);
+    const wall = roleCode === TASK.withdraw ? retreatSmoke(c, kids) : null;
     for (var k = 0; k < kids.length; k++) {
       var j = kids[k];
       var data = {
@@ -597,7 +735,7 @@
         data.smokeX = rt.f.smokeX[c.i];
         data.smokeZ = rt.f.smokeZ[c.i];
       }
-      sendTask(rt, c.i, j, data);
+      sendTask(rt, c.i, j, smokeAsked(wall, j, c.t, data));
     }
   }
 
@@ -750,11 +888,13 @@
           near = pts[q];
         }
       }
+      const out = laneSmoke(c, best, near);
+      if (!out) return best;
       f.smokeWant[i] = t;
       rt.smokePending[i] = t;
       rt.smokeResults[i] = null;
-      f.smokeX[i] = best.x + (near.x - best.x) * 0.35;
-      f.smokeZ[i] = best.z + (near.z - best.z) * 0.35;
+      f.smokeX[i] = best.x + (near.x - best.x) * out;
+      f.smokeZ[i] = best.z + (near.z - best.z) * out;
       rt.trace(i, 'replan', 'smoke-the-lane');
       c.boundTeamNow = -1;
       issueSquadTask(c, TASK.support);
@@ -1226,6 +1366,10 @@
             return;
           }
           reactionStatus(inArea ? 'arrived' : 'accepted');
+        }
+        if (guarded && !inArea && smokeRetreat(c, kids, d)) {
+          I.boundTeam[c.i] = -1;
+          return;
         }
         // -5 and -6 remember the team to retry. A refusal must not swap roles,
         // even when team 1 was moving. Reuse the bound clock and reset path.

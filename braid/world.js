@@ -194,6 +194,15 @@
         /* medicSmoke:false: a medic carries no smoke. On: two smoke grenades,
          thrown to screen a man down who lies in the enemy's sight. */
         MEDIC_SMOKE = CARE && opts.medicSmoke !== false,
+        /* retreatSmoke:true (?retreatSmoke=0 off; Ivan 2026-12-31: "give everyone else one smoke for retreat only"):
+         the gunner and the riflemen carry one smoke grenade each, kept for a retreat, and a squad that breaks off
+         under fire puts one between itself and the enemy. Unset: only the sergeant, scout and medic carry smoke. */
+        RETREAT_SMOKE = opts.retreatSmoke === true,
+        /* smokeTypes:true (?smokeTypes=0 off; Ivan 2026-12-31): each army's own smoke grenades. The American sergeant
+         and scout have the M15 (white phosphorus: smoke at once, but it rises and thins out), the men who keep one for
+         the retreat and the medics the AN-M8 (HC: a thick screen for two minutes); the Germans the Nebelhandgranate
+         39B for everything. Unset: one kind, 32 s, thrown up to 75 m. */
+        SMOKE_TYPES = opts.smokeTypes === true,
         /* medicProtect:false (Lab ?medicProtect=0): the medic as before, unarmed and a target like any man. On
          (Ivan 2026-12-16): he carries his side's pistol, holstered, and is a protected noncombatant: no
          soldier deliberately shoots at or bombs a medic he has made out (rt.adapter.spares, from his own
@@ -830,6 +839,8 @@
       rt.flags.selfAid = SELF_AID;
       rt.flags.patchUp = PATCH_UP;
       rt.flags.medicSmoke = MEDIC_SMOKE;
+      if (RETREAT_SMOKE) rt.flags.retreatSmoke = true;
+      if (SMOKE_TYPES) rt.flags.smokeTypes = true;
       rt.flags.medicRoute = MEDIC_ROUTE;
       rt.flags.getUpClean = GET_UP_CLEAN;
       rt.flags.dragFixes = DRAG_FIXES;
@@ -1131,7 +1142,7 @@
       var effects = [];
       var grenades = [];
       var smokes = [];
-      var smokeLaunches = []; // last physically executed request per squad
+      var smokeLaunches = {}; // last physically executed request per squad and place in the wall
       var stats = {
         ammo: { dry: 0, shared: 0, picked: 0 }, // ammoLoad: reloads that found nothing, magazines passed, loads picked up
         shots: 0,
@@ -1210,10 +1221,23 @@
           pz = az + dz * t - cz;
         return inclusive ? Math.sqrt(px * px + pz * pz) <= r : px * px + pz * pz < r * r;
       }
+      /* burn: s of smoke, the last 8 thinning out. grow: s to its full 8 m. fuse: s from the throw to the first smoke.
+         range: m. hides: how much of the cloud nobody sees through. alpha: how dense it is drawn. */
+      const SMOKE = {
+        plain: { label: 'smoke', burn: [32, 32], grow: 6.5, fuse: 0, range: 75, hides: 0.85 },
+        m15: { label: 'M15', burn: [30, 45], grow: 2, fuse: 4.5, range: 27, hides: 0.65, alpha: 0.42 },
+        m8: { label: 'AN-M8', burn: [105, 150], grow: 6.5, fuse: 1.6, range: 27, hides: 0.85, alpha: 0.72 },
+        nb39: { label: 'Nb 39B', burn: [90, 150], grow: 6.5, fuse: 4.5, range: 35, hides: 0.85, alpha: 0.72 }
+      };
+      function smokeType(i) {
+        if (!SMOKE_TYPES) return SMOKE.plain;
+        if (rt.i.side[i] === 1) return SMOKE.nb39;
+        return rt.f.smokeReserve[i] || rt.i.role[i] === ROLE.medic ? SMOKE.m8 : SMOKE.m15;
+      }
       function smokeBlocks(ax, az, bx, bz) {
         for (var k = 0; k < smokes.length; k++) {
           var s = smokes[k];
-          if (segmentHitsCircle(ax, az, bx, bz, s.x, s.z, s.r * 0.85)) return true;
+          if (segmentHitsCircle(ax, az, bx, bz, s.x, s.z, s.r * (s.hides || 0.85))) return true;
         }
         return false;
       }
@@ -1684,6 +1708,8 @@
             spot = res.spots[k];
         return { exposed: !res.sheltered, spot: spot };
       };
+      // How far he throws the smoke he carries (smokeTypes), m.
+      if (SMOKE_TYPES) rt.adapter.smokeRange = i => smokeType(i).range;
       // Is the line between two points behind a smoke cloud now?
       rt.adapter.screened = function (ax, az, bx, bz) {
         return smokeBlocks(ax, az, bx, bz);
@@ -1914,6 +1940,7 @@
           var id = sqId + '-m' + m;
           var build = buildFor(role, dealt ? dealt[m] : null);
           var arm = WEAPONS ? Weapons.issue(side, role) : null;
+          var reserve = RETREAT_SMOKE && (role === ROLE.gunner || role === ROLE.rifleman);
           var idx = rt.spawn({
             id: id,
             kind: K.SOLDIER,
@@ -1927,7 +1954,8 @@
             react: build.react,
             nerve: build.nerve,
             grenades: role === ROLE.medic ? 0 : undefined,
-            smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : undefined
+            smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : reserve ? 1 : undefined,
+            smokeReserve: reserve
           });
           bodies[id] = {
             id: id,
@@ -6616,19 +6644,21 @@
             return;
           // Multiple children may receive the same request. Only actual world
           // execution claims it; an unsuccessful attempt never claims it.
-          if (smokeLaunches[parent] >= request.request) return;
+          // A retreat's wall of smoke is up to three clouds, one man to each (slot).
+          if ((smokeLaunches[parent + '/' + (request.slot || 0)] || 0) >= request.request) return;
         } else if (!screen && parent >= 0 && time - rt.f.squadSmokeAt[parent] < 12) return;
         if (time < rt.f.smokeAt[b.idx] || rt.f.smokes[b.idx] <= 0) {
           reportSmokeResult(b, request, 'rejected', { reason: 'not-available' });
           return;
         }
         var d = dist(b.x, b.z, it.smokeX, it.smokeZ);
-        if (d < 5 || d > 75) {
+        const type = smokeType(b.idx);
+        if (d < 5 || d > type.range) {
           reportSmokeResult(b, request, 'rejected', { reason: 'out-of-range' });
           return;
         }
         for (var k = 0; k < smokes.length; k++) {
-          if (dist(smokes[k].x, smokes[k].z, it.smokeX, it.smokeZ) < 10) {
+          if (dist(smokes[k].x, smokes[k].z, it.smokeX, it.smokeZ) < (request && request.slot ? 6 : 10)) {
             rt.f.smokeAt[b.idx] = time + 4;
             reportSmokeResult(b, request, 'rejected', { reason: 'existing-cloud' });
             return;
@@ -6642,6 +6672,7 @@
             side: b.side,
             from: b.id,
             request: request,
+            type,
             requestedX: it.smokeX,
             requestedZ: it.smokeZ
           },
@@ -6655,7 +6686,7 @@
         rt.f.smokeAt[b.idx] = cooldown;
         if (parent >= 0 && !screen) rt.f.squadSmokeAt[parent] = time;
         if (screen) stats.care.screens++;
-        if (request) smokeLaunches[parent] = request.request;
+        if (request) smokeLaunches[parent + '/' + (request.slot || 0)] = request.request;
         stats.smokes++;
         rt.metrics.smokesThrown++;
         effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
@@ -7175,8 +7206,15 @@
         }
       }
 
-      function smokeAt(x, z) {
-        smokes.push({ x: x, z: z, r: 0.8, rMax: 8, age: 0, life: 32, max: 32 });
+      function smokeAt(x, z, type) {
+        const cloud = { x: x, z: z, r: 0.8, rMax: 8, age: 0, life: 32, max: 32 };
+        if (SMOKE_TYPES) {
+          cloud.life = cloud.max = rng.range(type.burn[0], type.burn[1]);
+          cloud.grow = type.grow;
+          cloud.hides = type.hides;
+          cloud.alpha = type.alpha;
+        }
+        smokes.push(cloud);
       }
       function updateGrenades(dt) {
         for (var k = grenades.length - 1; k >= 0; k--) {
@@ -7202,13 +7240,14 @@
             g.h = 0;
           }
           g.landed = g.t >= g.flight;
+          const type = g.type || SMOKE.plain;
           if (g.kind === 'satchel' && g.landed) ride(g);
-          if (g.kind === 'smoke' && g.landed && !g.popped) {
+          if (g.kind === 'smoke' && g.landed && !g.popped && g.t >= type.fuse) {
             /* A smoke grenade starts to burn as it lands: the cloud builds
              over about 6 s to 8 m across, drifts downwind and thins out
              over half a minute. The canister keeps hissing in the middle. */
             g.popped = true;
-            smokeAt(g.tx, g.tz);
+            smokeAt(g.tx, g.tz, type);
             if (g.request && bodies[g.from]) {
               var landed = dist(g.tx, g.tz, g.requestedX, g.requestedZ) < 10;
               reportSmokeResult(
@@ -7216,7 +7255,7 @@
                 g.request,
                 landed ? 'landed' : 'rejected',
                 landed
-                  ? { x: g.tx, z: g.tz, readyAt: time + 6.5, expiresAt: time + 32 }
+                  ? { x: g.tx, z: g.tz, readyAt: time + type.grow, expiresAt: time + type.burn[0] }
                   : { reason: 'off-target' }
               );
             }
@@ -7233,9 +7272,15 @@
           sm.life -= dt;
           sm.age = (sm.age || 0) + dt;
           if (sm.rMax) {
-            sm.r = sm.rMax * Math.min(1, 0.1 + sm.age / 6.5) * (sm.life < 8 ? 1 + (8 - sm.life) * 0.03 : 1);
-            sm.x += WIND.x * dt;
-            sm.z += WIND.z * dt;
+            sm.r =
+              sm.rMax *
+              Math.min(1, 0.1 + sm.age / (sm.grow || 6.5)) *
+              (sm.life < 8 ? 1 + (8 - sm.life) * 0.03 : 1);
+            // A canister that burns for two minutes feeds its cloud where it lies: it leans downwind, then goes.
+            if (sm.max < 60 || sm.age < 10 || sm.life < 8) {
+              sm.x += WIND.x * dt;
+              sm.z += WIND.z * dt;
+            }
           }
           if (sm.life <= 0) smokes.splice(s2, 1);
         }

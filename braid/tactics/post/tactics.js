@@ -150,7 +150,7 @@
     if (!rt.adapter.exposure(cs.x, cs.z, [c.threat])) return null;
     var p = { x: cs.x + (tx / tl) * 7, z: cs.z + (tz / tl) * 7 },
       md = dist(c.x, c.z, p.x, p.z);
-    return md >= 5 && md <= 40 ? p : null;
+    return md >= 5 && md <= (rt.adapter.smokeRange ? rt.adapter.smokeRange(c.i) : 40) ? p : null;
   }
 
   /* wallGrenade: within 30 m of an enemy believed behind a wall, hedge or
@@ -552,7 +552,9 @@
       stk &&
       stk.smokeReq > 0 &&
       (stk.rearUntil == null || c.t < stk.rearUntil) &&
-      stk.roleCode === TASK.support &&
+      (stk.roleCode === TASK.support || stk.retreatSmoke) &&
+      // A smoke kept for the retreat goes on no attack lane.
+      (!f.smokeReserve[c.i] || stk.retreatSmoke || stk.rearUntil != null) &&
       c.t - stk.smokeReq < 20 &&
       f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
@@ -560,18 +562,19 @@
       name !== 'panic' &&
       name !== 'grenade' &&
       dist(c.x, c.z, stk.smokeX, stk.smokeZ) > 6 &&
-      dist(c.x, c.z, stk.smokeX, stk.smokeZ) < 70
+      dist(c.x, c.z, stk.smokeX, stk.smokeZ) < (rt.adapter.smokeRange ? rt.adapter.smokeRange(c.i) : 70)
     ) {
       I.smoke[c.i] = 1;
       f.smokeX[c.i] = stk.smokeX;
       f.smokeZ[c.i] = stk.smokeZ;
-      rt.smokeIntents[c.i] = { request: stk.smokeReq, parent: sp0 };
+      rt.smokeIntents[c.i] = { request: stk.smokeReq, parent: sp0, slot: stk.retreatSmoke || 0 };
     } else if (
       c.role !== ROLE.medic &&
       name !== 'break' &&
       name !== 'panic' &&
       name !== 'fallback' &&
       !gun &&
+      !f.smokeReserve[c.i] &&
       f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
       c.contact &&

@@ -347,6 +347,10 @@
         newCallouts: !/[?&]newCallouts=(0|false|off)(&|$)/i.test(search),
         // ?radioMan=0 (or the token no-radio-man): every squad hears HQ by radio after 1.4 s, whoever is left alive.
         radioMan: !/[?&]radioMan=(0|false|off)(&|$)/i.test(search),
+        // ?retreatSmoke=0 (or the token no-retreat-smoke): gunner and riflemen carry no smoke, and a retreat has none.
+        retreatSmoke: !/[?&]retreatSmoke=(0|false|off)(&|$)/i.test(search),
+        // ?smokeTypes=0 (or the token no-smoke-types): one kind of smoke for all, 32 s, thrown up to 75 m.
+        smokeTypes: !/[?&]smokeTypes=(0|false|off)(&|$)/i.test(search),
         // ?closeQuarters=0 (or the token no-close-quarters): a round at 2 m is rolled like one at 60 m, and an empty rifle does nothing close in.
         closeQuarters: !/[?&]closeQuarters=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
@@ -495,6 +499,8 @@
       else if (v === 'no-squad-reports') flags.squadReports = false;
       else if (v === 'no-new-callouts') flags.newCallouts = false;
       else if (v === 'no-radio-man') flags.radioMan = false;
+      else if (v === 'no-retreat-smoke') flags.retreatSmoke = false;
+      else if (v === 'no-smoke-types') flags.smokeTypes = false;
       else if (v === 'no-close-quarters') flags.closeQuarters = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
@@ -641,6 +647,8 @@
       squadReports: flags.squadReports,
       newCallouts: flags.newCallouts,
       radioMan: flags.radioMan,
+      retreatSmoke: flags.retreatSmoke,
+      smokeTypes: flags.smokeTypes,
       closeQuarters: flags.closeQuarters
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(search);

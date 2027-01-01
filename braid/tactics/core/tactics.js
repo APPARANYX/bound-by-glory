@@ -151,6 +151,7 @@
       round5(data.lookX),
       round5(data.lookZ),
       data.smokeReq || 0,
+      ...(data.smokeDash ? ['dash', data.smokeDash, data.rallyX, data.rallyZ] : []),
       ...(data.rearDash ? [data.rearDash.request, data.rearDash.until, data.rallyX, data.rallyZ] : [])
     ].join('|');
     if (data.waveAt != null) key += '|wave|' + [data.waveAt, data.waveStep, data.waveHalt].join('|');
