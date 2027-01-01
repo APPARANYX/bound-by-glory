@@ -201,8 +201,8 @@ console.log(
   reportsOnly.radioLost,
   'radio losses in 600 s'
 );
-// Legacy defense fixture. Pin smoke settings to preserve its opportunity for a hold within 400 seconds.
-const known = '&blendkorper=0&m15Weapon=0&smokeCraft=0',
+// Legacy defense fixture. Keep smoke and bombing off in both runs to preserve the hold opportunity.
+const known = '&blendkorper=0&m15Weapon=0&smokeCraft=0&airBombing=0',
   defence = x => {
     const b = createBattle(battleOptions({ scenario: 'defense', seed: 3, search: G5 + known + x }));
     for (let i = 0; i < 4000; i++) b.step();

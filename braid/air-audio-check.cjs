@@ -67,7 +67,8 @@ async function run(missing) {
   vm.createContext(worker);
   vm.runInContext(read('sim-worker.js'), worker);
   worker.battle = b;
-  const mirrored = [];
+  const mirrored = [],
+    whistleRates = [[], []];
   for (let i = 0; i < 125; i++) {
     b.step();
     host.input(b.time);
@@ -80,12 +81,21 @@ async function run(missing) {
         const e = cues[index];
         const x = e.x + (e.air === 'bombExplosion' ? 0 : e.side ? 16 : -16);
         const d = Math.hypot(x - ears.x, e.z - ears.z, ears.alt);
+        if (e.air === 'bombDrop') {
+          whistleRates[e.side].push(p[4]);
+          const gain = 0.35 * 1.3 * 0.8 * (1 - (d - 1) / 419);
+          assert.ok(Math.abs(p[2] - gain) < 1e-6, 'release whistle gain');
+        } else assert.equal(p[4], 1);
         assert.ok(Math.abs(p[6] - 20000 * Math.exp(-d / 420)) < 1e-6);
       });
     }
     plays.push(...out.play.map(p => p[1].split('/').pop()));
     assert.equal(out.need.length, 0);
     mirrored.push(...(worker.snapshot().sounds || []).filter(e => e.air));
+  }
+  if (!missing) {
+    for (const rates of whistleRates) assert.deepEqual(rates.slice().sort(), [1, 1.035, 1.07]);
+    assert.notEqual(whistleRates[0][0], whistleRates[1][0]);
   }
   const events = b.sounds.filter(e => e.air);
   assert.deepEqual(

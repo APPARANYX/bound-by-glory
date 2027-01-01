@@ -306,7 +306,7 @@ local function air_options(opts)
         and enabled(s.option("general")) and (opts.airBombing or opts.airDrop or opts.airStrafe)
     opts.airBearing = opts.airGeneral
     opts.supportPoints = enabled(s.option("supportPoints"))
-    if s.option("mortarFX") == "1" then opts.mortarFX = true end
+    opts.mortarFX = enabled(s.option("mortarFX"))
     local scene = s.option("supportScene")
     if scene == "T1" or scene == "T2" or scene == "T3" then
         opts.supportScene = scene
@@ -587,7 +587,7 @@ started = function(self, frame)
     fxl.reset()
     fxl.tick(nil)
     air.reset()
-    air.take(frame.air, frame.demolition, frame.road or frame.armor)
+    air.take(frame.air, frame.demolition, frame.road or frame.armor, frame.mortars)
     self.inflight = false
     if self.initial == nil then self.initial = s.frame.men[1][1] end -- before play: nobody is hidden
     self.range_spot = setup.range
@@ -1102,7 +1102,7 @@ local function advance(self)
     if f.fogGeo then fogpu.build(f.fogGeo, s.ppm) end
     local t0 = perf.now()
     fxl.tick(f.fx)
-    air.take(f.air, f.demolition, f.road or f.armor)
+    air.take(f.air, f.demolition, f.road or f.armor, f.mortars)
     perf.add("mesh", t0)
     snd.output(f.sound)
     -- Reinforcements: the newcomers' sides, numbered on from the roster (battle.js joined).

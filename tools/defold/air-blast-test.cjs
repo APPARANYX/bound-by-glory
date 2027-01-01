@@ -182,6 +182,35 @@ assert(not enabled[url])
 local street = (function() ${read('air.lua')} end)()
 street.init(false,false,false,false)
 street.take(nil,nil,true)
+local shells = {{x=52,z=70,age=0,variant=2}}
+street.take(nil,nil,false,shells)
+street.frame(0)
+assert(enabled[url])
+local cloud = uploads[url].position[1]
+street.frame(1/60)
+assert(uploads[url].position[1]~=cloud)
+street.take(nil,nil,false,nil)
+street.frame(0)
+assert(not enabled[url])
+local changes, old = 0, nil
+for frame=0,119 do
+    shells[1].age=math.floor(frame/6)/10
+    local n=blast.sample(rows,nil,(frame%6)/60,nil,shells)
+    assert(n<=26)
+    if n>0 and rows[1][4]~=old then changes=changes+1; old=rows[1][4] end
+end
+assert(changes>=115)
+shells[1].age=2
+assert(blast.sample(rows,nil,0,nil,shells)==0)
+shells[1].age=0.2
+local n=blast.sample(rows,nil,0,nil,shells)
+local span, spin=rows[1][4],rows[2][3]
+shells[1].variant=1
+assert(blast.sample(rows,nil,0,nil,shells)>0 and rows[2][3]~=spin)
+local flight={{x=52,z=70,progress=0.1}}
+assert(blast.sample(rows,flight,0)>0 and span>rows[1][4]*0.4 and span<rows[1][4]*0.6)
+for i=2,5 do shells[i]={x=52,z=70,age=0.2,variant=1} end
+assert(blast.sample(rows,nil,0,nil,shells)<=4*26)
 local lanes = {}
 for i=1,4 do lanes[i]={x=106,z=206,age=0,lane=i} end
 street.take(nil,lanes)
@@ -218,7 +247,7 @@ end
 for i=1,8 do lanes[#lanes+1]={x=i,z=45,age=0} end
 for frame=0,156,3 do
     for _,d in ipairs(lanes) do d.age=frame/60 end
-    local n=blast.sample(rows,events,0,lanes)
+    local n=blast.sample(rows,events,0,lanes,shells)
     assert(n<=blast.capacity)
 end
 assert(blast.sample(rows,nil,0,lanes)==0)

@@ -22,7 +22,10 @@ const clean = b =>
   JSON.stringify([b.stats, b.metrics(), b.bodyList().map(m => [m.x, m.z, m.hp]), b.order, b.rt.ledgers]);
 async function check() {
   const ordinary = createBattle(make(''));
-  assert.equal(ordinary.mortar, undefined);
+  assert.ok(ordinary.mortar);
+  for (const off of ['0', 'false', 'off'])
+    assert.equal(createBattle(make('mortarFX=' + off)).mortar, undefined);
+  assert.equal(createBattle(make('recoveryBarrage=0')).mortar, undefined);
   assert.equal(ordinary.supportScene, undefined);
   assert.equal(ordinary.stats.barrages.length, 0);
   assert.deepEqual(ordinary.stats.airSupport.budget, [80, 80]);
@@ -43,7 +46,7 @@ async function check() {
     assert.equal(b.rt.adapter.airSupportResult(h, 'preview-0', b.rt.epoch)?.status, 'completed');
   }
   const normal = createBattle(make('supportScene=T3&mortarFX=0'));
-  const opts = make('supportScene=T3&mortarFX=1');
+  const opts = make('supportScene=T3');
   const b = createBattle(opts);
   assert.equal(b.stats.airSupport, undefined);
   assert.deepEqual(
@@ -150,9 +153,22 @@ async function check() {
   };
   const game = vm.runInNewContext(bundle({ ...opts, destruction: true }))('{}');
   let f;
-  for (let i = 0; i < 51; i++)
+  let replay;
+  for (let i = 0; i < 51; i++) {
     f = JSON.parse(game(JSON.stringify({ packet: 2, view: i >= 49 ? view : undefined })));
-  assert.ok(f.fx.e.length);
+    replay ??= f.impacts?.find(entry => entry[3] === 'shell');
+  }
+  assert.equal(replay[4], 1.8);
+  assert.deepEqual(JSON.parse(game.paint(JSON.stringify({ impacts: [replay] }))), {});
+  assert.equal(f.mortars.length, 1);
+  const hit = f.mortars[0];
+  assert.deepEqual(Object.keys(hit).sort(), ['age', 'variant', 'x', 'z']);
+  assert.ok(hit.age >= 0 && hit.age <= 0.11);
+  assert.ok(!f.air);
+  const fallback = vm.runInNewContext(bundle({ ...opts, destruction: true }))('{"mortarFX":false}');
+  let stock;
+  for (let i = 0; i < 51; i++) stock = JSON.parse(fallback(JSON.stringify({ packet: 2, view })));
+  assert.ok(!stock.mortars && stock.fx.e.length);
   assert.doesNotMatch(JSON.stringify(f.fx.e), /null/);
   console.log(
     'Meeting 4: single T1 and T2 receipts complete. T3 four whistle/impact pairs, 120 equivalent ticks, muted cleanup, six bounded synth clips and Defold FX packet passed.'

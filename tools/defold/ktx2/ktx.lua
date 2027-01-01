@@ -1,8 +1,17 @@
 -- Single mip, 2D ASTC 4x4 only. Keep the original RGBA-equivalent cache budget
 -- so comparing the two paths doesn't silently change preloading or eviction.
 local M = {}
-local index, mode
+local index, mode, family, reason, alignSheets
 local packed, fallback = 0, 0
+-- The stamp atlas and grain are square. Only these two consumers remap
+-- normalized coordinates after a successful padded WebGPU upload.
+local terrain = {["/data/terrain/terrain-normandy.png"]=true, ["/data/terrain/normandy-grass.png"]=true}
+local terrainSide = 1254
+local alignTerrain, stampScale, grainScale, grainLimit
+
+function M.terrain_uv()
+    return stampScale, grainScale, grainLimit
+end
 local function u32(s, i)
     return s[i] + 256*s[i+1] + 65536*s[i+2] + 16777216*s[i+3]
 end
@@ -39,14 +48,47 @@ local function upload(path, img)
         width=img.width, height=img.height, format=img.format}, img.buffer)
 end
 
-function M.create(path, name)
-    if index and index[name] then
-        local ok, tex = pcall(function() return upload(path, decode(name,index[name])) end)
-        if ok and tex then
+-- Preserve logical dimensions and UVs even when two crops have the same block count.
+local function valid(meta, sheet)
+    if type(meta) ~= "table" or #meta ~= 3 then return false end
+    local w,h,size = meta[1],meta[2],meta[3]
+    if type(w) ~= "number" or type(h) ~= "number" or w <= 0 or h <= 0
+        or w % 1 ~= 0 or h % 1 ~= 0 or size ~= math.ceil(w/4)*math.ceil(h/4)*16 then return false end
+    return not sheet or (w == sheet.cols*sheet.cell and h == math.ceil(sheet.frames/sheet.cols)*sheet.cell)
+end
+
+local function compressed(path, name, sheet)
+    local meta = index[name]
+    if meta == nil then return nil, "missing-entry" end
+    if not valid(meta, sheet) then return nil, "invalid-entry" end
+    local pad = family == "webgpu" and (meta[1]%4 ~= 0 or meta[2]%4 ~= 0)
+    local fixed = alignTerrain and terrain[name]
+    if fixed and (meta[1]~=terrainSide or meta[2]~=terrainSide) then return nil, "invalid-entry" end
+    if pad and not (fixed or (sheet and alignSheets)) then return nil, "block-edge" end
+    local ok, img = pcall(decode, name, meta)
+    if not ok then return nil, "corrupt" end
+    local top = 0
+    if pad then
+        -- The KTX payload already contains complete 4x4 blocks. pixels() flipped rows
+        -- before encoding, so the extra rows are above the first top-origin atlas row.
+        img.width = math.ceil(meta[1]/4)*4
+        img.height = math.ceil(meta[2]/4)*4
+        top = img.height-meta[2]
+    end
+    local created, tex = pcall(upload, path, img)
+    if not created or not tex then return nil, "upload" end
+    return tex, {width=meta[1], height=meta[2], payload=meta[3], padTop=top, storage=img.width}
+end
+
+function M.create(path, name, sheet)
+    if index then
+        local tex, result = compressed(path, name, sheet)
+        if tex then
             packed = packed + 1
-            return tex, {width=index[name][1], height=index[name][2], payload=index[name][3]}
+            return tex, result
         end
-        if fallback == 0 then print("KTX2 fallback", name, tex) end
+        reason = result
+        if fallback == 0 then print("KTX2 fallback", name, reason) end
     end
     fallback = fallback + 1
     local img = image.load_buffer(sys.load_resource(name), {premultiply_alpha=true, flip_vertically=true})
@@ -54,39 +96,56 @@ function M.create(path, name)
     return upload(path, img), img
 end
 
-function M.init(enabled)
-    index = nil
+function M.init(enabled, fault, edges, terrainEdges)
+    alignTerrain = terrainEdges == true and edges == true
+    stampScale, grainScale, grainLimit = 1, 1, 1
+    alignSheets = edges == true
+    index, reason, packed, fallback = nil, nil, 0, 0
+    -- In Defold 1.14.2 the ASTC enum is registered only for formats supported
+    -- by the installed context. Do not create another canvas context or adapter.
+    local ok, info = pcall(graphics.get_adapter_info)
+    family = ok and info and info.family or "unknown"
+    if family ~= "opengl" and family ~= "opengles" and family ~= "webgpu" then family = "unknown" end
     mode = enabled and "unsupported" or "off"
-    if enabled and html5 and graphics.TEXTURE_FORMAT_RGBA_ASTC_4X4 and sys.load_buffer then
-        local ok, supported = pcall(html5.run, [[(function(){
-            var c=document.getElementById('canvas'), g=c.getContext('webgl2')||c.getContext('webgl');
-            return g && g.getExtension('WEBGL_compressed_texture_astc') ? 'yes' : 'no';
-        })()]])
-        if ok and supported == "yes" then
-            local loaded, entries = pcall(function()
-                return json.decode(sys.load_resource("/data/ktx-index.json"))
-            end)
-            if loaded and type(entries) == "table" and next(entries) then
-                index, mode = entries, "ASTC"
-            else
-                mode = "invalid index"
-                print("KTX2 index unavailable, using PNG")
-            end
+    if enabled and family == "unknown" then
+        mode = "unknown"
+    elseif enabled and graphics.TEXTURE_FORMAT_RGBA_ASTC_4X4 and sys.load_buffer and fault ~= "unsupported" then
+        local loaded, entries = pcall(function()
+            return json.decode(sys.load_resource("/data/ktx-index.json"))
+        end)
+        if loaded and type(entries) == "table" and next(entries) and fault ~= "index" then
+            index, mode = entries, "ASTC"
+            -- Comparison exports can exercise recovery on one static texture without changing saved data.
+            if fault == "missing" then index["/data/works.png"] = nil end
+            if fault == "entry" then index["/data/works.png"] = {0,0,0} end
+        else
+            mode = "invalid-index"
+            print("KTX2 index unavailable, using PNG")
         end
     end
     local function bind(key, name, target, slot)
-        local tex = M.create("/braid/ktx_" .. key .. ".texturec", "/data/" .. name .. ".png")
+        local tex, img = M.create("/braid/ktx_" .. key .. ".texturec", "/data/" .. name .. ".png")
         go.set(target .. "#mesh", slot or "texture0", tex)
-        return tex
+        return tex, img
     end
     bind("field", "works", "fieldworks")
-    bind("pits", "terrain/terrain-normandy", "pits")
-    bind("grain", "terrain/normandy-grass", "soil", "texture1")
+    local _, pits = bind("pits", "terrain/terrain-normandy", "pits")
+    local _, grain = bind("grain", "terrain/normandy-grass", "soil", "texture1")
+    if alignTerrain and family == "webgpu" then
+        if pits.storage then stampScale = pits.width/pits.storage end
+        if grain.storage then
+            grainScale = grain.width/grain.storage
+            grainLimit = (grain.width-.5)/grain.storage
+        end
+    end
     local damage = bind("damage", "breakables", "remnants")
     go.set("caps#mesh", "texture0", damage)
 end
 
-function M.report()
-    html5.run(("window.braidKTX='KTX2 %s: %d packed / %d PNG';void 0"):format(mode, packed, fallback))
+function M.report(fps)
+    local why = reason or (mode ~= "ASTC" and mode or "")
+    html5.run(("window.braidKTX='KTX2 %s: %d packed / %d PNG';" ..
+        "window.braidTextureStats && window.braidTextureStats('%s','%s',%d,%d,'%s',%d);void 0")
+        :format(mode, packed, fallback, family, mode, packed, fallback, why, tonumber(fps) or 0))
 end
 return M
