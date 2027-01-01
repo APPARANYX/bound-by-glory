@@ -165,7 +165,7 @@ const OPTIONS = [
   'aaSites', // Default on in normal Defold play.
   'aaMemory', // Default on with sites, separately reversible.
   'aaDemo', // Staged damage requires aaSites too.
-  'mortarFX', // Opt in to mortar presentation only.
+  'mortarFX', // 0 restores generic impacts and sound.
   'supportScene', // Explicit staged comparison T1, T2 or T3.
   'pixels',
   'radioMan', // Squad radio defaults on in the export. 0, off and false restore the legacy channel.
@@ -452,6 +452,8 @@ local function check(query, active)
 end
 local normal=check({},true)
 assert(normal.supportPoints==true)
+assert(normal.mortarFX and check({mortarFX="1"},true).mortarFX)
+for _,v in ipairs({"0","false","OFF"}) do assert(check({mortarFX=v},true).mortarFX==false) end
 assert(not normal.airResponse and not check({airResponse="0"},true).airResponse)
 assert(check({airResponse="1"},true).airResponse)
 assert(not check({airResponse="1",general="off"},false).airResponse)

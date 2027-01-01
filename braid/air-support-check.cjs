@@ -20,6 +20,28 @@ const request = (b, side, id, extras = {}) =>
     z: 250,
     ...extras
   });
+// Both support effects must clear the local span, even through a banked hedge.
+// The unaffected ends remain solid and still shield the men behind them.
+const Terrain = require('./terrain');
+for (const core of [1.8, 4]) {
+  const row = { type: 'hedgerow', x: 50, z: 50, hw: 12, hd: 0.5, a: Math.PI / 2, bank: true, h: 2 };
+  const ground = Terrain.create({ destruction: true, features: [row] });
+  const blocked = z => ground.segmentBlocked(47, z, 53, z, 0);
+  assert.ok(blocked(50) && ground.blastProtection(52, 50, 48, 50) < 1);
+  ground.impact(50, 50, 1, 'shell', core);
+  assert.equal(ground.damage.revision, 1);
+  assert.ok(!blocked(50 + core - 0.1) && blocked(50 + core + 0.1) && blocked(50 - core - 0.1));
+  assert.equal(ground.blastProtection(52, 50, 48, 50), 1);
+  assert.ok(ground.blastProtection(52, 56, 48, 56) < 1);
+  const tree = { type: 'hedge', x: 50 + core + 0.4, z: 50, h: 5, r: 0.5 };
+  const edge = { ...tree, x: 50 - core - 0.6 };
+  const trench = { type: 'trench', x: 50, z: 50, r: 1 };
+  const patch = Terrain.create({ destruction: true, features: [tree, edge, trench] });
+  patch.impact(50, 50, 1, 'shell', core);
+  assert.equal(tree.type, 'breach');
+  assert.equal(edge.type, 'hedge');
+  assert.equal(trench.type, 'trench');
+}
 const base = field({});
 for (const options of [
   { airSupport: true },
@@ -82,9 +104,9 @@ r.accepted = false;
 assert.equal(request(b, 'us', 'one').accepted, true);
 const calls = [];
 const original = b.terrain.impact;
-b.terrain.impact = function (x, z, t, mode) {
-  calls.push([x, z, t, mode]);
-  return original.call(this, x, z, t, mode);
+b.terrain.impact = function (...args) {
+  calls.push(args);
+  return original.apply(this, args);
 };
 runTo(b, 4);
 assert.equal(snapshot(b).planes.length, 2);
@@ -106,7 +128,7 @@ runTo(b, 13);
 assert.equal(snapshot(b).impacts, 6);
 assert.equal(b.stats.explosions, 6);
 assert.equal(calls.length, 6);
-assert.ok(calls.every(c => c[3] === 'shell'));
+assert.ok(calls.every(c => c[3] === 'shell' && c[4] === 4));
 assert.equal(b.marks.filter(m => m.kind === 'scorch' && m.r === 6).length, 6);
 assert.deepEqual(sampleBattle(manifest, snapshot(b)), { shadow: [], flight: [], blast: [] });
 runTo(b, 16);
@@ -118,6 +140,26 @@ terminal.status = 'invented';
 assert.equal(b.rt.adapter.airSupportResult(b.rt.idOf('us-hq'), 'one', b.rt.epoch).status, 'completed');
 assert.equal(b.rt.adapter.airSupportResult(b.rt.idOf('us-s0'), 'one', b.rt.epoch), null);
 assert.equal(b.rt.adapter.airSupportResult(b.rt.idOf('us-hq'), 'one', b.rt.epoch - 1), null);
+// Isolate the first impact in a real run. Standing, 100 HP, open ground.
+// Preserve the distinction between killed outright, hurt, and out of range.
+const radius = field(on);
+assert.ok(request(radius, 'us', 'radius').accepted);
+runTo(radius, 6.9);
+const firstBomb = snapshot(radius).falling[0];
+const targets = radius
+  .bodyList()
+  .filter(m => m.side === 1)
+  .slice(0, 4);
+radius.terrain.blastProtection = () => 1;
+targets.forEach((m, i) =>
+  Object.assign(m, { x: firstBomb.x, z: firstBomb.z + [13, 14, 27, 33][i], hp: 100, stance: 'stand' })
+);
+radius.step();
+assert.equal(snapshot(radius).impacts, 1);
+assert.equal(targets[0].alive, false, 'full HP at 13');
+assert.ok(targets[1].alive && targets[1].hp < 100, 'survives at 14');
+assert.ok(targets[2].hp > 80 && targets[2].hp < 100, 'light damage at 27');
+assert.equal(targets[3].hp, 100, 'outside at 33');
 // Aborted sorties don't create late damage or refund a committed slot.
 const short = field({ ...on, duration: 6, airDemo: true });
 runTo(short, 13);

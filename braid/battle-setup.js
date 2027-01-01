@@ -675,7 +675,7 @@
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
     if (airOn('sizedDrop')) made.sizedDrop = true; // spec 023, off unless asked for: 16 to 32 men in one flight
-    if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
+    made.mortarFX = !airOff('mortarFX');
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);
     made.airSupport = !airOff('airSupport');
