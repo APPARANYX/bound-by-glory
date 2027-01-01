@@ -50,6 +50,11 @@ void main()
             vec4 folds = trail ? over(top*0.87, over(side*0.91, body*0.91)) : over(top*0.93, over(side*0.74, body));
             body = mix(body, folds, detail);
         }
+        // A continuous inner bank beneath the drifting folds for the dense variant.
+        if (var_color.z < 0.0) {
+            float rim = 0.89 * (1.0 - smoothstep(0.49, 0.79, dot(q,q)));
+            body = over(body, vec4(vec3(0.81, 0.83, 0.83)*rim, rim));
+        }
         float edge = (1.0 - smoothstep(0.78, 1.0, abs(p.x)))*(1.0 - smoothstep(0.76, 1.0, abs(p.y)));
         float fade = var_color.a;
         float alpha = body.a * edge * fade * mix(smoothstep(0.06, 0.75, body.a), 1.0, fade);

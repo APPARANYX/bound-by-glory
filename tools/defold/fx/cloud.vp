@@ -34,7 +34,8 @@ void main()
     float t = rgba.y + u_plume.x;
     bool burst = id < 0.5;
     bool mist = id > 1.5 && id < 2.5;
-    float a = t * (burst ? 0.39 : mist ? 0.19 : id < 1.5 ? 0.32 : 0.28) + id * 3.2 + rgba.z * 0.16;
+    float phase = rgba.z < 0.0 ? -1.0 - rgba.z : rgba.z;
+    float a = t * (burst ? 0.39 : mist ? 0.19 : id < 1.5 ? 0.32 : 0.28) + id * 3.2 + phase * 0.16;
     float build = smoothstep(0.0, id < 1.5 ? 25.0 : 29.0, t);
     float detail = smoothstep(2.0, 5.0, u_plume.y);
     motion = vec4(a, build, detail, burst ? 1.0 - smoothstep(0.04, 0.59, t) : 0.0);
