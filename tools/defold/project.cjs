@@ -291,7 +291,11 @@ function fx(write, quote) {
       ? 'samplers { name: "art" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n'
       : '');
   write('fx/fxtile.material', fxMaterial('fxtile', 'tile', 'fx.fp'));
-  write('fx/fxcloud.material', fxMaterial('fxcloud', 'tile', 'cloud.fp'));
+  write(
+    'fx/fxcloud.material',
+    fxMaterial('fxcloud', 'tile', 'cloud.fp').replace('/fx/fx.vp', '/fx/cloud.vp') +
+      user('u_plume').replace('fragment_constants', 'vertex_constants')
+  );
   write('fx/fxboat.material', fxMaterial('fxboat', 'tile', 'wake.fp') + user('u_wake'));
   /* The swaying crowns (fx.lua keptCrowns): in the mesh's own space, moved by fx/breeze.vp at the battle
      time drawn (u_breeze: time, map px a metre). */

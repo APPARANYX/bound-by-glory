@@ -28,8 +28,8 @@
       }
     },
     "trench@250": {
-      "totalKB": 8.22,
-      "maxKB": 10.4,
+      "totalKB": 6.59,
+      "maxKB": 9.5,
       "parts": {
         "views.men": 4.08,
         "views.warps": 0.24,
@@ -38,10 +38,10 @@
         "men": 0.48,
         "line": 0.24,
         "pv": 0.14,
-        "fx.e": 0.25,
-        "fx.s": 1.74,
+        "fx.e": 0.17,
         "fx.u": 0.08,
-        "air": 0.11
+        "air": 0.11,
+        "fx.s": 0.08
       }
     },
     "metropolitan~sunset": {
@@ -111,7 +111,7 @@
       }
     },
     "trench@250+flight": {
-      "totalKB": 11.08,
+      "totalKB": 10.09,
       "maxKB": 17.6,
       "parts": {
         "views.men": 4.08,
@@ -122,9 +122,9 @@
         "line": 0.25,
         "pv": 0.14,
         "air": 3.6,
-        "fx.e": 0.24,
+        "fx.e": 0.17,
         "fx.u": 0.08,
-        "fx.s": 0.98
+        "fx.s": 0.08
       }
     }
   }

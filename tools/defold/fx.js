@@ -148,16 +148,73 @@ function fxRing(x, z, radius, width, color, alpha) {
   ];
 }
 
-// Seven concentric-gradient discs per cloud, on the layer above actors.
-function fxSmoke(list, smokes, scale) {
+// One record per hand cloud. Untyped effects and ?smokeArt=0 keep the seven gradients.
+function smokeEase(t) {
+  const u = Math.max(0, Math.min(t, 1));
+  return u * u * (3 - 2 * u);
+}
+
+function fxSmoke(list, smokes, scale, art, wind = 0) {
   if (!smokes.length) return;
   const round = v => Math.round(v * 1000) / 1000;
   const core = [214, 217, 208].map(v => round(v / 255));
   const middle = [196, 200, 190].map(v => round(v / 255));
   const edge = [190, 195, 185].map(v => round(v / 255));
   for (let si = 0; si < smokes.length; si++) {
-    const sm = smokes[si],
-      sp = [sm.x * scale, -sm.z * scale],
+    const sm = smokes[si];
+    if (art && (sm.still || sm.look)) {
+      const kind = sm.still ? 3 : sm.look === 'M15' ? 1 : sm.look === 'AN-M8' ? 2 : 4;
+      // The comparison film's visual half-extents, in world units. Never change the simulation radius.
+      const age = sm.age || 0,
+        duration = sm.max || age + sm.life;
+      let rx,
+        rz,
+        opacity,
+        growth,
+        x = sm.x,
+        z = sm.z,
+        angle = 0;
+      if (kind === 1) {
+        growth = 1 - Math.exp(-5.7 * age);
+        rx = 10.65 * growth * (1 + 0.095 * smokeEase(age / 10));
+        rz = rx * 0.93;
+        x += 0.7 * Math.sin(age * 0.25);
+        z += 1.75 * smokeEase(age / 8);
+        opacity = (0.99 - 0.45 * smokeEase((age - 2) / 15)) * smokeEase(sm.life / (duration * 0.6));
+      } else if (kind === 3) {
+        growth = 1 - Math.exp(-8.5 * age);
+        rx = 6.55 * growth;
+        rz = 6 * growth;
+        opacity = smokeEase(sm.life / (duration * 0.67));
+      } else {
+        const slow = kind === 4,
+          knee = 1 - Math.exp(-age / 2.6);
+        growth = smokeEase(age / (slow ? 29 : 25));
+        rx = 2.22 * knee + growth * (slow ? 12.85 : 17.4);
+        rz = 1.8 * knee + growth * (slow ? 5.6 : 6.65);
+        angle = wind;
+        // Offset downwind from the existing cloud. Its anchor already includes the battle drift.
+        x += rx * 0.6 * Math.cos(angle);
+        z += rx * 0.6 * Math.sin(angle);
+        opacity = (0.33 + 0.65 * smokeEase(age / (slow ? 10 : 8))) * smokeEase(sm.life / 22);
+      }
+      const phase = (duration * 2.39996) % 6.283;
+      list.push([
+        10,
+        round(x),
+        round(z),
+        round(rx),
+        kind,
+        round(age),
+        // A negative phase tags smokeCraft's dense rim without another vertex attribute.
+        sm.full ? -1 - round(phase) : round(phase),
+        round(opacity),
+        round(rz),
+        round(angle)
+      ]);
+      continue;
+    }
+    const sp = [sm.x * scale, -sm.z * scale],
       build = Math.min(1, (sm.age || 99) / (sm.grow || 6.5)),
       fade = Math.min(1, sm.life / (sm.still ? 3 : 8)),
       alpha = (sm.alpha || 0.62) * Math.min(1, 0.35 + build) * fade,
@@ -1335,6 +1392,8 @@ function createFx(b, look, climate) {
       if (fps && !look.seesEffect(fps, fx)) continue;
       if (fx.kind === 'shot') launchTracer(fx, tracers);
       else if (fx.kind === 'smokePuff') {
+        // The initial bloom now lives on the same quad as its cloud.
+        if (look.smokeArt && fx.handCloud) continue;
         const ep = xy(fx.x, fx.z);
         puff(ep[0], ep[1], 10 * scale, smokeColor, 0.35 * (fx.life / fx.max));
       } else if (fx.kind === 'explosion' && fx.r === 11 && cam.grenadeArt) {
@@ -1625,7 +1684,7 @@ function createFx(b, look, climate) {
     effects(tracers);
     g.layer = 's';
     drawSatchels();
-    fxSmoke(g.lists.s, b.smokes, scale);
+    fxSmoke(g.lists.s, b.smokes, scale, look.smokeArt, b.smokeAngle);
     g.layer = 'w';
     if (b.terrain.damage) wreckage(b.terrain.damage, b.time, true, fps ? fpsSees : null);
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, true);

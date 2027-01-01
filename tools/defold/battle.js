@@ -39,6 +39,7 @@ function startBattle(options) {
       sees: (m, x, z, st) => sees(m, x, z, st),
       seesEffect: (m, e) => seesEffect(m, e),
       memo: () => mem,
+      smokeArt: options.smokeArt !== false,
       memory: MEM
     },
     typeof BraidClimate !== 'undefined' ? BraidClimate : null
@@ -865,6 +866,7 @@ function startBattle(options) {
       return null;
     return data;
   }
+  const handFoley = soundHost && audio ? createHandFoley(b, globalThis.BraidAudio.groundAt) : null;
   // One cue per crossed second on the simulation clock. Never queue missed
   // ticks after a pause or mute. Coalesce simultaneous cues to the nearest.
   const heardBags = new WeakMap();
@@ -897,10 +899,11 @@ function startBattle(options) {
       audio.setEnabled(on, b);
     }
     if (s.foley != null) audio.setFoley(s.foley, s.foleyFalloff); // listen.lua: ?foley=0 off, ?foleyFalloff=linear
-    if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt }, 1);
+    if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt, handSound: s.handSound }, 1);
     const out = soundHost.drain();
     if (s.manifest && !manifest) out.invalidManifest = true;
     out.tick = countdown(s, m);
+    if (s.handSound) out.hand = handFoley(s, m);
     out.status = audio.status();
     return out;
   }

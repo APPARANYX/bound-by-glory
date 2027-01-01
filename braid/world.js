@@ -6872,7 +6872,7 @@
         cloud.had = Object.create(null); // who has breathed it: once is enough
         smokes.push(cloud);
         stinging.push(cloud);
-        effects.push({ kind: 'smokePuff', x: g.ix, z: g.iz, life: 1.2, max: 1.2 });
+        effects.push({ kind: 'smokePuff', handCloud: true, x: g.ix, z: g.iz, life: 1.2, max: 1.2 });
       }
       /* The M15 bursts (M15_WEAPON): its phosphorus rains on whoever is near, in a hole too, and lies there burning. */
       function ignite(g) {
@@ -7448,7 +7448,7 @@
         stats.explosions++;
         effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
         mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
-        sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side });
+        sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side, frag: true });
         rt.noise(g.tx, g.tz, g.side, 190, true);
         if (reinforce) blastPosts(g.tx, g.tz);
         if (trucks) trucks.blast(g.tx, g.tz, false);
@@ -7472,6 +7472,7 @@
           cloud.grow = type.grow;
           cloud.hides = type.hides;
           cloud.alpha = type.alpha;
+          cloud.look = type.label; // Presentation identity only. Two types share the same opacity.
           if (type.full) cloud.full = true; // drawn as one thick body (tools/defold/fx.js)
         }
         smokes.push(cloud);
@@ -7520,7 +7521,14 @@
                   : { reason: 'off-target' }
               );
             }
-            effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
+            effects.push({
+              kind: 'smokePuff',
+              handCloud: SMOKE_TYPES,
+              x: g.tx,
+              z: g.tz,
+              life: 1.2,
+              max: 1.2
+            });
           }
           if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t + (g.kind === 'satchel' ? 1e-6 : 0) >= g.fuse) {
             if (g.kind === 'satchel') explodeSatchel(g);
@@ -8046,6 +8054,7 @@
         effects: effects,
         grenades: grenades,
         smokes: smokes,
+        smokeAngle: Math.atan2(WIND.z, WIND.x), // Direction for the display, with no second wind clock.
         marks: marks,
         sounds: sounds,
         ...(mortar ? { mortar } : {}),
