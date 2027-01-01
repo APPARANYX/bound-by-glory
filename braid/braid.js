@@ -2559,6 +2559,9 @@
 
   Runtime.prototype.reset = function (seed) {
     this.epoch++;
+    // A restarted clock must accept early polls and start each assignment with a fresh roster.
+    if (this.cohesionBooks) this.cohesionBooks = [];
+    if (this.cohesionRoll) this.cohesionRoll = [];
     this.t = 0;
     this.seq = 0;
     this.rng = new Rng(seed == null ? 1 : seed);

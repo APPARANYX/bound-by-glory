@@ -672,9 +672,12 @@
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
     if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
     if (made.g5Diagnostics && airOn('g5Estimates')) made.g5Estimates = true;
-    // G6 live (spec 006): with G5, unless ?cohesionReports=0.
-    if (made.g5Opportunity && !airOff('cohesionReports')) made.cohesionReports = true;
-    // Its use by the general (FR-003) only when asked for, until it is settled with G5: ?cohesionHold=1.
+    // G6 (spec 006). An old review URL implies reports only if the review actually runs.
+    const poll = airOn('cohesionReports');
+    if ((poll || made.g5Opportunity) && !airOff('cohesionReports')) {
+      made.cohesionReports = true;
+      if (!poll) made.cohesionReviewOnly = true;
+    }
     if (made.cohesionReports && airOn('cohesionHold')) made.cohesionHold = true;
     if (airOn('g55')) made.g55 = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only

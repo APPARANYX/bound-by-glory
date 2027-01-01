@@ -1,7 +1,7 @@
 # Reported cohesion in BRAID
 
 **Status**: Active
-Ivan authorized offline work first. **Authorization (live wiring)**: Ivan 2026-12-31 17:47Z, card "Yes, wire G6 live next", and 18:04Z, card "Wire it under G5's switches" (thread "Review battle and soldier logic for gaps"). Live wiring runs only with G5 on and rolls back with `?cohesionReports=0`; see plan.md, Live wiring. #905 comments 8056982906 (Sol), Astra 5/8 and 8076148893 govern. Art of War preservation operates within legal historical procedures. No nationality modifiers.
+Ivan authorized offline work first. **Authorization (live wiring)**: Ivan 2026-12-31 17:47Z, card "Yes, wire G6 live next", and 18:04Z, card "Wire it under G5's switches" (thread "Review battle and soldier logic for gaps"). The [January 1 ownership decision](https://github.com/APPARANYX/bound-by-glory/pull/905#issuecomment-8282406111) carries this forward to the current G5 general. See the live wiring in plan.md. #905 comments 8056982906 (Sol), Astra 5/8 and 8076148893 govern. Art of War preservation operates within legal historical procedures. No nationality modifiers.
 
 ### User Story 1 — Preserve local choice
 **Requirements**: FR-001
@@ -25,4 +25,4 @@ Ivan authorized offline work first. **Authorization (live wiring)**: Ivan 2026-1
 
 SC-001 Zero flight sightings and three release paths. SC-002 All controlled sustained and urgent collapses request protection, no transient false collapse. SC-003 Hidden swaps, reset and disabled identity exact. Run node --test braid/g6-offline/*.test.cjs at each head.
 
-No live behavior, physical validation or battle measurements here. Omit cohesionReports for rollback. Future Kit comparison against accepted G5 requires exact off identity, fresh protected decisions in 100% of controlled cases, high-stress new assaults ≤0.50×, 90 s destruction ≤0.80×, panic repeats no increase in count or per exposed man-minute. Captures ≥0.90×, losses and all-axis stall seconds ≤1.10×, all inherited procedure, churn and G2 gates stand. Separate respawn and trucks 0/2. Missing denominators pending.
+Use `?cohesionReports=0` for full rollback. With reports alone, require the same directives and battle summary as the control. Test `cohesionHold=1` separately after reporting passes. Kit comparison against accepted G5 requires exact off identity, fresh protected decisions in 100% of controlled cases, high-stress new assaults ≤0.50×, 90 s destruction ≤0.80×, panic repeats no increase in count or per exposed man-minute. Captures ≥0.90×, losses and all-axis stall seconds ≤1.10×, all inherited procedure, churn and G2 gates stand. Separate respawn and trucks 0/2. Missing denominators pending.

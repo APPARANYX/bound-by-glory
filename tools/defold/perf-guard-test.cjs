@@ -162,6 +162,8 @@ const OPTIONS = [
   'g5Diagnostics', // Opt in to the G5h record of why a G5g review compared nothing.
   'g5Estimates', // Spec 021, opt in only, with g5Diagnostics: the same question on marches estimated from the map.
   'frontLine', // Spec 019, opt in only: guards on his front line only, and the rest in the attack.
+  'cohesionReports', // G6 squad polls and HQ beliefs.
+  'cohesionHold', // Separate opt-in for general decisions, requires the reports.
   'sizedDrop', // G5, spec 023: 16 to 32 men in one flight, where the general needs them. Defaults on, 0 off.
   'twoSides', // G5, spec 025, with sizedDrop: that flight joins his main attack from the other side. Defaults on, 0 off.
   'nextMove', // Spec 020, opt in only, with frontLine: his next objective ready for when an attack fails.
@@ -494,6 +496,32 @@ assert(not normal.vehicleDemand and not normal.supportBudget)
 assert(not normal.strongpointEvidence and not normal.strongpointCosts)
 assert(not check({general="off",g5Assessment="1"},false).strongpointCosts)
 assert(not check({supportScene="T1",g5Assessment="1"},false).strongpointCosts)
+assert(not normal.cohesionReports and not normal.cohesionHold)
+local reports=check({cohesionReports="1"},true)
+assert(reports.cohesionReports and not reports.cohesionHold and not reports.g5Opportunity)
+assert(check({cohesionReports="1",cohesionHold="1"},true).cohesionHold)
+assert(not check({cohesionHold="1"},true).cohesionHold)
+assert(not check({cohesionReports="0",cohesionHold="1"},true).cohesionHold)
+assert(not check({general="off",cohesionReports="1"},false).cohesionReports)
+assert(not check({supportScene="T1",cohesionReports="1"},false).cohesionReports)
+-- Legacy Defold links request reports only when the full G5 opportunity review runs.
+local legacy=check({g5Assessment="1",g5Opportunity="1"},true)
+assert(legacy.cohesionReports and legacy.cohesionReviewOnly and not legacy.cohesionHold, "missing legacy G5 reports")
+assert(check({g5Assessment="1",g5Opportunity="1",cohesionHold="1"},true).cohesionHold)
+assert(not check({g5Assessment="1"},true).cohesionReports)
+assert(not check({g5Opportunity="1"},true).cohesionReports)
+assert(not check({g5Assessment="1",g5Opportunity="1",general="off"},false).cohesionReports)
+assert(not check({g5Assessment="1",g5Opportunity="1",supportScene="T1"},false).cohesionReports)
+assert(not check({g5Assessment="1",g5Opportunity="1",airBombing="1",airDemo="1"},false).cohesionReports)
+for _,off in ipairs({"0","off","FALSE"}) do
+    values={g5Assessment="1",g5Opportunity="1",cohesionReports=off,cohesionHold="1"}
+    local disabled=air_options({cohesionReports=true,cohesionReviewOnly=true,cohesionHold=true})
+    assert(disabled.g5Opportunity and disabled.cohesionReports==false and disabled.cohesionHold==false)
+    assert(disabled.cohesionReviewOnly==false)
+end
+values={cohesionReports="1"}
+local explicit=air_options({cohesionReviewOnly=true,cohesionHold=true})
+assert(explicit.cohesionReports and explicit.cohesionReviewOnly==false and explicit.cohesionHold==false)
 assert(not normal.g5Opportunity)
 assert(not check({g5Opportunity="1"},true).g5Opportunity)
 assert(not check({g5Assessment="1",g5Opportunity="0"},true).g5Opportunity)
