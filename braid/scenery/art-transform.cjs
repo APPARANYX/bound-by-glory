@@ -56,7 +56,9 @@ function projectParts(m, d, p, label) {
     if (['wall', 'trench'].includes(d.id)) frame = 'builder/' + d.id;
   }
   if (p.source === 'landscape' && ['crater', 'rubble', 'ruin'].includes(d.id)) frame = 'land/' + d.id;
-  const fleet = d.recipe === 'parked' && ['allies', 'axis'].includes(variant);
+  const axle = key === 'truck/front wheels' || key === 'truck/rear wheels';
+  if (axle) frame = key.slice('truck/'.length);
+  const fleet = !axle && d.recipe === 'parked' && ['allies', 'axis'].includes(variant);
   const natural = m.frames[frame]?.size;
   const size = p.size === undefined ? natural : p.size;
   function dimensions(s) {
@@ -109,6 +111,10 @@ function projectParts(m, d, p, label) {
     // existing producer with its original paths, state and seed, never by a substitute sprite.
     part('owner', null, size);
     parts[0].owner = d.owner;
+  } else if (axle) {
+    // A wheel lookup is a component reference. It cannot spawn a civilian body.
+    const f = m.frames[frame];
+    part('wheels', frame, size, [(f.centre[0] * w) / natural[0], (f.centre[1] * h) / natural[1]]);
   } else if (fleet) {
     const sx = w / natural[0],
       sz = h / natural[1];
@@ -132,13 +138,16 @@ function projectParts(m, d, p, label) {
       const material = variant === 'stone' ? 'land/setts' : 'land/earth';
       const facing = side < 0 ? Math.PI : 0;
       part('threshold', material, [1.33, h], [side * (w / 2 + 0.015), 0], facing);
+      // The sill samples the left 21% of the tile. The capped returns use the whole tile.
+      parts.at(-1).uv = [0, 0, 0.21, 1];
       for (const edge of [-1, 1]) {
         const turn = facing - edge * 0.17;
         const [dx, dz] = rotate(0.4, 0.125, turn);
         const pos = [(side * w) / 2, -side * edge * (h / 2 - 0.35)];
         if (variant === 'stone')
           part('return', 'village/limestone', [3.2, 0.99], [pos[0] + dx, pos[1] + dz], turn);
-        part('cap', material, [1.38, 1.38], pos, turn);
+        const [cx, cz] = rotate(-0.05, 0.05, turn);
+        part('cap', material, [1.38, 1.38], [pos[0] + cx, pos[1] + cz], turn);
       }
     }
   } else if (d.recipe === 'crown') {
@@ -148,7 +157,7 @@ function projectParts(m, d, p, label) {
   // Authored size stays with the placement. Never infer terrain geometry from a visual crop.
   return {
     id: d.id,
-    variant,
+    variant: axle ? undefined : variant,
     physical: {
       instance: p.instance,
       profile: d.profile,

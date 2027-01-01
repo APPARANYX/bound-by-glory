@@ -100,6 +100,15 @@ async function check() {
     assert.equal(pose.physical.profile, 'truck');
   }
   assert.equal(draw('van').parts.length, 1);
+  for (const frame of ['rear wheels', 'front wheels']) {
+    const axle = draw('truck/' + frame, { size: undefined });
+    assert.deepEqual(
+      axle.parts.map(p => p.frame),
+      [frame]
+    );
+    assert.equal(axle.variant, undefined);
+    close(axle.parts[0].centre[1], 25 + truck.frames[frame].centre[1]);
+  }
   for (const type of ['stone', 'timber']) {
     const b = draw('bridge/' + type, { size: [30, 6], angle: Math.PI / 2 });
     const deck = b.parts.filter(p => p.role === 'deck');
@@ -110,6 +119,8 @@ async function check() {
     close(deck[0].centre[1], 34.995);
     assert.equal(b.parts.filter(p => p.role === 'threshold').length, 2);
     assert.equal(b.parts.filter(p => p.role === 'shadow').length, 1);
+    for (const p of b.parts.filter(p => p.role === 'threshold')) assert.deepEqual(p.uv, [0, 0, 0.21, 1]);
+    assert.equal(b.parts.filter(p => p.role === 'cap').length, 4);
     assert.equal(b.parts[0].centre[0], 11.65);
     assert.equal(b.parts[0].centre[1], 22.85);
     assert.equal(new Set(b.parts.map(p => p.id)).size, b.parts.length);

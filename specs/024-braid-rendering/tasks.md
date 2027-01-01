@@ -2,7 +2,7 @@
 
 [Tracker #1438](https://github.com/APPARANYX/bound-by-glory/issues/1438) · [Plan and exit criteria](plan.md) · [Protocol](quickstart.md)
 
-**Status** M1 offline inventory on `work/braid-024-m1-inventory`. [R4 #1451](https://github.com/APPARANYX/bound-by-glory/pull/1451) merged with a **hold** for desktop and iPhone ([scope and prediction](https://github.com/APPARANYX/bound-by-glory/issues/1438#issuecomment-8284939918)). This is the only implementation checklist. Owners below are proposed until assignment on a slice branch. Each slice has a pre-change check, one implementation and an evidence decision. The source path is the starting point. New check paths are proposed where needed. Cite a PR or commit when ticking an implementation task. Keep validation and acceptance distinct.
+**Status** [M1 #1459](https://github.com/APPARANYX/bound-by-glory/pull/1459) merged into BRAID. [M2 #1461](https://github.com/APPARANYX/bound-by-glory/pull/1461) is the offline artwork and transform draft. [R4 #1451](https://github.com/APPARANYX/bound-by-glory/pull/1451) merged with a **hold** for desktop and iPhone ([scope and prediction](https://github.com/APPARANYX/bound-by-glory/issues/1438#issuecomment-8284939918)). This is the only implementation checklist. Owners below are proposed until assignment on a slice branch. Each slice has a pre-change check, one implementation and an evidence decision. The source path is the starting point. New check paths are proposed where needed. Cite a PR or commit when ticking an implementation task. Keep validation and acceptance distinct.
 
 ## Setup and ownership
 
