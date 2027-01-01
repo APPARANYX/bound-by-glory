@@ -345,6 +345,9 @@ local function air_options(opts)
     opts.sizedDrop = enabled(s.option("sizedDrop"))
     -- Spec 025: the place they win is a second side from which to attack the main one. ?twoSides=0: not.
     opts.twoSides = opts.sizedDrop and enabled(s.option("twoSides"))
+    -- G6 (spec 006). Reporting alone leaves decisions unchanged. World checks the general's prerequisites.
+    opts.cohesionReports = s.option("cohesionReports") == "1" and enabled(s.option("general")) and not opts.airDemo
+    opts.cohesionHold = opts.cohesionReports and s.option("cohesionHold") == "1"
     return opts
 end
 

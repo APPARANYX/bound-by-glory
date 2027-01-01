@@ -2446,20 +2446,6 @@
         !opts.supportScene
       ) {
         rt.flags.g5Opportunity = true;
-        /* G6 live (spec 006, Ivan 2026-12-31: wire it under G5's switches): squads' sitreps carry the sergeant's
-           cohesion poll and the general keeps shaken squads out of new assaults. Only with G2, the coordinated
-           assault, G3 and G4 on as well. ?cohesionReports=0 turns it off. */
-        if (
-          opts.cohesionReports === true &&
-          rt.flags.axisLedger &&
-          (rt.flags.defendObserve || rt.flags.pullBackObserve) &&
-          rt.flags.coordinatedAssault &&
-          rt.flags.routeCover &&
-          rt.flags.haltedCourse
-        )
-          rt.flags.cohesionReports = true;
-        // FR-003, the general's side: kept off unless asked for, to be settled with G5 (Astra 12-31).
-        if (rt.flags.cohesionReports && opts.cohesionHold === true) rt.flags.cohesionHold = true;
         // G5h: say why each review found no comparison. A record beside the review, read by nothing in the battle.
         if (opts.g5Diagnostics === true) rt.flags.g5Diagnostics = true;
         if (rt.flags.g5Diagnostics && opts.g5Estimates === true) rt.flags.g5Estimates = true; // spec 021, the same
@@ -2470,6 +2456,24 @@
           return null;
         };
       }
+      // G6 (spec 006). Check the configured G5 general, even when this battle cannot spawn a flight.
+      // Legacy review links only implied reports when the full opportunity review ran.
+      if (
+        opts.cohesionReports === true &&
+        (rt.flags.g5Opportunity ||
+          (!opts.cohesionReviewOnly && opts.sizedDrop === true && rt.flags.renewedAttack)) &&
+        !opts.airDemo &&
+        !opts.supportScene &&
+        rt.flags.axisLedger &&
+        (rt.flags.defendObserve || rt.flags.pullBackObserve) &&
+        rt.flags.coordinatedAssault &&
+        rt.flags.routeCover &&
+        rt.flags.haltedCourse
+      ) {
+        rt.flags.cohesionReports = true;
+        if (opts.cohesionHold === true) rt.flags.cohesionHold = true;
+      }
+
       // Air Command applies the scenario restrictions. Only a clearance report can
       // remove a restriction. The renderer reads physical state independently.
       const aa = opts.aaSites === true ? createSites() : null;

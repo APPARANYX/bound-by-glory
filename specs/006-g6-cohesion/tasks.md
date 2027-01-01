@@ -4,4 +4,5 @@
 - [ ] T003 [US3] [EV] Verify FR-003 with hidden swaps, refusal, eligibility and rollback traps.
 - [x] T004 [G6L] Live wiring under G5's switches (plan.md, Live wiring): `braid/cohesion.js`, squad poll, HQ belief, no new assault for shaken squads; `braid/cohesion-live-check.cjs` (#1432).
 - [ ] T005 [G6L] [EV] Kit: paired battles with G5 on, `cohesionReports` on and off, against the acceptance bars above.
-
+- [ ] T006 [US2] [EV] Verify FR-002 through the current G5 setup and Defold options, including missing reports, distress, reset and identical reporting-only directives.
+- [ ] T007 [US3] [EV] Verify FR-003 separately with the hold on, the hold alone and full rollback. Keep the G4 denominator and existing G2 protections in Kit's comparison.
