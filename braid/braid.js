@@ -175,13 +175,14 @@
     this.smokeResults = new Array(cap); // delivered result, not world truth
     this.smokeIntents = new Array(cap); // request associated with a soldier's current intent
     this.satchelIntents = new Array(cap); // {x, z}: his satchel charge there, until the world has taken it
+    this.bottleIntents = new Array(cap); // {x, z}: his Blendkoerper there
     this.rifleGrenadeIntents = new Array(cap); // {x, z, fire}: his rifle grenade there (the player's: while he has it on)
     this.avoidPts = new Array(cap); // soldier -> enemy points his move keeps out of sight of (Runtime.avoid)
     // sightReact (world): per man, when each enemy he sees came into his sight { from, last, known }.
     this.sight = new Array(cap);
     // The soldier the player controls (possess), -1 none, and his grenade throw in flight to the world.
     this.player = -1;
-    this.playerThrow = null;
+    this.playerThrow = this.playerSmoke = this.playerBottle = null;
     this.playerSteady = false;
     this.playerFast = false; // the played man crawling fast (Run held prone, mobile.js)
     this.playerRoll = null; // the played man rolling prone: where the roll takes him now (mobile.js ?proneRoll=1)
@@ -284,6 +285,10 @@
       'throwZ',
       'squadGrenadeAt',
       'smokes',
+      'smokeReserve', // 1: his smoke is kept for the squad's retreat (retreatSmoke)
+      'smokeFire', // how many of his smokes are M15s for the enemy only (smokeCraft)
+      'bottles', // the German glass smoke grenade (blendkorper)
+      'blindUntil', // he breathed one in: down, seeing nothing and firing nothing until then
       'smokeAt',
       'smokeX',
       'smokeZ',
@@ -352,6 +357,7 @@
       'smoke',
       'grenFriendly',
       'grenRoute', // that grenade he knows only from the shout, his way crossing it (routeShout)
+      'grenBurns', // it is white phosphorus: no hole keeps it off him (m15Weapon)
       'casSub', // body index of the casualty he knows of, -1 none
       'casDowned',
       'casHurt', // the casualty is on his feet with a wound to dress, not bleeding (patchUp)
@@ -562,6 +568,9 @@
               : 0
           : 0
         : +d.smokes;
+    f.smokeReserve[i] = d.smokeReserve ? 1 : 0;
+    f.smokeFire[i] = +d.smokeFire || 0;
+    f.bottles[i] = +d.bottles || 0;
     f.smokeAt[i] = this.rng.range(0, 2);
     f.strength[i] = 1;
     f.lastSeenFriend[i] = -1e9;
@@ -786,6 +795,7 @@
       f.grenBlowAt[i] = blow;
       I.grenFriendly[i] = o.grenade.friendly ? 1 : 0;
       I.grenRoute[i] = o.grenade.route ? 1 : 0;
+      I.grenBurns[i] = o.grenade.burns ? 1 : 0;
     }
     var vis = o.visible || [];
     if (vis.length) f.sawAt[i] = this.t;
@@ -847,7 +857,7 @@
       if (i === this.player) {
         // Down or dead, he is nobody's to control: the player picks another man.
         this.player = -1;
-        this.playerThrow = null;
+        this.playerThrow = this.playerSmoke = this.playerBottle = null;
       }
       I.move[i] = 0;
       I.fire[i] = 0;
@@ -2168,6 +2178,12 @@
     if (I.underFire[i] && this.t - f.lastShotAt[i] > 3) I.underFire[i] = 0;
     if (I.kind[i] === KIND.SOLDIER) this.notePinned(i);
     if (I.sawWithdraw[i] && this.t - f.withdrawSeenAt[i] > 25) I.sawWithdraw[i] = 0;
+    // Blinded (blindMan): he lies there. He decides nothing and tells his squad nothing.
+    if (f.blindUntil[i] > this.t) {
+      this.schedule(i, f.blindUntil[i] + 0.05);
+      return;
+    }
+    if (this.actionName[i] === 'blinded') this.actionName[i] = this.tactics.tables[I.kind[i]][I.action[i]].id;
     /* The soldier the player controls decides nothing himself: his intent
        is the player's (playerInput). His beliefs and nerve still run. */
     if (i === this.player) {
@@ -2240,6 +2256,27 @@
     this.schedule(i, this.t + base * this.rng.range(0.85, 1.15));
   };
 
+  /* blendkorper (Ivan 2026-12-31): a man who walks into a Blendkoerper's cloud, or has one break by him, goes down
+     and sees, fires and reports nothing until `until`. What he was doing is over; intent() keeps the player's man
+     down too, whatever is pressed. */
+  Runtime.prototype.blindMan = function (i, until) {
+    if (i < 0 || !this.i.alive[i] || this.i.kind[i] !== KIND.SOLDIER) return false;
+    var I = this.i;
+    this.f.blindUntil[i] = until;
+    this.f.commitUntil[i] = 0;
+    this.f.coverSetAt[i] = 0;
+    this.dropMover(i);
+    I.action[i] = I.move[i] = I.fire[i] = I.throw[i] = I.smoke[i] = I.hasAim[i] = 0;
+    I.target[i] = I.desiredStance[i] = I.treat[i] = I.drag[i] = -1;
+    I.stance[i] = 2;
+    this.avoidPts[i] = this.smokeIntents[i] = this.satchelIntents[i] = null;
+    this.rifleGrenadeIntents[i] = this.bottleIntents[i] = null;
+    if (i !== this.player) this.actionName[i] = 'blinded';
+    this.trace(i, 'blinded', 'blendkorper');
+    this.schedule(i, until + 0.05);
+    return true;
+  };
+
   /* ---- intent out (the world's only read path) ---- */
 
   Runtime.prototype.move = function (i, x, z, mode) {
@@ -2301,7 +2338,7 @@
     if (i < 0 || i >= this.n || !I.alive[i] || I.kind[i] !== KIND.SOLDIER) return false;
     if (this.player >= 0 && this.player !== i) this.release();
     this.player = i;
-    this.playerThrow = null;
+    this.playerThrow = this.playerSmoke = this.playerBottle = null;
     this.actionName[i] = 'player';
     this.f.commitUntil[i] = 0;
     I.move[i] = 0;
@@ -2316,16 +2353,18 @@
     this.smokeIntents[i] = null;
     this.satchelIntents[i] = null;
     this.rifleGrenadeIntents[i] = null;
+    this.bottleIntents[i] = null;
     return true;
   };
   Runtime.prototype.release = function () {
     var i = this.player,
       I = this.i;
     this.player = -1;
-    this.playerThrow = null;
+    this.playerThrow = this.playerSmoke = this.playerBottle = null;
     if (i < 0 || !I.alive[i]) return false;
     this.satchelIntents[i] = null;
     this.rifleGrenadeIntents[i] = null;
+    this.bottleIntents[i] = null;
     // He is himself again: everything he was doing for the player stops, and he decides at once.
     I.move[i] = 0;
     I.fire[i] = 0;
@@ -2342,7 +2381,8 @@
      null, aim (a heading) or null, stance 0 stand / 1 crouch / 2 prone,
      fire 0, or 3 the trigger (a round down the bore, the world's
      playerRound), steady (LT: aiming, a tighter group), throwAt {x, z} on
-     the press that throws, treat / drag a casualty's index. */
+     the press that throws, smokeAt {x, z} the same for a smoke grenade,
+     treat / drag a casualty's index. */
   Runtime.prototype.playerInput = function (p) {
     var i = this.player,
       I = this.i,
@@ -2382,7 +2422,22 @@
     this.rifleGrenadeIntents[i] = p.rifleGrenadeAt
       ? { x: p.rifleGrenadeAt.x, z: p.rifleGrenadeAt.z, fire: !!p.rifleGrenadeAt.fire }
       : null;
-    I.smoke[i] = 0;
+    // His own smoke stands the same way. The world asks nothing of his squad for it (own).
+    if (p.smokeAt) this.playerSmoke = { x: p.smokeAt.x, z: p.smokeAt.z, n: f.smokes[i], until: this.t + 1.5 };
+    var ps = this.playerSmoke;
+    if (ps && (f.smokes[i] < ps.n || this.t > ps.until)) ps = this.playerSmoke = null;
+    I.smoke[i] = ps ? 1 : 0;
+    this.smokeIntents[i] = ps ? { own: true } : null;
+    if (ps) {
+      f.smokeX[i] = ps.x;
+      f.smokeZ[i] = ps.z;
+    }
+    // And his Blendkoerper (bottleAt).
+    if (p.bottleAt)
+      this.playerBottle = { x: p.bottleAt.x, z: p.bottleAt.z, n: f.bottles[i], until: this.t + 1.5 };
+    var pb = this.playerBottle;
+    if (pb && (f.bottles[i] < pb.n || this.t > pb.until)) pb = this.playerBottle = null;
+    this.bottleIntents[i] = pb ? { x: pb.x, z: pb.z } : null;
     I.treat[i] = p.treat >= 0 ? p.treat : -1;
     I.drag[i] = p.drag >= 0 ? p.drag : -1;
     this.avoidPts[i] = null;
@@ -2418,6 +2473,7 @@
       out.smokeRequest = null;
       out.satchel = null;
       out.rifleGrenade = null;
+      out.bottle = null;
       out.treat = -1;
       out.drag = -1;
       out.avoid = null;
@@ -2426,6 +2482,7 @@
     var I = this.i;
     out.alive = true;
     out.action = this.actionName[i];
+    out.bottle = this.bottleIntents[i] || null;
     out.move = !!I.move[i];
     out.x = this.f.intentX[i];
     out.z = this.f.intentZ[i];
@@ -2457,6 +2514,15 @@
     out.fast = out.direct && this.playerFast; // and crawls fast (Run held, prone)
     out.evenCrawl = out.direct && this.playerEvenCrawl; // and crawls backward as fast as forward
     out.roll = out.direct ? this.playerRoll : null; // and rolls, toward this point
+    if (this.f.blindUntil[i] > this.t) {
+      // Blinded: flat on the ground, and nothing else.
+      out.move = out.steady = out.fast = out.evenCrawl = false;
+      out.stance = 'prone';
+      out.fire = out.throw = out.smoke = 0;
+      out.target = out.aim = out.roll = out.avoid = null;
+      out.smokeRequest = out.satchel = out.rifleGrenade = out.bottle = null;
+      out.treat = out.drag = -1;
+    }
     return out;
   };
 
@@ -2535,8 +2601,9 @@
       this.dropMover(i);
       // Nor a grenade he knew of: its time is of the old clock too (review of b4126041, finding 2).
       this.f.grenBlowAt[i] = 0;
+      this.f.blindUntil[i] = 0;
       this.i.grenFriendly[i] = 0;
-      this.i.grenRoute[i] = 0;
+      this.i.grenRoute[i] = this.i.grenBurns[i] = 0;
       // Nor when his last panic began (review of f0cc2b4 on #940): it reads as a repeat on the new clock.
       this.f.panicAt[i] = 0;
       // Nor his reaction and aim clocks (review of 720ed14a on #956): of the old clock too.
@@ -2558,7 +2625,7 @@
       if (this.downEnemy) this.downEnemy[i] = null;
     }
     this.player = -1;
-    this.playerThrow = null;
+    this.playerThrow = this.playerSmoke = this.playerBottle = null;
     this.playerSteady = false;
     this.playerFast = false;
     this.playerRoll = null;

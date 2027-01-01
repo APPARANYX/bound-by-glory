@@ -38,6 +38,7 @@ var battle = null,
     // stage 2: the played soldier's state, and whose decisions are recorded
     'player',
     'playerThrow',
+    'playerSmoke',
     'playerSteady',
     'playerElev',
     'playerFast',

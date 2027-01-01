@@ -199,3 +199,159 @@ async function loopsStop() {
     `sound: ${same} of the Lab's ${want.length} plays the same in the game's page (${got.length}); low-pass ${Math.round(Math.min(...low))} to ${Math.round(Math.max(...low))} Hz`
   );
 })();
+// Drive the actual page sound functions with a fake audio clock and no network.
+function handFoley() {
+  const listen = vm.runInNewContext(read('sound.js') + ';createHandFoley');
+  const state = { time: 0, dt: 0.1, smokes: [], grenades: [] };
+  const ears = { on: true, x: 0, z: 0, alt: 2 };
+  let surface = 'wood';
+  const sample = listen(state, () => surface);
+  function step() {
+    state.time += 0.1;
+    return JSON.parse(JSON.stringify(sample(ears) || []));
+  }
+  const names = () => step().map(r => r[1]);
+  const gr = { sx: 0, sz: 0, x: 5, z: 2, t: 0.1, flight: 1, kind: 'smoke' };
+  state.grenades.push(gr);
+  assert.deepEqual(names(), ['toss']);
+  assert.equal(sample(ears), undefined, 'no duplicate at the same tick');
+  Object.assign(gr, { t: 1, landed: true });
+  assert.deepEqual(names(), ['can-wood']);
+  assert.deepEqual(names(), []);
+  const web = webAudio(), keys = {};
+  const window = { AudioContext: web.AudioContext, addEventListener: (k, f) => (keys[k] = f) };
+  vm.runInNewContext(read('page-sound.js').trim().replace(/;$/, ''), { window })(true, true);
+  const page = window.__braidSound;
+  keys.pointerdown();
+  const buffers = [];
+  web.AudioContext.last.createBuffer = (_, length, sampleRate) => {
+    const data = new Float32Array(length);
+    buffers.push(data);
+    return { duration: length / sampleRate, getChannelData: () => data };
+  };
+  state.grenades.length = 0;
+  for (const [look, opening, tail] of [
+    ['M15', 'snap', 'crackle'], ['AN-M8', 'pop', 'hiss'], ['Nb 39B', 'knock', 'sputter'], ['B2H', 'glass', 'rush']
+  ]) {
+    const cloud = { look, x: -4, z: 1, age: 0.1, life: 10, still: look === 'B2H' };
+    state.smokes = [cloud];
+    const rows = step(), n = web.plays.length;
+    assert.deepEqual(rows.map(r => r[1]), [opening, tail]);
+    assert(rows[1][3] < 0 && rows[1][0] > 0);
+    page.hand(rows);
+    cloud.x = 98;
+    const next = step();
+    assert.deepEqual(next, [rows[1]], 'the source stays behind the drifting cloud');
+    page.hand(next);
+    assert.equal(web.plays.length, n + 2, 'no restarting the same loop');
+    const before = web.stops();
+    ears.on = false;
+    page.hand(step());
+    assert.equal(web.stops(), before + 1);
+    cloud.age = 2;
+    ears.on = true;
+    assert.deepEqual(names(), cloud.still ? [] : [tail], 'no replay on unmute');
+    state.smokes = [];
+    assert.deepEqual(names(), []);
+    page.quietHand();
+  }
+  // Replay the same contact on each side. The material stays audible under both signatures.
+  for (const floor of ['wood', 'metal', 'dirt', 'water', 'cobbles', 'grass', 'sand']) {
+    surface = floor;
+    const hits = [];
+    for (const [side, body, tail] of [[0, 'steel', 'fizz'], [1, 'stick', 'rasp']]) {
+      const g = { side, t: 0.6, flight: 1, flightA: 0.6, bounced: true, ix: 5, iz: 0, x: 4, z: 1 };
+      state.grenades = [g];
+      assert.deepEqual(names(), [body + '-stone']);
+      Object.assign(g, { landed: true, t: 1 });
+      const rows = step();
+      assert.deepEqual(rows.map(r => r[1]), [body + '-' + (floor === 'cobbles' ? 'stone' : floor), tail]);
+      const n = buffers.length;
+      page.hand(rows);
+      hits.push(buffers[n]);
+      assert.deepEqual(names(), [tail]);
+      page.quietHand();
+    }
+    assert.notDeepEqual(hits[0], hits[1]);
+  }
+  const regular = { t: 0.6, flight: 1, flightA: 0.6, bounced: true, ix: 5, iz: 0, x: 4, z: 1 };
+  state.grenades = [regular];
+  assert.deepEqual(names(), ['can-stone']);
+  Object.assign(regular, { landed: true, t: 1 });
+  surface = 'grass';
+  assert.deepEqual(names(), ['can-grass', 'fizz']);
+  assert.deepEqual(names(), ['fizz']);
+  state.grenades = [];
+  assert.deepEqual(names(), []);
+  for (const floor of ['wood','metal','dirt','water','cobbles','grass','sand']) {
+    surface = floor;
+    const bag = { x: 1, z: 2, kind: 'satchel', t: 1, flight: 1, landed: true };
+    state.grenades = [bag];
+    const rows = step();
+    assert.deepEqual(rows.map(r => r[1]), ['bag-' + (surface === 'cobbles' ? 'stone' : surface), 'rustle']);
+    page.hand(rows);
+    page.quietHand();
+  }
+  state.grenades = [];
+  state.engineers = { sites: [{ armedUntil: state.time + 10, charge: { at: state.time, x: 2, z: 0 } }] };
+  assert.deepEqual(names(), ['bag-sand', 'rustle']);
+  assert.deepEqual(names(), ['rustle']);
+  state.engineers.sites = [];
+  state.smokes = [{ x: 90, z: 0, age: 0.1, life: 2 }];
+  assert.deepEqual(names(), []);
+  state.smokes = Array.from({ length: 20 }, (_, i) => ({ x: 20 - i, z: 0, age: 0.1, life: 10 }));
+  const many = step();
+  assert.equal(many.filter(r => r[0]).length, 4);
+  assert.equal(many.length, 10);
+  const before = web.stops();
+  page.hand(many);
+  page.stop();
+  assert.equal(web.stops(), before + 10);
+  assert(web.plays.every(p => p.gain >= 0 && p.rate >= 0.94 && p.rate <= 1.06 && Number.isFinite(p.pan)));
+  assert(buffers.length >= 16);
+  for (const data of buffers) {
+    assert(data.some(v => Math.abs(v) > 0.05));
+    assert(data.every(v => Number.isFinite(v) && Math.abs(v) < 1));
+    assert.equal(Math.abs(data[0]), 0);
+    assert.equal(Math.abs(data[data.length - 1]), 0);
+  }
+  console.log('Hand foley: four clouds, bounce, landing, placed and thrown bags, range, overlap cap, mute and reset passed');
+}
+handFoley();
+
+async function fragMix(missing) {
+  const host = vm.runInNewContext(read('sound.js') + ';createSoundHost()');
+  const bundle = { window: host.window, fetch: host.fetch };
+  vm.runInNewContext(read('../../braid/audio.js'), bundle);
+  const mix = bundle.BraidAudio.create({ base: host.base });
+  const b = { sounds: [], order: [], time: 0 }, ear = { x: 0, z: 0, alt: 1, handSound: true };
+  const takes = manifest.categories.grenades.explosion;
+  host.input(0, { categories: { grenades: { explosion: takes } } });
+  assert(await mix.setEnabled(true, b));
+  mix.update(b, ear, 1);
+  host.input(1, null, host.drain().need.map(url => [url, !missing || url.endsWith(takes[2])]));
+  await settle();
+  function hear(event) {
+    b.sounds.push({ kind: 'explosion', x: 8, z: 0, seq: b.sounds.length + 1, ...event });
+    mix.update(b, ear, 1);
+    mix.update(b, ear, 1);
+    return host.drain().play;
+  }
+  for (const side of [0, 1]) {
+    const plays = hear({ frag: true, side });
+    assert.equal(plays.length, 1);
+    const [, path, gain, pan, rate, delay] = plays[0];
+    assert.equal(path, 'audio/' + takes[missing ? 2 : side]);
+    assert(gain > 0 && pan > 0 && delay > 0 && (side ? rate < 1 : rate > 1));
+  }
+  if (!missing) {
+    assert.equal(hear({ side: 1 })[0][4], 1);
+    ear.handSound = false;
+    assert.equal(hear({ frag: true, side: 1 })[0][4], 1);
+    ear.handSound = true;
+    await mix.setEnabled(false, b);
+    assert.equal(hear({ frag: true, side: 0 }).length, 0);
+  }
+}
+Promise.all([fragMix(false), fragMix(true)]).then(() => console.log('Frag mix and fallback OK'));
+
