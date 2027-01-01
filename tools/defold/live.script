@@ -328,10 +328,13 @@ local function air_options(opts)
     opts.vehicleDemand = opts.supportPoints and not opts.airDemo and s.option("vehicleDemand") == "1"
     opts.supportBudget = opts.vehicleDemand and s.option("supportBudget") == "1"
     -- G5a-e includes the G5b follow-on veto. G5f only observes. World still checks the full general prerequisites.
-    if s.option("g5Assessment") == "1" and enabled(s.option("general")) and not opts.airDemo then
+    local general = enabled(s.option("general")) and not opts.airDemo
+    local review = false
+    if s.option("g5Assessment") == "1" and general then
         opts.strongpointEvidence, opts.strongpointCourses, opts.strongpointLinks = true, true, true
         opts.strongpointComparison, opts.strongpointShelter, opts.strongpointCosts = true, true, true
-        if s.option("g5Opportunity") == "1" then opts.g5Opportunity = true end
+        review = s.option("g5Opportunity") == "1"
+        if review then opts.g5Opportunity = true end
         if opts.g5Opportunity and s.option("g5Diagnostics") == "1" then opts.g5Diagnostics = true end
         if opts.g5Diagnostics and s.option("g5Estimates") == "1" then opts.g5Estimates = true end
     end
@@ -346,7 +349,10 @@ local function air_options(opts)
     -- Spec 025: the place they win is a second side from which to attack the main one. ?twoSides=0: not.
     opts.twoSides = opts.sizedDrop and enabled(s.option("twoSides"))
     -- G6 (spec 006). Reporting alone leaves decisions unchanged. World checks the general's prerequisites.
-    opts.cohesionReports = s.option("cohesionReports") == "1" and enabled(s.option("general")) and not opts.airDemo
+    -- A legacy review implies polls only if World accepts the review. Override any baked G6 flags.
+    local reports = s.option("cohesionReports")
+    opts.cohesionReports = general and (reports == "1" or (review and enabled(reports)))
+    opts.cohesionReviewOnly = opts.cohesionReports and reports ~= "1"
     opts.cohesionHold = opts.cohesionReports and s.option("cohesionHold") == "1"
     return opts
 end

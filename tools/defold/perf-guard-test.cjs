@@ -501,7 +501,24 @@ assert(not check({cohesionHold="1"},true).cohesionHold)
 assert(not check({cohesionReports="0",cohesionHold="1"},true).cohesionHold)
 assert(not check({general="off",cohesionReports="1"},false).cohesionReports)
 assert(not check({supportScene="T1",cohesionReports="1"},false).cohesionReports)
-assert(not check({g5Assessment="1",g5Opportunity="1"},true).cohesionReports)
+-- Legacy Defold links request reports only when the full G5 opportunity review runs.
+local legacy=check({g5Assessment="1",g5Opportunity="1"},true)
+assert(legacy.cohesionReports and legacy.cohesionReviewOnly and not legacy.cohesionHold, "missing legacy G5 reports")
+assert(check({g5Assessment="1",g5Opportunity="1",cohesionHold="1"},true).cohesionHold)
+assert(not check({g5Assessment="1"},true).cohesionReports)
+assert(not check({g5Opportunity="1"},true).cohesionReports)
+assert(not check({g5Assessment="1",g5Opportunity="1",general="off"},false).cohesionReports)
+assert(not check({g5Assessment="1",g5Opportunity="1",supportScene="T1"},false).cohesionReports)
+assert(not check({g5Assessment="1",g5Opportunity="1",airBombing="1",airDemo="1"},false).cohesionReports)
+for _,off in ipairs({"0","off","FALSE"}) do
+    values={g5Assessment="1",g5Opportunity="1",cohesionReports=off,cohesionHold="1"}
+    local disabled=air_options({cohesionReports=true,cohesionReviewOnly=true,cohesionHold=true})
+    assert(disabled.g5Opportunity and disabled.cohesionReports==false and disabled.cohesionHold==false)
+    assert(disabled.cohesionReviewOnly==false)
+end
+values={cohesionReports="1"}
+local explicit=air_options({cohesionReviewOnly=true,cohesionHold=true})
+assert(explicit.cohesionReports and explicit.cohesionReviewOnly==false and explicit.cohesionHold==false)
 assert(not normal.g5Opportunity)
 assert(not check({g5Opportunity="1"},true).g5Opportunity)
 assert(not check({g5Assessment="1",g5Opportunity="0"},true).g5Opportunity)
