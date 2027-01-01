@@ -680,7 +680,7 @@
       if (st) L.last[o.id] = st;
       const fight = closeFight(rt, force, o);
       if (fight) {
-        if (fight.lost && !axisCulminated(rt, force, o.id)) {
+        if (fight.lost && !axisCulminated(rt, force, o.id) && !joining(rt, force, o.id)) {
           L.culm[o.id] = {
             t: rt.t,
             cost: fight.before - fight.men,
@@ -703,7 +703,7 @@
         }
         continue;
       }
-      if (!st) continue;
+      if (!st || joining(rt, force, o.id)) continue;
       const witness = rt.flags.measuredProximity ? st.measuredNear : st.near;
       /* renewedAttack: an attack that has lost nobody has not failed, however slowly it gains ground. Its squads look for a flank
          when nobody shoots, and to call them off left them standing where they were, in contact, for a minute or more. */
@@ -3972,7 +3972,7 @@
       if (onGoal(rt, force, P)) return null;
       for (var k = 0; k < P.effort.length; k++) {
         var r = reps[rt.ext[P.effort[k]]];
-        if (r && r.culminated && r.culminated.obj === S && r.culminated.t > P.committedAt)
+        if (r?.culminated?.obj === S && r.culminated.t > P.committedAt && !joining(rt, force, S))
           return 'main effort culminated at ' + S;
       }
       // G2: every squad of the main effort on a distress mission: the axis goes back to the arbiter.
@@ -4142,6 +4142,8 @@
           fresh(rt, report, true) &&
           report.transit === 0 &&
           dist(report.x, report.z, fo.x, fo.z) <= fo.r + EYES_M;
+        // twoSides: the men of his flight go to his main attack, however many are in it, by any way open on his map.
+        const joins = joining(rt, force, P.focus) && ledgerOf(rt, force).second.squads.includes(rt.ext[j]);
         // And an attack that gains no ground is the one that needs them. It is over when it loses men.
         const allowed = !!(
           (!blocked || rt.flags.renewedAttack) &&
@@ -4151,13 +4153,16 @@
           !row.protected &&
           fresh(rt, report, true) &&
           (row.contact === false || beside) &&
-          (alreadyThere || beside || usablePassage(route) || (P.line && openWay(rt, force, report, fo)))
+          (alreadyThere ||
+            beside ||
+            usablePassage(route) ||
+            ((P.line || joins) && openWay(rt, force, report, fo)))
         );
         const selected = !!(
           allowed &&
           P.departure?.at !== rt.t &&
           current.denominator > 0 &&
-          (P.line || coursePower(picture, rt, P.effort).share < EFFORT_SHARE || gain)
+          (P.line || coursePower(picture, rt, P.effort).share < EFFORT_SHARE || gain || joins)
         );
         reinforcement.push({
           squad: rt.ext[j],
@@ -4952,7 +4957,8 @@
      weaker one. */
   const DROP_MEN = { free: 16, held: 24, seen: 32 },
     DROP_REST = 180, // s after a flight or a wait before he saves up for the next
-    DROP_STAY = 240; // s the men of a flight stay with the place they were sent to
+    DROP_STAY = 240, // s the men of a flight stay with the place they were sent to
+    JOIN_S = 90; // s they have to get to the other side of his main objective (200 m on foot, under fire)
   function wantDrop(rt, force, P) {
     const L = ledgerOf(rt, force),
       mine = sideOf(rt, force),
@@ -5012,7 +5018,8 @@
     if (rows.length) L.wish = wish(rows[0].o);
   }
   /* Those who are down take the place they were sent for: an errand of their own (sendToFree), but an attack. He knows who
-     jumped. It is over when the place is his, and one of them stays there, or after DROP_STAY s. */
+     jumped. It is over when the place is his, and one of them stays there, or after DROP_STAY s. Returns the squads that go on
+     to his main attack (twoSides). */
   function landings(c, P) {
     const { rt, i: force } = c,
       L = ledgerOf(rt, force),
@@ -5029,7 +5036,8 @@
       rt.trace(force, 'drop', down.squads.join(', ') + ' down at ' + down.axis);
     }
     const mine = sideOf(rt, force),
-      posted = new Set();
+      posted = new Set(),
+      free = [];
     for (const j of Object.keys(errand)) {
       const { drop, id, until } = errand[j];
       if (!drop) continue;
@@ -5038,13 +5046,30 @@
       delete errand[j];
       const stays = his && rt.i.alive[j] && !posted.has(id);
       if (stays) posted.add(id);
-      else delete P.garrison[j];
+      else {
+        delete P.garrison[j];
+        if (his && rt.i.alive[j]) free.push(rt.ext[j]);
+      }
       rt.trace(
         force,
         'drop',
         rt.ext[j] + ' at ' + id + ': ' + (stays ? 'taken, stays' : his ? 'taken' : 'over')
       );
     }
+    /* twoSides (spec 025): the place they won is a second side from which to attack his main objective. Those who go on are
+       fresh squads to that attack (renewedAttack). */
+    const main = P.consolidate || P.focus;
+    if (!rt.flags.twoSides || !free.length || !main || ownerOf(rt, force, main) === mine) return;
+    L.second = { axis: main, at: rt.t, squads: free };
+    rt.trace(force, 'drop', free.join(', ') + ' to the second side of ' + main);
+    return free;
+  }
+  /* twoSides: squads are on their way to the other side of this objective. Until they are there, or JOIN_S s have gone, his
+     attack on it has not failed: what it has cost so far says nothing of both sides together. A plan that is lost for
+     another reason (an objective of his taken, the squads spent) is lost all the same. */
+  function joining(rt, force, id) {
+    const s = rt.flags.twoSides && ledgerOf(rt, force).second;
+    return !!s && s.axis === id && rt.t - s.at < JOIN_S;
   }
   /* An errand is over when the objective is his, when the enemy has taken it or has stood on it for EVIDENCE_HOT s with none of
      his there, or when the squad is in distress. To one that the enemy holds it is over as soon as anybody reports an enemy
@@ -5392,7 +5417,7 @@
         if (ownerOf(rt, force, P.garrison[j]) !== mine && !P.errand?.[j]) delete P.garrison[j];
     };
     // freeObjective: before he decides anything. A squad that held what he lost is the nearest to it.
-    if (rt.flags.sizedDrop) landings(c, P);
+    const joiners = rt.flags.sizedDrop ? landings(c, P) : null;
     if (rt.flags.freeObjective) {
       endErrands(rt, force, P);
       relieve();
@@ -5432,8 +5457,8 @@
     var kidsAll = rt.children[force],
       newest = kidsAll.length ? kidsAll[kidsAll.length - 1] : -1;
     if (P.lastKid < 0) P.lastKid = newest;
-    else if (newest > P.lastKid) {
-      var newcomers = [];
+    else if (newest > P.lastKid || joiners) {
+      var newcomers = joiners || [];
       for (var nk = 0; nk < kidsAll.length; nk++)
         // sizedDrop: the men of a flight have a place of their own. They are no part of the plan until it is taken.
         if (kidsAll[nk] > P.lastKid && !P.errand?.[kidsAll[nk]]?.drop) newcomers.push(rt.ext[kidsAll[nk]]);

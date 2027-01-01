@@ -159,6 +159,7 @@ const OPTIONS = [
   'g5Estimates', // Spec 021, opt in only, with g5Diagnostics: the same question on marches estimated from the map.
   'frontLine', // Spec 019, opt in only: guards on his front line only, and the rest in the attack.
   'sizedDrop', // Spec 023, opt in only: 16 to 32 men in one flight, where the general needs them.
+  'twoSides', // Spec 025, opt in only, with sizedDrop: the men of that flight join his main attack from the other side.
   'nextMove', // Spec 020, opt in only, with frontLine: his next objective ready for when an attack fails.
   'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
@@ -483,6 +484,8 @@ assert(not normal.nextMove and not check({nextMove="0"},true).nextMove)
 assert(check({nextMove="1"},true).nextMove)
 assert(not normal.sizedDrop and not check({sizedDrop="0"},true).sizedDrop)
 assert(check({sizedDrop="1"},true).sizedDrop)
+assert(not normal.twoSides and not check({twoSides="0"},true).twoSides)
+assert(check({twoSides="1"},true).twoSides)
 local assessment=check({g5Assessment="1"},true)
 assert(assessment.strongpointEvidence and assessment.strongpointCourses and assessment.strongpointLinks)
 assert(assessment.strongpointComparison and assessment.strongpointShelter and assessment.strongpointCosts)
