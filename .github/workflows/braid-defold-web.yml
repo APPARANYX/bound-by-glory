@@ -2,14 +2,14 @@ name: Braid Defold web build
 
 # Builds the Defold HTML5 game from tools/defold and publishes it to its own folder on the site:
 #   https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/defold/<branch-slug>/        release build (to play)
-#   https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/defold/<branch-slug>/debug/  debug build (its console logs)
-# Nothing outside defold/<branch-slug>/ is written: no production page, preview or asset changes.
+#   https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/defold/<branch-slug>/debug/  optional debug build
+# Selected clips are reused under defold/shared/audio-v2/ by content hash.
 # Served from the site itself, the game can stream the Lab's battle sounds (Assets/audio/), which a
 # build on another origin cannot (the site sends no CORS headers). The Opus decoder in
 # braid.appmanifest means the engine is built by Defold's build server, which GitHub runners reach.
 
 on:
-  # The stable BRAID branch and isolated comparison pairs upload on push (same folder, overwritten
+  # Stable BRAID and isolated comparisons upload on push (same folder, overwritten
   # in place, so the stable link stays current). Every other branch builds on
   # demand: dispatch this workflow with ref=<branch> (slug optional). One-off
   # preview branches used to add themselves here and their defold/<slug> folders
@@ -25,8 +25,19 @@ on:
       - braid/**
       - tools/defold/**
       - .github/workflows/braid-defold-web.yml
+      - scripts/publish_defold.py
+  pull_request:
+    paths:
+      - .github/workflows/braid-defold-web.yml
+      - scripts/publish_defold.py
+      - scripts/test_publish_defold.py
+      - scripts/check_defold_host.py
   workflow_dispatch:
     inputs:
+      debug:
+        description: Also build and serve the debug engine under debug/
+        type: boolean
+        default: false
       ref:
         description: Branch, tag or commit to build (defaults to the selected branch)
         required: false
@@ -39,33 +50,45 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: braid-defold-web-${{ inputs.slug || inputs.ref || github.ref_name }}
-  cancel-in-progress: true
-
 jobs:
-  web:
-    strategy:
-      fail-fast: false
-      matrix:
-        preset: ${{ fromJSON(github.event_name == 'push' && (github.ref_name == 'work/braid-024-r1-backends' || (github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory' || github.ref_name == 'work/braid-024-r4-devices')) && '["webgl","dual"]' || '["ordinary"]') }}
-    name: Build and upload (${{ matrix.preset }})
+  route:
+    uses: ./.github/workflows/risk-route.yml
+
+  plan:
+    needs: route
+    if: needs.route.outputs.battle_checks == 'true'
+    name: Test publisher and resolve destination
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    outputs:
+      matrix: ${{ steps.id.outputs.matrix }}
+    timeout-minutes: 5
     env:
       WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
-      DEFOLD_VERSION: 1.14.2
-      PRESET: ${{ matrix.preset }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.preset != 'ordinary' && github.sha || inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Offline preview tests
+        run: python3 -m unittest discover -s scripts -p test_publish_defold.py -v
+
+      - name: Check FTP and Apache on loopback with fixture files
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          if [[ ! -x /usr/sbin/apache2 ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq apache2
+          fi
+          python3 -m venv "$RUNNER_TEMP/host-test"
+          "$RUNNER_TEMP/host-test/bin/pip" install pyftpdlib==2.0.1
+          "$RUNNER_TEMP/host-test/bin/python" scripts/check_defold_host.py
 
       - name: Resolve folder
         id: id
         shell: bash
         env:
           REF: ${{ inputs.ref || github.ref_name }}
+          SOURCE: ${{ inputs.ref }}
           SLUG: ${{ inputs.slug || '' }}
         run: |
           set -euo pipefail
@@ -76,18 +99,56 @@ jobs:
           fi
           slug="$(printf '%s' "${SLUG:-$REF}" | tr '[:upper:]' '[:lower:]' | sed -E 's#[^a-z0-9]+#-#g; s#^-+|-+$##g' | cut -c1-48)"
           [[ "$slug" =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "::error::Invalid folder slug"; exit 1; }
-          if [[ "$PRESET" != ordinary ]]; then
-            [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$slug" != shared ]] || exit 1
+          pair=""
+          if [[ -z "$SOURCE" && -z "$SLUG" ]]; then
             case "$GITHUB_REF_NAME" in
-              work/braid-024-r1-backends) slug="braid-024-r1-$PRESET" ;;
-              work/braid-024-r2-ktx2) slug="braid-024-r2-$PRESET" ;;
-              work/braid-024-r3-memory) slug="braid-024-r3-$PRESET" ;;
-              work/braid-024-r4-devices) slug="braid-024-r4-$PRESET" ;;
-              *) exit 1 ;;
+              work/braid-024-r1-backends) pair=braid-024-r1 ;;
+              work/braid-024-r2-ktx2) pair=braid-024-r2 ;;
+              work/braid-024-r3-memory) pair=braid-024-r3 ;;
+              work/braid-024-r4-devices) pair=braid-024-r4 ;;
             esac
           fi
-          echo "slug=$slug" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ -n "$pair" ]]; then
+            printf 'matrix={"include":[{"slug":"%s-webgl","preset":"webgl"},{"slug":"%s-dual","preset":"dual"}]}\n' "$pair" "$pair" >> "$GITHUB_OUTPUT"
+          else
+            printf 'matrix={"include":[{"slug":"%s","preset":"ordinary"}]}\n' "$slug" >> "$GITHUB_OUTPUT"
+          fi
+
+  web:
+    needs: plan
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: Build and upload (${{ matrix.preset }})
+    concurrency:
+      group: braid-defold-web-${{ matrix.slug }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
+      DEFOLD_VERSION: 1.14.2
+      PRESET: ${{ matrix.preset }}
+      WITH_DEBUG: ${{ inputs.debug && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.preset != 'ordinary' && github.sha || inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Pin game revision
+        id: id
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # The selected game revision can predate the publisher.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/publish_defold.py
+          sparse-checkout-cone-mode: false
+          path: .runtime/publisher
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -129,7 +190,7 @@ jobs:
           node backend.cjs prepare "$RUNNER_TEMP/braid" "$PRESET" "$RUNNER_TEMP/r1.json"
 
       - name: Encode ASTC KTX2
-        if: ((github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory' || github.ref_name == 'work/braid-024-r4-devices') && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
+        if: ((github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory' || github.ref_name == 'work/braid-024-r4-devices') && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && matrix.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && matrix.slug == 'experiment-braid-solid-world')
         working-directory: tools/defold
         run: |
           sudo apt-get update -qq
@@ -148,7 +209,6 @@ jobs:
       - name: Build the HTML5 bundles
         shell: bash
         env:
-          REF: ${{ inputs.ref || github.ref_name }}
           SHA: ${{ steps.id.outputs.sha }}
         run: |
           set -euo pipefail
@@ -158,26 +218,31 @@ jobs:
           # The page's version line (Defold shows title and version under the game): this commit.
           sed -i "/^\[project\]/a version = ${SHA:0:7}" game.project
           grep -q "^version = ${SHA:0:7}" game.project
-          # Release to play (engine logging off), then debug (its console logs, for checks) under debug/.
-          for variant in release debug; do
+          variants=(release)
+          if [[ "$WITH_DEBUG" == true || "$PRESET" != ordinary ]]; then variants+=(debug); fi
+          for variant in "${variants[@]}"; do
             rm -rf "$RUNNER_TEMP/bundle"
             java -jar "$RUNNER_TEMP/bob.jar" --platform wasm-web --architectures wasm-web \
               --variant "$variant" build bundle -bo "$RUNNER_TEMP/bundle"
             out="$(find "$RUNNER_TEMP/bundle" -mindepth 1 -maxdepth 1 -type d | head -1)"
             test -s "$out/index.html"
             ls "$out"/*.wasm >/dev/null
-            # Apache serves .wasm as a download without this; the engine wants application/wasm.
-            printf 'AddType application/wasm .wasm\n' > "$out/.htaccess"
-            if [[ "$PRESET" == ordinary ]]; then
-              printf '{"ref":"%s","sha":"%s","variant":"%s","builtAt":"%s"}\n' \
-                "$REF" "$SHA" "$variant" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/build.json"
-            else
+            grep -qi '<canvas' "$out/index.html"
+            if [[ "$PRESET" != ordinary ]]; then
               java -cp "$RUNNER_TEMP/bob.jar" "$GITHUB_WORKSPACE/tools/defold/BackendShaders.java" "$PRESET"
               node "$GITHUB_WORKSPACE/tools/defold/backend.cjs" stamp "$out" "$variant" "$RUNNER_TEMP/r1.json"
+              grep -Fq "$SHA" "$out/index.html"
+              grep -Fq '"graphicsPreset":"'"$PRESET"'"' "$out/index.html"
+              grep -Fq '"textureMode":"astc4x4+png"' "$out/index.html"
+              grep -Eq '"textureSet":"[a-f0-9]{64}"' "$out/build.json"
             fi
-            if [[ $variant == release ]]; then mv "$out" "$RUNNER_TEMP/site"; else mv "$out" "$RUNNER_TEMP/site/debug"; fi
+            if [[ $variant == release ]]; then
+              mv "$out" "$RUNNER_TEMP/site"
+            elif [[ "$WITH_DEBUG" == true ]]; then
+              mv "$out" "$RUNNER_TEMP/site/debug"
+            fi
           done
-          du -sh "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"
+          du -sh "$RUNNER_TEMP/site"
 
       # The soldier foley (braid/audio.js footsteps and foley; ElevenLabs, never in this public repo) until the site's
       # Assets/audio/ has it: the clips manifest.json's categories footsteps and foley name, from the private audio
@@ -232,7 +297,7 @@ jobs:
           sparse-checkout: ${{ steps.score.outputs.clips }}
           persist-credentials: false
 
-      - name: Stage the score for release and debug
+      - name: Stage the score once
         shell: bash
         env:
           CLIPS: ${{ steps.score.outputs.clips }}
@@ -240,13 +305,11 @@ jobs:
           set -euo pipefail
           while IFS= read -r clip; do
             test -s ".runtime/private-ost/$clip"
-            for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
-              install -Dm644 ".runtime/private-ost/$clip" "$to/Assets/audio/$clip"
-            done
+            install -Dm644 ".runtime/private-ost/$clip" "$RUNNER_TEMP/site/Assets/audio/$clip"
           done <<< "$CLIPS"
 
       # Explicit list keeps the rest of the private library outside this preview.
-      - name: Stage the enabled air preview clips for release and debug
+      - name: Stage the enabled air preview clips once
         if: hashFiles('braid/air-flight-check.cjs') != ''
         shell: bash
         run: |
@@ -258,12 +321,10 @@ jobs:
           if [[ -f braid/air-strafe-check.cjs ]]; then
             names+=(fighter-pass-01 fighter-pass-02 dive-01 strafing-01 strafing-02 p47-an-m2 fw190-a8-mg131 fw190-a8-mg151-20)
           fi
-          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
-            for name in "${names[@]}"; do
-              for ext in mp3 ogg; do
-                clip="aircraft/$name.$ext"
-                install -Dm644 ".runtime/private-audio/$clip" "$to/air-audio/$clip"
-              done
+          for name in "${names[@]}"; do
+            for ext in mp3 ogg; do
+              clip="aircraft/$name.$ext"
+              install -Dm644 ".runtime/private-audio/$clip" "$RUNNER_TEMP/site/air-audio/$clip"
             done
           done
 
@@ -272,29 +333,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
-            for clip in open-the-road/{voices,ambience}/m0{1..6}.mp3 \
-                        open-the-road/voices/m0{1..6}-veteran.mp3 \
-                        open-the-road/ambience/m0{1..6}-ending.mp3; do
-              install -Dm644 ".runtime/private-audio/$clip" "$to/Assets/audio/$clip"
-            done
+          for clip in open-the-road/{voices,ambience}/m0{1..6}.mp3 \
+                      open-the-road/voices/m0{1..6}-veteran.mp3 \
+                      open-the-road/ambience/m0{1..6}-ending.mp3; do
+            install -Dm644 ".runtime/private-audio/$clip" "$RUNNER_TEMP/site/Assets/audio/$clip"
           done
 
       - name: Add the soldier foley
         shell: bash
         run: |
           set -euo pipefail
-          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
-            python3 -c 'import json; m=json.load(open("Assets/audio/manifest.json"))["categories"]; [print(f) for c in ("footsteps","foley") for l in m.get(c,{}).values() for f in l]' |
-              while read -r f; do
-                for clip in "$f" "${f%.mp3}.ogg"; do
-                  if [[ -f ".runtime/private-audio/$clip" ]]; then
-                    mkdir -p "$to/foley-audio/$(dirname "$clip")"
-                    cp ".runtime/private-audio/$clip" "$to/foley-audio/$clip"
-                  else echo "::warning::$clip is not in the private audio yet: silent"; fi
-                done
+          python3 -c 'import json; m=json.load(open("Assets/audio/manifest.json"))["categories"]; [print(f) for c in ("footsteps","foley") for l in m.get(c,{}).values() for f in l]' |
+            while read -r f; do
+              for clip in "$f" "${f%.mp3}.ogg"; do
+                if [[ -f ".runtime/private-audio/$clip" ]]; then
+                  mkdir -p "$RUNNER_TEMP/site/foley-audio/$(dirname "$clip")"
+                  cp ".runtime/private-audio/$clip" "$RUNNER_TEMP/site/foley-audio/$clip"
+                else echo "::warning::$clip is not in the private audio yet: silent"; fi
               done
-          done
+            done
           find "$RUNNER_TEMP/site/foley-audio" -type f 2>/dev/null | wc -l
 
       # The tanks' sounds (tools/defold/tank_sound.lua; ElevenLabs, never in this public repo): the clips the
@@ -303,93 +360,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
-            mkdir -p "$to/tank-audio"
-            python3 -c 'import json; [print(f) for c in json.load(open("Assets/audio/combat-sfx-manifest.json"))["groups"]["vehicles"].values() for f in c["files"]]' |
-              while read -r f; do
-                for clip in "$f" "${f%.mp3}.ogg"; do
-                  if [[ -f ".runtime/private-audio/$clip" ]]; then cp ".runtime/private-audio/$clip" "$to/tank-audio/"
-                  else echo "::warning::$clip is not in the private audio yet: silent"; fi
-                done
+          mkdir -p "$RUNNER_TEMP/site/tank-audio"
+          python3 -c 'import json; [print(f) for c in json.load(open("Assets/audio/combat-sfx-manifest.json"))["groups"]["vehicles"].values() for f in c["files"]]' |
+            while read -r f; do
+              for clip in "$f" "${f%.mp3}.ogg"; do
+                if [[ -f ".runtime/private-audio/$clip" ]]; then cp ".runtime/private-audio/$clip" "$RUNNER_TEMP/site/tank-audio/"
+                else echo "::warning::$clip is not in the private audio yet: silent"; fi
               done
-          done
+            done
           ls "$RUNNER_TEMP/site/tank-audio" | wc -l
 
-      - name: Upload to defold/<slug>/
-        shell: bash
+      - name: Publish changed files and verify hosted variants
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USER: ${{ secrets.FTP_USER }}
           FTP_PASSWORD: ${{ secrets.FTP_PASS }}
-          SLUG: ${{ steps.id.outputs.slug }}
-        run: |
-          set -euo pipefail
-          : "${FTP_HOST:?Missing repository secret FTP_HOST}"
-          : "${FTP_USER:?Missing repository secret FTP_USER}"
-          : "${FTP_PASSWORD:?Missing repository secret FTP_PASS}"
-          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-          # --delete stays inside defold/<slug>/. build.json goes last, so it names a complete upload.
-          lftp -u "$FTP_USER","$FTP_PASSWORD" "$FTP_HOST" <<LFTP
-          set cmd:fail-exit yes
-          set net:max-retries 2
-          set net:timeout 15
-          set ftp:ssl-allow no
-          set ftp:passive-mode true
-          cd "$WEB_ROOT"
-          mkdir -f -p defold/$SLUG
-          cd defold/$SLUG
-          lcd $RUNNER_TEMP/site
-          mirror -R --delete --parallel=6 --verbose=1 --exclude '^build\.json\$' --exclude '^\.htaccess\$' --exclude '^debug/' . .
-          mkdir -f -p debug
-          mirror -R --delete --parallel=6 --verbose=1 --exclude '^build\.json\$' --exclude '^\.htaccess\$' debug debug
-          put debug/.htaccess -o debug/.htaccess
-          put debug/build.json -o debug/build.json
-          put .htaccess
-          put build.json
-          bye
-          LFTP
-
-      - name: Verify the site serves this build
-        shell: bash
-        env:
-          SLUG: ${{ steps.id.outputs.slug }}
+          SLUG: ${{ matrix.slug }}
+          REF: ${{ inputs.ref || github.ref_name }}
           SHA: ${{ steps.id.outputs.sha }}
-        run: |
-          set -euo pipefail
-          base="https://test.ivandpopov.com/${WEB_ROOT}/defold/$SLUG/"
-          # grep -q may stop at an early match while curl is still writing a large page.
-          # Under pipefail that closes the pipe and fails an otherwise valid build.
-          build_json="$RUNNER_TEMP/braid-build.json"
-          page_html="$RUNNER_TEMP/braid-page.html"
-          for url in "$base" "${base}debug/"; do
-            for i in 1 2 3 4 5; do
-              if curl -fsSL "${url}build.json?t=$(date +%s)" -o "$build_json" && grep -q "$SHA" "$build_json"; then break; fi
-              [[ $i == 5 ]] && { echo "::error::$url is not serving $SHA"; exit 1; }
-              sleep 10
-            done
-            curl -fsSL "$url" -o "$page_html"
-            grep -qi '<canvas' "$page_html"
-            if [[ "$PRESET" != ordinary ]]; then
-              local_site="$RUNNER_TEMP/site"
-              [[ "$url" != */debug/ ]] || local_site="$local_site/debug"
-              cmp "$build_json" "$local_site/build.json"
-              grep -Fq "$SHA" "$page_html"
-              grep -Fq '"graphicsPreset":"'"$PRESET"'"' "$page_html"
-              if [[ "$GITHUB_REF_NAME" == work/braid-024-r2-ktx2 || "$GITHUB_REF_NAME" == work/braid-024-r3-memory || "$GITHUB_REF_NAME" == work/braid-024-r4-devices ]]; then
-                grep -Fq '"textureMode":"astc4x4+png"' "$page_html"
-                grep -Eq '"textureSet":"[a-f0-9]{64}"' "$build_json"
-              fi
-              for file in "$local_site/dmloader.js" "$local_site"/*.wasm; do
-                curl -fsSL --retry 2 "$url${file##*/}?sha=$SHA" -o "$RUNNER_TEMP/served"
-                cmp "$RUNNER_TEMP/served" "$file"
-              done
-            fi
-            wasm="$(cd "$RUNNER_TEMP/site" && ls *.wasm | head -1)"
-            type="$(curl -fsSI "$url$wasm" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print $2}')"
-            echo "$url$wasm is served as: $type"
-            [[ "$type" == application/wasm* ]] || echo "::warning::$url$wasm is not served as application/wasm"
-          done
-          {
-            echo "Braid Defold game (${SHA:0:7}): $base"
-            echo "Debug build (console logs): ${base}debug/"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          LOCAL_AUDIO: ${{ vars.DEFOLD_LOCAL_AUDIO }}
+        run: python3 .runtime/publisher/scripts/publish_defold.py
