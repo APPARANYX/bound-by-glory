@@ -591,14 +591,8 @@ function startBattle(options) {
         fogKey = key;
         return { m: out, c, f, w: warps };
       }
-      const key = [
-        c[0],
-        c[1],
-        m.stance,
-        withFog,
-        isBlind(m),
-        b.terrain.damage ? b.terrain.damage.revision : 0
-      ].join();
+      const key =
+        [c[0], c[1], m.stance, withFog, b.terrain.damage ? b.terrain.damage.revision : 0].join() + isBlind(m);
       f = keepFog && key === fogKey ? 1 : fogShade(m, c[0], c[1], withFog);
       fogKey = key;
     }
