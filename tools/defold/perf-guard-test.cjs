@@ -158,7 +158,8 @@ const OPTIONS = [
   'g5Diagnostics', // Opt in to the G5h record of why a G5g review compared nothing.
   'g5Estimates', // Spec 021, opt in only, with g5Diagnostics: the same question on marches estimated from the map.
   'frontLine', // Spec 019, opt in only: guards on his front line only, and the rest in the attack.
-  'sizedDrop', // Spec 023, opt in only: 16 to 32 men in one flight, where the general needs them.
+  'sizedDrop', // G5, spec 023: 16 to 32 men in one flight, where the general needs them. Defaults on, 0 off.
+  'twoSides', // G5, spec 025, with sizedDrop: that flight joins his main attack from the other side. Defaults on, 0 off.
   'nextMove', // Spec 020, opt in only, with frontLine: his next objective ready for when an attack fails.
   'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
@@ -482,8 +483,10 @@ assert(not normal.frontLine and not check({frontLine="0"},true).frontLine)
 assert(check({frontLine="1"},true).frontLine)
 assert(not normal.nextMove and not check({nextMove="0"},true).nextMove)
 assert(check({nextMove="1"},true).nextMove)
-assert(not normal.sizedDrop and not check({sizedDrop="0"},true).sizedDrop)
-assert(check({sizedDrop="1"},true).sizedDrop)
+assert(normal.sizedDrop and check({sizedDrop="1"},true).sizedDrop)
+assert(not check({sizedDrop="0"},true).sizedDrop and not check({sizedDrop="0"},true).twoSides)
+assert(normal.twoSides and not check({twoSides="0"},true).twoSides)
+assert(check({twoSides="0"},true).sizedDrop)
 local assessment=check({g5Assessment="1"},true)
 assert(assessment.strongpointEvidence and assessment.strongpointCourses and assessment.strongpointLinks)
 assert(assessment.strongpointComparison and assessment.strongpointShelter and assessment.strongpointCosts)

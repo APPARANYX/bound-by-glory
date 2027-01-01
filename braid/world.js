@@ -7149,6 +7149,8 @@
         });
         // Off by default, everywhere (spec 023): he sends 16 to 32 men in one flight, where he needs them.
         if (policy.sizedDrop) rt.flags.sizedDrop = true;
+        // Off by default, and with sizedDrop only (spec 025): a place won from the air is a second side of his main attack.
+        if (policy.sizedDrop && opts.twoSides === true) rt.flags.twoSides = true;
         // Snapshot the map at setup, never the damage, occupants or cover at decision time.
         const segments =
           opts.airBearing === true

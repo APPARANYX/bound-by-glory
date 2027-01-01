@@ -218,7 +218,8 @@ for (const size of [1, 4]) {
   let own = true;
   let down;
   const how = { side: 'us', at: 48, steps: ['A'], squads: ['us-s0'], drop: size };
-  const run = T.play(['landing', 132, ['g5Estimates=1']], 105, how, b => {
+  // Without flights of his own, which would be in the way of this one.
+  const run = T.play(['landing', 132, ['g5Estimates=1', 'sizedDrop=0']], 105, how, b => {
     const { rt } = b;
     own &&= rt.plans[rt.idOf('us-hq')]?.why !== 'trial';
     const j = rt.idOf('us-r1');
