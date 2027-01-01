@@ -5,11 +5,12 @@ import io
 import json
 import os
 import re
+import subprocess
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import urlopen
 
 PUBLISHER = "braid-defold-v2"
 INDEX = "preview-files.json"
@@ -287,15 +288,30 @@ def publish(ftp, site, root, slug, ref, commit, debug, shared, verify, graphics=
     return marker, counts
 
 
+def fetch_url(url):
+    """Use the same curl transport as the existing 50webs workflows."""
+    with tempfile.TemporaryDirectory() as temp:
+        body = Path(temp) / "response"
+        result = subprocess.run(
+            ["curl", "-fsSL", "--max-time", "30", "--output", str(body),
+             "--write-out", "%{http_code} %{content_type}", f"{url}?t={int(time.time())}"],
+            capture_output=True, text=True,
+        )
+        status, _, mime = result.stdout.partition(" ")
+        if result.returncode or status != "200":
+            raise OSError(f"{url} returned HTTP {status} (curl exit {result.returncode})")
+        return body.read_bytes(), mime.split(";")[0].strip().lower()
+
+
 def check_url(url, digest, wasm=False):
     for attempt in range(5):
         try:
-            with urlopen(f"{url}?verify={time.time_ns()}", timeout=30) as response:
-                if wasm and response.headers.get_content_type() != "application/wasm":
-                    raise ValueError("Incorrect WASM MIME type")
-                if sha(response.read()) != digest:
-                    raise ValueError("Unexpected served content for " + url)
-                return
+            data, mime = fetch_url(url)
+            if wasm and mime != "application/wasm":
+                raise ValueError("Incorrect WASM MIME type for " + url)
+            if sha(data) != digest:
+                raise ValueError("Unexpected served content for " + url)
+            return
         except (OSError, ValueError):
             if attempt == 4:
                 raise
