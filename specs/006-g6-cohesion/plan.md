@@ -16,7 +16,7 @@ The offline modules move unchanged into `braid/cohesion.js` (one UMD module the 
 
 ## Current G5 integration (2027-01-01)
 
-Ordinary battles in shared setup and Defold start with G6 off. Use the current general with renewed attacks and sized drops configured. A battle without reinforcements, support points or an available flight still has the same general. Air demonstrations and support scenes stay isolated. Older shared-setup links with an active G5 opportunity review still imply reports unless explicitly disabled. An incomplete review or a Defold review alone does not opt in.
+Ordinary battles in shared setup and Defold start with G6 off. Use the current general with renewed attacks and sized drops configured. A battle without reinforcements, support points or an available flight still has the same general. Air demonstrations and support scenes stay isolated. A complete G5 opportunity review implies reports unless explicitly disabled. Defold expands `?g5Assessment=1&g5Opportunity=1` into the full review. Shared setup requires the individual strongpoint switches. World checks that the review actually runs before enabling implicit polls. An incomplete review alone leaves G6 off. The hold always needs an explicit request.
 
 1. Run the control with `?cohesionReports=0`. This also disables the hold.
 2. Use `?cohesionReports=1` for delivered polls and distress detection. Require identical directives and summary. Missing radio traffic supplies no evidence of recovery. G2 retains immediate protection, withdrawal and relief. Soldiers retain local recovery.
