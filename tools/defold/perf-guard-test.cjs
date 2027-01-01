@@ -82,6 +82,7 @@ const DEFAULT_ON = [
   'padHidesTouch',
   'paintWorker',
   'phoneStart',
+  'playerSmoke', // the smoke grenades of the man you play: shown in the gear line, thrown with G
   'potTextures',
   'prongs',
   'quickLook',

@@ -6625,7 +6625,9 @@
         /* A medic's screen for a man down (MEDIC_SMOKE) is his own: no squad
          request to claim, and the squad's own smoke timing is untouched. */
         var screen = !!(it.smokeRequest && it.smokeRequest.screen),
-          request = screen ? null : it.smokeRequest;
+          // The played man's own: where and when he likes, as far as he throws a grenade.
+          own = !!(it.direct && it.smokeRequest && it.smokeRequest.own),
+          request = screen || own ? null : it.smokeRequest;
         var parent = rt.i.parent[b.idx];
         // An action intent is consumed once. A later think may issue a new one.
         rt.i.smoke[b.idx] = 0;
@@ -6646,25 +6648,25 @@
           // execution claims it; an unsuccessful attempt never claims it.
           // A retreat's wall of smoke is up to three clouds, one man to each (slot).
           if ((smokeLaunches[parent + '/' + (request.slot || 0)] || 0) >= request.request) return;
-        } else if (!screen && parent >= 0 && time - rt.f.squadSmokeAt[parent] < 12) return;
+        } else if (!screen && !own && parent >= 0 && time - rt.f.squadSmokeAt[parent] < 12) return;
         if (time < rt.f.smokeAt[b.idx] || rt.f.smokes[b.idx] <= 0) {
           reportSmokeResult(b, request, 'rejected', { reason: 'not-available' });
           return;
         }
         var d = dist(b.x, b.z, it.smokeX, it.smokeZ);
         const type = smokeType(b.idx);
-        if (d < 5 || d > type.range) {
+        if (d < 5 || d > (own ? Math.min(40, type.range) : type.range)) {
           reportSmokeResult(b, request, 'rejected', { reason: 'out-of-range' });
           return;
         }
-        for (var k = 0; k < smokes.length; k++) {
+        for (var k = 0; k < smokes.length && !own; k++) {
           if (dist(smokes[k].x, smokes[k].z, it.smokeX, it.smokeZ) < (request && request.slot ? 6 : 10)) {
             rt.f.smokeAt[b.idx] = time + 4;
             reportSmokeResult(b, request, 'rejected', { reason: 'existing-cloud' });
             return;
           }
         }
-        var cooldown = time + 22 + rng.next() * 6;
+        var cooldown = own ? time + 3 : time + 22 + rng.next() * 6;
         var spread = 1 + d * 0.03;
         var g = launch(
           {
@@ -7791,6 +7793,8 @@
         ...(airSupport && opts.airStrafe === true && opts.airBattery === true ? { airBattery: true } : {}),
         stats: stats,
         charges: CHARGES,
+        playerSmoke: opts.playerSmoke !== false, // ?playerSmoke=0: the played man cannot throw or see his smoke
+        smokeType, // the smoke a man carries: its name, how far it goes, how long it burns
         nests: nests, // the guns in their nests (nests.js), or null
         armor: armor,
         trucks: trucks, // the troop trucks (trucks.js), or null

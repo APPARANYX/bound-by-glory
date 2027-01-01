@@ -39,9 +39,9 @@ function createPlayer(b) {
     FPS_AHEAD = [40, 60, 75, 90, 130, 180],
     PHONE_AHEAD = [25].concat(FPS_AHEAD), // a phone's: one nearer
     DESK_HINT =
-      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then satchel · C crouch · Z prone · F dress / drag / man a gun / ride a truck · Q / E roll (prone) · P next · V exit',
+      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then satchel, smoke · C crouch · Z prone · F dress / drag / man a gun / ride a truck · Q / E roll (prone) · P next · V exit',
     PAD_HINT =
-      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel (RS up / down: range) · A prone · B crouch · X dress / drag / man a gun / ride a truck · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel, smoke (RS up / down: range) · A prone · B crouch · X dress / drag / man a gun / ride a truck · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
   const rt = b.rt;
   let pl = null,
     jumping = false,
@@ -127,6 +127,8 @@ function createPlayer(b) {
       // The grenade readied is his satchel charge, and how far he would throw that.
       bag: false,
       bagDist: 9,
+      // Or a smoke grenade, thrown as far as the other.
+      smoke: false,
       // He sets it down before him instead of throwing it.
       place: false,
       // Or it is his rifle grenade: how far he aims it, and whether he has pulled the trigger (it goes once fitted).
@@ -360,12 +362,17 @@ function createPlayer(b) {
     }
     if (inp.selector) say('No fire selector on this weapon', 900);
     if (inp.grenade) {
-      // In a battle with tanks a satchel charge and a rifle grenade, if he has them, come after the grenade: G again
-      // for the next he has, and again after the last to put it away.
-      const has = [rt.f.grenades[P.idx] > 0, m.satchels > 0, m.rifleGrenades > 0],
-        next = has.indexOf(true, pl.grenade ? (pl.lob ? 3 : pl.bag ? 2 : 1) : 0),
+      // In a battle with tanks a satchel charge and a rifle grenade, if he has them, come after the grenade, and his
+      // smoke after those: G again for the next he has, and again after the last to put it away.
+      const has = [
+          rt.f.grenades[P.idx] > 0,
+          m.satchels > 0,
+          m.rifleGrenades > 0,
+          b.playerSmoke && rt.f.smokes[P.idx] > 0
+        ],
+        next = has.indexOf(true, pl.grenade ? (pl.smoke ? 4 : pl.lob ? 3 : pl.bag ? 2 : 1) : 0),
         was = pl.grenade;
-      pl.grenade = pl.bag = pl.lob = pl.lobFire = false;
+      pl.grenade = pl.bag = pl.lob = pl.lobFire = pl.smoke = false;
       if (next === 2) {
         pl.grenade = pl.lob = true;
         pl.fireHeld = firing;
@@ -379,6 +386,15 @@ function createPlayer(b) {
             (b.charges ? ' · Y / right click: set it down instead' : '') +
             ' · then run',
           3200
+        );
+      } else if (next === 3) {
+        pl.grenade = pl.smoke = true;
+        pl.fireHeld = firing;
+        const kind = b.smokeType(P.idx);
+        say(
+          (kind.label === 'smoke' ? 'Smoke' : kind.label + ' smoke') +
+            ` ready · about ${Math.round((kind.burn[0] + kind.burn[1]) / 20) * 10} s · RS up / down or the mouse sets the range · RT / click throws`,
+          2200
         );
       } else if (next === 0) {
         pl.grenade = true;
@@ -422,7 +438,7 @@ function createPlayer(b) {
       if (inp.care) {
         m.wantsGun = nest;
         pl.stance = 1;
-        pl.grenade = pl.bag = pl.lob = false;
+        pl.grenade = pl.bag = pl.lob = pl.smoke = false;
         say(
           nest.role === 'gunner'
             ? 'Machine gun · yours · F / X or walk to leave it'
@@ -502,7 +518,13 @@ function createPlayer(b) {
     else if (pl.grenade && pl.bag)
       pl.bagDist = Math.max(4, Math.min(14, pl.bagDist + inp.rz * 8 * dt + inp.range * 0.5));
     else if (pl.grenade)
-      pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.rz * 18 * dt + inp.range));
+      pl.grenadeDist = Math.max(
+        5,
+        Math.min(
+          pl.smoke ? Math.min(40, b.smokeType(P.idx).range) : 40,
+          pl.grenadeDist + inp.rz * 18 * dt + inp.range
+        )
+      );
     let aim = pl.aim;
     let rollTo = null;
     if (rolling) {
@@ -554,15 +576,16 @@ function createPlayer(b) {
         pl.grenade = pl.bag = false;
         pl.spent = true;
       } else if (firing && !pl.fireHeld) {
-        p.throwAt = view.grenade;
-        pl.grenade = false;
+        const of = pl.smoke ? rt.f.smokes : rt.f.grenades;
+        p[pl.smoke ? 'smokeAt' : 'throwAt'] = view.grenade;
+        pl.grenade = pl.smoke = false;
         pl.spent = true;
-        pl.thrown = { n: rt.f.grenades[P.idx], at: now };
+        pl.thrown = { of, n: of[P.idx], at: now };
       }
     }
     pl.fireHeld = firing;
     if (!firing) pl.spent = false;
-    if (pl.thrown && rt.f.grenades[P.idx] < pl.thrown.n) pl.thrown = null;
+    if (pl.thrown && pl.thrown.of[P.idx] < pl.thrown.n) pl.thrown = null;
     else if (pl.thrown && now - pl.thrown.at > 1700) {
       pl.thrown = null;
       say('Not thrown: a wall beside him, or 5-40 m only · RB / G to try again', 1600);

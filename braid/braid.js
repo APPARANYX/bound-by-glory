@@ -181,7 +181,7 @@
     this.sight = new Array(cap);
     // The soldier the player controls (possess), -1 none, and his grenade throw in flight to the world.
     this.player = -1;
-    this.playerThrow = null;
+    this.playerThrow = this.playerSmoke = null;
     this.playerSteady = false;
     this.playerFast = false; // the played man crawling fast (Run held prone, mobile.js)
     this.playerRoll = null; // the played man rolling prone: where the roll takes him now (mobile.js ?proneRoll=1)
@@ -849,7 +849,7 @@
       if (i === this.player) {
         // Down or dead, he is nobody's to control: the player picks another man.
         this.player = -1;
-        this.playerThrow = null;
+        this.playerThrow = this.playerSmoke = null;
       }
       I.move[i] = 0;
       I.fire[i] = 0;
@@ -2303,7 +2303,7 @@
     if (i < 0 || i >= this.n || !I.alive[i] || I.kind[i] !== KIND.SOLDIER) return false;
     if (this.player >= 0 && this.player !== i) this.release();
     this.player = i;
-    this.playerThrow = null;
+    this.playerThrow = this.playerSmoke = null;
     this.actionName[i] = 'player';
     this.f.commitUntil[i] = 0;
     I.move[i] = 0;
@@ -2324,7 +2324,7 @@
     var i = this.player,
       I = this.i;
     this.player = -1;
-    this.playerThrow = null;
+    this.playerThrow = this.playerSmoke = null;
     if (i < 0 || !I.alive[i]) return false;
     this.satchelIntents[i] = null;
     this.rifleGrenadeIntents[i] = null;
@@ -2344,7 +2344,8 @@
      null, aim (a heading) or null, stance 0 stand / 1 crouch / 2 prone,
      fire 0, or 3 the trigger (a round down the bore, the world's
      playerRound), steady (LT: aiming, a tighter group), throwAt {x, z} on
-     the press that throws, treat / drag a casualty's index. */
+     the press that throws, smokeAt {x, z} the same for a smoke grenade,
+     treat / drag a casualty's index. */
   Runtime.prototype.playerInput = function (p) {
     var i = this.player,
       I = this.i,
@@ -2384,7 +2385,16 @@
     this.rifleGrenadeIntents[i] = p.rifleGrenadeAt
       ? { x: p.rifleGrenadeAt.x, z: p.rifleGrenadeAt.z, fire: !!p.rifleGrenadeAt.fire }
       : null;
-    I.smoke[i] = 0;
+    // His own smoke stands the same way. The world asks nothing of his squad for it (own).
+    if (p.smokeAt) this.playerSmoke = { x: p.smokeAt.x, z: p.smokeAt.z, n: f.smokes[i], until: this.t + 1.5 };
+    var ps = this.playerSmoke;
+    if (ps && (f.smokes[i] < ps.n || this.t > ps.until)) ps = this.playerSmoke = null;
+    I.smoke[i] = ps ? 1 : 0;
+    this.smokeIntents[i] = ps ? { own: true } : null;
+    if (ps) {
+      f.smokeX[i] = ps.x;
+      f.smokeZ[i] = ps.z;
+    }
     I.treat[i] = p.treat >= 0 ? p.treat : -1;
     I.drag[i] = p.drag >= 0 ? p.drag : -1;
     this.avoidPts[i] = null;
@@ -2560,7 +2570,7 @@
       if (this.downEnemy) this.downEnemy[i] = null;
     }
     this.player = -1;
-    this.playerThrow = null;
+    this.playerThrow = this.playerSmoke = null;
     this.playerSteady = false;
     this.playerFast = false;
     this.playerRoll = null;
