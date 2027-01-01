@@ -56,3 +56,33 @@ test('round trip high and low boundaries with isolation',()=>{
   assert.equal(recovered.state,'steady')
   assert.equal(recovered.recoveryAge,15)
 })
+
+test('delayed reports cannot clear a squad before a post-deadline observation',()=>{
+  const calm=(at,received)=>row(at,{received,band:'low'})
+  const late=[calm(54,55),calm(69,71)]
+  const pending=assess(at(71),late,episode)
+  assert.equal(pending.state,'recovering')
+  assert.equal(pending.protectedUntil,70)
+  assert.equal(pending.recoveryAge,15)
+  assert.equal(assess(at(72),[...late,calm(71,72)],pending).state,'steady')
+})
+
+test('assignment losses must stay stable through recovery and count only once',()=>{
+  const hit=row(10,{losses:1,unable:true,pressure:'pinned'})
+  const hurt=assess(at(10),[hit])
+  const calm=(t,losses=1)=>row(t,{band:'low',losses})
+  const clear=assess(at(70),[calm(55),calm(70)],hurt)
+  assert.equal(clear.since,null)
+  assert.equal(clear.state,'steady')
+  assert.equal(clear.sample.losses,1)
+  for(const changed of [0,2]){
+    const pair=[calm(55),calm(70,changed)]
+    const pending=assess(at(70),pair,hurt)
+    assert.equal(pending.state,'recovering')
+    assert.equal(pending.recoveryAge,0)
+    assert.equal(assess(at(85),[...pair,calm(85,changed)],pending).state,'steady')
+  }
+  const high=t=>row(t,{losses:1})
+  assert.equal(assess(at(20),[high(10),high(20)]).state,'strained')
+  assert.equal(assess(at(20),[high(10),row(20,{losses:2})]).state,'distress')
+})

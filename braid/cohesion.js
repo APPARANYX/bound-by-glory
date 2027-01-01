@@ -173,7 +173,7 @@
         const a = rows[i];
         if (a.band !== 'high') break;
         if (last.at - a.at < 10) continue;
-        const worse = last.losses > 0 || last.breaks > a.breaks || last.isolated > a.isolated;
+        const worse = last.losses > a.losses || last.breaks > a.breaks || last.isolated > a.isolated;
         if (worse) sustained = true;
         if (worse && !last.supported && last.n < a.n && last.losses && !last.transfers) failing = true;
       }
@@ -190,7 +190,8 @@
           !a.supported ||
           a.unable ||
           a.breaks ||
-          a.losses ||
+          // Each poll carries total losses on this assignment. A repeated total is not another loss.
+          a.losses !== last.losses ||
           a.transfers ||
           a.unknown ||
           a.n !== last.n ||
@@ -199,9 +200,12 @@
           break;
         recoveryAge = last.at - a.at;
       }
-      if (now >= since + 60 && recoveryAge >= 15) since = null;
+      // Waiting for a review or a delayed radio message cannot establish recovery.
+      if (last.at >= since + 60 && recoveryAge >= 15) since = null;
     }
-    const strained = fresh && (high || last.losses || last.breaks || !last.supported || last.unable);
+    const strained =
+      fresh &&
+      (high || last.losses > (rows.at(-2)?.losses ?? 0) || last.breaks || !last.supported || last.unable);
     const state =
       g2 === true
         ? 'g2'
