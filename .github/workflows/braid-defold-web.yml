@@ -9,7 +9,7 @@ name: Braid Defold web build
 # braid.appmanifest means the engine is built by Defold's build server, which GitHub runners reach.
 
 on:
-  # The stable BRAID branch and isolated R1 and R2 pairs upload on push (same folder, overwritten
+  # The stable BRAID branch and isolated comparison pairs upload on push (same folder, overwritten
   # in place, so the stable link stays current). Every other branch builds on
   # demand: dispatch this workflow with ref=<branch> (slug optional). One-off
   # preview branches used to add themselves here and their defold/<slug> folders
@@ -19,6 +19,7 @@ on:
       - experiment/braid-solid-world
       - work/braid-024-r1-backends
       - work/braid-024-r2-ktx2
+      - work/braid-024-r3-memory
     paths:
       - braid/**
       - tools/defold/**
@@ -46,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: ${{ fromJSON(github.event_name == 'push' && (github.ref_name == 'work/braid-024-r1-backends' || github.ref_name == 'work/braid-024-r2-ktx2') && '["webgl","dual"]' || '["ordinary"]') }}
+        preset: ${{ fromJSON(github.event_name == 'push' && (github.ref_name == 'work/braid-024-r1-backends' || (github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory')) && '["webgl","dual"]' || '["ordinary"]') }}
     name: Build and upload (${{ matrix.preset }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -79,6 +80,7 @@ jobs:
             case "$GITHUB_REF_NAME" in
               work/braid-024-r1-backends) slug="braid-024-r1-$PRESET" ;;
               work/braid-024-r2-ktx2) slug="braid-024-r2-$PRESET" ;;
+              work/braid-024-r3-memory) slug="braid-024-r3-$PRESET" ;;
               *) exit 1 ;;
             esac
           fi
@@ -107,7 +109,9 @@ jobs:
           node fieldworks/install.cjs "$RUNNER_TEMP/braid" "$RUNNER_TEMP/works"
           node fieldworks/world.cjs "$RUNNER_TEMP/braid"
           node fieldworks/breakable.cjs "$RUNNER_TEMP/braid"
-          node fieldworks/memory.cjs "$RUNNER_TEMP/braid"
+          args=()
+          if [[ "$PRESET" != ordinary && "$GITHUB_REF_NAME" == work/braid-024-r3-memory ]]; then args+=(--resources); fi
+          node fieldworks/memory.cjs "$RUNNER_TEMP/braid" "${args[@]}"
           node fieldworks/defaults-test.cjs "$RUNNER_TEMP/braid"
           node fieldworks/memory-test.cjs
           # Build from the final retained terrain, breakables and memory passes.
@@ -123,12 +127,15 @@ jobs:
           node backend.cjs prepare "$RUNNER_TEMP/braid" "$PRESET" "$RUNNER_TEMP/r1.json"
 
       - name: Encode ASTC KTX2
-        if: (github.ref_name == 'work/braid-024-r2-ktx2' && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
+        if: ((github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory') && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
         working-directory: tools/defold
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y astcenc python3-pil lua5.1
           /usr/bin/python3 ktx2/check.py lua5.1
+          if [[ "$PRESET" != ordinary && "$GITHUB_REF_NAME" == work/braid-024-r3-memory ]]; then
+            lua5.1 fieldworks/memory-check.lua "$RUNNER_TEMP/braid"
+          fi
           if [[ "$PRESET" != ordinary ]]; then
             /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid" --comparison "$RUNNER_TEMP/r1.json"
           else
@@ -366,7 +373,7 @@ jobs:
               cmp "$build_json" "$local_site/build.json"
               grep -Fq "$SHA" "$page_html"
               grep -Fq '"graphicsPreset":"'"$PRESET"'"' "$page_html"
-              if [[ "$GITHUB_REF_NAME" == work/braid-024-r2-ktx2 ]]; then
+              if [[ "$GITHUB_REF_NAME" == work/braid-024-r2-ktx2 || "$GITHUB_REF_NAME" == work/braid-024-r3-memory ]]; then
                 grep -Fq '"textureMode":"astc4x4+png"' "$page_html"
                 grep -Eq '"textureSet":"[a-f0-9]{64}"' "$build_json"
               fi

@@ -99,6 +99,9 @@ function prepare(dir, graphicsPreset, sha) {
     view,
     `
 function on_message(self, message_id, message)
+    if message_id == hash("braid_redrawn") then
+        html5.run("window.braidMemoryDraw(" .. message.token .. ");void 0")
+    end
     if message_id == hash("braid_first_draw") then html5.run("window.braidGraphicsFrame();void 0") end
 end
 `
