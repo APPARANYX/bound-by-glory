@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const pin = require('./hinterland-pin.json');
 
-function collect(dir) {
+function verify(dir) {
   const root = path.resolve(dir);
   for (const [file, hash] of Object.entries(pin.files)) {
     const bytes = fs.readFileSync(path.join(root, file));
@@ -17,6 +17,10 @@ function collect(dir) {
       .digest('hex');
     assert.equal(actual, hash, '#1418 source differs at ' + file);
   }
+  return root;
+}
+function collect(dir) {
+  const root = verify(dir);
   const folder = path.join(root, 'tools/defold/mission');
   const H = require(path.join(folder, 'hinterland.js'));
   const art = require(path.join(folder, 'scenery-library.js'));
@@ -192,4 +196,5 @@ function collect(dir) {
   };
 }
 module.exports = collect;
+module.exports.verify = verify;
 if (require.main === module) console.log(JSON.stringify(collect(process.argv[2]), null, 2));
