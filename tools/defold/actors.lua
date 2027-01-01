@@ -79,7 +79,7 @@ function M.sheet(id)
     local atlas = resource.create_atlas(path .. ".texturesetc", {texture = tex, geometries = geometries,
         animations = {{id = "f", width = P, height = P, frame_start = 1, frame_end = e.frames + 1,
             fps = 0, playback = go.PLAYBACK_NONE}}})
-    c = {atlas = atlas, path = path, bytes = img.width * img.height * 4, used = frame_no, frames = e.frames}
+    c = {atlas = atlas, texture = tex, path = path, bytes = img.width * img.height * 4, used = frame_no, frames = e.frames}
     c.payload = img.payload or c.bytes
     cache[id] = c
     bytes = bytes + c.bytes
@@ -195,6 +195,117 @@ end
 -- views: the bundle's draw lists for this tick (alpha 0 .. 1 in equal steps); alpha: render time between ticks.
 M.where = {}
 
+-- In map view the final frames have immutable transforms under the same camera
+-- parent. One cached buffer per depth keeps shadow silhouettes below all bodies.
+-- A player view uses individual sprites again, including dimmed memory records.
+local batch
+local function bind(url, tex)
+    go.set(url, "texture0", tex)
+    go.set(url, "texture1", tex) -- fxsettled declares both samplers; only atlas UVs are used
+end
+
+function M.init_batch(blank)
+    M.batch_ready = sheets[#sheets] and sheets[#sheets].settled == true
+    if not M.batch_ready then return end
+    batch = {blank = blank, body = msg.url("fxfallen#mesh"), shadow = msg.url("fxfallenShadow#mesh")}
+    for _, url in ipairs({batch.body, batch.shadow}) do
+        bind(url, blank)
+        msg.post(url, "disable")
+    end
+end
+
+local function unchanged(rows, old)
+    if not old or #old ~= #rows then return false end
+    for i, e in ipairs(rows) do
+        local o = old[i]
+        if e[17] ~= o[17] then return false end
+        for j = 1, 10 do if o[j] ~= e[j] then return false end end
+    end
+    return true
+end
+
+local function write_batch(url, rows, shadow, U)
+    local buf = buffer.create(6 * #rows, {
+        {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
+        {name = hash("texcoord0"), type = buffer.VALUE_TYPE_FLOAT32, count = 2},
+        {name = hash("rgba"), type = buffer.VALUE_TYPE_FLOAT32, count = 4}
+    })
+    local pos, uv, col = buffer.get_stream(buf, "position"), buffer.get_stream(buf, "texcoord0"), buffer.get_stream(buf, "rgba")
+    local page = sheets[#sheets]
+    local width, height = page.cell * page.cols, page.cell * math.ceil(page.frames / page.cols)
+    local n = 0
+    for _, e in ipairs(rows) do
+        local sh = sheets[e[5]]
+        local rect = sh.rest
+        local scale = U * e[8] / sh.px
+        local x, y = e[3] * U - 512, e[4] * U - 512
+        if shadow then
+            local d = SH[2].off * e[8] * U
+            x, y = x + .8*d, y - d
+        end
+        local c, si = math.cos(-e[7]), math.sin(-e[7])
+        local function corner(i, j)
+            -- From top-left crop pixels back to the original frame pivot.
+            local px = ((rect[3]+i-sh.cell*.5)*sh.texel - e[9]) * scale
+            local py = ((sh.cell*.5-rect[4]-j)*sh.texel + e[10]) * scale
+            pos[n*3+1], pos[n*3+2], pos[n*3+3] = x + c*px - si*py, y + si*px + c*py, 0
+            uv[n*2+1], uv[n*2+2] = (rect[1]+i)/width, 1-(rect[2]+j)/height
+            col[n*4+1], col[n*4+2] = shadow and INK.x or 1, shadow and INK.y or 1
+            col[n*4+3], col[n*4+4] = shadow and INK.z or 1, shadow and SH[2].a or 1
+            n = n + 1
+        end
+        local w, h = rect[5], rect[6]
+        corner(0,h); corner(w,h); corner(w,0)
+        corner(0,h); corner(w,0); corner(0,0)
+    end
+    resource.set_buffer(go.get(url, "vertices"), buf)
+    perf.count("upload")
+end
+
+local function update_batch(rows, count, U)
+    if not rows then
+        if batch.rows then
+            for _, url in ipairs({batch.body, batch.shadow}) do
+                msg.post(url, "disable")
+                bind(url, batch.blank)
+            end
+            batch.rows, batch.tex, batch.order = nil, nil, nil
+        end
+        return
+    end
+    -- Pin only the shared page in the ordinary sheet LRU while visible.
+    local page = M.sheet(#sheets)
+    if batch.tex == page.texture and batch.ppm == U and batch.count == count
+        and (batch.rows == rows or unchanged(rows, batch.rows)) then
+        batch.rows = rows
+        return
+    end
+    local order, skip = {}, 0
+    for _, e in ipairs(rows) do
+        local id = e[1]
+        local a = pool[id]
+        if a then
+            go.delete(a.body.id)
+            go.delete(a.shadow.id)
+            pool[id] = nil
+        end
+        M.where[id] = {x=e[3], z=e[4], frame=frame_no}
+    end
+    for i = 1, count do
+        while rows[skip+1] and rows[skip+1][17] <= i + skip do skip = skip + 1 end
+        order[i] = i + skip
+    end
+    bind(batch.body, page.texture)
+    bind(batch.shadow, page.texture)
+    write_batch(batch.body, rows, false, U)
+    write_batch(batch.shadow, rows, true, U)
+    if not batch.rows then
+        msg.post(batch.body, "enable")
+        msg.post(batch.shadow, "enable")
+    end
+    batch.rows, batch.tex, batch.ppm, batch.order, batch.count = rows, page.texture, U, order, count
+end
+
 function M.draw(views, alpha)
     frame_no = frame_no + 1
     local n = #views - 1
@@ -203,6 +314,7 @@ function M.draw(views, alpha)
     local i = math.min(smooth_poses and n or n - 1, math.floor(alpha * n))
     local t = alpha * n - i
     local list, next_list = views[i + 1].m, views[math.min(n, i + 1) + 1].m
+    if batch then update_batch(views[1].settled, #list, s.ppm) end
     local at = {}
     for _, e in ipairs(next_list) do at[e[1]] = e end
     local U = s.ppm
@@ -239,7 +351,7 @@ function M.draw(views, alpha)
             local ox, oy = rotate(-look[9] * f, look[10] * f, -facing)
             local x, y = mx * U - 512 + ox, mz * U - 512 + oy
             local scale = sh.texel * f
-            local z = e[2] == 0 and .08 or .1 + math.min(order, 300) * 1e-4 -- ground.lua Z: the dead, the living in order
+            local z = e[2] == 0 and .08 or .1 + math.min(batch and batch.order and batch.order[order] or order, 300) * 1e-4 -- ground.lua Z: the dead, the living in order
             -- fogMemory (battle.js): a remembered man dimmed, an enemy still being made out fading in.
             local fade = e[15] or 1
             place(a.body, c, look[6], x, y, z, -facing, scale, fade < 1 and vmath.vector4(1, 1, 1, fade) or live_tint)

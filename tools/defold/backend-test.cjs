@@ -116,7 +116,14 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-function run({ gpu = true, requested = 'auto', preset = 'dual', stats = 1, surface } = {}) {
+function run({
+  flags = '?perf=1',
+  gpu = true,
+  requested = 'auto',
+  preset = 'dual',
+  stats = 1,
+  surface
+} = {}) {
   const canvas = { getContext: type => surface || { type } },
     card = { style: {} },
     params = { engine_arguments: [] };
@@ -136,7 +143,7 @@ function run({ gpu = true, requested = 'auto', preset = 'dual', stats = 1, surfa
       Module: { hasWebGPUSupport: () => gpu },
       CUSTOM_PARAMETERS: params,
       URLSearchParams,
-      location: { search: '?perf=1&graphicsAdapter=' + requested + '&graphicsStats=' + stats },
+      location: { search: flags + '&graphicsAdapter=' + requested + '&graphicsStats=' + stats },
       setTimeout(fn) {
         timeout = fn;
       },
@@ -290,3 +297,20 @@ t.params.start_error('No supported graphics adapter.');
 assert.match(t.card.textContent, /No supported graphics adapter/);
 assert.doesNotMatch(t.card.textContent, /Runtime error/);
 console.log('Mobile runtime errors retain the source site, adapter, first error and texture counts');
+
+const timingSurface = { configure() {} };
+const originalConfigure = timingSurface.configure;
+t = run({ stats: 0, flags: '?graphicsIdentity=1&mem=0&perf=0', surface: timingSurface });
+t.init('webgpu', 'webgpu');
+t.window.braidGraphicsFrame();
+assert.equal(t.record.actual, 'webgpu');
+assert.equal(t.record.firstFrame, true);
+assert.equal(t.record.observations, 'identity');
+assert.equal(t.record.standardTextures, true);
+assert.equal(timingSurface.configure, originalConfigure);
+assert.equal(t.window.braidTextureStats, undefined);
+t = run({ stats: 0, flags: '?graphicsIdentity=1&perf=1' });
+assert.equal(t.record.observations, 'mixed');
+t = run({ flags: '?mem=1' });
+assert.equal(t.record.observations, 'resources');
+console.log('R4 adapter identity without upload hooks, mixed-mode and resource tags passed');

@@ -53,13 +53,23 @@ function observeBackend(build) {
     return;
   }
   if (requested !== 'auto') CUSTOM_PARAMETERS.engine_arguments.push('--graphics-adapter=' + requested);
-  if (!stats) return;
+  // R4 timing arms retain only the startup identity handshake. No texture
+  // observers, performance HUD or memory sampler in the measured traversal.
+  if (!stats && options.get('graphicsIdentity') !== '1') return;
+  const mem = options.get('mem') === '1';
+  const perf = options.get('perf') === '1';
+  record.observations = stats ? (mem ? 'resources' : 'diagnostics') : !mem && !perf ? 'identity' : 'mixed';
+  if (options.get('graphicsIdentity') === '1') {
+    // Only pin the renderer options. Do not include unrelated query values.
+    record.standardTextures =
+      !options.get('ktxFault') && ['ktx2', 'ktxEdges', 'ktxTerrain'].every(k => options.get(k) !== '0');
+  }
   window.braidGraphics = record;
   // Observe only contexts the engine obtains on its own surface. Never ask a WebGPU canvas for GL.
   const canvas = document.getElementById('canvas');
   const get = canvas.getContext;
   let context;
-  const textures = build.textureMode === 'astc4x4+png';
+  const textures = stats && build.textureMode === 'astc4x4+png';
   // Count API calls on the engine's own GL context / configured WebGPU queue.
   // These are submitted writes, distinct from Lua resource creation and GPU completion.
   let writes = null,

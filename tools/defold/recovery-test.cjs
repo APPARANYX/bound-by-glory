@@ -76,6 +76,7 @@ const options = live.slice(
   live.indexOf('    opts = json.encode(opts)')
 );
 runLua(`
+  local actors = {batch_ready=true}
   local query = {}
   local s={armor=0,trucks=0,option=function(k) return query[k] or "" end,
     flag=function(k,d) if query[k] then return query[k] ~= "0" end return d end}
@@ -98,6 +99,12 @@ runLua(`
   assert(reset({},{}).axisLedger==false)
   query={}
   assert(reset({},{}).axisLedger==nil)
+  assert(reset({},{}).corpseBatch==true)
+  query={corpseBatch="0"}
+  assert(reset({},{}).corpseBatch==false)
+  query={}
+  actors.batch_ready=false
+  assert(reset({},{}).corpseBatch==false)
 `);
 
 // The real mission factory controls the replacement policy and end rule.

@@ -20,6 +20,7 @@ on:
       - work/braid-024-r1-backends
       - work/braid-024-r2-ktx2
       - work/braid-024-r3-memory
+      - work/braid-024-r4-devices
     paths:
       - braid/**
       - tools/defold/**
@@ -105,6 +106,7 @@ jobs:
               work/braid-024-r1-backends) pair=braid-024-r1 ;;
               work/braid-024-r2-ktx2) pair=braid-024-r2 ;;
               work/braid-024-r3-memory) pair=braid-024-r3 ;;
+              work/braid-024-r4-devices) pair=braid-024-r4 ;;
             esac
           fi
           if [[ -n "$pair" ]]; then
@@ -171,7 +173,7 @@ jobs:
           node fieldworks/world.cjs "$RUNNER_TEMP/braid"
           node fieldworks/breakable.cjs "$RUNNER_TEMP/braid"
           args=()
-          if [[ "$PRESET" != ordinary && "$GITHUB_REF_NAME" == work/braid-024-r3-memory ]]; then args+=(--resources); fi
+          if [[ "$PRESET" != ordinary && ( "$GITHUB_REF_NAME" == work/braid-024-r3-memory || "$GITHUB_REF_NAME" == work/braid-024-r4-devices ) ]]; then args+=(--resources); fi
           node fieldworks/memory.cjs "$RUNNER_TEMP/braid" "${args[@]}"
           node fieldworks/defaults-test.cjs "$RUNNER_TEMP/braid"
           node fieldworks/memory-test.cjs
@@ -188,13 +190,13 @@ jobs:
           node backend.cjs prepare "$RUNNER_TEMP/braid" "$PRESET" "$RUNNER_TEMP/r1.json"
 
       - name: Encode ASTC KTX2
-        if: ((github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory') && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && matrix.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && matrix.slug == 'experiment-braid-solid-world')
+        if: ((github.ref_name == 'work/braid-024-r2-ktx2' || github.ref_name == 'work/braid-024-r3-memory' || github.ref_name == 'work/braid-024-r4-devices') && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && matrix.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && matrix.slug == 'experiment-braid-solid-world')
         working-directory: tools/defold
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y astcenc python3-pil lua5.1
           /usr/bin/python3 ktx2/check.py lua5.1
-          if [[ "$PRESET" != ordinary && "$GITHUB_REF_NAME" == work/braid-024-r3-memory ]]; then
+          if [[ "$PRESET" != ordinary && ( "$GITHUB_REF_NAME" == work/braid-024-r3-memory || "$GITHUB_REF_NAME" == work/braid-024-r4-devices ) ]]; then
             lua5.1 fieldworks/memory-check.lua "$RUNNER_TEMP/braid"
           fi
           if [[ "$PRESET" != ordinary ]]; then

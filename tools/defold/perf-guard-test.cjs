@@ -34,6 +34,7 @@ const DEFAULT_ON = [
   'clockFix',
   'closeView',
   'coneSkip',
+  'corpseBatch',
   'cropMove',
   'downBlank',
   // The desert's dust drawn by the game from the battle time (fx/dust.vp); ?dustGpu=0 in the 'x' layer as before.
