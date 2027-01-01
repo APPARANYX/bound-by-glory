@@ -9,7 +9,7 @@ name: Braid Defold web build
 # braid.appmanifest means the engine is built by Defold's build server, which GitHub runners reach.
 
 on:
-  # Only the stable BRAID branch uploads itself on push (same folder, overwritten
+  # Stable BRAID and isolated comparisons upload on push (same folder, overwritten
   # in place, so the stable link stays current). Every other branch builds on
   # demand: dispatch this workflow with ref=<branch> (slug optional). One-off
   # preview branches used to add themselves here and their defold/<slug> folders
@@ -17,6 +17,7 @@ on:
   push:
     branches:
       - experiment/braid-solid-world
+      - work/braid-024-r1-backends
     paths:
       - braid/**
       - tools/defold/**
@@ -56,7 +57,7 @@ jobs:
     name: Test publisher and resolve destination
     runs-on: ubuntu-latest
     outputs:
-      slug: ${{ steps.id.outputs.slug }}
+      matrix: ${{ steps.id.outputs.matrix }}
     timeout-minutes: 5
     env:
       WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
@@ -84,6 +85,7 @@ jobs:
         shell: bash
         env:
           REF: ${{ inputs.ref || github.ref_name }}
+          SOURCE: ${{ inputs.ref }}
           SLUG: ${{ inputs.slug || '' }}
         run: |
           set -euo pipefail
@@ -94,26 +96,40 @@ jobs:
           fi
           slug="$(printf '%s' "${SLUG:-$REF}" | tr '[:upper:]' '[:lower:]' | sed -E 's#[^a-z0-9]+#-#g; s#^-+|-+$##g' | cut -c1-48)"
           [[ "$slug" =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "::error::Invalid folder slug"; exit 1; }
-          echo "slug=$slug" >> "$GITHUB_OUTPUT"
           [[ "$slug" != shared ]] || exit 1
+          pair=""
+          if [[ -z "$SOURCE" && -z "$SLUG" ]]; then
+            case "$GITHUB_REF_NAME" in
+              work/braid-024-r1-backends) pair=braid-024-r1 ;;
+            esac
+          fi
+          if [[ -n "$pair" ]]; then
+            printf 'matrix={"include":[{"slug":"%s-webgl","preset":"webgl"},{"slug":"%s-dual","preset":"dual"}]}\n' "$pair" "$pair" >> "$GITHUB_OUTPUT"
+          else
+            printf 'matrix={"include":[{"slug":"%s","preset":"ordinary"}]}\n' "$slug" >> "$GITHUB_OUTPUT"
+          fi
 
   web:
     needs: plan
     if: github.event_name != 'pull_request'
-    name: Build and upload
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: Build and upload (${{ matrix.preset }})
     concurrency:
-      group: braid-defold-web-${{ needs.plan.outputs.slug }}
+      group: braid-defold-web-${{ matrix.slug }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
       DEFOLD_VERSION: 1.14.2
+      PRESET: ${{ matrix.preset }}
       WITH_DEBUG: ${{ inputs.debug && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ matrix.preset != 'ordinary' && github.sha || inputs.ref || github.ref }}
           persist-credentials: false
       - name: Pin game revision
         id: id
@@ -157,8 +173,16 @@ jobs:
           node road/field/build.cjs "$RUNNER_TEMP/braid"
           node road/field/worker-test.cjs "$RUNNER_TEMP/braid/data/battle.js"
 
+      # Both comparison arms use the original decoded assets. The GL-only ASTC probe belongs to R2.
+      - name: Prepare R1 comparison after all scene writers
+        if: matrix.preset != 'ordinary'
+        working-directory: tools/defold
+        run: |
+          node backend-test.cjs
+          node backend.cjs prepare "$RUNNER_TEMP/braid" "$PRESET" "$RUNNER_TEMP/r1.json"
+
       - name: Encode ASTC KTX2
-        if: (github.ref_name == 'preview/braid-defold-ktx2' && needs.plan.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && needs.plan.outputs.slug == 'experiment-braid-solid-world')
+        if: (github.ref_name == 'preview/braid-defold-ktx2' && matrix.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && matrix.slug == 'experiment-braid-solid-world')
         working-directory: tools/defold
         run: |
           sudo apt-get update -qq
@@ -180,7 +204,7 @@ jobs:
           sed -i "/^\[project\]/a version = ${SHA:0:7}" game.project
           grep -q "^version = ${SHA:0:7}" game.project
           variants=(release)
-          if [[ "$WITH_DEBUG" == true ]]; then variants+=(debug); fi
+          if [[ "$WITH_DEBUG" == true || "$PRESET" != ordinary ]]; then variants+=(debug); fi
           for variant in "${variants[@]}"; do
             rm -rf "$RUNNER_TEMP/bundle"
             java -jar "$RUNNER_TEMP/bob.jar" --platform wasm-web --architectures wasm-web \
@@ -189,7 +213,17 @@ jobs:
             test -s "$out/index.html"
             ls "$out"/*.wasm >/dev/null
             grep -qi '<canvas' "$out/index.html"
-            if [[ $variant == release ]]; then mv "$out" "$RUNNER_TEMP/site"; else mv "$out" "$RUNNER_TEMP/site/debug"; fi
+            if [[ "$PRESET" != ordinary ]]; then
+              java -cp "$RUNNER_TEMP/bob.jar" "$GITHUB_WORKSPACE/tools/defold/BackendShaders.java" "$PRESET"
+              node "$GITHUB_WORKSPACE/tools/defold/backend.cjs" stamp "$out" "$variant" "$RUNNER_TEMP/r1.json"
+              grep -Fq "$SHA" "$out/index.html"
+              grep -Fq '"graphicsPreset":"'"$PRESET"'"' "$out/index.html"
+            fi
+            if [[ $variant == release ]]; then
+              mv "$out" "$RUNNER_TEMP/site"
+            elif [[ "$WITH_DEBUG" == true ]]; then
+              mv "$out" "$RUNNER_TEMP/site/debug"
+            fi
           done
           du -sh "$RUNNER_TEMP/site"
 
@@ -324,7 +358,7 @@ jobs:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USER: ${{ secrets.FTP_USER }}
           FTP_PASSWORD: ${{ secrets.FTP_PASS }}
-          SLUG: ${{ needs.plan.outputs.slug }}
+          SLUG: ${{ matrix.slug }}
           REF: ${{ inputs.ref || github.ref_name }}
           SHA: ${{ steps.id.outputs.sha }}
           LOCAL_AUDIO: ${{ vars.DEFOLD_LOCAL_AUDIO }}

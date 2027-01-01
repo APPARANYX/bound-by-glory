@@ -113,7 +113,10 @@ game_binding = /controls.input_bindingc
     const page = fs.readFileSync(path.join(__dirname, 'web-page.html'), 'utf8');
     require('./mission/export.cjs')(write);
     const roadBundle = require('./road/export.cjs')(write);
-    write('page.html', page.replace('<!-- BRAID_MENU -->', () => require('./field-page.cjs')(roadBundle)));
+    write(
+      'page.html',
+      page.replace('<!-- BRAID_MENU -->', () => require('./field-page.cjs')(roadBundle))
+    );
   }
   write('view.script', fs.readFileSync(path.join(__dirname, live ? 'live.script' : 'view.script')));
   if (!live) write('view.go', 'components { id: "view" component: "/view.script" }\n');
@@ -529,30 +532,7 @@ function liveScene(write, world) {
   );
   /* Ogg Opus (the site's clips are Opus twins of its MP3s) is an optional decoder: every platform's engine
      links it. */
-  write(
-    'braid.appmanifest',
-    'platforms:\n' +
-      [
-        'x86_64-linux',
-        'arm64-linux',
-        'x86_64-osx',
-        'arm64-osx',
-        'x86_64-win32',
-        'x86-win32',
-        'js-web',
-        'wasm-web',
-        'wasm_pthread-web',
-        'armv7-android',
-        'arm64-android',
-        'arm64-ios',
-        'x86_64-ios'
-      ]
-        .map(
-          p =>
-            `  ${p}:\n    context:\n      symbols: [AudioDecoderOpus, ResourceTypeOpus]\n      libs: [decoder_opus, opus]\n`
-        )
-        .join('')
-  );
+  write('braid.appmanifest', manifest());
   // The same, looping: a tank's engine and tracks (tank_sound.lua).
   write(
     'loop.go',
@@ -622,3 +602,46 @@ instances {
 `
   );
 }
+
+// Defold 1.14.2 editor/app_manifest.clj, webgpu-toggles for the wasm-web comparison.
+// The default GL adapter stays linked. Bob derives the additional WGSL target from the manifest.
+function manifest(preset = 'webgl') {
+  const platforms = [
+    'x86_64-linux',
+    'arm64-linux',
+    'x86_64-osx',
+    'arm64-osx',
+    'x86_64-win32',
+    'x86-win32',
+    'js-web',
+    'wasm-web',
+    'wasm_pthread-web',
+    'armv7-android',
+    'arm64-android',
+    'arm64-ios',
+    'x86_64-ios'
+  ];
+  return (
+    'platforms:\n' +
+    platforms
+      .map(p => {
+        const dual = p === 'wasm-web' && preset === 'dual';
+        const flags = dual
+          ? `      emscriptenLinkFlags:
+        - USE_WEBGPU=1
+        - GL_WORKAROUND_SAFARI_GETCONTEXT_BUG=0
+        - ASYNCIFY=1
+        - ASYNCIFY_IGNORE_INDIRECT=1
+        - 'ASYNCIFY_ADD=["main","dmEngineCreate(*)","requestDeviceCallback(*)","WebGPUCreateSwapchain(*)","instanceRequestAdapterCallback(*)"]'
+`
+          : '';
+        return `  ${p}:
+    context:
+      symbols: [AudioDecoderOpus, ResourceTypeOpus${dual ? ', GraphicsAdapterWebGPU' : ''}]
+      libs: [decoder_opus, opus${dual ? ', graphics_webgpu' : ''}]
+${flags}`;
+      })
+      .join('')
+  );
+}
+module.exports.manifest = manifest;

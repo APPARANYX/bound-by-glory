@@ -164,6 +164,19 @@ class Publisher(unittest.TestCase):
             self.deploy()
         self.assertFalse(self.ftp.uploads)
 
+    @patch.object(job.time, "sleep")
+    def test_verification_retries_and_fails_closed(self, sleep):
+        expected = job.sha(b"module")
+        good = (b"module", "application/wasm")
+        with patch.object(job, "fetch_url", side_effect=[OSError("HTTP 412"), good]):
+            job.check_url("test.wasm", expected, True)
+        sleep.assert_called_once_with(3)
+        for result in [(b"module", "text/html"), (b"other", "application/wasm")]:
+            with patch.object(job, "fetch_url", return_value=result), self.assertRaises(ValueError):
+                job.check_url("test.wasm", expected, True)
+        with patch.object(job, "fetch_url", side_effect=OSError("HTTP 412")), self.assertRaises(OSError):
+            job.check_url("test.wasm", expected, True)
+
     def test_http_checks_both_variants(self):
         self.bundle(self.site / "debug")
         with patch.object(job, "check_url") as check:
@@ -171,6 +184,61 @@ class Publisher(unittest.TestCase):
         self.assertEqual({x.args[0] for x in check.call_args_list},
                          {"base/" + prefix + path for prefix in ("", "debug/")
                           for path in (CLIP, "test.wasm", "index.html")})
+
+
+class ComparisonMarker(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        (self.base / ROOT).mkdir()
+        self.site = self.base / "site"
+        self.site.mkdir()
+
+    def stamp(self, variant, **overrides):
+        d = self.site if variant == "release" else self.site / "debug"
+        d.mkdir(exist_ok=True)
+        wasm = variant.encode()
+        (d / "test.wasm").write_bytes(wasm)
+        (d / "dmloader.js").write_bytes(b"loader")
+        (d / "index.html").write_bytes(b"<canvas>")
+        stamp = dict(variant=variant, sha=SHA, scene="b" * 64, textureMode="astc4x4+png",
+                     textureSet="c" * 64, textureCount=972, defold="1.14.2", graphicsPreset="dual",
+                     loader=job.sha(b"loader"), wasm=job.sha(wasm), manifest="d" * 64,
+                     publisher="ignored", filesSha256="ignored", slug="ignored", ref="ignored")
+        (d / job.MARKER).write_bytes(job.encode({**stamp, **overrides}))
+
+    def test_comparison_debug_has_own_engine_and_release_only_works(self):
+        for debug in (True, False):
+            self.stamp("release")
+            if debug:
+                self.stamp("debug")
+            else:
+                shutil.rmtree(self.site / "debug")
+            info = job.comparison(self.site, SHA, "dual", debug)
+            marker, _ = job.publish(Host(self.base), self.site, ROOT, "r2-dual", "work/r2", SHA,
+                                    debug, True, lambda *args: None, info)
+            target = self.base / ROOT / "defold/r2-dual"
+            self.assertEqual(marker["publisher"], job.PUBLISHER)
+            self.assertEqual(marker["slug"], "r2-dual")
+            self.assertEqual(marker["ref"], "work/r2")
+            self.assertEqual(marker["filesSha256"], job.sha((target / job.INDEX).read_bytes()))
+            self.assertEqual(marker["wasm"], job.sha(b"release"))
+            self.assertEqual(marker["textureCount"], 972)
+            self.assertEqual((target / job.DEBUG).exists(), debug)
+            if debug:
+                self.assertEqual(json.loads((target / job.DEBUG).read_bytes())["wasm"], job.sha(b"debug"))
+
+    def test_comparison_rejects_stale_or_unmatched_build(self):
+        for bad in ({"sha": "0" * 40}, {"graphicsPreset": "webgl"}, {"loader": "x"},
+                    {"wasm": "x"}, {"textureSet": ""}, {"scene": ""}):
+            self.stamp("release", **bad)
+            with self.assertRaises(ValueError):
+                job.comparison(self.site, SHA, "dual", False)
+        self.stamp("release", textureMode="decoded")
+        fields = job.comparison(self.site, SHA, "dual", False)["release"]
+        self.assertEqual(fields["textureMode"], "decoded")
+        self.assertNotIn("textureSet", fields)
 
 
 if __name__ == "__main__":

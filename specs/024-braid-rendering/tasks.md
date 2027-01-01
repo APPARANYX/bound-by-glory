@@ -2,19 +2,19 @@
 
 [Tracker #1438](https://github.com/APPARANYX/bound-by-glory/issues/1438) · [Plan and exit criteria](plan.md) · [Protocol](quickstart.md)
 
-**Status** Planned. This is the only implementation checklist. Owners below are proposed until assignment on a slice branch. Each slice has a pre-change check, one implementation and an evidence decision. The source path is the starting point. New check paths are proposed where needed. Cite a PR or commit when ticking an implementation task. Keep validation and acceptance distinct.
+**Status** R1 in progress on `work/braid-024-r1-backends` ([scope and prediction](https://github.com/APPARANYX/bound-by-glory/issues/1438#issuecomment-8269475553)). This is the only implementation checklist. Owners below are proposed until assignment on a slice branch. Each slice has a pre-change check, one implementation and an evidence decision. The source path is the starting point. New check paths are proposed where needed. Cite a PR or commit when ticking an implementation task. Keep validation and acceptance distinct.
 
 ## Setup and ownership
 
-Ivan reviews the draft and authorizes implementation before T001. Pin the current #905 base and check overlapping branches first. Each slice depends on the previous evidence decision. A documented R4 hold retains WebGL and permits M1. Reconcile the #1418 stack before using its code. No deployment or merge authority transfers through this list.
+Ivan approved #1439 and authorized R1. The restacked comparison uses the release-first publisher from #1453 on #905 at `de4764a21c66daef752a0d9bada75e7b2ee853f8` plus the documentation in #1439. Evidence recorded before this restack applies only to its original revision. Fresh CI and Kit results are tracked on each PR and #1438. Pin the current #905 base and check overlapping branches first. Each slice depends on the previous evidence decision. A documented R4 hold retains WebGL and permits M1. Reconcile the #1418 stack before using its code. No deployment or merge authority transfers through this list.
 
 ## User Story 1 · Graphics comparison
 
 ### R1 · Compare WebGPU and WebGL 2
 
-- [ ] T001 [US1] [EV] Distinguish requested from active adapter, missing WebGPU, failed automatic initialization and unchanged ordinary exports in `tools/defold/backend-test.cjs`. FR-001 · Owner: Astra · Depends: Ivan's go · Status: Planned
-- [ ] T002 [US1] Add an opt-in comparison export with both backends. Start at `tools/defold/project.cjs` and `.github/workflows/braid-defold-web.yml`. Apply the full [R1 contract](plan.md#r1--compare-webgpu-and-webgl-2). FR-001 · Owner: Astra · Depends: T001 · Status: Planned
-- [ ] T003 [US1] [EV] Run the [R1 matrix](quickstart.md) including a supported device, an unavailable adapter and a failed initialization. Prove both real backends can draw a first frame. A forced-backend error is distinct from automatic fallback. Record exact-head browser evidence and exceptions on the slice PR. FR-001 · Owner: Muse/Kit · Depends: T002 · Status: Planned
+- [X] T001 [US1] [EV] Distinguish requested from active adapter, missing WebGPU, failed automatic initialization and unchanged ordinary exports in `tools/defold/backend-test.cjs`. FR-001 · Owner: Astra · Depends: Ivan's go · Status: Implemented · [67169b75](https://github.com/APPARANYX/bound-by-glory/commit/67169b75ad6d14e429d475a5d01267bc7dbf80dc)
+- [X] T002 [US1] Add an opt-in comparison export with both backends. Start at `tools/defold/project.cjs` and `.github/workflows/braid-defold-web.yml`. Apply the full [R1 contract](plan.md#r1--compare-webgpu-and-webgl-2). FR-001 · Owner: Astra · Depends: T001 · Status: Implemented · [67169b75](https://github.com/APPARANYX/bound-by-glory/commit/67169b75ad6d14e429d475a5d01267bc7dbf80dc)
+- [ ] T003 [US1] [EV] Run the [R1 matrix](quickstart.md) including a supported device, an unavailable adapter and a failed initialization. Prove both real backends can draw a first frame. A forced-backend error is distinct from automatic fallback. Record exact-head browser evidence and exceptions on the slice PR. FR-001 · Owner: Muse/Kit · Depends: T002 · Status: Assigned · Browser verdict pending on the R1 PR. No device result claimed.
 
 ### R2 · Select compressed textures safely
 

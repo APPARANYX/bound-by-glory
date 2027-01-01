@@ -5,11 +5,12 @@ import io
 import json
 import os
 import re
+import subprocess
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import urlopen
 
 PUBLISHER = "braid-defold-v2"
 INDEX = "preview-files.json"
@@ -186,7 +187,39 @@ def publish_assets(ftp, assets, known):
     return sent
 
 
-def publish(ftp, site, root, slug, ref, commit, debug, shared, verify):
+def comparison(site, commit, preset, debug):
+    """Import only verified renderer fields. The publisher owns the completion marker."""
+    if preset == "ordinary":
+        return {}
+    if preset not in ("webgl", "dual"):
+        raise ValueError("Unknown graphics preset")
+    result = {}
+    for variant in (["release", "debug"] if debug else ["release"]):
+        folder = site if variant == "release" else site / "debug"
+        path = folder / MARKER
+        if path.is_symlink() or folder.is_symlink():
+            raise ValueError("Invalid comparison path")
+        stamp = json.loads(path.read_bytes())
+        wasm = list(folder.glob("*.wasm"))
+        if (stamp.get("sha") != commit or stamp.get("variant") != variant
+                or stamp.get("graphicsPreset") != preset or stamp.get("defold") != "1.14.2"
+                or len(wasm) != 1 or stamp.get("wasm") != sha(wasm[0].read_bytes())
+                or stamp.get("loader") != sha((folder / "dmloader.js").read_bytes())
+                or not re.fullmatch("[0-9a-f]{64}", stamp.get("scene", ""))
+                or stamp.get("textureMode") not in ("decoded", "astc4x4+png")):
+            raise ValueError("Renderer identity mismatch")
+        keys = ["graphicsPreset", "defold", "scene", "textureMode", "wasm", "loader", "manifest"]
+        if stamp["textureMode"] == "astc4x4+png":
+            if not re.fullmatch("[0-9a-f]{64}", stamp.get("textureSet", "")) or not stamp.get("textureCount"):
+                raise ValueError("Missing texture identity")
+            keys += ["textureSet", "textureCount"]
+        result[variant] = {key: stamp[key] for key in keys}
+        path.unlink()  # temporary build stamp, replaced by the verified publisher marker
+    return result
+
+
+def publish(ftp, site, root, slug, ref, commit, debug, shared, verify, graphics=None):
+    graphics = graphics or {}
     if (root not in ("bound-by-glory", "grasstex") or slug == "shared"
             or not re.fullmatch("[a-z0-9][a-z0-9-]{0,47}", slug)
             or not re.fullmatch("[0-9a-f]{40}", commit) or not ref):
@@ -243,9 +276,10 @@ def publish(ftp, site, root, slug, ref, commit, debug, shared, verify):
         raise ValueError("Index readback failed")
     marker = dict(publisher=PUBLISHER, slug=slug, ref=ref, sha=commit, variant="release",
                   debug=debug, filesSha256=sha(raw), builtAt=datetime.now(timezone.utc).isoformat())
+    marker.update(graphics.get("release", {}))
     verify(entries, aliases)
     if debug:
-        put(ftp, folder + "/" + DEBUG, encode(dict(marker, variant="debug")))
+        put(ftp, folder + "/" + DEBUG, encode(dict(marker, variant="debug", **graphics.get("debug", {}))))
     put(ftp, folder + "/" + MARKER, encode(marker))
     ftp.delete(folder + "/" + PENDING)
     counts = dict(uploaded=uploaded, skipped=skipped, sharedUploaded=sent,
@@ -254,15 +288,30 @@ def publish(ftp, site, root, slug, ref, commit, debug, shared, verify):
     return marker, counts
 
 
+def fetch_url(url):
+    """Use the same curl transport as the existing 50webs workflows."""
+    with tempfile.TemporaryDirectory() as temp:
+        body = Path(temp) / "response"
+        result = subprocess.run(
+            ["curl", "-fsSL", "--max-time", "30", "--output", str(body),
+             "--write-out", "%{http_code} %{content_type}", f"{url}?t={int(time.time())}"],
+            capture_output=True, text=True,
+        )
+        status, _, mime = result.stdout.partition(" ")
+        if result.returncode or status != "200":
+            raise OSError(f"{url} returned HTTP {status} (curl exit {result.returncode})")
+        return body.read_bytes(), mime.split(";")[0].strip().lower()
+
+
 def check_url(url, digest, wasm=False):
     for attempt in range(5):
         try:
-            with urlopen(f"{url}?verify={time.time_ns()}", timeout=30) as response:
-                if wasm and response.headers.get_content_type() != "application/wasm":
-                    raise ValueError("Incorrect WASM MIME type")
-                if sha(response.read()) != digest:
-                    raise ValueError("Unexpected served content for " + url)
-                return
+            data, mime = fetch_url(url)
+            if wasm and mime != "application/wasm":
+                raise ValueError("Incorrect WASM MIME type for " + url)
+            if sha(data) != digest:
+                raise ValueError("Unexpected served content for " + url)
+            return
         except (OSError, ValueError):
             if attempt == 4:
                 raise
@@ -287,6 +336,8 @@ def main():
     root, slug = env["WEB_ROOT"], env["SLUG"]
     debug = env["WITH_DEBUG"] == "true"
     base = f"https://test.ivandpopov.com/{root}/defold/{slug}/"
+    site = Path(env["RUNNER_TEMP"]) / "site"
+    graphics = comparison(site, env["SHA"], env.get("PRESET", "ordinary"), debug)
     host = env["FTP_HOST"]
     endpoint = urlsplit(host if "://" in host else "ftp://" + host)
     if endpoint.scheme != "ftp" or endpoint.path not in ("", "/") or not endpoint.hostname:
@@ -295,13 +346,13 @@ def main():
         ftp.connect(endpoint.hostname, endpoint.port or 21)
         ftp.login(env["FTP_USER"], env["FTP_PASSWORD"])
         marker, counts = publish(
-            ftp, Path(env["RUNNER_TEMP"]) / "site", root, slug, env["REF"], env["SHA"],
+            ftp, site, root, slug, env["REF"], env["SHA"],
             debug, env.get("LOCAL_AUDIO") != "true",
-            lambda entries, aliases: verify_payload(base, debug, entries, aliases))
+            lambda entries, aliases: verify_payload(base, debug, entries, aliases), graphics)
     check_url(base + INDEX, marker["filesSha256"])
     check_url(base + MARKER, sha(encode(marker)))
     if debug:
-        check_url(base + DEBUG, sha(encode(dict(marker, variant="debug"))))
+        check_url(base + DEBUG, sha(encode(dict(marker, variant="debug", **graphics.get("debug", {})))))
     with open(env["GITHUB_STEP_SUMMARY"], "a") as out:
         print(f"Braid Defold game ({marker['sha'][:7]}): {base}\n", file=out)
         if debug:
