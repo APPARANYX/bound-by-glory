@@ -17,10 +17,14 @@ const play = (id, more) => {
     })
   )('{}');
   let i = 0;
-  return (pl = {}) => {
+  return (pl = {}, render = false) => {
     const at = i++;
     if (!at) Object.assign(pl, { next: true, id });
-    return JSON.parse(tick(JSON.stringify({ pl: { now: at * 100, ...pl }, views: 6 })));
+    const view = render ? {
+      cx: 0, cz: 0, s: 13.6, rot: 0, ax: 512, ay: 205,
+      x0: -200, y0: 0, x1: 1224, y1: 1024, reach: 90, pack: true
+    } : undefined;
+    return JSON.parse(tick(JSON.stringify({ pl: { now: at * 100, ...pl }, views: 6, view, sound: { on: true, handSound: true, onHim: true, at: at / 10, x: 0, z: 0, alt: 2 } })));
   };
 };
 const gear = f => f.line.find(p => p[0] === 'grenade');
@@ -36,11 +40,42 @@ function throwOne(id, presses, more) {
     f = step();
   }
   const ready = gear(f);
-  f = step({ firing: true });
-  for (let k = 0; k < 4; k++) f = step();
+  const cues = [];
+  function heard(frame) {
+    for (const [key, clip] of frame.sound?.hand || []) if (!key) cues.push(clip);
+    return frame;
+  }
+  f = heard(step({ firing: true }));
+  for (let k = 0; k < 4; k++) f = heard(step());
   const after = gear(f);
   let seen = 0;
-  for (let k = 0; k < 70; k++) seen = Math.max(seen, clouds(step()));
+  let records;
+  for (let k = 0; k < 70; k++) {
+    const frame = heard(step({}, seen > 0 && !records));
+    if (seen && !records) records = frame.fx.s;
+    seen = Math.max(seen, clouds(frame));
+  }
+
+  if (seen) {
+    if (presses === 3) assert.deepEqual(cues, ['glass']);
+    else {
+      const opening = more?.smokeTypes === false ? 'pop' : id.startsWith('ge') ? 'knock' : id.endsWith('m0') ? 'snap' : 'pop';
+      assert.deepEqual(cues, ['toss', 'can-grass', opening]);
+    }
+    if (more && (more.smokeTypes === false || more.smokeArt === false)) {
+      assert.equal(records.filter(r => r[0] === 1).length, 7);
+    } else {
+      const kind = presses === 3 ? 3 : id.startsWith('ge') ? 4 : id.endsWith('m0') ? 1 : 2;
+      const plumes = records.filter(r => r[0] === 10);
+      assert.deepEqual(plumes.map(r => r[4]), [kind]);
+      assert.equal(plumes[0][6] < 0, kind === 2, 'only full AN-M8 carries the dense rim');
+    }
+  }
+  if (presses === 1 && !more) {
+    const prefix = id.startsWith('ge') ? 'stick-' : 'steel-';
+    assert.equal(cues.length, 1);
+    assert(cues[0].startsWith(prefix), id + ' missing its contact sound: ' + cues);
+  }
   return { start: start[1], ready: ready.slice(1, 3), after: after[1], seen };
 }
 
@@ -51,6 +86,7 @@ assert.match(rifle.ready[0], /^gren 2 · AN-M8 SMOKE 1/);
 assert.equal(rifle.ready[1], 'on');
 assert.match(rifle.after, /^gren 2(?!.*smoke)/i, 'thrown, and the grenades are all still there');
 assert.equal(rifle.seen, 1, 'one cloud');
+assert.deepEqual(throwOne('us-s0-m3', 2, { smokeArt: false }), rifle);
 assert.match(throwOne('us-s0-m0', 2).after, /^gren 3 · M15 smoke 1/);
 
 // The first G is still the grenade.
@@ -105,4 +141,32 @@ assert.doesNotMatch(throwOne('us-s0-m3', 1, { retreatSmoke: false }).start, /smo
 const off = throwOne('us-s0-m0', 2, { playerSmoke: false });
 assert.doesNotMatch(off.start + off.ready[0] + off.after, /smoke/i);
 assert.equal(off.seen, 0);
+
+// On screen an AN-M8's cloud is one full body to its rim; an M15's thins out from its middle, as the first smoke did.
+// Keep the full legacy gradient check on its actual path. The default shader tag is asserted above.
+function rim(id) {
+  const tick = vm.runInNewContext(
+    bundle({
+      ...exported.labOptions(''),
+      ...exported.scenarios().get('meeting'),
+      scenario: 'meeting',
+      seed: 7,
+      smokeArt: false,
+      destruction: true
+    })
+  )('{}');
+  const view = { cx: 250, cz: 250, s: 4, rot: 0, ax: 500, ay: 500, x0: 0, y0: 0, x1: 1000, y1: 1000 };
+  const step = (k, pl) => JSON.parse(tick(JSON.stringify({ pl: { now: k * 100, ...pl }, views: 1, view })));
+  let f;
+  for (let k = 0; k < 220; k++)
+    f = step(k, k ? { grenade: k === 3 || k === 5, firing: k === 8 } : { next: true, id });
+  const [cloud] = f.effects.filter(e => e[0] === 4),
+    middle = f.fx.s.find(d => Math.hypot(d[1] - cloud[1], d[2] - cloud[2]) < 0.05);
+  return { reach: middle[3] / cloud[3], inside: middle[10], at70: middle[15] };
+}
+const thick = rim('us-s0-m3'),
+  thin = rim('us-s0-m0');
+assert.ok(thick.reach > 1 && thick.at70 === thick.inside && thick.inside === 0.85, JSON.stringify(thick));
+assert.ok(thin.reach === 0.75 && thin.at70 < 0.45 && thin.inside === 0.62, JSON.stringify(thin));
+
 console.log('player smoke: ok');

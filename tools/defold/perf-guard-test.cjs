@@ -48,6 +48,7 @@ const DEFAULT_ON = [
   'fogReuse',
   'fogWisps',
   'foley', // #1108 soldier foley (footsteps, cloth, gear): ?foley=0 off
+  'handSound', // Browser hand-object contacts, pop and sustained foley.
   'freeObjective', // #1261: the general sends a squad to an objective that nobody holds
   'fullWindow',
   'fx',
@@ -94,6 +95,7 @@ const DEFAULT_ON = [
   'shellTracers',
   'shellWarp',
   'shoreStrip',
+  'smokeArt', // Animated hand smoke on the shared FX sheet.
   'smoothPoses',
   'sound',
   'soundFilter',
@@ -153,12 +155,14 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
+  'g55', // Spec 026. Opt in to the G5.5 force review only with 1.
   'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
   'g5Diagnostics', // Opt in to the G5h record of why a G5g review compared nothing.
   'g5Estimates', // Spec 021, opt in only, with g5Diagnostics: the same question on marches estimated from the map.
   'frontLine', // Spec 019, opt in only: guards on his front line only, and the rest in the attack.
-  'sizedDrop', // Spec 023, opt in only: 16 to 32 men in one flight, where the general needs them.
+  'sizedDrop', // G5, spec 023: 16 to 32 men in one flight, where the general needs them. Defaults on, 0 off.
+  'twoSides', // G5, spec 025, with sizedDrop: that flight joins his main attack from the other side. Defaults on, 0 off.
   'nextMove', // Spec 020, opt in only, with frontLine: his next objective ready for when an attack fails.
   'supportBudget', // Protect due urgent purchases inside the existing account.
   'vehicleDemand', // Optional replacement decisions.
@@ -172,6 +176,7 @@ const OPTIONS = [
   'smokeTypes', // Each army's own smoke grenades. Defaults on in the export, 0 off.
   'blendkorper', // The German sergeant's and scout's glass smoke grenade. Defaults on in the export, 0 off.
   'm15Weapon', // The American M15 burns men out of holes and houses. Defaults on in the export, 0 off.
+  'smokeCraft', // A full M15 that burns only the enemy it is thrown at, a thick AN-M8, no smoke on the beach. 0 off.
   'retreatSmoke', // The gunner's and riflemen's one smoke, for a retreat only. Defaults on in the export, 0 off.
   'respawn', // A3: respect the Lab's no-reinforcement setting for the drop preview
   'safe',
@@ -437,6 +442,26 @@ return "ok"`),
   'ok'
 );
 
+// Read the G5.5 assignment from the same reset function that starts the game.
+const g55Option = live.match(/^\s*opts\.g55 = [^\n]+/m)[0];
+assert.equal(
+  run(`
+sys = {get_config_string=function(_, default) return default end}
+local function check(query)
+    html5 = {run=function() return query end}
+    local s = (function() ${read('state.lua')} end)()
+    local opts = {}
+    ${g55Option}
+    return opts.g55
+end
+assert(check("?menus=0&g55=1") == true)
+for _, query in ipairs({"", "?g55=0", "?g55=false", "?g55=off", "?g55=2", "?g5Assessment=1"}) do
+    assert(check(query) == nil)
+end
+return "ok"`),
+  'ok'
+);
+
 // Run the real Lua option reader over baked-on defaults, including explicit rollback.
 const airOptions = live.match(/local function air_options\(opts\)[\s\S]*?\nend/)[0];
 assert.equal(
@@ -483,8 +508,10 @@ assert(not normal.frontLine and not check({frontLine="0"},true).frontLine)
 assert(check({frontLine="1"},true).frontLine)
 assert(not normal.nextMove and not check({nextMove="0"},true).nextMove)
 assert(check({nextMove="1"},true).nextMove)
-assert(not normal.sizedDrop and not check({sizedDrop="0"},true).sizedDrop)
-assert(check({sizedDrop="1"},true).sizedDrop)
+assert(normal.sizedDrop and check({sizedDrop="1"},true).sizedDrop)
+assert(not check({sizedDrop="0"},true).sizedDrop and not check({sizedDrop="0"},true).twoSides)
+assert(normal.twoSides and not check({twoSides="0"},true).twoSides)
+assert(check({twoSides="0"},true).sizedDrop)
 local assessment=check({g5Assessment="1"},true)
 assert(assessment.strongpointEvidence and assessment.strongpointCourses and assessment.strongpointLinks)
 assert(assessment.strongpointComparison and assessment.strongpointShelter and assessment.strongpointCosts)

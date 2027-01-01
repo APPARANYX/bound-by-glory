@@ -525,6 +525,19 @@
       const gain = 0.9 * MIX.combat * linear(d, 800, 1);
       const options = { d, rate: e.demolition ? 0.8 : 1 };
       // Pick one clip before playback. Native and still-loading mixers use the standard blast.
+      if (L.handSound && e.frag && (e.side === 0 || e.side === 1)) {
+        const takes = list('grenades', 'explosion');
+        const ready = path => {
+          const buf = path && buffers[base + path];
+          return buf && buf !== 'bad' && !buf.then;
+        };
+        // Use separate takes, retaining the pitch contrast on a partial or still-loading manifest.
+        const take = takes[e.side];
+        const clip = ready(take) ? take : takes.find(ready);
+        options.rate = (e.side === 0 ? 1.08 : 0.91) + (hash(n) - 0.5) * 0.04;
+        play(clip || pick(takes, n), gain, e, L, options);
+        return;
+      }
       const key = 'mortar/burst-' + (n % 3);
       const burst = e.demolition && buffers[base + key];
       const clip = burst && burst !== 'bad' && !burst.then ? key : pick(list('grenades', 'explosion'), n);
