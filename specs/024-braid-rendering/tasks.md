@@ -2,11 +2,11 @@
 
 [Tracker #1438](https://github.com/APPARANYX/bound-by-glory/issues/1438) · [Plan and exit criteria](plan.md) · [Protocol](quickstart.md)
 
-**Status** R2 in progress on `work/braid-024-r2-ktx2` ([scope and prediction](https://github.com/APPARANYX/bound-by-glory/issues/1438#issuecomment-8273717855)). This is the only implementation checklist. Owners below are proposed until assignment on a slice branch. Each slice has a pre-change check, one implementation and an evidence decision. The source path is the starting point. New check paths are proposed where needed. Cite a PR or commit when ticking an implementation task. Keep validation and acceptance distinct.
+**Status** R3 draft on `work/braid-024-r3-memory` ([scope and prediction](https://github.com/APPARANYX/bound-by-glory/issues/1438#issuecomment-8284939918)). This is the only implementation checklist. Owners below are proposed until assignment on a slice branch. Each slice has a pre-change check, one implementation and an evidence decision. The source path is the starting point. New check paths are proposed where needed. Cite a PR or commit when ticking an implementation task. Keep validation and acceptance distinct.
 
 ## Setup and ownership
 
-Ivan approved #1439 and authorized R1, then R2 on the [R1 draft](https://github.com/APPARANYX/bound-by-glory/pull/1440) at `0b736c2fc44acd9110918f1d2bd70a8d70bb0378`. This leaves T003 open. The restacked comparison uses the release-first publisher from #1453 on #905 at `de4764a21c66daef752a0d9bada75e7b2ee853f8` plus the documentation in #1439. Evidence recorded before this restack applies only to its original revision. Fresh CI and Kit results are tracked on each PR and #1438. Pin the current #905 base and check overlapping branches first. Each slice depends on the previous evidence decision. A documented R4 hold retains WebGL and permits M1. Reconcile the #1418 stack before using its code. No deployment or merge authority transfers through this list.
+Ivan approved #1439 and authorized R1, then R2 on the [R1 draft](https://github.com/APPARANYX/bound-by-glory/pull/1440) at `0b736c2fc44acd9110918f1d2bd70a8d70bb0378`. Ivan authorized the remaining renderer drafts, including Kit requests, on [#1443](https://github.com/APPARANYX/bound-by-glory/pull/1443) at `442448a8`. T003 and T006 stay open. #905 was rechecked at `de4764a2`. The restacked comparison uses the release-first publisher from #1453 on #905 at `de4764a21c66daef752a0d9bada75e7b2ee853f8` plus the documentation in #1439. Evidence recorded before this restack applies only to its original revision. Fresh CI and Kit results are tracked on each PR and #1438. Pin the current #905 base and check overlapping branches first. Each slice depends on the previous evidence decision. A documented R4 hold retains WebGL and permits M1. Reconcile the #1418 stack before using its code. No deployment or merge authority transfers through this list.
 
 ## User Story 1 · Graphics comparison
 
@@ -24,9 +24,9 @@ Ivan approved #1439 and authorized R1, then R2 on the [R1 draft](https://github.
 
 ### R3 · Account for resources and recover the view
 
-- [ ] T007 [US1] [EV] Detect unknown memory recorded as zero, leaked resource handles and stale uploads after recovery in `tools/defold/fieldworks/memory-test.cjs`. FR-003 · Owner: Astra · Depends: T006 · Status: Planned
-- [ ] T008 [US1] Record per-backend live and peak texture estimates, resident tiles, bytes pending disposal and recovery count. Start at `tools/defold/fieldworks/memory.js` and `tools/defold/perf.lua`. Apply the full [R3 contract](plan.md#r3--account-for-resources-and-recover-the-view). FR-003 · Owner: Astra · Depends: T007 · Status: Planned
-- [ ] T009 [US1] [EV] Exercise pause, rotation, repeated map switches, simulated loss and real resume. Verify the same view, no lost edits, no duplicate frame loop and bounded retained resources. Compare instrumented observations separately from frame timings. Record exact-head browser evidence and exceptions on the slice PR. FR-003 · Owner: Muse/Kit · Depends: T008 · Status: Planned
+- [ ] T007 [US1] [EV] Detect unknown memory recorded as zero, leaked resource handles and stale uploads after recovery in `tools/defold/fieldworks/memory-test.cjs`. FR-003 · Owner: Astra · Depends: T006 · Status: Draft, offline checks only
+- [ ] T008 [US1] Record per-backend live and peak texture estimates, resident tiles, bytes pending disposal and recovery count. Start at `tools/defold/fieldworks/memory.js` and `tools/defold/perf.lua`. Apply the full [R3 contract](plan.md#r3--account-for-resources-and-recover-the-view). FR-003 · Owner: Astra · Depends: T007 · Status: Draft, pending runtime evidence
+- [ ] T009 [US1] [EV] Exercise pause, rotation, repeated map switches, simulated loss and real resume. Verify the same view, no lost edits, no duplicate frame loop and bounded retained resources. Compare instrumented observations separately from frame timings. Record exact-head browser evidence and exceptions on the slice PR. FR-003 · Owner: Muse/Kit · Depends: T008 · Status: Assigned
 
 ### R4 · Decide backend eligibility
 

@@ -62,7 +62,11 @@ function observeBackend(build) {
   const textures = build.textureMode === 'astc4x4+png';
   // Count API calls on the engine's own GL context / configured WebGPU queue.
   // These are submitted writes, distinct from Lua resource creation and GPU completion.
-  let writes = null;
+  let writes = null,
+    activeDevice;
+  canvas.addEventListener?.('webglcontextrestored', () => {
+    if (writes !== null) writes = 0;
+  });
   const observed = new WeakSet();
   function observe(target, method, after) {
     if (!target || observed.has(target) || typeof target[method] !== 'function') return false;
@@ -95,10 +99,13 @@ function observeBackend(build) {
         writes = 0;
     } else if (type === 'webgpu') {
       observe(surface, 'configure', ({ device }) => {
+        if (activeDevice === device) return;
+        activeDevice = device;
+        writes = null;
         record.deviceASTC = device.features.has('texture-compression-astc');
         if (
           observe(device.queue, 'writeTexture', destination => {
-            if (destination.texture.format === 'astc-4x4-unorm') writes++;
+            if (device === activeDevice && destination.texture.format === 'astc-4x4-unorm') writes++;
           })
         )
           writes = 0;

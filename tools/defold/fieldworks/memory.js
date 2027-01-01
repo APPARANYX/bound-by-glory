@@ -1,7 +1,8 @@
-// Preview only. Estimate allocated WebGL 2D texture storage on the game canvas.
+// Preview only. Estimate allocated WebGL 2 and WebGPU 2D texture storage on the game canvas.
 // No readbacks or GPU synchronization. This is not process RAM or residency.
 (function () {
-  if (new URLSearchParams(location.search).get('mem') !== '1') return;
+  const options = new URLSearchParams(location.search);
+  if (options.get('mem') !== '1' || options.get('graphicsStats') === '0') return;
   const canvas = document.getElementById('canvas');
   const card = document.createElement('div');
   card.id = 'braid-memory';
@@ -15,19 +16,127 @@
     tracking = false,
     luaPeak = 0,
     detail = '';
+  // Lifetime estimates since context acquisition / device configuration.
+  // No claim about swapchain images, driver residency or asynchronous frees.
+  let backend = null,
+    generation = 0,
+    handles = 0,
+    losses = 0,
+    recoveries = 0,
+    resumes = 0,
+    pending = 0,
+    sequence = 0,
+    lost = false,
+    recovering = false,
+    metrics = {},
+    uploads = 0;
+  const available = () => tracking && !partial;
+  window.braidMemorySnapshot = () => ({
+    backend,
+    generation,
+    losses,
+    recoveries,
+    resumes,
+    uploads: tracking ? uploads : null,
+    state: lost ? 'lost' : pending ? 'awaiting-draw' : tracking ? 'active' : 'unavailable',
+    knownBytes: tracking ? live : null,
+    knownPeakBytes: tracking ? peak : null,
+    partial,
+    handles: available() ? handles : null,
+    liveBytes: available() ? live : null,
+    peakBytes: available() ? peak : null,
+    residentTiles: null,
+    pendingBytes: null,
+    queueDepth: null,
+    ...metrics
+  });
+  function reset() {
+    handles = live = peak = luaPeak = uploads = 0;
+    detail = '';
+    metrics = {};
+    partial = false;
+  }
+  function lose() {
+    if (lost) return;
+    reset();
+    tracking = false;
+    lost = true;
+    pending = 0;
+    losses++;
+    draw();
+  }
+  function start(name) {
+    reset();
+    generation++;
+    backend = name;
+    tracking = true;
+    if (lost) {
+      recovering = true;
+      pending = ++sequence;
+    }
+    lost = false;
+    draw();
+  }
+  // Only an acknowledgement from the render script completes a recovery.
+  window.braidMemoryRecovering = () => recovering;
+  window.braidMemoryPoll = () => (lost ? -1 : pending);
+  window.braidMemoryDraw = id => {
+    if (!pending || pending !== id || lost) return;
+    if (recovering) recoveries++;
+    else resumes++;
+    pending = 0;
+    recovering = false;
+    draw();
+  };
+  function resume() {
+    if (!tracking || lost || !window.braidGraphics) return;
+    if (!pending) pending = ++sequence;
+    if (typeof CUSTOM_PARAMETERS !== 'undefined') CUSTOM_PARAMETERS.resize_window_callback?.();
+  }
+  document.addEventListener?.('visibilitychange', () => {
+    if (!document.hidden) resume();
+  });
+  addEventListener('pageshow', event => {
+    if (event.persisted) resume();
+  });
+  addEventListener('orientationchange', resume);
   function draw() {
     const heap =
       (typeof Module !== 'undefined' && Module.HEAPU8) || (typeof HEAPU8 !== 'undefined' && HEAPU8);
-    const textures = tracking ? mib(live) + '  peak ' + mib(peak) + (partial ? ' *' : '') : 'unavailable';
+    const textures = available() ? mib(live) + '  peak ' + mib(peak) : 'unavailable';
     card.textContent =
-      'MEM  MiB   ·   estimates\nTextures ' +
+      'MEM  MiB · estimates · ' +
+      (backend || 'waiting') +
+      '\nTextures ' +
       textures +
       '\n' +
       (detail || 'Loading battle…') +
       '\nWASM capacity ' +
-      (heap ? mib(heap.buffer.byteLength) : 'n/a');
+      (heap ? mib(heap.buffer.byteLength) : 'n/a') +
+      '\nRetiring ' +
+      (metrics.pendingBytes == null ? 'n/a' : mib(metrics.pendingBytes)) +
+      '  Queue ' +
+      (metrics.queueDepth ?? 'n/a') +
+      '\nLoss ' +
+      losses +
+      '  Redraw ' +
+      recoveries +
+      '  ' +
+      window.braidMemorySnapshot().state +
+      (lost ? ' · waiting for engine' : '');
   }
-  window.braidMemory = (bytes, budget, tiles, limit, luaKB, actorBytes, tileBytes) => {
+  window.braidMemory = (bytes, budget, tiles, limit, luaKB, actorBytes, tileBytes, deferred, depth) => {
+    if (!tracking) return;
+    metrics = {
+      residentTiles: tiles,
+      tileLimit: limit,
+      actorBytes,
+      tileBytes,
+      cacheBytes: bytes,
+      cacheLimit: budget,
+      pendingBytes: deferred >= 0 ? deferred : null,
+      queueDepth: depth ?? null
+    };
     luaPeak = Math.max(luaPeak, luaKB);
     detail =
       'Actors (RGBA) ' +
@@ -51,24 +160,39 @@
   draw();
   const timer = setInterval(draw, 1000);
   function track(gl) {
+    start('webgl2');
     const bound = new Map();
+    const owners = new WeakMap();
+    hook(
+      'createTexture',
+      tex => {
+        if (tex) owners.set(tex, generation);
+      },
+      true
+    );
     let storage = new WeakMap(),
       unit = gl.TEXTURE0;
-    function hook(name, after) {
+    function hook(name, after, resultOnly = false) {
       const original = gl[name];
       if (!original) return;
-      gl[name] = function (...args) {
+      const wrapped = function (...args) {
         const result = original.apply(this, args);
         try {
-          after(...args);
+          if (tracking) {
+            if (resultOnly) after(result);
+            else after(...args);
+          }
         } catch (_) {
           partial = true;
         }
         return result;
       };
+      gl[name] = wrapped;
+      if (gl[name] !== wrapped) partial = true;
     }
     function resize(tex, level, bytes, replace = false) {
-      if (!tex || !Number.isFinite(bytes) || bytes < 0) {
+      if (!tex) return;
+      if (!Number.isFinite(bytes) || bytes < 0) {
         partial = true;
         return;
       }
@@ -76,6 +200,7 @@
       if (!levels) {
         levels = new Map();
         storage.set(tex, levels);
+        handles++;
       }
       if (replace) {
         for (const n of levels.values()) live -= n;
@@ -131,15 +256,22 @@
       }
       return bytes;
     }
-    const base = new WeakMap();
+    let base = new WeakMap();
     hook('activeTexture', u => {
       unit = u;
     });
     hook('bindTexture', (target, tex) => {
-      if (target === gl.TEXTURE_2D) bound.set(unit, tex);
+      if (target !== gl.TEXTURE_2D) return;
+      if (tex && owners.has(tex) && owners.get(tex) !== generation) {
+        bound.delete(unit);
+        return;
+      }
+      if (tex) owners.set(tex, generation);
+      bound.set(unit, tex);
     });
     hook('texImage2D', function (target, level, format, w, h, border, sourceFormat, type) {
       if (target !== gl.TEXTURE_2D) return;
+      uploads++;
       if (arguments.length === 6) {
         type = h;
         w = border.width;
@@ -176,45 +308,146 @@
         resize(tex, i, w * h * stride);
       }
     });
+    hook('texSubImage2D', () => uploads++);
+    hook('compressedTexSubImage2D', () => uploads++);
     hook('compressedTexImage2D', (target, level, format, w, h, border, data, offset, length) => {
-      if (target === gl.TEXTURE_2D)
+      if (target === gl.TEXTURE_2D) {
+        uploads++;
         resize(
           bound.get(unit),
           level,
           typeof data === 'number' ? data : length || data.byteLength - (offset || 0)
         );
+      }
     });
     hook('deleteTexture', tex => {
       const old = storage.get(tex);
       if (old) for (const bytes of old.values()) live -= bytes;
+      if (old) handles--;
       storage.delete(tex);
       base.delete(tex);
       for (const [key, current] of bound) if (current === tex) bound.delete(key);
     });
-    canvas.addEventListener('webglcontextlost', () => {
+    canvas.addEventListener('webglcontextlost', event => {
+      event?.preventDefault?.();
       bound.clear();
       storage = new WeakMap();
-      live = 0;
-      tracking = false;
+      base = new WeakMap();
       unit = gl.TEXTURE0;
+      lose();
     });
     canvas.addEventListener('webglcontextrestored', () => {
-      tracking = true;
+      if (lost) start('webgl2');
     });
-    tracking = true;
+  }
+  function bytesFor(t) {
+    const format = t.format;
+    const astc = /^astc-(\d+)x(\d+)-unorm(?:-srgb)?$/.exec(format);
+    const stride = astc
+      ? 16
+      : /^(rgba8|bgra8|rg16|r32|depth32float$|rgb10a2|rg11b10)/.test(format)
+        ? 4
+        : /^(rgba16|rg32)/.test(format)
+          ? 8
+          : /^rgba32/.test(format)
+            ? 16
+            : /^(r16|rg8|depth16)/.test(format)
+              ? 2
+              : /^r8/.test(format)
+                ? 1
+                : null;
+    if (!stride || t.dimension === '3d') return null;
+    let total = 0,
+      w = t.width,
+      h = t.height;
+    for (let level = 0; level < (t.mipLevelCount || 1); level++) {
+      total += Math.ceil(w / (astc ? +astc[1] : 1)) * Math.ceil(h / (astc ? +astc[2] : 1)) * stride;
+      w = Math.max(1, w >> 1);
+      h = Math.max(1, h >> 1);
+    }
+    return total * (t.depthOrArrayLayers || 1) * (t.sampleCount || 1);
+  }
+  function gpu(surface) {
+    let active;
+    const configure = surface.configure;
+    surface.configure = function (config) {
+      const result = configure.apply(this, arguments);
+      const device = config.device;
+      if (active === device) return result;
+      if (active) lose();
+      active = device;
+      start('webgpu');
+      const epoch = generation;
+      const current = () => tracking && generation === epoch;
+      try {
+        device.lost.then(() => {
+          if (current()) lose();
+        });
+        const create = device.createTexture;
+        const wrapper = function (...args) {
+          const texture = create.apply(this, args);
+          if (!current()) return texture;
+          try {
+            const size = bytesFor(texture);
+            if (!Number.isSafeInteger(size) || size <= 0) {
+              partial = true;
+              draw();
+              return texture;
+            }
+            const destroy = texture.destroy;
+            let disposed = false;
+            const release = function (...args) {
+              const out = destroy.apply(this, args);
+              if (!disposed && current()) {
+                live -= size;
+                handles--;
+              }
+              disposed = true;
+              return out;
+            };
+            texture.destroy = release;
+            if (texture.destroy !== release) partial = true;
+            handles++;
+            live += size;
+            peak = Math.max(peak, live);
+          } catch {
+            partial = true;
+          }
+          return texture;
+        };
+        device.createTexture = wrapper;
+        if (device.createTexture !== wrapper) partial = true;
+        const q = device.queue;
+        if (q?.writeTexture) {
+          const write = q.writeTexture;
+          const wrappedWrite = function (...args) {
+            const out = write.apply(this, args);
+            if (current()) uploads++;
+            return out;
+          };
+          q.writeTexture = wrappedWrite;
+          if (q.writeTexture !== wrappedWrite) uploads = null;
+        } else uploads = null;
+      } catch {
+        partial = true;
+      }
+      return result;
+    };
   }
   const get = canvas.getContext;
+  const seen = new WeakSet();
   canvas.getContext = function (...args) {
-    const gl = get.apply(this, args);
-    if (gl && gl.texImage2D) {
-      canvas.getContext = get;
+    const surface = get.apply(this, args);
+    if (surface && !seen.has(surface)) {
+      seen.add(surface);
       try {
-        track(gl);
-      } catch (_) {
+        if (args[0] === 'webgpu') gpu(surface);
+        else if (args[0] === 'webgl2' && surface.texImage2D) track(surface);
+      } catch {
         partial = true;
       }
     }
-    return gl;
+    return surface;
   };
   addEventListener('pagehide', event => {
     if (!event.persisted) clearInterval(timer);
