@@ -7470,7 +7470,14 @@
                   : { reason: 'off-target' }
               );
             }
-            effects.push({ kind: 'smokePuff', handCloud: SMOKE_TYPES, x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
+            effects.push({
+              kind: 'smokePuff',
+              handCloud: SMOKE_TYPES,
+              x: g.tx,
+              z: g.tz,
+              life: 1.2,
+              max: 1.2
+            });
           }
           if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t + (g.kind === 'satchel' ? 1e-6 : 0) >= g.fuse) {
             if (g.kind === 'satchel') explodeSatchel(g);

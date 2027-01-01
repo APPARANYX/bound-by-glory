@@ -161,7 +161,9 @@ function fxSmoke(list, smokes, scale, art) {
       const kind = sm.still ? 3 : sm.look === 'M15' ? 1 : sm.look === 'AN-M8' ? 2 : 4;
       const age = sm.age || 0;
       const opacity =
-        (sm.alpha || 0.62) * Math.min(1, 0.35 + age / (sm.grow || 6.5)) * Math.min(1, sm.life / (sm.still ? 3 : 8));
+        (sm.alpha || 0.62) *
+        Math.min(1, 0.35 + age / (sm.grow || 6.5)) *
+        Math.min(1, sm.life / (sm.still ? 3 : 8));
       // Lifetime is a stable source of variation even after another cloud expires.
       const phase = ((sm.max || 1) * 2.39996) % 6.283;
       list.push([10, round(sm.x), round(sm.z), round(sm.r), kind, round(age), round(phase), round(opacity)]);
