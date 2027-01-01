@@ -18,6 +18,7 @@ on:
     branches:
       - experiment/braid-solid-world
       - work/braid-024-r1-backends
+      - work/braid-024-r2-ktx2
     paths:
       - braid/**
       - tools/defold/**
@@ -101,6 +102,7 @@ jobs:
           if [[ -z "$SOURCE" && -z "$SLUG" ]]; then
             case "$GITHUB_REF_NAME" in
               work/braid-024-r1-backends) pair=braid-024-r1 ;;
+              work/braid-024-r2-ktx2) pair=braid-024-r2 ;;
             esac
           fi
           if [[ -n "$pair" ]]; then
@@ -173,8 +175,8 @@ jobs:
           node road/field/build.cjs "$RUNNER_TEMP/braid"
           node road/field/worker-test.cjs "$RUNNER_TEMP/braid/data/battle.js"
 
-      # Both comparison arms use the original decoded assets. The GL-only ASTC probe belongs to R2.
-      - name: Prepare R1 comparison after all scene writers
+      # Capture the same decoded scene before optionally packing both R2 arms.
+      - name: Prepare backend comparison after all scene writers
         if: matrix.preset != 'ordinary'
         working-directory: tools/defold
         run: |
@@ -182,13 +184,17 @@ jobs:
           node backend.cjs prepare "$RUNNER_TEMP/braid" "$PRESET" "$RUNNER_TEMP/r1.json"
 
       - name: Encode ASTC KTX2
-        if: (github.ref_name == 'preview/braid-defold-ktx2' && matrix.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && matrix.slug == 'experiment-braid-solid-world')
+        if: (github.ref_name == 'work/braid-024-r2-ktx2' && matrix.preset != 'ordinary') || (github.ref_name == 'preview/braid-defold-ktx2' && matrix.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && matrix.slug == 'experiment-braid-solid-world')
         working-directory: tools/defold
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y astcenc python3-pil lua5.1
           /usr/bin/python3 ktx2/check.py lua5.1
-          /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid"
+          if [[ "$PRESET" != ordinary ]]; then
+            /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid" --comparison "$RUNNER_TEMP/r1.json"
+          else
+            /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid"
+          fi
           for file in ktx.lua actors.lua view.script; do luac5.1 -p "$RUNNER_TEMP/braid/$file"; done
 
       - name: Build the HTML5 bundles
@@ -218,6 +224,8 @@ jobs:
               node "$GITHUB_WORKSPACE/tools/defold/backend.cjs" stamp "$out" "$variant" "$RUNNER_TEMP/r1.json"
               grep -Fq "$SHA" "$out/index.html"
               grep -Fq '"graphicsPreset":"'"$PRESET"'"' "$out/index.html"
+              grep -Fq '"textureMode":"astc4x4+png"' "$out/index.html"
+              grep -Eq '"textureSet":"[a-f0-9]{64}"' "$out/build.json"
             fi
             if [[ $variant == release ]]; then
               mv "$out" "$RUNNER_TEMP/site"

@@ -48,7 +48,7 @@ def inputs(root):
         if not name.startswith('/data/sheets/') or '..' in Path(name).parts or not name.endswith('.png'):
             raise ValueError(f'Invalid sheet path {name}')
         cols, cell, frames = (sheet[k] for k in ('cols', 'cell', 'frames'))
-        if min(cols, cell, frames) <= 0:
+        if any(type(v) is not int or v <= 0 for v in (cols, cell, frames)):
             raise ValueError(f'Empty sheet {name}')
         dims = (cols * cell, ((frames + cols - 1) // cols) * cell)
         if paths.setdefault(name, dims) != dims:
@@ -74,7 +74,7 @@ def inputs(root):
 
 def verify(root, expected):
     index = json.loads((root / 'data/ktx-index.json').read_text())
-    if index != expected:
+    if index != expected or any(type(n) is not int for entry in index.values() for n in entry):
         raise ValueError('KTX2 index does not match the final PNG set')
     for name, (w, h, size) in expected.items():
         png = root / name[1:]

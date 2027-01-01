@@ -116,13 +116,18 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-function run({ gpu = true, requested = 'auto', preset = 'dual', stats = 1 } = {}) {
-  const canvas = { getContext: type => ({ type }) },
+function run({ gpu = true, requested = 'auto', preset = 'dual', stats = 1, surface } = {}) {
+  const canvas = { getContext: type => surface || { type } },
     card = { style: {} },
     params = { engine_arguments: [] };
   const window = {};
   let timeout;
-  const build = { sha, variant: 'release', graphicsPreset: preset, textureMode: 'decoded' };
+  const build = {
+    sha,
+    variant: 'release',
+    graphicsPreset: preset,
+    textureMode: surface ? 'astc4x4+png' : 'decoded'
+  };
   vm.runInNewContext(
     '(' + fs.readFileSync(require.resolve('./backend.js'), 'utf8') + ')(' + JSON.stringify(build) + ')',
     {
@@ -131,7 +136,7 @@ function run({ gpu = true, requested = 'auto', preset = 'dual', stats = 1 } = {}
       Module: { hasWebGPUSupport: () => gpu },
       CUSTOM_PARAMETERS: params,
       URLSearchParams,
-      location: { search: '?graphicsAdapter=' + requested + '&graphicsStats=' + stats },
+      location: { search: '?perf=1&graphicsAdapter=' + requested + '&graphicsStats=' + stats },
       setTimeout(fn) {
         timeout = fn;
       },
@@ -209,3 +214,71 @@ assert.equal(t.record, undefined);
 console.log(
   'R1 ordinary settings, matched snapshot, dual manifest, bundle stamps, selection, failure and first draw passed'
 );
+
+// R2 must count actual API writes independently of the number of created resources.
+const calls = [];
+const queue = {
+  writeTexture(d) {
+    calls.push(d);
+    return 42;
+  }
+};
+const gpuSurface = { configure() {} };
+t = run({ surface: gpuSurface });
+t.init('webgpu', 'webgpu');
+const device = { queue, features: new Set(['texture-compression-astc']) };
+gpuSurface.configure({ device });
+gpuSurface.configure({ device });
+for (const format of ['rgba8unorm', 'astc-4x4-unorm'])
+  assert.equal(queue.writeTexture({ texture: { format } }), 42);
+t.window.braidTextureStats('webgpu', 'ASTC', 9, 3, 'block-edge', 60);
+assert.equal(t.record.deviceASTC, true);
+assert.equal(t.record.textures.astcWrites, 1);
+assert.equal(t.record.textures.packed, 9);
+assert.equal(calls.length, 2);
+assert.match(t.card.textContent, /WebGPU · 60 FPS · aaaaaaaa\nASTC writes 1 · PNG 3 · block-edge/);
+const glSurface = { compressedTexImage2D() {} };
+t = run({ surface: glSurface, gpu: false });
+t.init('opengl', 'webgl2');
+glSurface.compressedTexImage2D(0, 0, 0x93b0);
+glSurface.compressedTexImage2D(0, 0, 0x93b1);
+t.window.braidTextureStats('opengl', 'ASTC', 1, 0, '', 57);
+assert.equal(t.record.textures.astcWrites, 1);
+assert.match(t.card.textContent, /WebGL 2 · 57 FPS/);
+t = run({ surface: Object.freeze({ configure() {} }) });
+t.init('webgpu', 'webgpu');
+t.window.braidTextureStats('webgpu', 'off', 0, 6, 'off', 55);
+assert.equal(t.record.textures.astcWrites, null);
+assert.match(t.card.textContent, /ASTC writes [\?] · PNG 6 · off/);
+t = run({ surface: gpuSurface, stats: 0 });
+assert.equal(t.window.braidTextureStats, undefined);
+console.log('R2 upload counters, unreadable counters, stats off and phone readout passed');
+
+// Release assertions may contain a path much wider than the phone. Preserve
+// the original for QA and keep the useful part above any long function signature.
+const phone = { compressedTexImage2D() {} };
+t = run({ requested: 'opengl', surface: phone });
+t.init('opengl', 'webgl2');
+t.window.braidGraphicsFrame();
+for (let i = 0; i < 422; i++) phone.compressedTexImage2D(0, 0, 0x93b0);
+t.window.braidTextureStats('opengl', 'ASTC', 422, 0, '', 60);
+const abort =
+  'Error: Engine aborted: Assertion failed: info != 0, at: ' +
+  '/home/runner/work/defold/defold/engine/gamesys/src/gamesys/components/comp_mesh.cpp,820,RenderBatchLocalVS';
+t.params.start_error(abort);
+assert.equal(t.record.error, abort);
+assert.match(t.card.textContent, /Runtime error/);
+assert.match(t.card.textContent, /comp_mesh\.cpp,820,RenderBatchLocalVS/);
+assert.doesNotMatch(t.card.textContent, /home\/runner|Try the WebGL control/);
+assert.match(t.card.textContent, /webgl2.*dual.*opengl/);
+assert.match(t.card.textContent, /ASTC writes 422.*PNG 0/);
+assert.match(t.card.style.cssText, /overflow-wrap:anywhere/);
+assert.match(t.card.style.cssText, /overflow:auto/);
+const originalError = t.card.textContent;
+t.params.start_error('secondary error');
+assert.equal(t.card.textContent, originalError);
+t = run({ stats: 0 });
+t.params.start_error('No supported graphics adapter.');
+assert.match(t.card.textContent, /No supported graphics adapter/);
+assert.doesNotMatch(t.card.textContent, /Runtime error/);
+console.log('Mobile runtime errors retain the source site, adapter, first error and texture counts');

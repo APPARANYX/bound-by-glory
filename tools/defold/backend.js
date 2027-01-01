@@ -22,11 +22,28 @@ function observeBackend(build) {
     card.id = 'braid-graphics-error';
     card.setAttribute?.('role', 'alert');
     card.style.cssText =
-      'position:fixed;inset:10% 6% auto;z-index:2147483647;background:#191f20;color:white;padding:1.5em;font:16px/1.5 sans-serif';
-    card.textContent =
-      'BRAID graphics check stopped. ' +
-      record.error +
-      ' Try the WebGL control in a WebGL 2 browser with hardware acceleration enabled.';
+      'position:fixed;inset:8% 4% auto;z-index:2147483647;background:#191f20;color:white;padding:1em;' +
+      'font:14px/1.45 monospace;max-height:74vh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;' +
+      'box-sizing:border-box;touch-action:pan-y;user-select:text;-webkit-user-select:text';
+    // Keep the original on record.error. Omit the CI checkout path on narrow screens.
+    const message = record.error.replace(/\/home\/runner\/work\/defold\/defold\/(?:[\w.-]+\/)*/g, '');
+    const title = record.firstFrame ? 'Runtime error' : stats ? 'Graphics startup stopped' : 'Engine stopped';
+    const lines = [
+      'BRAID · ' + title + ' · ' + build.sha.slice(0, 8),
+      [record.actual || 'unconfirmed', build.graphicsPreset, 'requested ' + requested, build.variant].join(
+        ' · '
+      ),
+      message
+    ];
+    const texture = record.textures;
+    if (texture) {
+      lines.push(
+        'ASTC writes ' + (texture.astcWrites ?? '?') + ' · PNG ' + texture.png + ' · ' + texture.mode
+      );
+    }
+    if (!record.actual && !record.firstFrame && requested === 'webgpu')
+      lines.push('Try the WebGL control in a WebGL 2 browser.');
+    card.textContent = lines.join('\n');
     document.body.appendChild(card);
   }
   CUSTOM_PARAMETERS.start_error = fail;
@@ -42,9 +59,89 @@ function observeBackend(build) {
   const canvas = document.getElementById('canvas');
   const get = canvas.getContext;
   let context;
+  const textures = build.textureMode === 'astc4x4+png';
+  // Count API calls on the engine's own GL context / configured WebGPU queue.
+  // These are submitted writes, distinct from Lua resource creation and GPU completion.
+  let writes = null;
+  const observed = new WeakSet();
+  function observe(target, method, after) {
+    if (!target || observed.has(target) || typeof target[method] !== 'function') return false;
+    const original = target[method];
+    const wrapper = function (...args) {
+      const result = original.apply(this, args);
+      try {
+        after(...args);
+      } catch {
+        record.uploadObservationError = true;
+      }
+      return result;
+    };
+    try {
+      target[method] = wrapper;
+    } catch {
+      return false;
+    }
+    if (target[method] !== wrapper) return false;
+    observed.add(target);
+    return true;
+  }
+  function observeSurface(surface, type) {
+    if (type === 'webgl2') {
+      if (
+        observe(surface, 'compressedTexImage2D', (_target, _level, format) => {
+          if (format === 0x93b0) writes++;
+        })
+      )
+        writes = 0;
+    } else if (type === 'webgpu') {
+      observe(surface, 'configure', ({ device }) => {
+        record.deviceASTC = device.features.has('texture-compression-astc');
+        if (
+          observe(device.queue, 'writeTexture', destination => {
+            if (destination.texture.format === 'astc-4x4-unorm') writes++;
+          })
+        )
+          writes = 0;
+      });
+    }
+  }
+  if (textures) {
+    let badge;
+    const fault = options.get('ktxFault') || '';
+    window.braidTextureStats = (family, mode, packed, png, reason, fps) => {
+      if (!record.actual || record.error) return;
+      if (record.engine.family !== family && family !== 'unknown') return fail('Texture adapter mismatch.');
+      const submitted = record.uploadObservationError ? null : writes;
+      record.textures = { family, mode, packed, png, reason, astcWrites: submitted, fault };
+      if (options.get('perf') !== '1') return;
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.id = 'braid-texture-status';
+        badge.style.cssText =
+          'position:fixed;z-index:9998;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12%);background:#101711e8;color:#f7dda6;font:600 12px/1.5 monospace;text-align:center;padding:4px 9px;border-radius:4px;pointer-events:none;white-space:pre';
+        document.body.appendChild(badge);
+      }
+      const api = record.actual === 'webgpu' ? 'WebGPU' : 'WebGL 2';
+      badge.textContent =
+        api +
+        ' · ' +
+        (fps || '…') +
+        ' FPS · ' +
+        build.sha.slice(0, 8) +
+        '\nASTC writes ' +
+        (submitted ?? '?') +
+        ' · PNG ' +
+        png +
+        (reason ? ' · ' + reason : '') +
+        (fault ? ' [test]' : '');
+    };
+  }
   canvas.getContext = function (type, ...args) {
     const result = get.call(this, type, ...args);
-    if (result) context = type;
+    if (result) {
+      context = type;
+      if (textures) observeSurface(result, type);
+    }
     return result;
   };
   CUSTOM_PARAMETERS.start_success = () => {

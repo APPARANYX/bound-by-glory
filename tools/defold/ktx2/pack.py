@@ -1,9 +1,10 @@
 """Generate single-level KTX2 from the final Defold web export, never the uncropped source."""
+import argparse
+import hashlib
 import json
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -59,7 +60,63 @@ def replace(path, before, after):
     path.write_text(original.replace(before, after))
 
 
-def install(root):
+def stamp(root, index, metadata):
+    build = json.loads(metadata.read_text())
+    if (build['graphicsPreset'] not in ('webgl', 'dual') or not build['sha']
+            or build['textureMode'] != 'decoded'):
+        raise ValueError('Unexpected comparison export')
+    # Include final PNG fallbacks, encoded bytes and their mapping, before Bob bundles them.
+    digest = hashlib.sha256()
+    for name in sorted(index):
+        path = root / name[1:]
+        digest.update(json.dumps([name, index[name]]).encode())
+        for asset in (path, path.with_suffix('.ktx2')):
+            digest.update(hashlib.sha256(asset.read_bytes()).digest())
+    partial = [p for p, (w, h, _) in index.items() if w % 4 or h % 4]
+    print('Partial ASTC blocks, sheets and fixed textures:', sum(p.startswith('/data/sheets/') for p in partial),
+          [p for p in partial if not p.startswith('/data/sheets/')], flush=True)
+    build.update(textureMode='astc4x4+png', textureSet=digest.hexdigest(), textureCount=len(index))
+    metadata.write_text(json.dumps(build))
+    print('KTX2 candidates', len(index), digest.hexdigest(), flush=True)
+
+
+def section(file, start, end, value):
+    text = file.read_text()
+    a = text.index(start)
+    b = text.index(end, a)
+    replace(file, text[a:b], value)
+
+
+def install_actor(actor):
+    row = 'math.floor(k / e.cols) * P'
+    replace(actor, row, row + ' + (img.padTop or 0)')
+    section(actor, '    local img = image.load_buffer(sys.load_resource(e.png)', '    local P, geometries',
+            '    generation = generation + 1\n'
+            '    local path = "/braid/sheet" .. id .. "_" .. generation\n'
+            '    local tex, img = require("ktx").create(path .. ".texturec", e.png, e)\n')
+
+
+def install_terrain(root):
+    # Only the paired exports opt in. Keep the ordinary game and its shaders untouched.
+    world = root / 'world.lua'
+    replace(world, '    go.set(base, "u_world", vmath.vector4(setup.size, 0, 0, 0))',
+            '    local stampScale, grainScale, grainLimit = require("ktx").terrain_uv()\n'
+            '    go.set(base, "u_world", vmath.vector4(setup.size, grainScale, grainLimit, 0))')
+    # Apply scale AFTER the vertical flip. The added rows sit above the logical image.
+    for coord in ('(a[6]+.5+u*(a[8]-1))/1254', '1-(a[7]+.5+(1-v)*(a[9]-1))/1254'):
+        replace(world, coord, '(' + coord + ')*stampScale')
+    # Keep both grass taps on the original 28 m period. The physical texture
+    # clamps at its padded boundary, so clamp to the last real texel center first.
+    soil = root / 'soil.fp'
+    replace(soil, 'void main() {', """highp vec2 grain_uv(highp vec2 p) {
+    return min(fract(p) * u_world.y, vec2(u_world.z));
+}
+void main() {""")
+    for point in ('p', 'p + vec2(.008, .005)'):
+        replace(soil, f'texture(grain, fract({point}))', f'texture(grain, grain_uv({point}))')
+
+
+def install(root, comparison=None):
     from verify import check_meshes, inputs, verify
     check_meshes(root, packed=False)
     expected = inputs(root)
@@ -83,6 +140,8 @@ def install(root):
         index = {p: encode(root / p[1:], Path(tmp)) for p in dict.fromkeys(paths)}
     (data / 'ktx-index.json').write_text(json.dumps(index, separators=(',', ':')))
     verify(root, expected)
+    if comparison:
+        stamp(root, index, comparison)
     ahead = json.loads((data / 'ahead.json').read_text())
     for group, items in [('ahead', {paths[i-1] for i in ahead}), ('all', index)]:
         raw = sum(index[p][0] * index[p][1] * 4 for p in items)
@@ -91,31 +150,38 @@ def install(root):
         if not 0 < packed < raw:
             raise ValueError('No texture reduction')
     shutil.copyfile(Path(__file__).with_name('ktx.lua'), root / 'ktx.lua')
-    actor = root / 'actors.lua'
-    def section(file, start, end, value):
-        text = file.read_text()
-        a = text.index(start)
-        b = text.index(end, a)
-        replace(file, text[a:b], value)
-
-    section(actor, '    local img = image.load_buffer(sys.load_resource(e.png)', '    local P, geometries',
-            '    generation = generation + 1\n'
-            '    local path = "/braid/sheet" .. id .. "_" .. generation\n'
-            '    local tex, img = require("ktx").create(path .. ".texturec", e.png)\n')
+    install_actor(root / 'actors.lua')
     view = root / 'view.script'
-    replace(view, '    perf.init(s.flag("perf", false))',
-            '    perf.init(s.flag("perf", false))\n    require("ktx").init(s.option("ktx2") ~= "0")')
+    init = '    perf.init(s.flag("perf", false))'
+    args = 's.option("ktx2") ~= "0"'
+    if comparison:
+        install_terrain(root)
+        args += ', s.option("ktxFault"), s.option("ktxEdges") ~= "0", s.option("ktxTerrain") ~= "0"'
+    replace(view, init, init + f'\n    require("ktx").init({args})')
+    if comparison:
+        replace(view, 'function update(self, dt)', """function update(self, dt)
+    if self.ktxAt and socket.gettime() >= self.ktxAt then
+        self.ktxAt = socket.gettime()+1
+        require("ktx").report(perf.lines[1]:match("^FPS (%d+)"))
+    end""")
+        replace(view, init, init + """
+    self.ktxAt = html5.run("typeof window.braidTextureStats === 'function' ? 1 : 0") == "1" and 0 or nil""")
+    else:
+        replace(view, '    local bytes, budget = actors.memory()',
+                '    require("ktx").report()\n        local bytes, budget = actors.memory()')
     section(view, '    local atlas = image.load_buffer(sys.load_resource("/data/fx.png")', '    local meshes = {}',
             '    local tex = require("ktx").create("/braid/fx_atlas.texturec", "/data/fx.png")\n'
             '    local sun_tex = require("ktx").create("/braid/sun.texturec", "/data/sun.png")\n')
-    replace(view, '    local bytes, budget = actors.memory()',
-            '    require("ktx").report()\n        local bytes, budget = actors.memory()')
     replace(root / 'page.html', 'let live = 0,', 'let astcUploads = 0, live = 0,')
     replace(root / 'page.html', "length) => {\n      if (target === gl.TEXTURE_2D)",
             "length) => {\n      if (format === 0x93b0) astcUploads++;\n      if (target === gl.TEXTURE_2D)")
     replace(root / 'page.html', "(detail || 'Loading battle…')",
-            "(detail || 'Loading battle…') + '\\n' + (window.braidKTX || 'KTX2 pending') + ' GL ' + astcUploads")
+            "(detail || 'Loading battle…') + '\\n' + (window.braidKTX || 'KTX2 pending') + (tracking ? ' GL ' + astcUploads : '')")
 
 
 if __name__ == '__main__':
-    install(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument('root', type=Path)
+    parser.add_argument('--comparison', type=Path)
+    args = parser.parse_args()
+    install(args.root, args.comparison)
