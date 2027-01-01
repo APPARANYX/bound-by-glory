@@ -234,5 +234,5 @@
       g.restore();
     }
   }
-  return { paint, synth };
+  return { paint, prop, synth };
 });

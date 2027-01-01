@@ -1,7 +1,8 @@
 -- Overhead air impacts. Sample from the current packet plus the same fraction
 -- of a tick as the rest of the sky. No timers, simulation writes or live RNG.
--- Six air impacts, four barrier rows and the eight latest satchels.
-local M = {capacity = 6 * 26 + 4 * 100 + 8 * 16}
+-- Two 1.5 s-spaced mortar bursts per side fit the two-second art window.
+local mortar_cap = 4
+local M = {capacity = (6 + mortar_cap) * 26 + 4 * 100 + 8 * 16}
 local sin, cos, exp, floor = math.sin, math.cos, math.exp, math.floor
 local tau = 2 * math.pi
 local function ease(x)
@@ -20,12 +21,12 @@ local function add(rows, n, id, x, z, angle, w, h, alpha)
     return n
 end
 
-local function impact(rows, n, b, dt)
-    local x, z, t = b.x, b.z, b.progress * 3.6 + dt
+local function impact(rows, n, b, t)
+    local x, z = b.x, b.z
     if t < 0 or t >= 3.6 then return n end
     -- Each group uses a separate sequence so skipping a faded layer never
     -- changes a later layer's angle. The same point replays the same plume.
-    local seed = (floor(x * 64) * 719 + floor(z * 64) * 3181) % 65521
+    local seed = (floor(x * 64) * 719 + floor(z * 64) * 3181 + (b.variant or 0) * 20173) % 65521
     local turn = tau * seed / 65521
     local lift = 1 - exp(-5 * t)
     local spread = 1 - exp(-9 * t)
@@ -189,10 +190,30 @@ local function barrier(rows, n, x, z, t, lane)
     return n
 end
 
-function M.sample(rows, events, dt, charges)
+-- A tighter, faster strike with the same rolling smoke and soil layers.
+-- Scale around the impact, never the camera. Keep the full two-second fade.
+local function mortar(rows, n, b, dt)
+    local age = b.age + dt
+    if age < 0 or age >= 2 then return n end
+    local last = impact(rows, n, b, age * 1.8)
+    local scale = 0.48 + b.variant * 0.025
+    for i = n + 1, last do
+        local r = rows[i]
+        r[1], r[2] = b.x + (r[1] - b.x) * scale, b.z + (r[2] - b.z) * scale
+        r[4], r[5] = r[4] * scale, r[5] * scale
+    end
+    return last
+end
+
+function M.sample(rows, events, dt, charges, mortars)
     local n = 0
     for i = 1, math.min(6, events and #events or 0) do
-        n = impact(rows, n, events[i], dt)
+        local b = events[i]
+        n = impact(rows, n, b, b.progress * 3.6 + dt)
+    end
+    local count = mortars and #mortars or 0
+    for i = math.max(1, count - mortar_cap + 1), count do
+        n = mortar(rows, n, mortars[i], dt)
     end
     local lanes, bags = 0, 0
     for i = 1, charges and #charges or 0 do

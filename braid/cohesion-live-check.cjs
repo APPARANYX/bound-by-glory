@@ -69,8 +69,8 @@ assert.ok(on.seen.shaken > 0, 'the general believes some squads shaken');
 // 4. The reports alone change nothing he decides; with his use of them (cohesionHold) he holds shaken squads back.
 const reportsOnly = play(G5, {}, 1500),
   // A defence (seed 3) is the battle where a held-back squad shows within 400 s; a meeting may not change at all.
-  // (Each change of the smoke grenades makes another battle of it, in which no squad is held back.)
-  known = '&blendkorper=0&m15Weapon=0&smokeCraft=0',
+  // Keep smoke and bombing out of both arms. Revised air impacts can remove the decision this tests.
+  known = '&blendkorper=0&m15Weapon=0&smokeCraft=0&airBombing=0',
   defence = x => {
     const b = createBattle(battleOptions({ scenario: 'defense', seed: 3, search: G5 + known + x }));
     for (let i = 0; i < 4000; i++) b.step();
