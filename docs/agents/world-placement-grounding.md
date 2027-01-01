@@ -61,6 +61,18 @@ keepout. A hole is a low earth rim (physical circle, tactical `height 0.55`,
 `cover 0.4`, `type 'crater'`): terrain has no deformation path, so men lie at
 the rim rather than in a dug hole. `shell-hole-check.js` is the gate.
 
+Hedge firing gaps (#879 3g, `?hedgeGaps=0` cuts none): along each hedge run,
+one render chunk in every `HEDGE_GAP_EVERY` (3, about 8-9 m apart; never a
+run's first or last chunk, phase from its own RNG stream `terrainSeed ^ 'gaps'`)
+is cut down to its earth bank, `HEDGE_BANK_HEIGHT` 1.0 m visible, and drawn at
+that height. The 08 coalescer keeps one prism per run and records each cut as a
+notch (`notches: [{u0, u1, top0, top1}]` along the run's axis, the bank top
+above the merged base); the obstacle field's prism test uses the notch's top
+there, so sight and rounds pass over the bank standing and a prone man stays
+hidden. The footprint, movement and the #414 planner's placement stay the whole
+run; its sight scoring sees over the banks. Module 19 adds a cover slot centred
+behind each notch on both faces. `hedge-gaps-check.js` is the gate.
+
 A continuous hedge consists of touching terrain-prism sections; numerical
 rounding at the shared face does not count as a physical overlap. Distinct
 intersections still fail the seeded geometry regression.

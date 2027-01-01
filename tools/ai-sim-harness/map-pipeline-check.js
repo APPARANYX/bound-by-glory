@@ -149,14 +149,27 @@ for (const seed of SEEDS) {
   );
   const tall = hedges.reduce((a, f) => (!a || +f.visibleHeight > +a.visibleHeight ? f : a), null);
   if (tall) {
+    /* #879 3g: cross the growth, not one of the run's firing gaps (notches), which a standing eye sees over. */
+    let u = 0;
+    const inGap = v => (tall.notches || []).some(g => v >= g.u0 - 0.5 && v <= g.u1 + 0.5);
+    while (inGap(u) && u < +tall.hx - 1) u += 0.5;
     const side = +tall.hz + 2,
       eye = 1.55,
-      a = { x: tall.x + tall.vx * side, y: +tall.y + eye, z: tall.z + tall.vz * side },
-      b = { x: tall.x - tall.vx * side, y: +tall.y + eye, z: tall.z - tall.vz * side };
+      base = +tall.y0 + (+tall.y1 - +tall.y0) * (u / +tall.hx + 1) * 0.5,
+      a = {
+        x: tall.x + tall.ux * u + tall.vx * side,
+        y: base + eye,
+        z: tall.z + tall.uz * u + tall.vz * side
+      },
+      b = {
+        x: tall.x + tall.ux * u - tall.vx * side,
+        y: base + eye,
+        z: tall.z + tall.uz * u - tall.vz * side
+      };
     check(
       'standing eye/muzzle line is blocked by the generated tall hedge',
       page.root.BattleObstacleField.sightBlocked(pageBase.obstacles, a, b),
-      JSON.stringify({ visibleHeight: tall.visibleHeight, height: tall.height, eye })
+      JSON.stringify({ visibleHeight: tall.visibleHeight, height: tall.height, eye, along: u })
     );
   }
 

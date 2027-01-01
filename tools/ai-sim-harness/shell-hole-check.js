@@ -194,7 +194,7 @@ test('same seed, same holes; ?shellHoles=0 places none and leaves the rest of th
 });
 
 /* ?shellHoles=0 equals main 05dd6c44: the full physical and tactical layout on each seed. Produced from a 05dd6c44
-   worktree; never regenerate it from a newer head. */
+   worktree; never regenerate it from a newer head. Later scatter changes are off too (#879 3g ?hedgeGaps=0). */
 const MAIN = {
   'standard-benchmark-meeting-s1-b0001-0001':
     '6f3c37e63ad1dbaf5af66cabc730919fa33c2c17d37dced0f701a9a5d124c458',
@@ -205,7 +205,7 @@ const MAIN = {
 };
 test('?shellHoles=0 equals main 05dd6c44 on every seed', () => {
   for (const [seed, d] of SEEDS) {
-    const off = signature(world(seed, d, '?shellHoles=0'));
+    const off = signature(world(seed, d, '?shellHoles=0&hedgeGaps=0'));
     if (process.env.PRINT_SHELL_HOLE_SNAPSHOT) console.log('SNAPSHOT ' + seed + ' ' + off);
     else assert.equal(off, MAIN[seed], seed + ' off equals main');
   }
