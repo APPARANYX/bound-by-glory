@@ -346,7 +346,11 @@ local function air_options(opts)
     -- Spec 025: the place they win is a second side from which to attack the main one. ?twoSides=0: not.
     opts.twoSides = opts.sizedDrop and enabled(s.option("twoSides"))
     -- G6 (spec 006). Reporting alone leaves decisions unchanged. World checks the general's prerequisites.
-    opts.cohesionReports = s.option("cohesionReports") == "1" and enabled(s.option("general")) and not opts.airDemo
+    -- A complete legacy G5 review link implied the polls before they had their own switch.
+    local poll = s.option("cohesionReports")
+    local legacyReview = s.option("g5Opportunity") == "1" and (poll == "" or enabled(poll))
+    opts.cohesionReports = (poll == "1" or legacyReview) and enabled(s.option("general")) and not opts.airDemo
+    opts.cohesionReviewOnly = opts.cohesionReports and poll ~= "1" or nil
     opts.cohesionHold = opts.cohesionReports and s.option("cohesionHold") == "1"
     return opts
 end
