@@ -391,7 +391,7 @@ assert.equal(ponder({ men: 16, prior: { drop: { ...air, x: 120, z: 250 } } }).se
 {
   const { battleOptions } = require('./battle-setup.js');
   const setup = search => battleOptions({ scenario: 'strongpoint', seed: 3, search });
-  assert.equal(setup('').sizedDrop, undefined);
+  assert.equal(setup('').sizedDrop, true, 'on since 2027-01-01');
   assert.equal(setup('?sizedDrop=0').sizedDrop, undefined);
   const b = createBattle(setup('?sizedDrop=1'));
   while (b.time < 50) b.step();

@@ -195,4 +195,39 @@ console.log('fx pack: 40 ticks match; tick text', plainKB.toFixed(0), '->', pack
   console.log('12 clouds', list.length, 'discs', tris.length, 'triangles');
   assert.equal(tris.length,12*7*2);
   assert.equal(host({s:[]},8,6.875,2).tris.length,0);
+
+  const tagged = batch.map((item, i) => Object.freeze({
+    ...item, look: ['M15', 'AN-M8', undefined, 'Nb 39B'][i % 4],
+    still: i % 4 === 2, grow: 6.5, max: 32.12 + i, alpha: 0.72
+  }));
+  const draw = (items, art, scale = 13.75) => {
+    const records = [];
+    smoke(records, items, scale, art);
+    return records;
+  };
+  const art = draw(tagged, true), fallback = draw(tagged, false);
+  assert.equal(art.length, tagged.length);
+  art.forEach((r, i) => {
+    assert.equal(r.length, 10);
+    assert.equal(r[0], 10);
+    assert.equal(r[4], 1 + i % 4);
+    assert(r.every(Number.isFinite));
+  });
+  const mature = draw(tagged.map(c => ({ ...c, age: 32 })), true);
+  assert(mature[1][3] > mature[3][3] && mature[3][3] > mature[0][3]);
+  assert(art[0][3] > art[2][3] && art[2][3] > art[1][3] && art[1][3] > art[3][3]);
+  const north = [];
+  smoke(north, tagged, 1, true, Math.PI / 2);
+  assert.equal(north[1][1], tagged[1].x);
+  assert(north[1][2] > tagged[1].z);
+  assert.deepEqual(north[2], art[2]);
+  assert.deepEqual(draw(tagged.slice(1), true, 0.25), art.slice(1));
+  assert.deepEqual(draw(batch, true), list);
+  assert.equal(draw([{ ...tagged[0], life: 0 }], true)[0][7], 0);
+  assert.equal(host({s: art}, 9, 6.875, 2).tris.length, 24);
+  assert.equal(host({s: fallback}, 10, 6.875, 2).tris.length, 168);
+  assert.equal(host({s: []}, 11, 6.875, 2).tris.length, 0);
+  const bytes = JSON.stringify(art).length, oldBytes = JSON.stringify(fallback).length;
+  assert(bytes < oldBytes / 4);
+  console.log('12 hand clouds: 168 -> 24 triangles,', oldBytes, '->', bytes, 'bytes');
 }

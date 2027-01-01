@@ -32,7 +32,11 @@ const options = scenario => ({
   // Pinned for the same reason: a squad's radio is its sergeant's, and one message in twenty is lost (radioMan).
   radioMan: false,
   // Pinned for the same reason: point-blank fire and blows with the butt (closeQuarters).
-  closeQuarters: false
+  closeQuarters: false,
+  // Pinned for the same reason: the glass smoke grenade, the phosphorus and the fuller smokes (smokeCraft).
+  blendkorper: false,
+  m15Weapon: false,
+  smokeCraft: false
 });
 const start = (scenario, more) => {
   const tick = vm.runInNewContext(bundle({ ...options(scenario), ...more }))('{}');

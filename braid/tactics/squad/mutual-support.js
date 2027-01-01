@@ -4,13 +4,13 @@
   else root.BraidMutualSupport = factory(root.BraidTacticsCore);
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Core) {
   'use strict';
-  const { dist, ROLE, TASK, livingChildren, sendTask } = Core;
+  const { dist, ROLE, TASK, livingChildren, screenSmokes, sendTask } = Core;
   const fresh = (now, then, age) => Number.isFinite(then) && then >= 0 && then <= now && now - then <= age;
   const usable = (rt, j) => rt.adapter.boundMember?.(rt.ext[j], rt.f.x[j], rt.f.z[j]) === true;
   function inventory(rt, kids) {
     return kids
-      .filter(j => rt.i.role[j] !== ROLE.medic && rt.f.smokes[j] > 0 && usable(rt, j))
-      .reduce((n, j) => n + rt.f.smokes[j], 0);
+      .filter(j => rt.i.role[j] !== ROLE.medic && screenSmokes(rt, j) > 0 && usable(rt, j))
+      .reduce((n, j) => n + screenSmokes(rt, j), 0);
   }
   function share(c, report) {
     const { rt, i, t, order: o } = c,
@@ -243,7 +243,7 @@
         rallyX: f.safeX[i],
         rallyZ: f.safeZ[i]
       };
-      if (!landed && rt.i.role[j] !== ROLE.medic && f.smokes[j] > 0) {
+      if (!landed && rt.i.role[j] !== ROLE.medic && screenSmokes(rt, j) > 0) {
         Object.assign(task, {
           roleCode: TASK.support,
           smokeReq: s.request,

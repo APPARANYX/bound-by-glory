@@ -340,8 +340,11 @@ local function air_options(opts)
     if s.option("frontLine") == "1" then opts.frontLine = true end
     -- Spec 020, the same, and with frontLine only: he has his next objective ready for when an attack fails.
     if s.option("nextMove") == "1" then opts.nextMove = true end
-    -- Spec 023, off unless asked for: he sends 16 to 32 men in one flight, where he needs them.
-    if s.option("sizedDrop") == "1" then opts.sizedDrop = true end
+    -- G5, on for everybody since 2027-01-01. Spec 023: he sends 16 to 32 men in one flight, where he needs them.
+    -- ?sizedDrop=0 turns this and the next one off.
+    opts.sizedDrop = enabled(s.option("sizedDrop"))
+    -- Spec 025: the place they win is a second side from which to attack the main one. ?twoSides=0: not.
+    opts.twoSides = opts.sizedDrop and enabled(s.option("twoSides"))
     return opts
 end
 
@@ -396,6 +399,7 @@ local function reset(self, options)
         opts.beachRespawn = opts.beachWaypoints and s.flag("beachRespawn", true)
         opts.landingCorners = s.flag("landingCorners", true)
     end
+    opts.smokeArt = s.flag("smokeArt", true)
     opts.aiSpread = s.flag("aiSpread", true)
     air_options(opts)
     if opts.airDemo and opts.airDrop then
@@ -410,7 +414,18 @@ local function reset(self, options)
     end
     -- The export bakes in the Lab default. Leave authored settings alone unless disabled.
     if off(s.option("radioMan")) then opts.radioMan = false end
+    -- ?retreatSmoke=0: only the sergeant, scout and medic carry smoke, and a retreating squad throws none.
+    if off(s.option("retreatSmoke")) then opts.retreatSmoke = false end
+    -- ?smokeTypes=0: one kind of smoke for everybody (32 s), not the M15, the AN-M8 and the Nebelhandgranate 39B.
+    if off(s.option("smokeTypes")) then opts.smokeTypes = false end
+    -- ?blendkorper=0: the German sergeant and scout carry no glass smoke grenade (45 s blind in its cloud).
+    if off(s.option("blendkorper")) then opts.blendkorper = false end
+    -- ?m15Weapon=0: the American M15 only smokes, and burns nobody out of a hole or a house.
+    if off(s.option("m15Weapon")) then opts.m15Weapon = false end
+    -- ?smokeCraft=0: a thin M15 that burns in front of its own side too, a thinner AN-M8, and hand smoke on the beach.
+    if off(s.option("smokeCraft")) then opts.smokeCraft = false end
     local general = s.option("general")
+    opts.g55 = s.option("g55") == "1" or nil
     for name in GENERAL_G4B:gmatch("%a%w+") do
         if off(general) or (not options.mission and not options.road and off(s.option(name))) then
             opts[name] = false
@@ -437,6 +452,8 @@ local function reset(self, options)
     if not s.flag("charges", true) then opts.charges = false end
     -- ?tossLive=0: a man downed in mid-throw finishes it the moment he gets up (else the primed charge falls live).
     if not s.flag("tossLive", true) then opts.tossLive = false end
+    -- ?playerSmoke=0: the smoke grenades of the man you play are neither shown nor thrown by you.
+    if not s.flag("playerSmoke", true) then opts.playerSmoke = false end
     -- ?rifleGrenades=0: nor rifle grenades (the M9A1 and the Schiessbecher).
     if not s.flag("rifleGrenades", true) then opts.rifleGrenades = false end
     -- Tanks and infantry together: ?tankScreen=0 (men walk behind a tank, and go first between houses), ?tankFallback=0
@@ -1475,6 +1492,7 @@ end
 function update(self, dt)
     local t_frame = perf.now()
     perf.frame(s.frame and s.frame.time)
+    if not s.sound_on or s.paused or s.menu or self.field or (s.frame and s.frame.ended) then snd.quiet_hand() end
     -- capped (?perf=1): real frame time the battle was not credited, by the clock (so past the engine's own cap
     -- too), counted only while the battle runs (not paused, in the menu, starting or ended).
     local real = perf.on and self.last_update and (t_frame - self.last_update) / 1000 or nil

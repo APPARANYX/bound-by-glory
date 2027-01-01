@@ -35,6 +35,17 @@ async function check(bytes) {
   }
   // Confirm the texture, including its empty gutter, then restore the old
   // padding so the original whole-sheet check still covers every other pixel.
+  for (const x of [1408, 1552]) {
+    const cell = sampleAtlas(x, 880, 128, 128);
+    assert.ok(cell.some((v, i) => i % 4 === 3 && v > 230));
+    assert.ok(cell.some((v, i) => i % 4 === 3 && v > 10 && v < 200));
+    for (let y = 872; y < 1016; y++) {
+      for (let u = x - 8; u < x + 136; u++) {
+        if (u < x || u >= x + 128 || y < 880 || y >= 1008) assert.equal(rgba[(y * width + u) * 4 + 3], 0);
+      }
+      old.fill(255, (y * width + x - 8) * 4, (y * width + x + 136) * 4);
+    }
+  }
   const bag = read(require('node:fs').readFileSync(require.resolve('./satchel.png')));
   assert.deepEqual(sampleAtlas(1040, 880, 208, 128), bag.rgba);
   const smoke = sampleAtlas(1264, 880, 128, 128);

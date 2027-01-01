@@ -347,6 +347,16 @@
         newCallouts: !/[?&]newCallouts=(0|false|off)(&|$)/i.test(search),
         // ?radioMan=0 (or the token no-radio-man): every squad hears HQ by radio after 1.4 s, whoever is left alive.
         radioMan: !/[?&]radioMan=(0|false|off)(&|$)/i.test(search),
+        // ?retreatSmoke=0 (or the token no-retreat-smoke): gunner and riflemen carry no smoke, and a retreat has none.
+        retreatSmoke: !/[?&]retreatSmoke=(0|false|off)(&|$)/i.test(search),
+        // ?smokeTypes=0 (or the token no-smoke-types): one kind of smoke for all, 32 s, thrown up to 75 m.
+        smokeTypes: !/[?&]smokeTypes=(0|false|off)(&|$)/i.test(search),
+        // ?blendkorper=0 (or the token no-blendkorper): the German sergeant and scout carry no glass smoke grenade.
+        blendkorper: !/[?&]blendkorper=(0|false|off)(&|$)/i.test(search),
+        // ?m15Weapon=0 (or the token no-m15-weapon): the American M15 only smokes, and burns nobody.
+        m15Weapon: !/[?&]m15Weapon=(0|false|off)(&|$)/i.test(search),
+        // ?smokeCraft=0 (or the token no-smoke-craft): a thin M15 that burns in front of its own side too, and smoke on the beach.
+        smokeCraft: !/[?&]smokeCraft=(0|false|off)(&|$)/i.test(search),
         // ?closeQuarters=0 (or the token no-close-quarters): a round at 2 m is rolled like one at 60 m, and an empty rifle does nothing close in.
         closeQuarters: !/[?&]closeQuarters=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
@@ -495,6 +505,11 @@
       else if (v === 'no-squad-reports') flags.squadReports = false;
       else if (v === 'no-new-callouts') flags.newCallouts = false;
       else if (v === 'no-radio-man') flags.radioMan = false;
+      else if (v === 'no-retreat-smoke') flags.retreatSmoke = false;
+      else if (v === 'no-smoke-types') flags.smokeTypes = false;
+      else if (v === 'no-blendkorper') flags.blendkorper = false;
+      else if (v === 'no-m15-weapon') flags.m15Weapon = false;
+      else if (v === 'no-smoke-craft') flags.smokeCraft = false;
       else if (v === 'no-close-quarters') flags.closeQuarters = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
@@ -641,6 +656,11 @@
       squadReports: flags.squadReports,
       newCallouts: flags.newCallouts,
       radioMan: flags.radioMan,
+      retreatSmoke: flags.retreatSmoke,
+      smokeTypes: flags.smokeTypes,
+      blendkorper: flags.blendkorper,
+      m15Weapon: flags.m15Weapon,
+      smokeCraft: flags.smokeCraft,
       closeQuarters: flags.closeQuarters
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(search);
@@ -656,9 +676,12 @@
     if (made.g5Opportunity && !airOff('cohesionReports')) made.cohesionReports = true;
     // Its use by the general (FR-003) only when asked for, until it is settled with G5: ?cohesionHold=1.
     if (made.cohesionReports && airOn('cohesionHold')) made.cohesionHold = true;
+    if (airOn('g55')) made.g55 = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
-    if (airOn('sizedDrop')) made.sizedDrop = true; // spec 023, off unless asked for: 16 to 32 men in one flight
+    // G5, on for everybody since 2027-01-01 (Ivan: "Yes, switch it on"). ?sizedDrop=0 turns both off, ?twoSides=0 the second.
+    if (!airOff('sizedDrop')) made.sizedDrop = true; // spec 023: 16 to 32 men in one flight, where he needs them
+    if (made.sizedDrop && !airOff('twoSides')) made.twoSides = true; // spec 025: and they join his main attack from there
     if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);
