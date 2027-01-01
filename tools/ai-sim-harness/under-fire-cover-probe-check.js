@@ -53,8 +53,126 @@ function consistent(r, label) {
     );
   cases.forEach(b => assert.equal(sum(b.noStartCauses), b.noStart, label + ': a case reasons each no-start'));
   cases.forEach(b => assert.equal(sum(b.startedBy), b.started, label + ': a case kinds each start'));
+  for (const b of cases) {
+    const { already, fresh, unobserved } = b.outcomeByStart;
+    const moving = Object.entries(b.startedBy).reduce(
+      (n, [k, v]) => n + (k.startsWith('already-') ? v : 0),
+      0
+    );
+    assert.equal(sum(already), moving, label + ': moving on entry');
+    assert.equal(sum(fresh), b.started - moving, label + ': starts after entry');
+    for (const k of OUT) assert.equal(already[k] + fresh[k] + unobserved[k], b[k], label + ': by start ' + k);
+  }
   assert.equal(sum(r.beliefSource), r.episodes, label + ': one belief source each');
   Object.keys(r.noStartKind).forEach(k => assert.ok(['search-failed', 'pre-gated', 'held'].includes(k), k));
+}
+
+/* The runner schedules each sample from the last actual tick. With 0.15 s steps a one-second
+   probe sees +9.45 s and +10.50 s, missing a brief arrival and accepting a late one. */
+function episode(step, update) {
+  const foe = { root: { position: { x: 0, z: 40 } } },
+    man = { id: 1, faction: 'us', target: foe, root: { position: { x: 0, z: 0 } }, eng: { state: 'pinned' } },
+    sim = { time: 0 },
+    root = {
+      BattleModules: { unitsFor: () => [man] },
+      BattleObstacleField: { coverPotentialAt: (o, x) => (x ? 0.8 : 1) },
+      BattleEngagement: { underFireNow: s => !!s.target },
+      BattleCoverPositions: { candidates: () => [{ distance: 3 }] },
+      BattleTacticalPositions: { current: s => s.station }
+    };
+  new Function('window', SC001)(root);
+  new Function('window', PROBE)(root);
+  const probes = Object.values(root.BattleProbes).map(p => ({ p, next: 0 }));
+  probes.forEach(({ p }) => p.start(sim));
+  for (let i = 0; i * step <= 11; i++) {
+    sim.time += step;
+    update(i, man, root, sim, foe);
+    for (const q of probes)
+      if (sim.time + 1e-9 >= q.next) {
+        q.p.sample(sim);
+        q.next = sim.time + (+q.p.every || 0);
+      }
+  }
+  const sc = root.BattleProbes['sc001-episodes'].report(sim).byRadius;
+  return [root.BattleProbes['under-fire-cover'].report(sim).total, sc['26m'], sc['50m']];
+}
+for (const [step, tick, expected, brief] of [
+  [0.15, 68, 0],
+  [0.15, 66, 1],
+  [0.1, 100, 1],
+  [0.15, 2, 1, true]
+]) {
+  const reports = episode(step, (i, s) => {
+    s.root.position.x = +(brief ? i === tick : i >= tick);
+  });
+  for (const r of reports) {
+    assert.equal(r.episodes, 1);
+    assert.equal(r.inCover, expected, 'first arrival at +' + tick * step + ' s');
+  }
+}
+{
+  const [r, ...radii] = episode(0.15, (i, s) => {
+    if (i === 67) s.eng = { state: 'bound', cover: { x: 3, z: 0 } };
+  });
+  assert.equal(r.started, 0, 'no start after the deadline');
+  for (const q of radii) assert.deepEqual(q.causes, { 'not-attempted:pinned': 1 });
+}
+/* A controller move, crawl or dive may already be sheltering on the first observed movement
+   tick. None requires a personal search event. Dead actors can keep stale movement state. */
+for (const [kind, eng] of [
+  ['controller-bound', { state: 'bound', cover: { x: 1, z: 0 } }],
+  [
+    'own-take-cover',
+    { state: 'bound', cover: { x: 1, z: 0 }, moveReason: 'soldier-skill:take-cover pinned-crawl' }
+  ],
+  ['flee-to-cover', { state: 'flee', fleeCover: { x: 1, z: 0 } }]
+]) {
+  const [r] = episode(0.15, (i, s) => {
+    if (i === 2) {
+      s.eng = eng;
+      s.root.position.x = 1;
+    }
+  });
+  assert.equal(r.startedBy[kind], 1, 'arrival step records ' + kind);
+  assert.equal(r.byCase.target.outcomeByStart.fresh.inCover, 1);
+}
+{
+  const [r] = episode(0.15, (i, s) => {
+    if (i === 2) {
+      s.dead = true;
+      s.eng = { state: 'bound', cover: { x: 1, z: 0 } };
+    }
+  });
+  assert.equal(r.byCase.target.outcomeByStart.unobserved.died, 1);
+}
+for (const end of ['inCover', 'died', 'inStation']) {
+  const [r, ...radii] = episode(0.15, (i, s, root, sim) => {
+    if (i !== 2) return;
+    root.BattleCoverEligibilityObserver(s, sim, 'search', 'selected', { outcome: 'selected' });
+    if (end === 'inCover') s.root.position.x = 1;
+    if (end === 'died') s.dead = true;
+    if (end === 'inStation') s.station = { occupiedAt: sim.time };
+  });
+  for (const q of [r, ...radii]) assert.equal(q[end], 1, end);
+  assert.equal(r.outcomeStarted[end], 1, 'selection before ' + end + ' on the same tick');
+  assert.equal(r.byCase.target.outcomeByStart.fresh[end], 1);
+}
+{
+  const [r, ...radii] = episode(0.15, (i, s, root, sim) => {
+    if (i === 67) {
+      root.BattleCoverEligibilityObserver(s, sim, 'search', 'selected', { outcome: 'selected' });
+      s.dead = true;
+    }
+  });
+  assert.equal(r.byCase.target.outcomeByStart.unobserved.open, 1);
+  for (const q of [r, ...radii]) assert.equal(q.died, 0, 'ignore death after +10 s');
+}
+for (const tick of [2, 7]) {
+  const reports = episode(0.15, (i, s, root, sim, foe) => {
+    s.target = i === tick ? foe : null;
+  });
+  for (const r of reports)
+    assert.equal(r.episodes + r.openAtEnd, tick === 7 ? 1 : 0, 'enrollment stays on the one-second cadence');
 }
 
 /* 1. Stub world. Cover potential is good only at x >= 100. Every man is under fire but 'calm'; the trouble is his
@@ -266,14 +384,9 @@ function play(withProbe, withElig) {
     E = w.root.BattleProbes['cover-eligibility'];
     E.start(sim);
   }
-  let acc = 0;
   for (let i = 0; i < 600; i++) {
     w.lab.advance(1);
-    acc += 0.15;
-    if (acc >= 1 - 1e-9) {
-      acc -= 1;
-      if (P) P.sample(sim);
-    }
+    if (P) P.sample(sim);
   }
   const end = sim._roster.us
     .concat(sim._roster.ge)
@@ -387,14 +500,9 @@ for (const order of [
     if (withUnder) new Function('window', PROBE)(w.root);
     const P = names.map(n => w.root.BattleProbes[n]);
     P.forEach(p => p.start(sim));
-    let acc = 0;
     for (let i = 0; i < 600; i++) {
       w.lab.advance(1);
-      acc += 0.15;
-      if (acc >= 1 - 1e-9) {
-        acc -= 1;
-        P.forEach(p => p.sample && p.sample(sim));
-      }
+      P.forEach(p => p.sample && p.sample(sim));
     }
     const out = {};
     names.forEach((n, i) => (out[n] = P[i].report(sim)));

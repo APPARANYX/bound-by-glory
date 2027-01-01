@@ -10,7 +10,8 @@
      slot      BattleCoverPositions.candidates(man, sim, trouble, 26): the usable slots, binned by the nearest (<5,
                5-15, 15-26 m, 'no-slot'); with none, the nearest raw slot of any status (BattleCoverPositions.snapshot)
                is binned too (<6, 6-15, 15-26, 26 m+, none), to split "cover here but not usable" from open ground
-   He is followed 10 s. A move to cover starts when he is first seen bound to a cover slot (Engagement `bound` with
+   Open episodes are sampled every simulation step through +10 s inclusive. A move to cover starts when
+   he is first seen bound to a cover slot (Engagement `bound` with
    `eng.cover`: own when its reason is soldier-skill:take-cover, else controller), diving for a flee slot
    (`eng.fleeCover`, #961), or when take-cover selects a slot (BattleCoverEligibilityObserver); `already-` marks a move
    he was making when the episode began. The episode ends at the first of died, in-cover, in-station or 10 s (open).
@@ -21,7 +22,9 @@
    byCase (#1041, Kit's count) splits the episodes by what take-cover could shelter from: 'target'; 'incoming'
    (his own incoming-fire belief); 'belief-slot' (no target, a told, heard or seen belief from
    SquadAI.soldierContact, and a usable slot against that belief within 26 m: the men ?coverFromBelief is meant to
-   move); 'belief-no-slot'; 'no-belief' (nothing to shelter from). beliefSource counts the belief's source. */
+   move); 'belief-no-slot'; 'no-belief' (nothing to shelter from). beliefSource counts the belief's source.
+   outcomeByStart partitions each case by observed movement on entry, a fresh start, or no observed start.
+   The last group includes incidental arrivals. noStart still means open or dead with no observed start. */
 (function (root) {
   'use strict';
   var R = 26,
@@ -30,6 +33,7 @@
     USEFUL = 0.88,
     c,
     open,
+    nextEnrollment,
     last,
     events,
     mine,
@@ -63,7 +67,7 @@
     var E = root.BattleEngagement;
     return !!(E && E.underFireNow && E.underFireNow(s, sim));
   }
-  /* What kept take-cover from running this second: sc001-episodes' reading, in runDrill's then select()'s order. */
+  /* What kept take-cover from running this step: sc001-episodes' reading, in runDrill's then select()'s order. */
   var REACTIONS = { flee: 1, cower: 1, freeze: 1, rage: 1 };
   function heldBy(s, sim, windows) {
     var e = s.eng || {},
@@ -108,7 +112,21 @@
     var list = events.get(s),
       now = +battle.time || 0;
     if (!list) events.set(s, (list = []));
-    list.push({ t: now, stage: String(stage), code: stage === 'search' ? classOf(tally) : String(code) });
+    var result = stage === 'search' ? classOf(tally) : String(code);
+    list.push({ t: now, stage: String(stage), code: result });
+    /* A selection can precede arrival or death in the very same step. Keep the earliest receipt. */
+    var ep = open.get(s);
+    if (
+      ep &&
+      !ep.startKind &&
+      stage === 'search' &&
+      result === 'selected' &&
+      now >= ep.at &&
+      now <= ep.at + FOLLOW_S + 1e-6
+    ) {
+      ep.startKind = 'own-take-cover';
+      ep.startAt = now;
+    }
     trim(list, now);
   }
   function skillReason(f, id) {
@@ -170,7 +188,7 @@
       return x.t >= ep.at - 1e-6 && x.t <= ep.at + FOLLOW_S + 1e-6;
     });
   }
-  /* The move to cover he is making this second, if any. */
+  /* The move to cover on this step, if any. */
   function moveKind(s) {
     var e = s.eng || {};
     if (e.state === 'flee' && e.fleeCover) return 'flee-to-cover';
@@ -229,6 +247,9 @@
     if (!ep.samples || !ep.pinned) return '0';
     return ep.pinned * 2 < ep.samples ? '<50%' : '>=50%';
   }
+  function outcomes() {
+    return { inCover: 0, inStation: 0, died: 0, open: 0 };
+  }
   function blankRow() {
     return {
       episodes: 0,
@@ -246,8 +267,8 @@
     b.men = 0;
     b.startedBy = {};
     b.startLatency = {};
-    b.outcomeStarted = { inCover: 0, inStation: 0, died: 0, open: 0 };
-    b.outcomeNoStart = { inCover: 0, inStation: 0, died: 0, open: 0 };
+    b.outcomeStarted = outcomes();
+    b.outcomeNoStart = outcomes();
     b.noStartKind = {};
     b.trouble = {};
     b.bySlot = {};
@@ -320,6 +341,10 @@
       row(cr, outcome, started, reason);
       cr.startedBy = cr.startedBy || {};
       if (started) bump(cr.startedBy, ep.startKind);
+      if (!cr.outcomeByStart)
+        cr.outcomeByStart = { already: outcomes(), fresh: outcomes(), unobserved: outcomes() };
+      var group = !started ? 'unobserved' : ep.startKind.indexOf('already-') === 0 ? 'already' : 'fresh';
+      cr.outcomeByStart[group][outcome]++;
       bump(r.beliefSource, ep.beliefSrc);
     });
   }
@@ -328,31 +353,35 @@
       w = String((e.transition && e.transition.reason) || e.moveReason || '');
     return (e.state || '?') + ' ' + w.slice(0, 32);
   }
-  /* One second of an open episode: the move he is making, pin, what holds him. */
+  /* Living arrivals can still show a bound or dive on the step they enter shelter.
+     Record it before closing, without treating terminal steps as extra pin/hold samples. */
+  function recordMove(ep, s, now) {
+    if (ep.startKind) return;
+    var kind = moveKind(s);
+    if (
+      !kind &&
+      now === ep.at &&
+      (events.get(s) || []).some(function (x) {
+        return x.t === now && x.stage === 'search' && x.code === 'selected';
+      })
+    )
+      kind = 'own-take-cover';
+    if (!kind) return;
+    ep.startKind = (now === ep.at ? 'already-' : '') + kind;
+    ep.startAt = now;
+  }
   function follow(ep, s, sim, now, windows) {
     ep.samples++;
     if ((+s.suppressedUntil || 0) > now) ep.pinned++;
     if (!ep.startKind) {
-      var k = moveKind(s);
-      if (!k)
-        inWindow(events.get(s), ep).forEach(function (x) {
-          if (!k && x.stage === 'search' && x.code === 'selected') {
-            k = 'own-take-cover';
-            ep.startAt = x.t;
-          }
-        });
-      if (k) {
-        ep.startKind = (now <= ep.at + 1e-6 && !ep.startAt ? 'already-' : '') + k;
-        if (ep.startAt == null) ep.startAt = now;
-      } else {
-        bump(ep.states, stateLabel(s));
-        bump(ep.held, heldBy(s, sim, windows));
-      }
+      bump(ep.states, stateLabel(s));
+      bump(ep.held, heldBy(s, sim, windows));
     }
   }
   (root.BattleProbes = root.BattleProbes || {})['under-fire-cover'] = {
-    every: 1,
+    every: 0,
     start: function () {
+      nextEnrollment = 0;
       c = { radiusM: R, followSeconds: FOLLOW_S, total: blank(), bySide: {}, menSeen: {} };
       open = new Map();
       last = new Map();
@@ -364,23 +393,30 @@
     },
     sample: function (sim) {
       install();
-      var all = root.BattleModules.unitsFor(sim),
-        now = +sim.time || 0,
+      var now = +sim.time || 0,
         windows = new Map();
+      open.forEach(function (ep, s) {
+        var age = now - ep.at,
+          end = 'open';
+        if (age <= FOLLOW_S + 1e-6) {
+          if (!s.dead) recordMove(ep, s, now);
+          if (s.dead) end = 'died';
+          else if (inCover(s, sim)) end = 'inCover';
+          else if (inStation(s)) end = 'inStation';
+          else {
+            follow(ep, s, sim, now, windows);
+            if (age < FOLLOW_S - 1e-6) return;
+          }
+        }
+        close(ep, s, end);
+        open.delete(s);
+      });
+      if (now + 1e-9 < nextEnrollment) return;
+      nextEnrollment = now + 1;
+      var all = root.BattleModules.unitsFor(sim);
       for (var i = 0; i < all.length; i++) {
         var s = all[i];
         if (!s || !s.root) continue;
-        var ep = open.get(s);
-        if (ep) {
-          var end = s.dead ? 'died' : inCover(s, sim) ? 'inCover' : inStation(s) ? 'inStation' : null;
-          if (!end && !s.dead) follow(ep, s, sim, now, windows);
-          if (!end && now - ep.at >= FOLLOW_S - 1e-6) end = 'open';
-          if (end) {
-            close(ep, s, end);
-            open.delete(s);
-          }
-          continue;
-        }
         if (s.dead || embarked(s)) continue;
         if (last.has(s) && now - last.get(s) < GAP_S) continue;
         if (!underFire(s, sim) || inCover(s, sim)) continue;
@@ -398,7 +434,7 @@
           sideOf(s.faction).men++;
           c.total.men++;
         }
-        ep = {
+        var ep = {
           at: now,
           faction: s.faction,
           troubleSrc: th ? th.src : 'none',
@@ -413,6 +449,7 @@
           startKind: null,
           startAt: null
         };
+        recordMove(ep, s, now);
         if (inStation(s)) {
           close(ep, s, 'inStation');
           continue;

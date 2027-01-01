@@ -133,10 +133,51 @@
       }
       return old.apply(self, args);
     });
+    /* 13e reads the leader's reports before any route search, then checks the squad window
+       before personal orders. Capture those actual reads, without another contact or lease query. */
+    let decision = null,
+      reading = null;
+    /* Empty results include both missing evidence and the fail-closed threat cap.
+       Keep just the reported inputs to that read. Never dereference a reported unit,
+       re-query soldier memory or try to implement the game's filter in the observer. */
+    wrap(root.SquadAI, 'soldierContact', (old, self, args) => {
+      const r = old.apply(self, args);
+      if (reading && args[0] === reading.leader) reading.personal = r || null;
+      return r;
+    });
+    wrap(root.SquadAI, 'squadContactsMap', (old, self, args) => {
+      const r = old.apply(self, args);
+      if (reading && args[0] === reading.leader.squad) reading.shared = r;
+      return r;
+    });
+    wrap(C, 'boundThreats', (old, self, args) => {
+      if (!decision || decision.leaderReports != null || args[0] !== decision.leader)
+        return old.apply(self, args);
+      const previous = reading;
+      reading = { leader: decision.leader };
+      try {
+        const reports = old.apply(self, args);
+        decision.leaderReports = reports.length;
+        const { personal, shared } = reading;
+        if (!reports.length && personal !== undefined)
+          decision.leaderInputs = [personal, personal?.secondary, ...(shared || [])]
+            .filter(Boolean)
+            .map(r => ({ x: r.x, z: r.z, age: sim.time - r.at, confidence: r.confidence }));
+        return reports;
+      } finally {
+        reading = previous;
+      }
+    });
     wrap(root.BattleTacticalCoveredManeuver, 'update', (old, self, args) => {
-      const ctx = args[0];
+      const ctx = args[0],
+        frame = { leader: handles.get(ctx.squad)?.leader, leaderReports: null, stage: null };
       const originalFinish = ctx.finish;
       const traced = Object.assign({}, ctx, {
+        stage(id) {
+          const result = ctx.stage(id);
+          if (frame.stage == null) frame.stage = result?.stage || 'missing';
+          return result;
+        },
         request(cap, id, params) {
           const result = ctx.request(cap, id, params);
           if (cap === 'combat.bound' || cap === 'maneuver.cover')
@@ -163,6 +204,9 @@
             window: h
               ? {
                   contact: ctx.squad.inContact,
+                  leaderReports: frame.leaderReports,
+                  leaderInputs: frame.leaderInputs,
+                  stage: frame.stage,
                   phase: ctx.squad.commandPhase,
                   missionSame: h.mission === ctx.squad._macroMission,
                   missionStatus: ctx.squad._macroMission?.status,
@@ -177,8 +221,15 @@
           return originalFinish(id, reason);
         }
       });
-      const r = old.call(self, traced),
-        st = root.BattleTacticalCoveredManeuver.summary(ctx.squad);
+      const previous = decision;
+      let r;
+      decision = frame;
+      try {
+        r = old.call(self, traced);
+      } finally {
+        decision = previous;
+      }
+      const st = root.BattleTacticalCoveredManeuver.summary(ctx.squad);
       for (const h of st?.history || []) {
         const k = ctx.squad.id + JSON.stringify(h);
         if (!histories.has(k)) {

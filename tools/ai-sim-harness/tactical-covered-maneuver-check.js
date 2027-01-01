@@ -84,6 +84,7 @@ function world(range = 100, flags = '&commandPosture=0') {
   // Controlled geometry fixture: test lifecycle and adoption independently of the real-map
   // route sampler (covered-bounds-check and hosted QA exercise the physical geometry).
   const cover = r.BattleCoverPositions;
+  w.readBoundThreats = cover.boundThreats;
   cover.boundThreats = () => [{ x: 0, z: range, at: b.time, confidence: 1, source: 'seen' }];
   const origins = new Map(q.members.map(s => [s, { x: s.root.position.x, z: s.root.position.z }]));
   cover.candidates = (s, sim, threat, max) =>
@@ -647,6 +648,75 @@ test('a movement publication cannot execute before the mover personally adopts i
   until(w, () => live(w, 'combat.bound').some(a => a.stage === 'executing'));
   clean(w);
 });
+test('the probe records only the reports read by the leader when a cover window ends', () => {
+  function exercise(observe, cause) {
+    const w = world(),
+      C = w.r.BattleCoverPositions,
+      A = w.r.SquadAI,
+      read = C.boundThreats,
+      soldier = A.soldierContact,
+      shared = A.squadContactsMap,
+      calls = { threats: 0, soldier: 0, shared: 0 };
+    let lapse = false,
+      reading = false;
+    const report = x => ({ x, z: 90, at: w.b.time, confidence: 1, unit: w.target });
+    A.soldierContact = function (...args) {
+      calls.soldier++;
+      if (!reading) return soldier.apply(this, args);
+      if (cause === 'missing') return null;
+      if (cause === 'stale') return { ...report(1), at: w.b.time - 11 };
+      return { ...report(1), secondary: report(2) };
+    };
+    A.squadContactsMap = function (...args) {
+      calls.shared++;
+      if (!reading) return shared.apply(this, args);
+      return cause === 'overflow' ? [report(2), report(3), report(4)] : [];
+    };
+    C.boundThreats = function (s, sim) {
+      calls.threats++;
+      if (!lapse || s !== A.leaderOf(w.q)) return read(s, sim);
+      reading = true;
+      try {
+        return w.readBoundThreats(s, sim);
+      } finally {
+        reading = false;
+      }
+    };
+    let trace;
+    if (observe) {
+      loadModule(w.r, 'scripts/probes/covered-maneuver-observer.js');
+      trace = w.r.installCoveredManeuverObserver(w.b);
+    }
+    until(w, () => live(w, 'combat.bound').some(a => a.stage === 'executing'));
+    if (cause === 'cancel') {
+      for (const s of w.q.members)
+        if (w.r.BattleSquadStability.controllerBound.role(s, w.b) === 'cover') s.outOfAmmo = true;
+    } else lapse = true;
+    tick(w);
+    clean(w);
+    const end = trace?.events.find(e => e.kind === 'finish' && e.reason === 'window-ended');
+    return { end, state: { calls, history: w.M.summary(w.q).history, live: live(w) } };
+  }
+  for (const cause of ['missing', 'stale', 'overflow', 'cancel']) {
+    const { end, state } = exercise(true, cause);
+    assert.deepEqual(state, exercise(false, cause).state, 'no extra contact reads or changed actions');
+    const win = end.window;
+    assert.equal(win.contact, true);
+    assert.equal(win.leaderReports, cause === 'cancel' ? 1 : 0);
+    assert.equal(win.stage, cause === 'cancel' ? 'cancelled' : 'executing');
+    if (cause === 'cancel') assert.equal(win.leaderInputs, undefined);
+    else {
+      assert.deepEqual(
+        Array.from(win.leaderInputs, p => p.x),
+        { missing: [], stale: [1], overflow: [1, 2, 2, 3, 4] }[cause]
+      );
+      if (cause === 'stale') assert.equal(win.leaderInputs[0].age, 11);
+      for (const p of win.leaderInputs)
+        assert.deepEqual(Object.keys(p).sort(), ['age', 'confidence', 'x', 'z']);
+    }
+  }
+});
+
 test('an unreachable personal bound is cancelled, its mover released and the squad re-decides', () => {
   const w = world();
   const published = () => live(w, 'combat.bound').some(a => a.stage === 'published');

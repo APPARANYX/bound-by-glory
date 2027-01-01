@@ -195,6 +195,29 @@ const sum = o => Object.values(o).reduce((a, b) => a + (typeof b === 'number' ? 
     !calls.some(c => ['rider', 'calm', 'covered', 'runner'].includes(c[0])),
     'the uncounted are never queried'
   );
+  /* Same 0.15 s steps as run_probe. A brief visit at 9.90 counts, entry at 10.20 does not. */
+  for (const [tick, count] of [
+    [66, 1],
+    [68, 0]
+  ]) {
+    sim.men = [M.slot];
+    sim.time = 0;
+    P.start(sim);
+    let next = 0;
+    for (let i = 0; i <= 70; i++) {
+      sim.time += 0.15;
+      M.slot.root.position.x = (tick === 66 ? i === tick : i >= tick) ? 104 : 100;
+      if (sim.time + 1e-9 < next) continue;
+      P.sample(sim);
+      next = sim.time + P.every;
+    }
+    const totals = P.report(sim).total;
+    for (const name of ['episodes', 'exposures']) {
+      const result = totals[name].byGap['slot-near'];
+      assert.equal(result['in-cover'], count);
+      assert.equal(result.missed, 1 - count);
+    }
+  }
 }
 
 /* 2. Squad Skills Lab: with cover-gaps and sc001-episodes attached, the battle ends as it does with neither, and
