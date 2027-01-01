@@ -216,24 +216,21 @@ assert.equal(
 for (const size of [1, 4]) {
   const told = new Set();
   let own = true;
-  let before;
-  let after;
+  let down;
   const how = { side: 'us', at: 48, steps: ['A'], squads: ['us-s0'], drop: size };
   const run = T.play(['landing', 132, ['g5Estimates=1']], 105, how, b => {
     const { rt } = b;
     own &&= rt.plans[rt.idOf('us-hq')]?.why !== 'trial';
-    const men = b.fightingList(0).length;
     const j = rt.idOf('us-r1');
-    if (j == null || j < 0) before = men;
-    else {
-      after ??= men;
-      if (rt.orders[j]) told.add(rt.orders[j].objectiveId);
-    }
+    if (j == null || j < 0) return;
+    // His own men by name: somebody else may fall in the tick in which they land.
+    down ??= b.fightingList(0).filter(m => /^us-r/.test(m.squad)).length;
+    if (rt.orders[j]) told.add(rt.orders[j].objectiveId);
   });
   assert.ok(own);
   assert.ok(run.jump.landed > 30 && run.jump.landed < 45, 'the flight and the way down');
   assert.deepEqual(run.jump.squads, size === 1 ? ['us-r1'] : ['us-r1', 'us-r2'], 'two squads are all he has');
-  assert.equal(after - before, 8 * run.jump.squads.length);
+  assert.equal(down, 8 * run.jump.squads.length);
   assert.equal([...told][0], 'A');
   assert.ok(run.captures.some(c => c.id === 'A' && c.owner === 'us'));
 }
