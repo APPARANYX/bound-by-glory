@@ -31,3 +31,7 @@ Landing, the Americans, seeds 195 to 206, 600 s, 12 battles each way at `cabba8b
 - Mark 3 points the right way, and 12 battles do not prove it.
 - Mark 2, the other maps, is open. Ivan stopped the large batches ("just do one test not 50"). One battle on strongpoint 195: the flight takes C at 50 s, B falls at 220 s, and the Americans hold both at the end. One on countryside 195: won without a flight.
 - Mark 4 was checked on landing 185 for 200 s with the option omitted: the same battle as on `b4f67653`.
+
+## Switched on (2027-01-01)
+
+Ivan, on a card that named 16% more men lost and 9% slower steps in the full test (#1441): "Yes, switch it on". What is on is what changes a battle: `sizedDrop` and `twoSides`. The records and comparisons of steps a to i (`g5Assessment` and what hangs on it) change no battle and cost 3% of a step, so they stay opt in.

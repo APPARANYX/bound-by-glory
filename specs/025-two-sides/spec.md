@@ -4,7 +4,7 @@
 
 Ivan on 2027-01-01, when told that going for the weaker objective first had not paid: "How does taking a weaker objective not pay off by avoiding the stronger one first? You take an objective and have a new spawn point behind the harder one to attack it from two sides?" It is the repair the [acceptance test of G5](https://github.com/APPARANYX/bound-by-glory/pull/1441) asked for. There the Americans lost landings they win without drops. The flight took A, and 17 s later he called his attack on B failed, before the men from A could join it. This is part of [BRAID #905](https://github.com/APPARANYX/bound-by-glory/pull/905), on top of [spec 023](../023-general-sized-drops/spec.md).
 
-It is all behind `?twoSides=1`, off by default, and does nothing without `?sizedDrop=1`.
+It began behind `?twoSides=1`, off by default. Ivan switched G5 on for everybody on 2027-01-01: the sized drops of spec 023 and this. `?sizedDrop=0` turns both off, `?twoSides=0` this one.
 
 ### User Story 1 — They go on from there at once
 
@@ -26,10 +26,10 @@ It is all behind `?twoSides=1`, off by default, and does nothing without `?sized
 ## Acceptance Evidence
 
 - SC-001. Regression: `node braid/two-sides-check.cjs` takes the general through each rule, with and without the option.
-- SC-002. Equivalence: with the option omitted or off, a battle is the same as on the base, man for man.
+- SC-002. Equivalence: with the option off, a battle is the same as on the base, man for man.
 - SC-003. Paired benchmark: whole battles on seeds nobody has used, against the marks in [plan](plan.md), which were written before the first of them.
-- SC-004. Physical validation: the independent test on the exact head. Rollback: omit the option, which is the default.
+- SC-004. Physical validation: the independent test on the exact head. Rollback: `?twoSides=0` or `?sizedDrop=0`.
 
 ## Out of scope
 
-When he wants a flight, its size and its price. Where a post is built and how fast. How a squad moves once it has its order. Squads that come by road. Every default, and held-out seeds.
+When he wants a flight, its size and its price. Where a post is built and how fast. How a squad moves once it has its order. Squads that come by road. Held-out seeds.

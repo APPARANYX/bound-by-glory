@@ -421,6 +421,8 @@ local function reset(self, options)
     if off(s.option("blendkorper")) then opts.blendkorper = false end
     -- ?m15Weapon=0: the American M15 only smokes, and burns nobody out of a hole or a house.
     if off(s.option("m15Weapon")) then opts.m15Weapon = false end
+    -- ?smokeCraft=0: a thin M15 that burns in front of its own side too, a thinner AN-M8, and hand smoke on the beach.
+    if off(s.option("smokeCraft")) then opts.smokeCraft = false end
     local general = s.option("general")
     for name in GENERAL_G4B:gmatch("%a%w+") do
         if off(general) or (not options.mission and not options.road and off(s.option(name))) then

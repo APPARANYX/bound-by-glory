@@ -286,6 +286,7 @@
       'squadGrenadeAt',
       'smokes',
       'smokeReserve', // 1: his smoke is kept for the squad's retreat (retreatSmoke)
+      'smokeFire', // how many of his smokes are M15s for the enemy only (smokeCraft)
       'bottles', // the German glass smoke grenade (blendkorper)
       'blindUntil', // he breathed one in: down, seeing nothing and firing nothing until then
       'smokeAt',
@@ -568,6 +569,7 @@
           : 0
         : +d.smokes;
     f.smokeReserve[i] = d.smokeReserve ? 1 : 0;
+    f.smokeFire[i] = +d.smokeFire || 0;
     f.bottles[i] = +d.bottles || 0;
     f.smokeAt[i] = this.rng.range(0, 2);
     f.strength[i] = 1;

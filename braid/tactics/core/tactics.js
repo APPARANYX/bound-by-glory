@@ -58,6 +58,14 @@
   function round5(v) {
     return Math.round((v || 0) / 5);
   }
+  // The smokes he may still throw to hide behind. Some of his M15s may be for the enemy only (world.js smokeCraft).
+  function screenSmokes(rt, j) {
+    return Math.max(0, rt.f.smokes[j] - (rt.adapter.smokeKept?.(j) || 0));
+  }
+  // The same for an attack: the one he keeps for the squad's retreat stays in his bag (smokeReserve).
+  function spareSmokes(rt, j) {
+    return Math.max(0, screenSmokes(rt, j) - rt.f.smokeReserve[j]);
+  }
   function livingChildren(rt, i, team) {
     var kids = rt.children[i],
       out = [];
@@ -391,6 +399,8 @@
     doctrine: doctrine,
     ramp: ramp,
     livingChildren: livingChildren,
+    screenSmokes: screenSmokes,
+    spareSmokes: spareSmokes,
     orderDir: orderDir,
     segmentPointDistance: segmentPointDistance,
     sendTask: sendTask,
