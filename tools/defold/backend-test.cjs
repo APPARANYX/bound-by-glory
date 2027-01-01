@@ -313,4 +313,7 @@ t = run({ stats: 0, flags: '?graphicsIdentity=1&perf=1' });
 assert.equal(t.record.observations, 'mixed');
 t = run({ flags: '?mem=1' });
 assert.equal(t.record.observations, 'resources');
+assert.equal(t.record.standardTextures, true);
+t = run({ flags: '?mem=1&ktx2=0' });
+assert.equal(t.record.standardTextures, false);
 console.log('R4 adapter identity without upload hooks, mixed-mode and resource tags passed');
