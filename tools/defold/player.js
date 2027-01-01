@@ -414,7 +414,8 @@ function createPlayer(b) {
         const kind = b.smokeType(P.idx);
         say(
           (kind.label === 'smoke' ? 'Smoke' : kind.label + ' smoke') +
-            ` ready · about ${Math.round((kind.burn[0] + kind.burn[1]) / 20) * 10} s · RS up / down or the mouse sets the range · RT / click throws`,
+            (kind.label === 'M15' && rt.flags.m15Weapon ? ' ready · burns whoever is within 7 m' : ' ready') +
+            ` · about ${Math.round((kind.burn[0] + kind.burn[1]) / 20) * 10} s · RS up / down or the mouse sets the range · RT / click throws`,
           2200
         );
       } else if (next === 0) {

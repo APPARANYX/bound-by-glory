@@ -208,6 +208,10 @@
          goes down for 45 s: he sees, fires and reports nothing, and a tank stands still, shut and silent. The
          thrower's side keeps out of it until it is gone. Unset: nobody has one. */
         BLENDKORPER = opts.blendkorper === true,
+        /* m15Weapon:true (?m15Weapon=0 off; Ivan 2026-12-31): the M15 is white phosphorus, so the American sergeant
+         and scout also throw it at men dug in or in a house. It burns whoever is within a few metres, a hole is no
+         shelter from it, and nobody can stay where it burns. Needs smokeTypes. Unset: it only smokes. */
+        M15_WEAPON = opts.smokeTypes === true && opts.m15Weapon === true,
         /* medicProtect:false (Lab ?medicProtect=0): the medic as before, unarmed and a target like any man. On
          (Ivan 2026-12-16): he carries his side's pistol, holstered, and is a protected noncombatant: no
          soldier deliberately shoots at or bombs a medic he has made out (rt.adapter.spares, from his own
@@ -848,6 +852,7 @@
       if (RETREAT_SMOKE) rt.flags.retreatSmoke = true;
       if (SMOKE_TYPES) rt.flags.smokeTypes = true;
       if (BLENDKORPER) rt.flags.blendkorper = true;
+      if (M15_WEAPON) rt.flags.m15Weapon = true;
       rt.flags.medicRoute = MEDIC_ROUTE;
       rt.flags.getUpClean = GET_UP_CLEAN;
       rt.flags.dragFixes = DRAG_FIXES;
@@ -1240,6 +1245,12 @@
          man; weight for a throw of `range` m. */
       const BOTTLE = { r: 6, burn: [15, 20], grow: 0.5, range: 30, hides: 0.95, alpha: 0.95, blind: 45 };
       const stinging = []; // its clouds, while they hang
+      /* The M15's phosphorus: as it bursts, hp within `core` m, less out to `reach`; then for `lasts` s hp a second to
+         whoever is within `stay` m of it. */
+      const PHOS = { damage: 45, core: 1.5, reach: 7, rains: true },
+        PHOS_FIRE = { damage: 4, core: 5, reach: 5.01, rains: true, lasts: 15 };
+      const burning = []; // where it burns: {x, z, side, until, next}
+      const isPhos = g => M15_WEAPON && g.kind === 'smoke' && g.type === SMOKE.m15;
       const isBlind = b => rt.f.blindUntil[b.idx] > time;
       /* Does a cloud at (x, z), in a room or out of doors, get to a man at (mx, mz)? Walls keep it in the room it
          broke in, and out of a house but for a man at the window beside it. A hole keeps nothing out. */
@@ -2057,11 +2068,22 @@
         var SAFE = 13;
         for (var k = 0; k < grenades.length; k++) {
           var g = grenades[k];
-          if (g.kind === 'smoke' || g.kind === 'bottle' || g.side !== b.side || g.t >= g.fuse) continue;
+          const phos = isPhos(g);
+          if ((g.kind === 'smoke' && !phos) || g.kind === 'bottle' || g.side !== b.side || g.t >= g.fuse)
+            continue;
+          if (phos) SAFE = PHOS.reach + 1;
+          else SAFE = 13;
           var from = dist(b.x, b.z, g.tx, g.tz),
             to = dist(x, z, g.tx, g.tz);
           // Outside: never enter. Inside: only a step or goal farther out is legal.
           if (from >= SAFE ? to < SAFE : to <= from + 1e-6) return false;
+        }
+        // Nobody walks into burning phosphorus.
+        for (const s of burning) {
+          const from = dist(b.x, b.z, s.x, s.z),
+            to = dist(x, z, s.x, s.z),
+            keep = PHOS_FIRE.core + 0.5;
+          if (from >= keep ? to < keep : to <= from + 1e-6) return false;
         }
         // Nor into their own Blendkoerper's cloud while it hangs.
         for (const s of stinging) {
@@ -3555,7 +3577,9 @@
           hd = Infinity;
         for (var k = 0; k < grenades.length; k++) {
           var g = grenades[k];
-          if (g.kind === 'smoke' || g.kind === 'bottle') continue;
+          const phos = isPhos(g);
+          if ((g.kind === 'smoke' && !phos) || g.kind === 'bottle' || (phos && g.t >= g.fuse)) continue;
+          if (phos && dist(b.x, b.z, g.tx, g.tz) > PHOS.reach + 2) continue;
           /* His own side's grenade he knows from the thrower's shout ("Fire
            in the hole!") as it leaves the hand, and where it is going; an
            enemy one only once it lands. */
@@ -3577,9 +3601,13 @@
           }
           if (!own && d > 7 && !los(b.x, b.z, g.tx, g.tz, b.stance, 'prone')) continue;
           bd = d;
-          best = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t), friendly: own };
+          best = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t), friendly: own, burns: phos };
           bestG = g;
         }
+        // It burns round him: out, whoever threw it.
+        for (const s of burning)
+          if (breathes(s.x, s.z, PHOS_FIRE.reach + 1, b.x, b.z))
+            return { x: s.x, z: s.z, left: 6, friendly: s.side === b.side, burns: true };
         /* A nearer grenade that does not threaten him (13 m or more off, his
          way clear of it) does not hide the one his way crosses (review of
          b4126041, finding 1). */
@@ -6680,7 +6708,7 @@
         var screen = !!(it.smokeRequest && it.smokeRequest.screen),
           // The played man's own: where and when he likes, as far as he throws a grenade.
           own = !!(it.direct && it.smokeRequest && it.smokeRequest.own),
-          request = screen || own ? null : it.smokeRequest;
+          request = screen || own || it.smokeRequest?.weapon ? null : it.smokeRequest;
         var parent = rt.i.parent[b.idx];
         // An action intent is consumed once. A later think may issue a new one.
         rt.i.smoke[b.idx] = 0;
@@ -6728,6 +6756,7 @@
             from: b.id,
             request: request,
             type,
+            fuse: type.fuse, // (read only of phosphorus)
             requestedX: it.smokeX,
             requestedZ: it.smokeZ
           },
@@ -6797,6 +6826,27 @@
         stinging.push(cloud);
         effects.push({ kind: 'smokePuff', x: g.ix, z: g.iz, life: 1.2, max: 1.2 });
       }
+      /* The M15 bursts (M15_WEAPON): its phosphorus rains on whoever is near, in a hole too, and lies there burning. */
+      function ignite(g) {
+        phosOn(g, PHOS);
+        burning.push({ x: g.tx, z: g.tz, side: g.side, until: time + PHOS_FIRE.lasts, next: time + 1 });
+      }
+      function phosOn(s, what) {
+        const hurt = burstMen(s.tx ?? s.x, s.tz ?? s.z, s.side, what, bodyList(null, true));
+        stats.phos = stats.phos || { bursts: 0, kills: 0 };
+        if (what === PHOS) stats.phos.bursts++;
+        stats.phos.kills += hurt.kills;
+      }
+      function burnOn() {
+        for (let k = burning.length - 1; k >= 0; k--) {
+          const s = burning[k];
+          if (time >= s.until) burning.splice(k, 1);
+          else if (time >= s.next) {
+            s.next += 1;
+            phosOn(s, PHOS_FIRE);
+          }
+        }
+      }
       function blindIn(s) {
         for (const b of bodyList(null, true)) {
           if (b.downed || b.aboard || s.had[b.id] || !breathes(s.x, s.z, s.r, b.x, b.z)) continue;
@@ -6808,6 +6858,16 @@
         if (armor) armor.blind(s.x, s.z, s.r, time + s.blinds, s.had);
         if (trucks) trucks.blind(s.x, s.z, s.r, time + s.blinds, s.had);
       }
+      // The same of an M15 at (x, z): on a man in cover there, and far enough from himself.
+      if (M15_WEAPON)
+        rt.adapter.phosAt = function (id, x, z) {
+          const b = bodies[id],
+            d = b ? dist(b.x, b.z, x, z) : 0;
+          if (d < 11 || d > SMOKE.m15.range - 1 || burning.some(s => dist(s.x, s.z, x, z) < 8)) return null;
+          const p = lobPath(b.x, b.z, x, z);
+          if (dist(b.x, b.z, p.rx, p.rz) < PHOS.reach + 3) return null;
+          return { x: p.rx, z: p.rz, r: PHOS.reach, gets: breathes(p.rx, p.rz, 4, x, z) };
+        };
       // An enemy tank he sees within his throw, its crew not blinded yet (armor only).
       if (BLENDKORPER)
         rt.adapter.bottleTank = function (id) {
@@ -6846,6 +6906,10 @@
         var w = what || GRENADE,
           d = dist(b.x, b.z, gx, gz);
         if (d > w.reach + 1) return 0;
+        if (w.rains)
+          return breathes(gx, gz, w.reach, b.x, b.z)
+            ? w.damage * (d <= w.core ? 1 : Math.pow(1 - (d - w.core) / (w.reach - w.core), 1.5))
+            : 0;
         var protection = terrain.blastProtection(b.x, b.z, gx, gz),
           core = d <= w.core ? 1 : Math.pow(clamp(1 - (d - w.core) / (w.reach - w.core), 0, 1), 1.5),
           flat = clamp((d - w.core) / 3, 0, 1),
@@ -7391,6 +7455,7 @@
              over half a minute. The canister keeps hissing in the middle. */
             g.popped = true;
             smokeAt(g.tx, g.tz, type);
+            if (isPhos(g)) ignite(g);
             if (g.request && bodies[g.from]) {
               var landed = dist(g.tx, g.tz, g.requestedX, g.requestedZ) < 10;
               reportSmokeResult(
@@ -7411,6 +7476,7 @@
             grenades.splice(k, 1);
           }
         }
+        if (burning.length) burnOn();
         for (var s2 = smokes.length - 1; s2 >= 0; s2--) {
           var sm = smokes[s2];
           sm.life -= dt;

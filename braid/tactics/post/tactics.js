@@ -158,6 +158,35 @@
      stands, and the grenade's value there 0.6 or more), he bombs the place
      though he is less sure of the man than for a shot: heard or told,
      confidence over 0.3. Defenders behind walls are seldom seen. */
+  // No man of his own side, on his feet or lying wounded, where a throw that reaches at.r m would come down.
+  function noFriendBy(c, at) {
+    const { f, i: I } = c.rt;
+    for (let j = 0; j < c.rt.n; j++)
+      if (
+        j !== c.i &&
+        I.kind[j] === 0 &&
+        I.side[j] === I.side[c.i] &&
+        (I.alive[j] || c.rt.actionName[j] === 'down') &&
+        dist(f.x[j], f.z[j], at.x, at.z) < at.r + 3
+      )
+        return false;
+    return true;
+  }
+  /* m15Weapon (world.js): where he throws an M15 to burn men out of a house, a hole or a trench, {x, z}, or null. Not
+     while his squad waits for that smoke. */
+  function phosTarget(c, name) {
+    const rt = c.rt,
+      A = rt.adapter,
+      th = c.threat;
+    if (!A.phosAt || c.t < rt.f.smokeAt[c.i] || rt.f.smokeReserve[c.i] || c.role === ROLE.medic) return null;
+    if (/^(break|panic|fallback|grenade|satchel|rifle-grenade)$/.test(name)) return null;
+    if (!th || th.d < 11 || th.d > 26 || spared(c, th.sub) || (c.task && c.t - c.task.smokeReq < 20))
+      return null;
+    if (th.src !== 0 && !(th.conf > 0.5) && !wallTarget(c)) return null;
+    if (!A.grenadeValue || A.grenadeValue(rt.ext[c.i], th.x, th.z) < 0.6) return null;
+    const at = A.phosAt(rt.ext[c.i], th.x, th.z);
+    return at && at.gets && noFriendBy(c, at) ? { x: th.x, z: th.z } : null;
+  }
   /* blendkorper (world.js): where he throws his glass smoke grenade now, {x, z}, or null. He has only one: it goes on
      an enemy tank near, on men he cannot get at with a rifle (in a house, a hole, a trench), on two or more
      together, or on one within 20 m, by what he himself saw or was told; never where a friend he knows of stands, or one is going down. */
@@ -168,18 +197,7 @@
       A = rt.adapter;
     if (!A.bottleAt || c.t < f.throwAt[c.i]) return null;
     if (/^(break|panic|fallback|grenade|satchel|rifle-grenade)$/.test(name)) return null;
-    const clear = at => {
-      for (let j = 0; j < rt.n; j++)
-        if (
-          j !== c.i &&
-          I.kind[j] === 0 &&
-          I.side[j] === I.side[c.i] &&
-          (I.alive[j] || rt.actionName[j] === 'down') &&
-          dist(f.x[j], f.z[j], at.x, at.z) < at.r + 3
-        )
-          return false;
-      return true;
-    };
+    const clear = at => noFriendBy(c, at);
     const tank = A.bottleTank ? A.bottleTank(rt.ext[c.i]) : null;
     if (tank) {
       const at = A.bottleAt(rt.ext[c.i], tank.x, tank.z);
@@ -586,8 +604,15 @@
        state: a man out of contact with his leader never hears of it. */
     var sp0 = I.parent[c.i],
       stk = c.task,
-      screen = medicScreen(c, name);
-    if (screen) {
+      screen = medicScreen(c, name),
+      phos = f.smokes[c.i] > 0 && !gun && !clearFrag ? phosTarget(c, name) : null;
+    if (phos) {
+      I.smoke[c.i] = 1;
+      I.throw[c.i] = 0;
+      f.smokeX[c.i] = phos.x;
+      f.smokeZ[c.i] = phos.z;
+      rt.smokeIntents[c.i] = { weapon: true };
+    } else if (screen) {
       I.smoke[c.i] = 1;
       f.smokeX[c.i] = screen.x;
       f.smokeZ[c.i] = screen.z;

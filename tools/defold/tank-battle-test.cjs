@@ -45,6 +45,7 @@ const options = more => ({
   retreatSmoke: false,
   smokeTypes: false,
   blendkorper: false,
+  m15Weapon: false,
   ...more
 });
 const start = more => {

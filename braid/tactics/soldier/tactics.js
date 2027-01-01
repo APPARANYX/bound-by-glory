@@ -1101,7 +1101,8 @@
           shield = rt.adapter.blastShield ? rt.adapter.blastShield(rt.ext[i], gx, gz) : 1,
           need = (13.5 - d) / 4.7 + 0.5;
         I.desiredStance[i] = 2;
-        if (shield <= 0.4 || left < need || f.stamina[i] < 0.25 || I.winded[i]) {
+        // (From phosphorus he runs, hole or no hole: it burns whoever stays.)
+        if ((shield <= 0.4 && !I.grenBurns[i]) || left < need || f.stamina[i] < 0.25 || I.winded[i]) {
           rt.hold(i);
           return;
         }

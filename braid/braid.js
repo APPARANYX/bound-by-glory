@@ -356,6 +356,7 @@
       'smoke',
       'grenFriendly',
       'grenRoute', // that grenade he knows only from the shout, his way crossing it (routeShout)
+      'grenBurns', // it is white phosphorus: no hole keeps it off him (m15Weapon)
       'casSub', // body index of the casualty he knows of, -1 none
       'casDowned',
       'casHurt', // the casualty is on his feet with a wound to dress, not bleeding (patchUp)
@@ -792,6 +793,7 @@
       f.grenBlowAt[i] = blow;
       I.grenFriendly[i] = o.grenade.friendly ? 1 : 0;
       I.grenRoute[i] = o.grenade.route ? 1 : 0;
+      I.grenBurns[i] = o.grenade.burns ? 1 : 0;
     }
     var vis = o.visible || [];
     if (vis.length) f.sawAt[i] = this.t;
@@ -2599,7 +2601,7 @@
       this.f.grenBlowAt[i] = 0;
       this.f.blindUntil[i] = 0;
       this.i.grenFriendly[i] = 0;
-      this.i.grenRoute[i] = 0;
+      this.i.grenRoute[i] = this.i.grenBurns[i] = 0;
       // Nor when his last panic began (review of f0cc2b4 on #940): it reads as a repeat on the new clock.
       this.f.panicAt[i] = 0;
       // Nor his reaction and aim clocks (review of 720ed14a on #956): of the old clock too.

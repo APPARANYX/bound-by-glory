@@ -171,6 +171,7 @@ const OPTIONS = [
   'radioMan', // Squad radio defaults on in the export. 0, off and false restore the legacy channel.
   'smokeTypes', // Each army's own smoke grenades. Defaults on in the export, 0 off.
   'blendkorper', // The German sergeant's and scout's glass smoke grenade. Defaults on in the export, 0 off.
+  'm15Weapon', // The American M15 burns men out of holes and houses. Defaults on in the export, 0 off.
   'retreatSmoke', // The gunner's and riflemen's one smoke, for a retreat only. Defaults on in the export, 0 off.
   'respawn', // A3: respect the Lab's no-reinforcement setting for the drop preview
   'safe',
