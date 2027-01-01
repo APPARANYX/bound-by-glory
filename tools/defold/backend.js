@@ -30,12 +30,16 @@ function observeBackend(build) {
     const title = record.firstFrame ? 'Runtime error' : stats ? 'Graphics startup stopped' : 'Engine stopped';
     const lines = [
       'BRAID · ' + title + ' · ' + build.sha.slice(0, 8),
-      [record.actual || 'unconfirmed', build.graphicsPreset, 'requested ' + requested, build.variant].join(' · '),
+      [record.actual || 'unconfirmed', build.graphicsPreset, 'requested ' + requested, build.variant].join(
+        ' · '
+      ),
       message
     ];
     const texture = record.textures;
     if (texture) {
-      lines.push('ASTC writes ' + (texture.astcWrites ?? '?') + ' · PNG ' + texture.png + ' · ' + texture.mode);
+      lines.push(
+        'ASTC writes ' + (texture.astcWrites ?? '?') + ' · PNG ' + texture.png + ' · ' + texture.mode
+      );
     }
     if (!record.actual && !record.firstFrame && requested === 'webgpu')
       lines.push('Try the WebGL control in a WebGL 2 browser.');

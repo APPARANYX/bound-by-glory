@@ -92,3 +92,51 @@ check("none",nil,37,"unknown")
 check("opengl",nil,157,nil,true)
 check("webgpu",nil,37,"block-edge",true)
 print("KTX2 reader passed active adapter, ASTC, crop, orientation, metadata, upload and PNG recovery cases")
+
+-- Exercise the installed actor code. The 6x5 fixture has one unused cell.
+-- Defold divides by the physical dimensions and inverts the atlas V axis.
+local function actor(family, enabled, edges, expected)
+    local w, h, fmt, geometry
+    local sheet = {png=name, cell=1, cols=6, frames=29}
+    local mod = dofile(arg[2])
+    package.loaded.ktx = mod
+    package.loaded.state = {flag=function() return false end}
+    package.loaded.perf = {now=function() return 0 end, add=function() end}
+    vmath = {vector4=function() return {} end}
+    socket = {gettime=function() return 0 end}
+    graphics.get_adapter_info = function() return {family=family} end
+    sys.load_buffer = function() return {cropped:byte(1,-1)} end
+    sys.load_resource = function(path) return path end
+    json.decode = function(path)
+        if path == "/data/sheets.json" then return {sheet} end
+        return {[name]={6,5,64}}
+    end
+    image.load_buffer = function() return {width=6,height=5,buffer={}} end
+    resource.create_texture = function(path, info)
+        w,h,fmt = info.width,info.height,info.format
+        return path
+    end
+    resource.create_atlas = function(path, info) geometry=info.geometries; return path end
+    mod.init(enabled, nil, edges)
+    local actors = dofile(arg[4])
+    actors.init(nil,nil,nil,true)
+    local item = actors.sheet(1)
+    assert(fmt==expected, "wrong actor format on "..family)
+    local padded = family=="webgpu" and expected==157
+    assert(w==(padded and 8 or 6) and h==(padded and 8 or 5))
+    assert(item.bytes==120 and item.payload==(expected==157 and 64 or 120))
+    assert(#geometry==29)
+    for i,g in ipairs(geometry) do
+        local x,y=(i-1)%6,math.floor((i-1)/6)
+        local corners={x,y,x,y+1,x+1,y+1,x+1,y}
+        assert(g.width==1 and g.height==1 and g.pivot_x==.5 and g.pivot_y==.5)
+        for j=1,8,2 do
+            assert(g.uvs[j]==corners[j] and h-g.uvs[j+1]==5-corners[j+1], "shifted UV")
+        end
+    end
+end
+actor("webgpu",true,true,157)
+actor("webgpu",true,false,37)
+actor("webgpu",false,true,37)
+actor("opengl",true,true,157)
+print("Cropped atlas passed all 29 frame bounds, pivots, payload and rollback checks")

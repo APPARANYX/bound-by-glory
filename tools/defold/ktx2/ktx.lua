@@ -1,7 +1,7 @@
 -- Single mip, 2D ASTC 4x4 only. Keep the original RGBA-equivalent cache budget
 -- so comparing the two paths doesn't silently change preloading or eviction.
 local M = {}
-local index, mode, family, reason
+local index, mode, family, reason, alignSheets
 local packed, fallback = 0, 0
 local function u32(s, i)
     return s[i] + 256*s[i+1] + 65536*s[i+2] + 16777216*s[i+3]
@@ -52,13 +52,22 @@ local function compressed(path, name, sheet)
     local meta = index[name]
     if meta == nil then return nil, "missing-entry" end
     if not valid(meta, sheet) then return nil, "invalid-entry" end
-    -- WebGPU rounds compressed storage to blocks. A padded edge would shift normalized UVs.
-    if family == "webgpu" and (meta[1]%4 ~= 0 or meta[2]%4 ~= 0) then return nil, "block-edge" end
+    local pad = family == "webgpu" and (meta[1]%4 ~= 0 or meta[2]%4 ~= 0)
+    -- Only atlas geometry can compensate the physical edge. Fixed textures use normalized UVs.
+    if pad and not (sheet and alignSheets) then return nil, "block-edge" end
     local ok, img = pcall(decode, name, meta)
     if not ok then return nil, "corrupt" end
+    local top = 0
+    if pad then
+        -- The KTX payload already contains complete 4x4 blocks. pixels() flipped rows
+        -- before encoding, so the extra rows are above the first top-origin atlas row.
+        img.width = math.ceil(meta[1]/4)*4
+        img.height = math.ceil(meta[2]/4)*4
+        top = img.height-meta[2]
+    end
     local created, tex = pcall(upload, path, img)
     if not created or not tex then return nil, "upload" end
-    return tex, {width=meta[1], height=meta[2], payload=meta[3]}
+    return tex, {width=meta[1], height=meta[2], payload=meta[3], padTop=top}
 end
 
 function M.create(path, name, sheet)
@@ -77,7 +86,8 @@ function M.create(path, name, sheet)
     return upload(path, img), img
 end
 
-function M.init(enabled, fault)
+function M.init(enabled, fault, edges)
+    alignSheets = edges == true
     index, reason, packed, fallback = nil, nil, 0, 0
     -- In Defold 1.14.2 the ASTC enum is registered only for formats supported
     -- by the installed context. Do not create another canvas context or adapter.

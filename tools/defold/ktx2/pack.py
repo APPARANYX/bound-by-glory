@@ -72,9 +72,28 @@ def stamp(root, index, metadata):
         digest.update(json.dumps([name, index[name]]).encode())
         for asset in (path, path.with_suffix('.ktx2')):
             digest.update(hashlib.sha256(asset.read_bytes()).digest())
+    partial = [p for p, (w, h, _) in index.items() if w % 4 or h % 4]
+    print('Partial ASTC blocks, sheets and fixed textures:', sum(p.startswith('/data/sheets/') for p in partial),
+          [p for p in partial if not p.startswith('/data/sheets/')], flush=True)
     build.update(textureMode='astc4x4+png', textureSet=digest.hexdigest(), textureCount=len(index))
     metadata.write_text(json.dumps(build))
     print('KTX2 candidates', len(index), digest.hexdigest(), flush=True)
+
+
+def section(file, start, end, value):
+    text = file.read_text()
+    a = text.index(start)
+    b = text.index(end, a)
+    replace(file, text[a:b], value)
+
+
+def install_actor(actor):
+    row = 'math.floor(k / e.cols) * P'
+    replace(actor, row, row + ' + (img.padTop or 0)')
+    section(actor, '    local img = image.load_buffer(sys.load_resource(e.png)', '    local P, geometries',
+            '    generation = generation + 1\n'
+            '    local path = "/braid/sheet" .. id .. "_" .. generation\n'
+            '    local tex, img = require("ktx").create(path .. ".texturec", e.png, e)\n')
 
 
 def install(root, comparison=None):
@@ -111,20 +130,12 @@ def install(root, comparison=None):
         if not 0 < packed < raw:
             raise ValueError('No texture reduction')
     shutil.copyfile(Path(__file__).with_name('ktx.lua'), root / 'ktx.lua')
-    actor = root / 'actors.lua'
-    def section(file, start, end, value):
-        text = file.read_text()
-        a = text.index(start)
-        b = text.index(end, a)
-        replace(file, text[a:b], value)
-
-    section(actor, '    local img = image.load_buffer(sys.load_resource(e.png)', '    local P, geometries',
-            '    generation = generation + 1\n'
-            '    local path = "/braid/sheet" .. id .. "_" .. generation\n'
-            '    local tex, img = require("ktx").create(path .. ".texturec", e.png, e)\n')
+    install_actor(root / 'actors.lua')
     view = root / 'view.script'
     init = '    perf.init(s.flag("perf", false))'
-    args = 's.option("ktx2") ~= "0"' + (', s.option("ktxFault")' if comparison else '')
+    args = 's.option("ktx2") ~= "0"'
+    if comparison:
+        args += ', s.option("ktxFault"), s.option("ktxEdges") ~= "0"'
     replace(view, init, init + f'\n    require("ktx").init({args})')
     if comparison:
         replace(view, 'function update(self, dt)', """function update(self, dt)

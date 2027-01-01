@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from verify import check_meshes, inputs, verify
-from pack import Image, container, pixels, MAGIC, stamp
+from pack import Image, container, pixels, MAGIC, stamp, install_actor
 
 pic = Image.new('RGBA', (1, 2))
 pic.putdata([(255, 0, 0, 128), (255, 255, 255, 0)])
@@ -29,7 +29,10 @@ with tempfile.TemporaryDirectory() as tmp:
     aligned.write_bytes(container(8, 8, bytes.fromhex('13aba15c040401080000080000010000') + bytes(range(64))))
     reader = here / 'ktx.lua'
     assert 'getContext' not in reader.read_text(), 'Never probe GL on a WebGPU surface'
-    subprocess.run([sys.argv[1], here / 'check.lua', test, reader, aligned], check=True)
+    actor = Path(tmp) / 'actors.lua'
+    actor.write_bytes((here.parent / 'actors.lua').read_bytes())
+    install_actor(actor)
+    subprocess.run([sys.argv[1], here / 'check.lua', test, reader, aligned, actor], check=True)
 
 
 # Test the pack gate without invoking an encoder. Only the layout is under test.
