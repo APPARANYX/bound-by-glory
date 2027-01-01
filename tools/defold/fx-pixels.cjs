@@ -85,6 +85,17 @@ module.exports = async function atlas(settings) {
   // Thin smoke from the existing destruction sheet. Keep the gutter clear at all zooms.
   fill(1256, 872, 144, 144, 0);
   place(1264, 880, 128, straight(halfCell(bursts, 15)));
+  // Two lit smoke volumes in the white padding beside the thin trail.
+  const clouds = require('./air-blast-atlas.cjs')(true);
+  // filter expects premultiplied input. Only the first two 256 px cells are populated.
+  for (let p = 0; p < 1024 * 256 * 4; p += 4) {
+    const a = clouds[p + 3] / 255;
+    for (let k = 0; k < 3; k++) clouds[p + k] = Math.round(clouds[p + k] * a);
+  }
+  for (const [i, x] of [1408, 1552].entries()) {
+    fill(x - 8, 872, 144, 144, 0);
+    place(x, 880, 128, filter(clouds, 1024, taps(i * 256, x, 256, 128, true), taps(0, 880, 256, 128, false)));
+  }
   // Reuse the empty former AA slot above the hand sheet and the tail beside the new AA rows.
   const crew = require('./read-png.cjs')(
     require('node:fs').readFileSync(require.resolve('./crew-art/crew.png'))

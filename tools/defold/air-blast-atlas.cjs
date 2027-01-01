@@ -6,7 +6,7 @@ const cell = 256,
 const clamp = v => Math.max(0, Math.min(1, v));
 const smooth = x => x * x * (3 - 2 * x);
 
-module.exports = function blastAtlas() {
+module.exports = function blastAtlas(smokeOnly = false) {
   const out = Buffer.alloc(size * size * 4);
   let seed = 7189;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -84,6 +84,12 @@ module.exports = function blastAtlas() {
       const breakup = jet ? 0.72 * (1 - (i >> 8) / cell) ** 2 * random() : 0;
       out[p + 3] = 255 * alpha * (1 - breakup);
     }
+  }
+  if (smokeOnly) {
+    // Only used by the FX sheet baker. Leave the air page and its random sequence untouched.
+    volume(0, [98, 102, 106], [156, 151, 144], 0.52);
+    volume(1, [122, 126, 130], [133, 129, 124], 0.32);
+    return out;
   }
   for (let i = 0; i < 4; i++) volume(i, [19, 19, 22], [125, 125, 121], 1.65);
   for (let i = 4; i < 6; i++) volume(i, [29, 20, 15], [138, 99, 72], 1.6);
