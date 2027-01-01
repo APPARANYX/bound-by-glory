@@ -698,7 +698,12 @@
     const poll = airOn('cohesionReports');
     const review = airOn('g5Assessment') || made.g5Opportunity;
     const normal = made.sizedDrop && !review && !poll;
-    if (!made.airDemo && made.axisLedger && !airOff('cohesionReports') && (normal || poll || made.g5Opportunity)) {
+    if (
+      !made.airDemo &&
+      made.axisLedger &&
+      !airOff('cohesionReports') &&
+      (normal || poll || made.g5Opportunity)
+    ) {
       made.cohesionReports = true;
       if (!normal && !poll) made.cohesionReviewOnly = true;
       if (!airOff('cohesionHold') && (normal || airOn('cohesionHold'))) made.cohesionHold = true;
