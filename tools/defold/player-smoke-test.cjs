@@ -62,6 +62,44 @@ assert.equal(frag.seen, 0);
 assert.match(throwOne('ge-s0-m0', 2).ready[0], /^gren 3 · Nb 39B SMOKE 2/);
 assert.match(throwOne('us-s0-m0', 2, { smokeTypes: false }).ready[0], /^gren 3 · SMOKE 2/);
 
+// The German sergeant's Blendkoerper (?blendkorper=0 off) comes after his smoke. A rifleman has none.
+const bulb = throwOne('ge-s0-m0', 3);
+assert.match(bulb.start, /^gren 3 · Nb 39B smoke 2 · Blendkörper 1$/);
+assert.equal(bulb.ready[1], 'on');
+assert.match(bulb.ready[0], /^gren 3 · Nb 39B smoke 2 · BLENDKÖRPER 1$/);
+assert.match(bulb.after, /^gren 3 · Nb 39B smoke 2$/);
+assert.equal(bulb.seen, 1);
+assert.doesNotMatch(throwOne('ge-s0-m3', 1).start, /Blend/);
+assert.doesNotMatch(throwOne('ge-s0-m0', 1, { blendkorper: false }).start, /Blend/);
+
+// Thrown as short as it goes, or farther and walked into: he is blinded, told so, and the fog of war closes in to
+// arm's length. The general's men keep out of their own side's cloud; the man you play goes where you steer him.
+for (const range of [-20, -6]) {
+  const step = play('ge-s0-m0'),
+    line = (f, k) => f.line.find(p => p[0] === k),
+    blind = f => /^BLINDED/.test(line(f, 'fog')[1]);
+  let f;
+  for (let k = 0; k < 3; k++) f = step();
+  assert.ok(f.men.filter(Boolean).length > 1, 'he sees the men about him');
+  for (let k = 0; k < 3; k++) {
+    step({ grenade: true });
+    step();
+  }
+  step({ range });
+  step({ firing: true });
+  for (let k = 0; k < 10; k++) f = step();
+  if (range === -6) assert.ok(!blind(f), 'it broke well ahead of him');
+  for (let k = 0; k < 90 && !blind(f); k++) f = step({ mz: 1 });
+  assert.match(line(f, 'fog')[1], /^BLINDED 4[45] s$/);
+  f = step();
+  assert.match(f.toast.text, /^BLINDED/);
+  assert.equal(f.men.filter(Boolean).length, 1, 'nobody but himself');
+  f = step({ grenade: true, firing: true });
+  assert.equal(line(f, 'stance')[1], 'prone');
+  for (let k = 0; k < 455 && blind(f); k++) f = step();
+  assert.match(line(f, 'fog')[1], /seen$/, 'and he sees again');
+}
+
 // Without the retreat smoke a rifleman has none to show; ?playerSmoke=0 shows and throws nobody's.
 assert.doesNotMatch(throwOne('us-s0-m3', 1, { retreatSmoke: false }).start, /smoke/i);
 const off = throwOne('us-s0-m0', 2, { playerSmoke: false });

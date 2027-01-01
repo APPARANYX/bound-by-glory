@@ -159,7 +159,7 @@ function fxSmoke(list, smokes, scale) {
     const sm = smokes[si],
       sp = [sm.x * scale, -sm.z * scale],
       build = Math.min(1, (sm.age || 99) / (sm.grow || 6.5)),
-      fade = Math.min(1, sm.life / 8),
+      fade = Math.min(1, sm.life / (sm.still ? 3 : 8)),
       alpha = (sm.alpha || 0.62) * Math.min(1, 0.35 + build) * fade,
       R = sm.r * scale;
     for (let pf = 0; pf < 7; pf++) {
@@ -932,7 +932,7 @@ function createFx(b, look, climate) {
     return yes;
   }
   function fpsNoticed(gr) {
-    if (gr.kind === 'smoke') return false;
+    if (gr.kind === 'smoke' || gr.kind === 'bottle') return false;
     const own = gr.side === fps.side,
       d = Math.hypot(gr.tx - fps.x, gr.tz - fps.z);
     if (gr.t < (own ? 0.3 : gr.flight + 0.35) || d >= 16) return false;

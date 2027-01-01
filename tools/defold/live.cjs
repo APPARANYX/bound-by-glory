@@ -264,6 +264,17 @@ async function fxAtlas() {
   }
   return require('./fx-pixels.cjs')(settings);
 }
+// A font has the letters of plain ASCII and its extra ones; the engine draws a ~ for any other (hud-font-test.cjs).
+const FONTS = {
+  'fonts/hud.font':
+    'font: "/fonts/hud.ttf"\nmaterial: "/builtins/fonts/font-df.material"\nsize: 28\n' +
+    'output_format: TYPE_DISTANCE_FIELD\nextra_characters: "\u2665\u25c9\u00b7\u00b0\u00d6\u00f6"\n',
+  // The hints and menus: builtins/fonts/default.font with the letters they use.
+  'fonts/text.font':
+    'font: "/builtins/fonts/vera_mo_bd.ttf"\nmaterial: "/builtins/fonts/font-df.material"\nsize: 14\n' +
+    'antialias: 1\nalpha: 1.0\nshadow_alpha: 0.0\nshadow_blur: 0\n' +
+    'output_format: TYPE_DISTANCE_FIELD\nextra_characters: "\u00b7\u00b0\u00d6\u00f6"\n'
+};
 
 function install(write, tmp, world, q, packed) {
   const source = bundle(
@@ -317,15 +328,12 @@ function install(write, tmp, world, q, packed) {
     write(f, local(f));
   // The HUD's one line (lab.js playerHud: 600 weight ui-monospace, with ♥ and ◉), as a distance field font.
   write('fonts/hud.ttf', fs.readFileSync(path.join(__dirname, 'vendor', 'DejaVuSansMono-Bold.ttf')));
-  write(
-    'fonts/hud.font',
-    'font: "/fonts/hud.ttf"\nmaterial: "/builtins/fonts/font-df.material"\nsize: 28\n' +
-      'output_format: TYPE_DISTANCE_FIELD\nextra_characters: "\u2665\u25c9\u00b7\u00b0"\n'
-  );
+  for (const f in FONTS) write(f, FONTS[f]);
   require('./project-pixels.cjs')(write);
   if (q) require('./quickjs.cjs').install(write, tmp, q);
 }
 module.exports = {
+  FONTS,
   fxAtlas,
   bundle,
   pack,
