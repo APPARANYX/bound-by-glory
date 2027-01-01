@@ -679,6 +679,7 @@
       if (!poll) made.cohesionReviewOnly = true;
     }
     if (made.cohesionReports && airOn('cohesionHold')) made.cohesionHold = true;
+    if (airOn('g55')) made.g55 = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
     // G5, on for everybody since 2027-01-01 (Ivan: "Yes, switch it on"). ?sizedDrop=0 turns both off, ?twoSides=0 the second.
