@@ -682,7 +682,7 @@
     // G5, on for everybody since 2027-01-01 (Ivan: "Yes, switch it on"). ?sizedDrop=0 turns both off, ?twoSides=0 the second.
     if (!airOff('sizedDrop')) made.sizedDrop = true; // spec 023: 16 to 32 men in one flight, where he needs them
     if (made.sizedDrop && !airOff('twoSides')) made.twoSides = true; // spec 025: and they join his main attack from there
-    if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
+    made.mortarFX = !airOff('mortarFX');
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);
     made.airSupport = !airOff('airSupport');

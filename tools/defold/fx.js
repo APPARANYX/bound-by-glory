@@ -1384,11 +1384,10 @@ function createFx(b, look, climate) {
   }
   function effects(tracers) {
     outcomes();
-    if ((b.mortar || b.supportScene) && globalThis.BraidMortar)
-      globalThis.BraidMortar.paint(g, xy, scale, b, !fps);
+    if (!fps && b.supportScene && globalThis.BraidMortar)
+      globalThis.BraidMortar.prop(g, xy(b.size * 0.5, b.size * 0.5), scale);
     for (const fx of b.effects) {
-      if (fx.mortar && globalThis.BraidMortar) continue;
-      if (fx.demolition) continue; // Sampled above the scenery by the blast mesh.
+      if (fx.mortar || fx.demolition) continue; // Sampled above the scenery by the blast mesh.
       if (fps && !look.seesEffect(fps, fx)) continue;
       if (fx.kind === 'shot') launchTracer(fx, tracers);
       else if (fx.kind === 'smokePuff') {

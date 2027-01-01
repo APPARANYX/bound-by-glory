@@ -1,7 +1,7 @@
 -- Optional native air-art meshes. Draw only the shared JS packet; no combat.
 local s = require "state"
 local blast = require "air_blast"
-local blast_rows, last_dt, demolition = {}, nil, nil
+local blast_rows, last_dt, demolition, mortars = {}, nil, nil, nil
 local M = {}
 local meshes, previous, pending = {}, nil, nil
 local STREAMS = {
@@ -56,7 +56,7 @@ local function prepare(ground_only)
     if not next(pending) then pending = nil end
 end
 function M.reset()
-    previous, last_dt, demolition = nil, nil, nil
+    previous, last_dt, demolition, mortars = nil, nil, nil, nil
     for _, m in pairs(meshes) do msg.post(m.url, "disable"); m.active = false end
 end
 local function upload(layer, m, rows, n)
@@ -95,13 +95,13 @@ local function upload(layer, m, rows, n)
     if not m.active then msg.post(m.url, "enable"); m.active = true end
 end
 
-function M.take(packet, charges, ground)
+function M.take(packet, charges, ground, shells)
     -- The Shingle has no air packet. Warm just the blast page for ground
     -- effects so the first breach cannot stall on aircraft or canopy art.
-    if pending and (packet or ((ground or charges) and pending.blast)) then prepare(not packet) end
-    if packet == previous and charges == demolition then return end
+    if pending and (packet or ((ground or charges or shells) and pending.blast)) then prepare(not packet) end
+    if packet == previous and charges == demolition and shells == mortars then return end
     if not next(meshes) then return end
-    previous, last_dt, demolition = packet, nil, charges
+    previous, last_dt, demolition, mortars = packet, nil, charges, shells
     for layer, m in pairs(meshes) do
         if layer ~= "blast" then
             local rows = packet and packet[layer]
@@ -115,8 +115,8 @@ function M.frame(dt)
     if not m or dt == last_dt then return end
     last_dt = dt
     local events = previous and previous.blast
-    if demolition or (events and #events > 0) then
-        upload("blast", m, blast_rows, blast.sample(blast_rows, events, dt, demolition))
+    if mortars or demolition or (events and #events > 0) then
+        upload("blast", m, blast_rows, blast.sample(blast_rows, events, dt, demolition, mortars))
     elseif m.active then
         upload("blast", m, blast_rows, 0)
     end
