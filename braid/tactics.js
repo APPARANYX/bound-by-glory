@@ -181,7 +181,8 @@
             protectedByG2: false
           });
         book.previous[id] = p.belief;
-        out[id] = Object.assign({ state: p.belief.state }, p.g4);
+        // The protection timer may expire while HQ is still waiting for recovery evidence.
+        out[id] = Object.assign({ state: p.belief.state, awaitingRecovery: p.belief.since !== null }, p.g4);
       }
       book.at = rt.t;
       book.out = out;

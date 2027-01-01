@@ -22,4 +22,10 @@ Ordinary battles in shared setup and Defold start with G6 off. Use the current g
 2. Use `?cohesionReports=1` for delivered polls and distress detection. Require identical directives and summary. Missing radio traffic supplies no evidence of recovery. G2 retains immediate protection, withdrawal and relief. Soldiers retain local recovery.
 3. Add `&cohesionHold=1` only for the separate readiness test. G4 retains its eligible-power denominator and the existing general alone chooses assignments. Drop the second switch to return to observation.
 
-Run `node braid/cohesion-live-check.cjs`, `node tools/defold/perf-guard-test.cjs` and the offline tests in spec.md. Kit compares matched G5 runs with radio loss, respawn on/off and trucks 0/2, recording each combination separately. Apply the acceptance criteria in spec.md before any promotion.
+### Readiness after a reported episode (FR-002 and FR-003)
+
+The 60 s protection deadline permits a review. A new assault still requires evidence that the episode ended. The most recent qualifying poll must be observed at or after the deadline. A delayed earlier poll or a quiet radio cannot release the squad. Repeated losses are assignment totals, so a stable total can support recovery. A change in that total restarts the 15 s evidence window. Keep the reported losses visible.
+
+Apply the same opt-in hold when continuing to a new objective after a capture. Select guards as before and freeze G4’s line power before filtering the new assault. If the remaining share falls below 60%, keep the current plan. Preserve existing assignments, G2 protection and the reserve. Omit `cohesionHold` to observe without changing decisions.
+
+Run `node braid/next-objective-check.cjs`, `node braid/cohesion-live-check.cjs`, `node tools/defold/perf-guard-test.cjs` and the offline tests in spec.md. Kit compares matched G5 runs with radio loss, respawn on/off and trucks 0/2, recording each combination separately. Apply the acceptance criteria in spec.md before any promotion.

@@ -4059,12 +4059,12 @@
      other free squads up to its share. A garrison left on a taken
      objective is not free. */
   /* G6 live (cohesionHold, on top of cohesionReports): a squad whose delivered polls show distress, or that the HQ
-     still protects after it, is kept out of a new assault (FR-003). One already in the attack stays (effortFit's
+     has yet to see recover, is kept out of a new assault (FR-003). One already in the attack stays (effortFit's
      first caller). Off unless asked for (?cohesionHold=1): the general's side waits on G5 (Astra 12-31). */
   function shaken(rt, j) {
     if (!rt.flags.cohesionHold) return false;
     var c = rt.reports.cohesion && rt.reports.cohesion[rt.ext[j]];
-    return !!(c && (c.protected || c.distress));
+    return !!(c && (c.protected || c.distress || c.awaitingRecovery));
   }
   function effortFit(rt, force, P, j) {
     var r = (rt.reports[force] || {})[rt.ext[j]];
@@ -4122,7 +4122,7 @@
       if (selection && !selection.clear.has(rt.ext[s])) continue;
       if (P.effort.indexOf(s) >= 0 || (!P.reserveOut && s === P.reserve) || !effortFit(rt, force, P, s))
         continue;
-      if (shaken(rt, s)) continue; // G6: its own reports show it cracking; it joins no new assault
+      if (P.steps.length && shaken(rt, s)) continue; // G6: its own reports show it cracking; it joins no new assault
       if (rt.flags.coordinatedAssault && P.steps.length && s === P.reserve) continue;
       if (axis && P.consolidate && P.holdAt[s]) continue; // consolidating: it holds its ground
       free.push(s);
@@ -5298,6 +5298,8 @@
     // After a failed attack only the squads out of contact, and only to a destination the ledger's rules allow.
     if (failed) go = go.filter(j => contactState(rt, reps[rt.ext[j]], true) === false);
     const picture = powerPicture(rt, force, kids, { ...P, garrison }, P.reserve, P.reserveOut);
+    // A follow-up is a new assignment. A held squad still counts in G4's original line power.
+    if (rt.flags.cohesionHold) go = go.filter(j => !shaken(rt, j));
     if (!(coursePower(picture, rt, go).share >= EFFORT_SHARE)) return P;
     let best = null;
     for (const option of planOptions(rt, force)) {

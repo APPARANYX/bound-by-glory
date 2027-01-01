@@ -84,6 +84,98 @@ for (const missing of ['nextObjective', 'resumedAssault', 'contactAssault'])
   for (const value of [false, undefined])
     assert.ok(!begin({ [missing]: value }).rt.flags.nextObjective, missing + ' is a prerequisite');
 
+// G6. With B secured, the new assignment must pass the same readiness check as a fresh plan.
+// The general may retain a squad already on B. The timer alone never clears a known episode.
+function followUp(squads, g55, cohesionHold) {
+  const c = begin({
+    squads,
+    g55,
+    cohesionReports: true,
+    cohesionHold,
+    sizedDrop: true,
+    renewedAttack: true,
+    clearObjective: true,
+    approachBarrage: true,
+    freeMarch: true,
+    tankEffort: true,
+    freeObjective: true
+  });
+  const { rt, h, line, name, act, assaults } = c;
+  assert.equal(!!rt.flags.cohesionHold, cohesionHold);
+  assert.equal(!!rt.flags.g55, g55);
+  const j = line.at(-1),
+    squad = name(j);
+  function review(t, band) {
+    const p = act(t, k =>
+      line[k] !== j
+        ? {}
+        : {
+            strength: 7 / 8,
+            cohesion: band
+              ? {
+                  squad,
+                  epoch: rt.epoch,
+                  at: t - 1,
+                  size: 7,
+                  n: 7,
+                  unknown: 0,
+                  losses: 1,
+                  transfers: 0,
+                  breaks: 0,
+                  isolated: 0,
+                  supported: true,
+                  unable: band === 'high',
+                  pressure: band === 'high' ? 'close' : 'none',
+                  band
+                }
+              : null
+          }
+    );
+    assert.equal(p.reserve, c.reserve);
+    assert.ok(!p.reserveOut);
+    return { p, orders: assaults(), belief: rt.cohesionBooks[h].out[squad] };
+  }
+  const active = review(90, 'high');
+  assert.ok(active.p.effort.includes(j), 'existing assignment stays in place');
+  c.owned(100, 'B');
+  const next = review(100, 'high');
+  assert.equal(next.belief.state, 'collapse');
+  assert.ok(next.belief.protected);
+  return { ...next, squad, review, guards: c.held(next.p) };
+}
+for (const g55 of [false, true]) {
+  // Of the two proposed squads only one is ready. Its 8/15 share falls short of G4's 60%.
+  const control = followUp(7, g55, false);
+  assert.equal(control.orders.length, 2);
+  assert.ok(control.orders.some(([id]) => id === control.squad));
+  const held = followUp(7, g55, true);
+  assert.deepEqual(held.orders, [], 'an unavailable squad stays in the denominator');
+  const silent = held.review(160);
+  assert.equal(silent.belief.state, 'unknown');
+  assert.equal(silent.belief.protected, false, 'the protection timer was not extended');
+  assert.deepEqual(silent.orders, [], 'a missing poll cannot clear the episode');
+  const first = held.review(161, 'low');
+  assert.equal(first.belief.state, 'recovering');
+  assert.deepEqual(first.orders, []);
+  const recovered = held.review(176, 'low');
+  assert.equal(recovered.belief.state, 'steady');
+  assert.ok(
+    recovered.orders.some(([id]) => id === held.squad),
+    'supported reports restore eligibility'
+  );
+
+  // With three proposed squads, 16/23 is enough. Only the two ready squads receive the new assignment.
+  const full = followUp(8, g55, false),
+    ready = followUp(8, g55, true);
+  assert.equal(full.orders.length, 3);
+  assert.deepEqual(ready.guards, full.guards);
+  assert.equal(ready.orders.length, 2);
+  assert.deepEqual(
+    ready.orders,
+    full.orders.filter(([id]) => id !== ready.squad)
+  );
+}
+
 // Two squads stay and two go on, against one objective, with the reserve still in hand.
 {
   const { p, h, rt, reserve, sent, name, line, held, assaults, roles, act } = won();

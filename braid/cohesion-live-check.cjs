@@ -146,7 +146,14 @@ function play(search, extra, steps) {
         if (c.protected || c.distress) seen.shaken++;
       }
   }
-  const result = { flag: b.rt.flags.cohesionReports, seen, directives, summary: JSON.stringify(b.summary()) };
+  const result = {
+    flag: b.rt.flags.cohesionReports,
+    seconds: b.rt.t,
+    radioLost: b.rt.stats.radioLost,
+    seen,
+    directives,
+    summary: JSON.stringify(b.summary())
+  };
   if (result.flag && seen.rows) {
     assert.ok(b.rt.cohesionRoll.length && b.rt.cohesionBooks.length);
     b.rt.reset(3);
@@ -172,8 +179,12 @@ assert.ok((on.seen.states.distress || 0) + (on.seen.states.collapse || 0) > 0, '
 assert.ok(on.seen.shaken > 0, 'the general believes some squads shaken');
 
 // 4. The reports alone change nothing he decides; with his use of them (cohesionHold) he holds shaken squads back.
-const baseline = play('', {}, 1500);
-const reportsOnly = play(reports, {}, 1500);
+// Compare the entire 600 s meeting above, including real radio losses.
+const baseline = play('?cohesionReports=0', {}, 6000);
+const reportsOnly = on;
+assert.ok(Math.abs(reportsOnly.seconds - 600) < 1e-6);
+assert.ok(reportsOnly.radioLost > 0);
+assert.equal(reportsOnly.radioLost, baseline.radioLost);
 assert.ok(reportsOnly.seen.rows > 0 && baseline.directives.length > 0);
 assert.deepEqual(
   reportsOnly.directives,
@@ -186,7 +197,9 @@ console.log(
   reportsOnly.seen.rows,
   'poll samples,',
   baseline.directives.length,
-  'matching directives'
+  'matching directives,',
+  reportsOnly.radioLost,
+  'radio losses in 600 s'
 );
 // Legacy defense fixture. Pin smoke settings to preserve its opportunity for a hold within 400 seconds.
 const known = '&blendkorper=0&m15Weapon=0&smokeCraft=0',
