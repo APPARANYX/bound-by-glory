@@ -39,7 +39,7 @@ function battle(search) {
   };
   rt.adapter.considerAir = () => false;
   // `lost`: men the attack on B has lost; `word`: one of its squads says its attack has failed.
-  const act = (at, { lost = 0, word = false } = {}) => {
+  const act = (at, { lost = 0, word = false, closure = false } = {}) => {
     rt.t = at;
     for (const o of rt.objectives.values()) rt.objBelief[h][o.id] = { owner: owners[o.id] || 'ge', t: 1 };
     for (const j of kids) {
@@ -59,6 +59,22 @@ function battle(search) {
         order: near ? 'B' : 'A',
         contact: near ? { x: o.x, z: o.z, conf: 0.9, observedAt: at - 1 } : null
       };
+      if (closure && j === down[1]) {
+        data.x = o.x;
+        data.ground = [
+          {
+            side: 'us',
+            axis: 'B',
+            approach: 'A',
+            direction: 'inbound',
+            mobility: 'foot',
+            source: 'us-s0-m0',
+            observation: 'shut',
+            kind: 'blocked',
+            observedAt: at - 2
+          }
+        ];
+      }
       if (word && j === kids[0]) data.culminated = { obj: 'B', t: at - 1 };
       rt.deliver({ kind: 'sitrep', from: j, to: h, data });
     }
@@ -113,4 +129,33 @@ const soon = failed(false, 1e9),
   late = failed(true, 1e9);
 assert.ok(soon < 160, 'without it he gives up while they are on their way: ' + soon);
 assert.ok(late >= 160, 'with it not before they can be there: ' + late);
+
+// G5.5 exercises the full force review, including landings before the ledger.
+for (const enabled of [false, true]) {
+  const w = battle(enabled ? '&g55=1' : '&g55=0');
+  w.owners.A = 'us';
+  w.act(70);
+  const [guard, joiner] = w.down;
+  assert.ok(w.plan().effort.includes(joiner));
+  assert.equal(w.ledger().second.at, 70);
+  w.rt.i.alive[joiner] = 0;
+  w.act(75, { lost: 2 });
+  assert.equal(w.plan().garrison[guard], 'A');
+  assert.equal(!!w.ledger().second, !enabled, 'the guard cannot sustain the grace period');
+  assert.equal(
+    w.ledger().culm.B?.t === 75,
+    enabled,
+    'losses are judged on the first review without a joiner'
+  );
+}
+
+for (const enabled of [false, true]) {
+  const w = battle(enabled ? '&g55=1' : '&g55=0');
+  w.owners.A = 'us';
+  w.act(70, { closure: true });
+  const [guard, joiner] = w.down;
+  assert.equal(w.plan().garrison[guard], 'A');
+  assert.equal(w.plan().effort.includes(joiner), !enabled, 'a reported closure vetoes the map shortcut');
+  assert.equal(w.told[w.names[1]]?.objectiveId === 'B', !enabled);
+}
 console.log('two sides: ok', JSON.stringify({ soon, late }));

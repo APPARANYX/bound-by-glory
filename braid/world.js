@@ -388,6 +388,7 @@
                                                 rt.flags.freeObjective = true;
                                                 if (opts.renewedAttack === true) {
                                                   rt.flags.renewedAttack = true;
+                                                  if (opts.g55 === true) rt.flags.g55 = true;
                                                   // Off by default, everywhere (spec 019).
                                                   if (opts.frontLine === true) {
                                                     rt.flags.frontLine = true;

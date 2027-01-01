@@ -12,6 +12,7 @@ const forceFile = require.resolve('../../braid/tactics/force/tactics.js');
 const source = fs.readFileSync(forceFile, 'utf8');
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const versions = {
+  '2ace9e173a56e064fe9ed6e4780dc2e0023adc2732bb8f33532e15655afe978d': 1434, // G5.5 is off in this probe.
   'eb80835b73dca1611987d6da41a4fc49d46e4ba13f5fb1ed69bd6f2bb0d93ccb': 1434, // and twoSides (spec 025), which is off there
   '39233690f93efdf41c3c36d768fcac5de479eefe1aa39d4852142861c6c74294': 1434,
   '397c38133eb6d29b0cc291b6383878786dd74f69ae8d94ded3dddd9d59aad9ec': 1421,

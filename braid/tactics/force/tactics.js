@@ -382,20 +382,26 @@
     return !reopened(rt, force, id, c);
   }
   function reopened(rt, force, id, c) {
-    if (c.threat == null) return true;
+    if (c.threat == null && !rt.flags.g55) return true;
     var o = rt.objectives.get(id),
       now = o ? opposition(rt, force, o) : null;
     return (
-      (now != null && now <= Math.max(0, c.threat - RESUME_THREAT) + 1e-9) ||
-      forcePower(rt, force) >= c.power * RESUME_POWER - 1e-9 ||
+      (c.threat != null && now != null && now <= Math.max(0, c.threat - RESUME_THREAT) + 1e-9) ||
+      enoughPower(rt, force, c, RESUME_POWER) ||
       refreshed(rt, force, c)
     );
   }
   /* renewedAttack: a fresh squad since then, and no weaker than he was, is reason enough. RESUME_POWER asked for a squad's worth
      more when he had four. Reinforced to twice that he had to wait for two or three, and with men falling on both sides all the
      time for good: every fresh squad only made good what the last one had lost. */
-  const refreshed = (rt, force, c) =>
-    ledgerOf(rt, force).freshAt > c.t && forcePower(rt, force) >= c.power - 1e-9;
+  const refreshed = (rt, force, c) => ledgerOf(rt, force).freshAt > c.t && enoughPower(rt, force, c, 1);
+
+  function enoughPower(rt, force, c, factor) {
+    const power = forcePower(rt, force);
+    // A missing baseline cannot become zero through multiplication.
+    if (rt.flags.g55 && (c.power == null || !(power > 0))) return false;
+    return power >= c.power * factor - 1e-9;
+  }
   /* The enemy the general believes his squads meet at an axis: the contacts in his squads' reports no
      older than EVIDENCE_AGE s, from within EYES_M of the objective or seen there, counted once each (two
      within 15 m are one) by confidence. Null when no squad of his has eyes on it: unknown is never weak. */
@@ -464,6 +470,10 @@
           : '')
       );
     }
+    if (rt.flags.g55) {
+      if (pw == null || c.power == null) return 'incomplete line power';
+      return 'reported line power ' + pw.toFixed(1) + ' (was ' + c.power.toFixed(1) + ')';
+    }
     var kids = livingChildren(rt, force),
       newest = null,
       unreported = null;
@@ -495,6 +505,17 @@
   }
   // The reported combat power of the force's squads: the men each is believed to have (believedMen).
   function forcePower(rt, force) {
+    if (rt.flags.g55) {
+      const plan = rt.plans?.[force];
+      return powerPicture(
+        rt,
+        force,
+        livingChildren(rt, force),
+        plan,
+        plan?.reserve ?? reserveOf(rt, force),
+        plan?.reserveOut
+      ).denominator;
+    }
     var reps = rt.reports[force] || {},
       kids = livingChildren(rt, force),
       p = 0;
@@ -2537,6 +2558,10 @@
       );
     return proof || { access: 'unknown', reason: 'no foot reports' };
   }
+  function reportedShut(route) {
+    return route && (route.access === 'blocked' || route.reason === 'contradiction');
+  }
+
   function usablePassage(proof) {
     return (
       proof.access === 'reported-passable' &&
@@ -2621,8 +2646,7 @@
       })
     )
       return 'the balance has not changed since the stop';
-    if (route && (route.access === 'blocked' || route.reason === 'contradiction'))
-      return 'the way is reported shut';
+    if (reportedShut(route)) return 'the way is reported shut';
     return null;
   }
 
@@ -4147,6 +4171,7 @@
         // And an attack that gains no ground is the one that needs them. It is over when it loses men.
         const allowed = !!(
           (!blocked || rt.flags.renewedAttack) &&
+          (!rt.flags.g55 || !reportedShut(route)) &&
           row &&
           !row.excluded &&
           row.power > 0 &&
@@ -4234,12 +4259,13 @@
       for (; w < free.length && effortPower(rt, force, P).share < EFFORT_SHARE - 1e-9; w++)
         P.effort.push(free[w]);
   }
-  function releaseReserve(rt, force, P, why) {
+  function releaseReserve(rt, force, P, why, guard) {
     P.reserveOut = true;
     P.reserveWhy = { t: +rt.t.toFixed(1), why: why };
     var plug = rt.flags.axisLedger ? /^plug: enemy at (\w+)/.exec(why) : null;
-    // axisLedger: a plug holds (or retakes) the objective it plugs; an exploit joins the main effort.
-    if (plug && P.reserve >= 0 && rt.i.alive[P.reserve]) P.garrison[P.reserve] = plug[1];
+    // An authorized neutral guard or emergency plug holds its site. Other releases join the effort.
+    if (guard) P.garrison[P.reserve] = guard;
+    else if (plug && P.reserve >= 0 && rt.i.alive[P.reserve]) P.garrison[P.reserve] = plug[1];
     else if (P.reserve >= 0 && rt.i.alive[P.reserve] && P.effort.indexOf(P.reserve) < 0)
       P.effort.push(P.reserve);
     logPlan(P, { t: +rt.t.toFixed(1), why: 'reserve in: ' + why, id: P.id, score: P.score, kept: true });
@@ -4264,7 +4290,10 @@
         return 'plug: enemy at ' + held[h] + ' (' + th.toFixed(1) + ' believed on fresh reports)';
     }
     if (P.steps.length && P.focus && !P.consolidate) {
-      var st = ledgerOf(rt, force).last[P.focus];
+      // The cached window's age is frozen if reports stop. Confirm a live gain before spending the reserve.
+      var st = rt.flags.g55
+        ? axisStats(rt, force, rt.objectives.get(P.focus))
+        : ledgerOf(rt, force).last[P.focus];
       if (st && st.age <= EVIDENCE_HOT && st.ground >= 20 && st.cost < 1 && st.contact >= 0.5)
         return (
           'exploit: main effort gaining at ' + P.focus + ' (' + st.ground + ' m for ' + st.cost + ' men)'
@@ -4921,9 +4950,9 @@
       if (lost[o.id] != null && eyesOn(rt, force, o) > EVIDENCE_HOT) return false;
       return owner === 'neutral' || (!attacking && rt.t - Math.max(t, lost[o.id] ?? 0) >= AXIS_DWELL);
     };
-    const nearest = squads => {
+    const nearest = (squads, eligible = free) => {
       let best = null;
-      for (const o of objectiveList(rt).filter(free))
+      for (const o of objectiveList(rt).filter(eligible))
         for (const j of squads) {
           const r = reps[rt.ext[j]],
             d = dist(r.x, r.z, o.x, o.z);
@@ -4934,8 +4963,26 @@
     for (;;) {
       let go = nearest(line.filter(j => spare(j) && ready(j)));
       if (!go && !P.reserveOut && P.reserve >= 0 && ready(P.reserve)) {
-        go = nearest([P.reserve]);
-        if (go) releaseReserve(rt, force, P, 'free: nobody at ' + go.o.id);
+        if (rt.flags.g55) {
+          // G1 alone authorizes release. G4 may use a genuine gain to secure a valuable
+          // neutral site, never to send the reserve into the coordinated assault.
+          const why = reserveTrigger(rt, force, P);
+          if (!why?.startsWith('exploit:') || P.departure?.at === rt.t) return;
+          const main = mainObjective(rt);
+          go = nearest(
+            [P.reserve],
+            o =>
+              o.priority === main.priority &&
+              rt.objBelief[force]?.[o.id]?.owner === 'neutral' &&
+              free(o) &&
+              eyesOn(rt, force, o) <= EVIDENCE_HOT &&
+              !reportedShut(coursePassage(rt, o.id, [P.reserve]))
+          );
+          if (go) releaseReserve(rt, force, P, why + ', guard neutral ' + go.o.id, go.o.id);
+        } else {
+          go = nearest([P.reserve]);
+          if (go) releaseReserve(rt, force, P, 'free: nobody at ' + go.o.id);
+        }
       }
       if (!go) return;
       errand[go.j] = { id: go.o.id, since: null, owner: ownerOf(rt, force, go.o.id) };
@@ -5064,9 +5111,22 @@
     rt.trace(force, 'drop', free.join(', ') + ' to the second side of ' + main);
     return free;
   }
-  /* twoSides: squads are on their way to the other side of this objective. Until they are there, or JOIN_S s have gone, his
+  /* twoSides: squads are on their way to the other side of this objective. For at most JOIN_S s his
      attack on it has not failed: what it has cost so far says nothing of both sides together. A plan that is lost for
      another reason (an objective of his taken, the squads spent) is lost all the same. */
+  function reviewJoiners(rt, force, P) {
+    const L = ledgerOf(rt, force),
+      s = L.second;
+    if (!s || rt.t - s.at >= JOIN_S) return;
+    const available = livingChildren(rt, force).some(j => {
+      if (!s.squads.includes(rt.ext[j]) || !effortFit(rt, force, P, j) || shaken(rt, j)) return false;
+      // Silence alone does not mean a loss. Only a reported closure can veto an unknown path.
+      return !reportedShut(coursePassage(rt, s.axis, [j]));
+    });
+    if (available) return;
+    delete L.second;
+    rt.trace(force, 'drop', 'nobody left to join at ' + s.axis);
+  }
   function joining(rt, force, id) {
     const s = rt.flags.twoSides && ledgerOf(rt, force).second;
     return !!s && s.axis === id && rt.t - s.at < JOIN_S;
@@ -5423,6 +5483,7 @@
       relieve();
     }
     if (rt.flags.frontLine) postGuards(rt, force, P);
+    if (rt.flags.g55 && rt.flags.twoSides) reviewJoiners(rt, force, P);
     if (rt.flags.axisLedger) ledgerUpdate(rt, force);
     if (g2On(rt)) distressUpdate(rt, force, P);
     const pending = rt.flags.boundedProbe ? { plan: P } : null;

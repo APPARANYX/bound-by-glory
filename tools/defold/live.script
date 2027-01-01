@@ -424,6 +424,7 @@ local function reset(self, options)
     -- ?smokeCraft=0: a thin M15 that burns in front of its own side too, a thinner AN-M8, and hand smoke on the beach.
     if off(s.option("smokeCraft")) then opts.smokeCraft = false end
     local general = s.option("general")
+    opts.g55 = s.option("g55") == "1" or nil
     for name in GENERAL_G4B:gmatch("%a%w+") do
         if off(general) or (not options.mission and not options.road and off(s.option(name))) then
             opts[name] = false
