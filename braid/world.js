@@ -1266,7 +1266,7 @@
       };
       if (SMOKE_CRAFT) {
         Object.assign(SMOKE.m15, { burn: SMOKE.plain.burn, hides: SMOKE.plain.hides, alpha: 0.62 });
-        Object.assign(SMOKE.m8, { hides: 1, alpha: 0.85 });
+        Object.assign(SMOKE.m8, { hides: 1, alpha: 0.85, full: true });
       }
       /* The Blendkoerper 2H: r: m, its cloud (10 to 15 yards across); burn: s, it hangs; blind: s, what it does to a
          man; weight for a throw of `range` m. */
@@ -7472,6 +7472,7 @@
           cloud.grow = type.grow;
           cloud.hides = type.hides;
           cloud.alpha = type.alpha;
+          if (type.full) cloud.full = true; // drawn as one thick body (tools/defold/fx.js)
         }
         smokes.push(cloud);
       }

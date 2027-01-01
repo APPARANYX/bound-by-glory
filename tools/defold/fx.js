@@ -167,7 +167,9 @@ function fxSmoke(list, smokes, scale) {
         rr = pf === 0 ? 0 : R * (0.35 + 0.08 * (pf % 3)),
         px = sp[0] + Math.cos(ang + (sm.age || 0) * 0.05) * rr,
         py = sp[1] + Math.sin(ang + (sm.age || 0) * 0.05) * rr,
-        pr = R * (pf === 0 ? 0.75 : 0.55);
+        // An AN-M8's cloud is one full body to its rim (smokeCraft); any other thins out from its middle.
+        body = pf === 0 && sm.full,
+        pr = R * (body ? 1.05 : pf === 0 ? 0.75 : 0.55);
       // Concentric smoke is already a Defold disc. Preserve stop positions
       // and the original three-decimal CSS alpha quantization.
       const inner = pr * 0.1,
@@ -186,7 +188,7 @@ function fxSmoke(list, smokes, scale) {
         Number(alpha.toFixed(3)),
         stop(0.7),
         ...middle,
-        Number((alpha * 0.7).toFixed(3)),
+        Number((alpha * (body ? 1 : 0.7)).toFixed(3)),
         stop(1),
         ...edge,
         0
