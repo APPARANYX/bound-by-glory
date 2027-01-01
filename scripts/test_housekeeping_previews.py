@@ -72,6 +72,72 @@ class Retention(unittest.TestCase):
             job.sweep(self.ftp, self.ftp.root, CUTOFF, apply)
             return str(log.call_args_list)
 
+    def managed(self, name="work-braid-check", debug=False, when=OLD):
+        host = self.ftp = Host()
+        host.entries["."].pop("preview")
+        host.entries["defold"] = {name: "dir", "shared": "dir"}
+        path = "defold/" + name
+        entries = {"index.html": ["0"*64, 300]}
+        host.entries[path] = {"index.html": "file", "build.json": "file", job.INDEX: "file"}
+        if debug:
+            host.entries[path]["debug"] = "dir"
+            host.entries[path + "/debug"] = {"build.json": "file", "index.html": "file"}
+            entries["debug/index.html"] = ["1"*64, 300]
+        digest = job.hashlib.sha256(json.dumps(entries).encode()).hexdigest()
+        marker = dict(BUILD, publisher=job.PUBLISHER, slug=name, debug=debug,
+                      builtAt=when, filesSha256=digest)
+        host.data[path + "/" + job.INDEX] = entries
+        host.data[path + "/build.json"] = marker
+        if debug:
+            host.data[path + "/debug/build.json"] = dict(marker, variant="debug")
+        return path
+
+    def test_managed_release_and_debug(self):
+        for debug in (False, True):
+            path = self.managed(debug=debug)
+            self.run_job()
+            self.assertIn(path, self.ftp.writes)
+            self.assertEqual(self.ftp.entries["defold"], {"shared": "dir"})
+
+    def test_missing_or_unexpected_debug(self):
+        for debug in (False, True):
+            path = self.managed(debug=debug)
+            self.ftp.data[path + "/build.json"]["debug"] = not debug
+            self.run_job()
+            self.assertFalse(self.ftp.writes)
+
+    def test_expired_custom_slug_and_dry_run(self):
+        path = self.managed("custom", when="2025-12-01T01:00:00Z")
+        self.assertIn("(expired)", self.run_job(apply=False))
+        self.assertFalse(self.ftp.writes)
+        self.ftp.started = False
+        self.run_job()
+        self.assertIn(path, self.ftp.writes)
+
+    def test_custom_protections(self):
+        self.managed("custom")
+        self.run_job()
+        self.assertFalse(self.ftp.writes)
+        for change in (dict(base_sha=SHA), dict(head="custom"), dict(base="custom")):
+            self.managed("custom", when="2025-12-01T01:00:00Z")
+            active = dict(PR, state="open", number=2000, head="other", sha="c"*40)
+            active.update(change)
+            with patch.object(job, "pulls", side_effect=[[PR], [PR, active]]):
+                job.sweep(self.ftp, self.ftp.root, CUTOFF, True)
+            self.assertFalse(self.ftp.writes)
+
+    def test_bad_inventory_or_foreign_file(self):
+        for case in ("extra", "digest", "slug", "legacy"):
+            path = self.managed()
+            if case == "extra":
+                self.ftp.entries[path]["private.txt"] = "file"
+            elif case == "legacy":
+                self.ftp.data[path + "/build.json"] = BUILD.copy()
+            else:
+                self.ftp.data[path + "/build.json"]["filesSha256" if case == "digest" else "slug"] = "wrong"
+            self.run_job()
+            self.assertFalse(self.ftp.writes)
+
     def test_default_dry_run(self):
         with patch.object(job, "pulls", return_value=[PR]), patch.object(job, "report") as log:
             job.sweep(self.ftp, self.ftp.root, CUTOFF)
@@ -187,9 +253,11 @@ class Retention(unittest.TestCase):
                     self.assertTrue(changed)
                     self.assertFalse(host.writes)
 
-    def test_leave_unrelated_and_stable_builds_uninspected(self):
+    def test_never_walk_unrelated_payload_or_inspect_stable(self):
         self.ftp.entries["defold"]["work-shingle-fixed-mission-roster"] = "dir"
         self.ftp.entries["defold"]["unrelated"] = "dir"
+        for name in ("unrelated", "work-shingle-fixed-mission-roster"):
+            self.ftp.entries["defold/" + name] = {"unmanaged": "dir"}
         self.run_job()
         self.assertEqual(set(self.ftp.entries["defold"]),
                          {"experiment-braid-solid-world", "work-shingle-fixed-mission-roster", "unrelated"})

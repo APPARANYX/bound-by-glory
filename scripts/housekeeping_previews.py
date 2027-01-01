@@ -1,5 +1,6 @@
 """Retire only verified, inactive PR builds. No host writes by default."""
 import ftplib
+import hashlib
 import json
 import os
 import re
@@ -9,6 +10,9 @@ from urllib.parse import urlsplit
 
 REPO = "APPARANYX/bound-by-glory"
 GRACE = timedelta(hours=6)
+EXPIRY = timedelta(days=7)
+PUBLISHER = "braid-defold-v2"
+INDEX = "preview-files.json"
 PROTECTED = {"main", "production", "stable", "latest", "shared", "experiment-braid-solid-world",
              "preview-braid-grounded-motion", "braid-grounded-motion", "pr-905"}
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
@@ -77,7 +81,7 @@ def owner(area, name, marker, prs, cutoff):
     if not isinstance(sha, str) or not re.fullmatch("[a-f0-9]{40}", sha):
         return None
     date = "builtAt" if area == "defold" else "deployedAt"
-    if area == "defold" and not old(marker.get("debugBuiltAt"), cutoff):
+    if area == "defold" and marker.get("debug") is not False and not old(marker.get("debugBuiltAt"), cutoff):
         return None
     if not old(marker.get(date), cutoff):
         return None
@@ -98,6 +102,63 @@ def owner(area, name, marker, prs, cutoff):
         match = matches[0]
         if not any(p["state"] == "open" and match["head"] in (p["head"], p["base"]) for p in prs):
             return match
+
+
+def expired(name, marker, prs, cutoff):
+    """Only publisher-identified, week-old previews without an active consumer."""
+    limit = cutoff + GRACE - EXPIRY
+    ref = marker.get("ref")
+    sha = marker.get("sha")
+    if (marker.get("publisher") != PUBLISHER or marker.get("slug") != name
+            or not isinstance(ref, str) or not ref or not isinstance(sha, str)
+            or not re.fullmatch("[a-f0-9]{40}", sha)
+            or not old(marker.get("builtAt"), limit)
+            or (marker.get("debug") and not old(marker.get("debugBuiltAt"), limit))):
+        return False
+    branch = ref.removeprefix("refs/heads/")
+    if name in PROTECTED or slug(branch, "defold") in PROTECTED:
+        return False
+    for pr in prs:
+        related = (name in (f"pr-{pr['number']}", slug(pr["head"], "defold"))
+                   or branch == pr["head"] or sha == pr["sha"])
+        if pr["state"] == "open":
+            if (related or branch == pr["base"] or sha == pr["base_sha"]
+                    or name == slug(pr["base"], "defold")):
+                return False
+        elif related and not old(pr["closed_at"], cutoff):
+            return False
+    return True
+
+
+def managed_files(ftp, path, marker, files, dirs):
+    # A custom folder may contain unrelated files. Require exact ownership.
+    sizes = {f.removeprefix(path + "/"): n for f, n in files}
+    if not 0 < sizes.get(INDEX, 0) <= 2**20:
+        return False
+    raw = bytearray()
+    ftp.retrbinary(f"RETR {path}/{INDEX}", raw.extend)
+    if hashlib.sha256(raw).hexdigest() != marker.get("filesSha256"):
+        return False
+    try:
+        entries = json.loads(raw)
+    except ValueError:
+        return False
+    if not isinstance(entries, dict) or "index.html" not in entries or len(entries) > 10000:
+        return False
+    extra = {INDEX, "build.json"}
+    if marker["debug"]:
+        extra.add("debug/build.json")
+    owned_dirs = {path}
+    for rel in entries:
+        if len(rel) > 512 or rel.count("/") > 20:
+            return False
+        parts = rel.split("/")
+        owned_dirs.update(path + "/" + "/".join(parts[:i]) for i in range(1, len(parts)))
+    return (set(dirs) <= owned_dirs and all(isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)
+                and re.fullmatch("[a-f0-9]{64}", v[0]) and isinstance(v[1], int)
+                for v in entries.values())
+            and all(f in extra or (f in entries and entries[f][1] == n)
+                    for f, n in sizes.items()))
 
 
 def listing(ftp, path):
@@ -126,9 +187,22 @@ def identity(ftp, area, name):
     if area == "preview":
         if contents.get("braid", {}).get("type") == "dir":
             return manifest(ftp, path, contents, "preview.json")
-    elif contents.get("debug", {}).get("type") == "dir":
+    else:
         release = manifest(ftp, path, contents, "build.json")
+        if "publisher" in release:
+            if (release["publisher"] != PUBLISHER or release.get("slug") != name
+                    or release.get("variant") != "release"
+                    or type(release.get("debug")) is not bool):
+                return {}
+            if not release["debug"]:
+                return release if "debug" not in contents else {}
+        elif "debug" in release:
+            return {}
+        if release.get("variant") != "release" or contents.get("debug", {}).get("type") != "dir":
+            return {}
         debug = manifest(ftp, path + "/debug", listing(ftp, path + "/debug"), "build.json")
+        if "publisher" in release and debug != dict(release, variant="debug"):
+            return {}
         if (release.get("variant") == "release" and debug.get("variant") == "debug"
                 and release.get("sha") == debug.get("sha") and release.get("ref") == debug.get("ref")):
             return dict(release, debugBuiltAt=debug.get("builtAt"))
@@ -140,7 +214,7 @@ def inventory(ftp, path, depth=0):
     if depth > 20:
         raise ValueError("unexpected depth")
     files, dirs = [], []
-    for name, facts in listing(ftp, path).items():
+    for name, facts in sorted(listing(ftp, path).items()):
         if name.strip() != name or name in (".", "..") or not re.fullmatch(r"[a-zA-Z0-9_. +@()-]+", name):
             raise ValueError("unsafe filename")
         child = path + "/" + name
@@ -192,14 +266,14 @@ def sweep(ftp, root, cutoff, apply=False):
             elif pr["repo"] == REPO and old(pr["closed_at"], cutoff):
                 candidates.update(names)
         for name, entry in listing(ftp, area).items():
-            if name not in candidates or name in active:
+            if (area == "preview" and name not in candidates) or name in active:
                 continue
             if (entry.get("type") != "dir" or not SLUG.fullmatch(name)
                     or name in PROTECTED or name.startswith("ref-")):
                 continue
             marker = identity(ftp, area, name)
             pr = owner(area, name, marker, prs, cutoff)
-            if not pr:
+            if not pr and (area != "defold" or not expired(name, marker, prs, cutoff)):
                 continue
             path = f"{area}/{name}" + ("/braid" if area == "preview" else "")
             try:
@@ -207,13 +281,20 @@ def sweep(ftp, root, cutoff, apply=False):
             except (KeyError, ValueError):
                 report(f"- Kept `{path}` (unexpected directory contents)")
                 continue
+            if area == "defold" and marker.get("publisher") == PUBLISHER:
+                if not managed_files(ftp, path, marker, files, dirs):
+                    report(f"- Kept `{path}` (unverified file inventory)")
+                    continue
             size = sum(n for _, n in files)
             if apply:
                 # Recheck closed state, shared branches, open tests and folder
                 # identity after the potentially slow walk of a large build.
-                current = pulls("open")
-                if (not unchanged(pr) or owner(area, name, marker, [pr, *current], cutoff) != pr
-                        or not same_build(ftp, area, name, marker)):
+                if pr:
+                    current = pulls("open")
+                    valid = unchanged(pr) and owner(area, name, marker, [pr, *current], cutoff) == pr
+                else:
+                    valid = expired(name, marker, pulls(), cutoff)
+                if not valid or not same_build(ftp, area, name, marker):
                     report(f"- Kept `{path}` (in use or changed)")
                     continue
                 # Check deployments only after the slower rechecks, immediately
@@ -223,18 +304,24 @@ def sweep(ftp, root, cutoff, apply=False):
                     return
                 # A publisher can finish while the Actions queries are in flight.
                 # Discard the old inventory if the folder or build changed.
-                if not same_build(ftp, area, name, marker):
+                if not same_build(ftp, area, name, marker) or inventory(ftp, path) != (files, dirs):
                     report(f"- Kept `{path}` (changed during deployment check)")
                     continue
                 # Keep both identity markers until the payload is gone. A failed
                 # transfer can then be checked and retried on a later run.
-                for file, _ in sorted(files, key=lambda item: item[0].endswith("/build.json")):
+                def deletion_order(item):
+                    filename = item[0]
+                    return (filename == path + "/build.json", filename.endswith("/build.json"),
+                            filename.endswith("/" + INDEX))
+
+                for file, _ in sorted(files, key=deletion_order):
                     ftp.delete(file)
                 for directory in dirs:
                     ftp.rmd(directory)
             total += size
             verb = "Removed" if apply else "Would remove"
-            report(f"- {verb} `{path}` for #{pr['number']} ({size / 2**20:.1f} MiB)")
+            reason = f"for #{pr['number']}" if pr else "(expired)"
+            report(f"- {verb} `{path}` {reason} ({size / 2**20:.1f} MiB)")
     report(f"Total {'removed' if apply else 'eligible'}: {total / 2**30:.2f} GiB")
 
 
