@@ -348,12 +348,13 @@ local function air_options(opts)
     opts.sizedDrop = enabled(s.option("sizedDrop"))
     -- Spec 025: the place they win is a second side from which to attack the main one. ?twoSides=0: not.
     opts.twoSides = opts.sizedDrop and enabled(s.option("twoSides"))
-    -- G6 (spec 006). Reporting alone leaves decisions unchanged. World checks the general's prerequisites.
-    -- A legacy review implies polls only if World accepts the review. Override any baked G6 flags.
-    local reports = s.option("cohesionReports")
-    opts.cohesionReports = general and (reports == "1" or (review and enabled(reports)))
-    opts.cohesionReviewOnly = opts.cohesionReports and reports ~= "1"
-    opts.cohesionHold = opts.cohesionReports and s.option("cohesionHold") == "1"
+    -- G6 (spec 006). Match battle-setup.js and overwrite baked flags, including on rollback.
+    local reports, hold = s.option("cohesionReports"), s.option("cohesionHold")
+    local legacy = s.option("g5Assessment") == "1" or s.option("g5Opportunity") == "1"
+    local normal = opts.sizedDrop and not legacy and reports ~= "1"
+    opts.cohesionReports = general and enabled(reports) and (normal or reports == "1" or review)
+    opts.cohesionReviewOnly = opts.cohesionReports and review and reports ~= "1"
+    opts.cohesionHold = opts.cohesionReports and enabled(hold) and (normal or hold == "1")
     return opts
 end
 

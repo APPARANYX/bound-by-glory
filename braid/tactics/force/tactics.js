@@ -4060,7 +4060,7 @@
      objective is not free. */
   /* G6 live (cohesionHold, on top of cohesionReports): a squad whose delivered polls show distress, or that the HQ
      has yet to see recover, is kept out of a new assault (FR-003). One already in the attack stays (effortFit's
-     first caller). Off unless asked for (?cohesionHold=1): the general's side waits on G5 (Astra 12-31). */
+     first caller). Ordinary G5 battles use this hold. ?cohesionHold=0 keeps reports alone. */
   function shaken(rt, j) {
     if (!rt.flags.cohesionHold) return false;
     var c = rt.reports.cohesion && rt.reports.cohesion[rt.ext[j]];

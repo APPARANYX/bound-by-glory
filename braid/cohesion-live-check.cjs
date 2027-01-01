@@ -15,8 +15,17 @@ const opt = search => battleOptions({ scenario: 'meeting', seed: 3, search });
 const flags = (search, extra) => createBattle({ ...opt(search), ...extra }).rt.flags;
 const reports = '?cohesionReports=1';
 const both = reports + '&cohesionHold=1';
-assert.ok(!flags('').cohesionReports);
-assert.ok(!flags('?cohesionHold=1').cohesionHold);
+for (const query of ['', '?cohesionHold=1', '?g55=1', '?respawn=0&trucks=0', '?airSupport=0']) {
+  const f = flags(query);
+  assert.ok(f.cohesionReports && f.cohesionHold, 'current general should use G6 ' + query);
+}
+for (const off of ['0', 'off', 'FALSE']) {
+  const observe = flags('?cohesionHold=' + off);
+  assert.ok(observe.cohesionReports && !observe.cohesionHold);
+  const rollback = flags('?cohesionReports=' + off + '&cohesionHold=1');
+  assert.ok(!rollback.cohesionReports && !rollback.cohesionHold);
+}
+assert.ok(!flags('?g5Assessment=1').cohesionReports);
 assert.ok(!flags('?g5Opportunity=1').cohesionReports, 'incomplete review has no implicit polls');
 assert.equal(flags(G5).cohesionReports, true, 'legacy review');
 assert.ok(!flags(G5).cohesionHold);
@@ -34,8 +43,10 @@ for (const extra of [
 ])
   assert.equal(flags(reports, extra).cohesionReports, true);
 for (const query of ['general=off', 'sizedDrop=0', 'routeCover=0', 'supportScene=T1', 'cohesionReports=0']) {
-  const f = flags(both + '&' + query);
-  assert.ok(!f.cohesionReports && !f.cohesionHold, query);
+  for (const prefix of ['?', both + '&']) {
+    const f = flags(prefix + query);
+    assert.ok(!f.cohesionReports && !f.cohesionHold, prefix + query);
+  }
 }
 
 function deliverPoll(rt, hq, from, order, poll) {
@@ -113,6 +124,7 @@ function reviewHold(search) {
   assert.ok(beliefs.every(c => c.distress && c.protected && c.eligiblePower === 5));
   return rt.plans[hq].effort.length;
 }
+assert.equal(reviewHold(''), 0, 'ordinary battles protect distressed squads');
 assert.ok(reviewHold(reports) > 0, 'reports alone allow the usual assignment');
 assert.equal(reviewHold(both), 0, 'the optional hold excludes new assignments');
 

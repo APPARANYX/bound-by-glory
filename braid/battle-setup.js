@@ -672,13 +672,6 @@
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
     if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
     if (made.g5Diagnostics && airOn('g5Estimates')) made.g5Estimates = true;
-    // G6 (spec 006). An old review URL implies reports only if the review actually runs.
-    const poll = airOn('cohesionReports');
-    if ((poll || made.g5Opportunity) && !airOff('cohesionReports')) {
-      made.cohesionReports = true;
-      if (!poll) made.cohesionReviewOnly = true;
-    }
-    if (made.cohesionReports && airOn('cohesionHold')) made.cohesionHold = true;
     if (airOn('g55')) made.g55 = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
@@ -700,6 +693,15 @@
       made.airDrop = false;
       made.airBattery = made.airStrafe && !airOff('airBattery');
       made.airDemo = true;
+    }
+    // G6 (spec 006). Ordinary G5 battles use both switches. Keep existing observation links passive.
+    const poll = airOn('cohesionReports');
+    const review = airOn('g5Assessment') || made.g5Opportunity;
+    const normal = made.sizedDrop && !review && !poll;
+    if (!made.airDemo && made.axisLedger && !airOff('cohesionReports') && (normal || poll || made.g5Opportunity)) {
+      made.cohesionReports = true;
+      if (!normal && !poll) made.cohesionReviewOnly = true;
+      if (!airOff('cohesionHold') && (normal || airOn('cohesionHold'))) made.cohesionHold = true;
     }
     made.airGeneral =
       made.airSupport &&
