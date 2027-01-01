@@ -888,6 +888,7 @@ function startBattle(options) {
         sample(gr, gr.fuse - gr.t);
     return cue;
   }
+  const handFoley = soundHost && audio ? createHandFoley(b, globalThis.BraidAudio.groundAt) : null;
   function hear(s, m) {
     if (!audio) return null;
     const manifest = s.manifest ? audioManifest(s.manifest) : null;
@@ -902,6 +903,7 @@ function startBattle(options) {
     const out = soundHost.drain();
     if (s.manifest && !manifest) out.invalidManifest = true;
     out.tick = countdown(s, m);
+    if (s.handSound) out.hand = handFoley(s, m);
     out.status = audio.status();
     return out;
   }

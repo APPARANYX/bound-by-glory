@@ -208,11 +208,19 @@ console.log('fx pack: 40 ticks match; tick text', plainKB.toFixed(0), '->', pack
   const art = draw(tagged, true), fallback = draw(tagged, false);
   assert.equal(art.length, tagged.length);
   art.forEach((r, i) => {
-    assert.equal(r.length, 8);
+    assert.equal(r.length, 10);
     assert.equal(r[0], 10);
     assert.equal(r[4], 1 + i % 4);
     assert(r.every(Number.isFinite));
   });
+  const mature = draw(tagged.map(c => ({ ...c, age: 32 })), true);
+  assert(mature[1][3] > mature[3][3] && mature[3][3] > mature[0][3]);
+  assert(art[0][3] > art[2][3] && art[2][3] > art[1][3] && art[1][3] > art[3][3]);
+  const north = [];
+  smoke(north, tagged, 1, true, Math.PI / 2);
+  assert.equal(north[1][1], tagged[1].x);
+  assert(north[1][2] > tagged[1].z);
+  assert.deepEqual(north[2], art[2]);
   assert.deepEqual(draw(tagged.slice(1), true, 0.25), art.slice(1));
   assert.deepEqual(draw(batch, true), list);
   assert.equal(draw([{ ...tagged[0], life: 0 }], true)[0][7], 0);

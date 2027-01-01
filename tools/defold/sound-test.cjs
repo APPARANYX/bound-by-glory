@@ -199,3 +199,103 @@ async function loopsStop() {
     `sound: ${same} of the Lab's ${want.length} plays the same in the game's page (${got.length}); low-pass ${Math.round(Math.min(...low))} to ${Math.round(Math.max(...low))} Hz`
   );
 })();
+// Drive the actual page sound functions with a fake audio clock and no network.
+function handFoley() {
+  const listen = vm.runInNewContext(read('sound.js') + ';createHandFoley');
+  const state = { time: 0, dt: 0.1, smokes: [], grenades: [] };
+  const ears = { on: true, x: 0, z: 0, alt: 2 };
+  let surface = 'wood';
+  const sample = listen(state, () => surface);
+  function step() {
+    state.time += 0.1;
+    return JSON.parse(JSON.stringify(sample(ears) || []));
+  }
+  const names = () => step().map(r => r[1]);
+  const gr = { sx: 0, sz: 0, x: 5, z: 2, t: 0.1, flight: 1, kind: 'smoke' };
+  state.grenades.push(gr);
+  assert.deepEqual(names(), ['toss']);
+  assert.equal(sample(ears), undefined, 'no duplicate at the same tick');
+  Object.assign(gr, { t: 1, landed: true });
+  assert.deepEqual(names(), ['can-wood']);
+  assert.deepEqual(names(), []);
+  const web = webAudio(), keys = {};
+  const window = { AudioContext: web.AudioContext, addEventListener: (k, f) => (keys[k] = f) };
+  vm.runInNewContext(read('page-sound.js').trim().replace(/;$/, ''), { window })(true, true);
+  const page = window.__braidSound;
+  keys.pointerdown();
+  const buffers = [];
+  web.AudioContext.last.createBuffer = (_, length, sampleRate) => {
+    const data = new Float32Array(length);
+    buffers.push(data);
+    return { duration: length / sampleRate, getChannelData: () => data };
+  };
+  state.grenades.length = 0;
+  for (const [look, opening, tail] of [
+    ['M15', 'snap', 'crackle'], ['AN-M8', 'pop', 'hiss'], ['Nb 39B', 'knock', 'sputter'], ['B2H', 'glass', 'rush']
+  ]) {
+    const cloud = { look, x: -4, z: 1, age: 0.1, life: 10, still: look === 'B2H' };
+    state.smokes = [cloud];
+    const rows = step(), n = web.plays.length;
+    assert.deepEqual(rows.map(r => r[1]), [opening, tail]);
+    assert(rows[1][3] < 0 && rows[1][0] > 0);
+    page.hand(rows);
+    cloud.x = 98;
+    const next = step();
+    assert.deepEqual(next, [rows[1]], 'the source stays behind the drifting cloud');
+    page.hand(next);
+    assert.equal(web.plays.length, n + 2, 'no restarting the same loop');
+    const before = web.stops();
+    ears.on = false;
+    page.hand(step());
+    assert.equal(web.stops(), before + 1);
+    cloud.age = 2;
+    ears.on = true;
+    assert.deepEqual(names(), cloud.still ? [] : [tail], 'no replay on unmute');
+    state.smokes = [];
+    assert.deepEqual(names(), []);
+    page.quietHand();
+  }
+  const regular = { t: 0.6, flight: 1, flightA: 0.6, bounced: true, ix: 5, iz: 0, x: 4, z: 1 };
+  state.grenades = [regular];
+  assert.deepEqual(names(), ['can-stone']);
+  Object.assign(regular, { landed: true, t: 1 });
+  surface = 'grass';
+  assert.deepEqual(names(), ['can-grass', 'fizz']);
+  assert.deepEqual(names(), ['fizz']);
+  state.grenades = [];
+  assert.deepEqual(names(), []);
+  for (const floor of ['wood','metal','dirt','water','cobbles','grass','sand']) {
+    surface = floor;
+    const bag = { x: 1, z: 2, kind: 'satchel', t: 1, flight: 1, landed: true };
+    state.grenades = [bag];
+    const rows = step();
+    assert.deepEqual(rows.map(r => r[1]), ['bag-' + (surface === 'cobbles' ? 'stone' : surface), 'rustle']);
+    page.hand(rows);
+    page.quietHand();
+  }
+  state.grenades = [];
+  state.engineers = { sites: [{ armedUntil: state.time + 10, charge: { at: state.time, x: 2, z: 0 } }] };
+  assert.deepEqual(names(), ['bag-sand', 'rustle']);
+  assert.deepEqual(names(), ['rustle']);
+  state.engineers.sites = [];
+  state.smokes = [{ x: 90, z: 0, age: 0.1, life: 2 }];
+  assert.deepEqual(names(), []);
+  state.smokes = Array.from({ length: 20 }, (_, i) => ({ x: 20 - i, z: 0, age: 0.1, life: 10 }));
+  const many = step();
+  assert.equal(many.filter(r => r[0]).length, 4);
+  assert.equal(many.length, 10);
+  const before = web.stops();
+  page.hand(many);
+  page.stop();
+  assert.equal(web.stops(), before + 10);
+  assert(web.plays.every(p => p.gain >= 0 && p.rate >= 0.94 && p.rate <= 1.06 && Number.isFinite(p.pan)));
+  assert(buffers.length >= 16);
+  for (const data of buffers) {
+    assert(data.some(v => Math.abs(v) > 0.05));
+    assert(data.every(v => Number.isFinite(v) && Math.abs(v) < 1));
+    assert.equal(Math.abs(data[0]), 0);
+    assert.equal(Math.abs(data[data.length - 1]), 0);
+  }
+  console.log('Hand foley: four clouds, bounce, landing, placed and thrown bags, range, overlap cap, mute and reset passed');
+}
+handFoley();

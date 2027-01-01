@@ -126,3 +126,125 @@ function createSoundHost(local) {
     }
   };
 }
+
+// Cosmetic only: observe the objects already stepped by the world. Never consume
+// sound sequence numbers or battle RNG, or tie playback to an interpolated frame.
+function createHandFoley(b, groundAt) {
+  const sources = new WeakMap();
+  let serial = 0,
+    last = -1,
+    active = false;
+  function source(obj) {
+    let v = sources.get(obj);
+    if (!v) {
+      v = { foleyId: ++serial, x: obj.x, z: obj.z };
+      sources.set(obj, v);
+    }
+    return v;
+  }
+  // Wire format: [loop id (0 for a transient), sound, gain, pan, pitch, low-pass].
+  return function sample(ears, man) {
+    if (b.time === last) return;
+    last = b.time;
+    const listener = man || ears;
+    const on = ears.on && ears.foley !== false;
+    const dt = b.dt + 1e-6;
+    if (!b.grenades.length && !b.smokes.length && !b.engineers && !active) return;
+    const shots = [],
+      beds = [];
+    function cue(obj, name, level, loop = false, reach = 38) {
+      if (!on || level <= 0) return;
+      const dx = obj.x - listener.x,
+        dz = obj.z - listener.z;
+      const d = Math.hypot(dx, dz);
+      if (!(d < reach)) return;
+      const id = obj.foleyId || source(obj).foleyId;
+      const gain = (level * (1 - d / reach)) / (1 + 0.045 * d);
+      if (gain < 0.003) return;
+      const pan = Math.max(-0.85, Math.min(0.85, dx / Math.max(14, (man ? 0 : ears.alt || 0) * 1.4)));
+      const rate = 0.94 + ((id * 37 + name.length * 11) % 13) * 0.01;
+      const list = loop ? beds : shots;
+      list.push([
+        loop ? id : 0,
+        name,
+        +gain.toFixed(4),
+        +pan.toFixed(3),
+        +rate.toFixed(2),
+        Math.round(14500 - (d / reach) * 11900)
+      ]);
+    }
+    function contact(g, bag, placed) {
+      if (!on || Math.hypot(g.x - listener.x, g.z - listener.z) >= 38) return;
+      const floor = g.on ? 'metal' : groundAt(b.terrain, g.x, g.z);
+      const surface =
+        floor === 'cobbles'
+          ? 'stone'
+          : ['metal', 'wood', 'water', 'sand', 'dirt'].includes(floor)
+            ? floor
+            : 'grass';
+      cue(g, (bag ? 'bag-' : 'can-') + surface, placed ? 0.48 : 0.76);
+    }
+    for (const g of b.grenades) {
+      if (g.kind === 'bottle') continue; // The new glass cloud owns the single shatter.
+      const bag = g.kind === 'satchel',
+        smoke = g.kind === 'smoke';
+      const state = source(g);
+      if (smoke && !state.thrown && g.t <= dt)
+        cue({ x: g.sx, z: g.sz, foleyId: state.foleyId }, 'toss', 0.48, false, 24);
+      state.thrown = true;
+      if (g.bounced && !state.hit && g.t >= g.flightA) {
+        state.hit = true;
+        if (g.t - g.flightA < dt)
+          cue({ x: g.ix, z: g.iz, foleyId: state.foleyId }, bag ? 'bag-stone' : 'can-stone', 0.52);
+      }
+      if (!g.landed) continue;
+      if (!state.landed) {
+        state.landed = true;
+        if (g.t - g.flight < dt) contact(g, bag, g.placed && !g.dropped);
+      }
+      if (!smoke) cue(g, bag ? 'rustle' : 'fizz', bag ? 0.105 : 0.155, true, 17);
+    }
+    for (const site of b.engineers?.sites || []) {
+      const bag = site.charge;
+      if (!bag || site.armedUntil == null || site.armedUntil <= b.time) continue;
+      const state = source(bag);
+      if (!state.landed) {
+        state.landed = true;
+        if (b.time - bag.at < dt) contact(bag, true, true);
+      }
+      cue(bag, 'rustle', 0.105, true, 17);
+    }
+    for (const cloud of b.smokes) {
+      // Keep the sound at its origin even as the visual drifts away.
+      const anchor = source(cloud);
+      const glass = cloud.still,
+        bright = cloud.look === 'M15',
+        rough = cloud.look === 'Nb 39B';
+      if (!anchor.opened) {
+        anchor.opened = true;
+        if (cloud.age <= dt)
+          cue(anchor, glass ? 'glass' : bright ? 'snap' : rough ? 'knock' : 'pop', 0.83, false, 54);
+      }
+      const tail = glass ? 1 - cloud.age / 1.3 : Math.min(1, cloud.life / 4);
+      cue(
+        anchor,
+        glass ? 'rush' : bright ? 'crackle' : rough ? 'sputter' : 'hiss',
+        tail * (glass ? 0.62 : 0.35),
+        true,
+        33
+      );
+    }
+    // Bound both the bridge packet and the mixer. One empty update retires the final bed.
+    function loudest(rows, cap) {
+      if (rows.length > cap) {
+        rows.sort((a, b) => b[2] - a[2]);
+        rows.length = cap;
+      }
+    }
+    loudest(beds, 4);
+    loudest(shots, 6);
+    const send = active || shots.length || beds.length;
+    active = beds.length > 0;
+    if (send) return shots.concat(beds);
+  };
+}

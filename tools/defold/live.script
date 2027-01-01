@@ -1486,6 +1486,7 @@ end
 function update(self, dt)
     local t_frame = perf.now()
     perf.frame(s.frame and s.frame.time)
+    if not s.sound_on or s.paused or s.menu or self.field or (s.frame and s.frame.ended) then snd.quiet_hand() end
     -- capped (?perf=1): real frame time the battle was not credited, by the clock (so past the engine's own cap
     -- too), counted only while the battle runs (not paused, in the menu, starting or ended).
     local real = perf.on and self.last_update and (t_frame - self.last_update) / 1000 or nil

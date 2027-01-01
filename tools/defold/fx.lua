@@ -659,11 +659,12 @@ local function layer(list, U, px, now, into, smoke)
             end
         elseif kind == 10 and smoke then
             -- One world-space quad. The reserved UV range is disjoint from the legacy discs.
-            local r = rec[4] * 1.28
+            local c, sn = math.cos(rec[10]), math.sin(rec[10])
             for _, k in ipairs(QUAD) do
                 local x, z = CORNER[k][1], CORNER[k][2]
-                push(v, (rec[2] + x*r)*U - 512, (rec[3] + z*r)*U - 512,
-                    x - 8, z, rec[5], rec[6], rec[7], rec[8])
+                local dx, dz = x * rec[4], z * rec[9]
+                push(v, (rec[2] + c*dx - sn*dz)*U - 512, (rec[3] + sn*dx + c*dz)*U - 512,
+                    x - 8, -z, rec[5], rec[6], rec[7], rec[8])
             end
         elseif kind == 9 then
             -- Higgins wash. UV packs berth and metres relative to the hull;

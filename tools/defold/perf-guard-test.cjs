@@ -48,6 +48,7 @@ const DEFAULT_ON = [
   'fogReuse',
   'fogWisps',
   'foley', // #1108 soldier foley (footsteps, cloth, gear): ?foley=0 off
+  'handSound', // Browser hand-object contacts, pop and sustained foley.
   'freeObjective', // #1261: the general sends a squad to an objective that nobody holds
   'fullWindow',
   'fx',

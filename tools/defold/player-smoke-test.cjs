@@ -24,7 +24,7 @@ const play = (id, more) => {
       cx: 0, cz: 0, s: 13.6, rot: 0, ax: 512, ay: 205,
       x0: -200, y0: 0, x1: 1224, y1: 1024, reach: 90, pack: true
     } : undefined;
-    return JSON.parse(tick(JSON.stringify({ pl: { now: at * 100, ...pl }, views: 6, view })));
+    return JSON.parse(tick(JSON.stringify({ pl: { now: at * 100, ...pl }, views: 6, view, sound: { on: true, handSound: true, onHim: true, at: at / 10, x: 0, z: 0, alt: 2 } })));
   };
 };
 const gear = f => f.line.find(p => p[0] === 'grenade');
@@ -40,17 +40,28 @@ function throwOne(id, presses, more) {
     f = step();
   }
   const ready = gear(f);
-  f = step({ firing: true });
-  for (let k = 0; k < 4; k++) f = step();
+  const cues = [];
+  function heard(frame) {
+    for (const [key, clip] of frame.sound?.hand || []) if (!key) cues.push(clip);
+    return frame;
+  }
+  f = heard(step({ firing: true }));
+  for (let k = 0; k < 4; k++) f = heard(step());
   const after = gear(f);
   let seen = 0;
   let records;
   for (let k = 0; k < 70; k++) {
-    const frame = step({}, seen > 0 && !records);
+    const frame = heard(step({}, seen > 0 && !records));
     if (seen && !records) records = frame.fx.s;
     seen = Math.max(seen, clouds(frame));
   }
+
   if (seen) {
+    if (presses === 3) assert.deepEqual(cues, ['glass']);
+    else {
+      const opening = more?.smokeTypes === false ? 'pop' : id.startsWith('ge') ? 'knock' : id.endsWith('m0') ? 'snap' : 'pop';
+      assert.deepEqual(cues, ['toss', 'can-grass', opening]);
+    }
     if (more && (more.smokeTypes === false || more.smokeArt === false)) {
       assert.equal(records.filter(r => r[0] === 1).length, 7);
     } else {
@@ -58,6 +69,7 @@ function throwOne(id, presses, more) {
       assert.deepEqual(records.filter(r => r[0] === 10).map(r => r[4]), [kind]);
     }
   }
+  if (presses === 1 && id === 'us-s0-m3' && !more) assert.deepEqual(cues, ['can-grass']);
   return { start: start[1], ready: ready.slice(1, 3), after: after[1], seen };
 }
 

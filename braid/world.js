@@ -8003,6 +8003,7 @@
         effects: effects,
         grenades: grenades,
         smokes: smokes,
+        smokeAngle: Math.atan2(WIND.z, WIND.x), // Direction for the display, with no second wind clock.
         marks: marks,
         sounds: sounds,
         ...(mortar ? { mortar } : {}),
