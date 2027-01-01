@@ -59,11 +59,9 @@ function observeBackend(build) {
   const mem = options.get('mem') === '1';
   const perf = options.get('perf') === '1';
   record.observations = stats ? (mem ? 'resources' : 'diagnostics') : !mem && !perf ? 'identity' : 'mixed';
-  if (options.get('graphicsIdentity') === '1') {
-    // Only pin the renderer options. Do not include unrelated query values.
-    record.standardTextures =
-      !options.get('ktxFault') && ['ktx2', 'ktxEdges', 'ktxTerrain'].every(k => options.get(k) !== '0');
-  }
+  // Pin the renderer options for identity and resource evidence. Do not include unrelated query values.
+  record.standardTextures =
+    !options.get('ktxFault') && ['ktx2', 'ktxEdges', 'ktxTerrain'].every(k => options.get(k) !== '0');
   window.braidGraphics = record;
   // Observe only contexts the engine obtains on its own surface. Never ask a WebGPU canvas for GL.
   const canvas = document.getElementById('canvas');
