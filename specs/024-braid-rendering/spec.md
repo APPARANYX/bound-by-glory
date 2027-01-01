@@ -1,6 +1,6 @@
 # Feature Specification: One map object across BRAID
 
-**Status**: Draft
+**Status**: Active
 **Created**: 2026-12-31
 **Owner**: Astra for specification and proposed integration, Ivan for acceptance
 **Tracking**: [#1438](https://github.com/APPARANYX/bound-by-glory/issues/1438) under #905
