@@ -1,0 +1,70 @@
+#version 140
+
+// Ordinary atlas records and old gradient discs also use this mesh.
+in highp vec4 position;
+in highp vec2 texcoord0;
+in mediump vec4 rgba;
+out highp vec2 var_uv;
+out mediump vec4 var_color;
+out highp vec4 var_lobes;
+out mediump vec4 var_tint;
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+    highp vec4 u_plume;
+};
+
+vec2 spin(vec2 p, float a)
+{
+    float c = cos(a), s = sin(a);
+    return vec2(c*p.x - s*p.y, s*p.x + c*p.y);
+}
+
+void main()
+{
+    gl_Position = view_proj * vec4(position.xyz, 1.0);
+    var_uv = texcoord0;
+    var_color = rgba;
+    var_lobes = vec4(0.0);
+    var_tint = vec4(1.0);
+    if (texcoord0.x < -6.0) {
+        vec2 p = texcoord0 + vec2(8.0, 0.0);
+        float t = rgba.y + u_plume.x;
+        float seed = rgba.z;
+        float surge = 1.0 - exp(-3.2*t);
+        float roll = 0.19*t;
+        vec3 tint = vec3(1.0, 0.99, 0.955);
+        vec2 shape = vec2(1.0);
+        float bloom = 0.0;
+        if (rgba.x < 1.5) {
+            // Fast ivory bloom and warm highlights.
+            bloom = 1.0 - smoothstep(0.08, 0.58, t);
+            roll *= 1.55;
+            tint = vec3(1.07, 1.03, 0.96);
+        } else if (rgba.x < 2.5) {
+            // Dense, slow folds.
+            roll *= 0.72;
+        } else if (rgba.x < 3.5) {
+            // Pale, compact and almost stationary.
+            tint = vec3(0.97, 1.045, 1.06);
+            shape = vec2(1.025, 1.14);
+            roll *= 0.21;
+        } else {
+            // A cooler, elongated bank with movement across the wind.
+            tint = vec3(0.885, 0.935, 0.98);
+            shape = vec2(0.96, 1.12);
+            roll *= 0.91;
+        }
+        vec2 q = spin(p, seed) * shape;
+        float a = seed + roll;
+        vec2 tide = vec2(sin(a), cos(1.27*a)) * 0.09;
+        vec2 base = spin(q, 0.38*sin(a)) * (1.37 - 0.19*surge) + tide;
+        vec2 crest = spin(q, 1.6 + 0.43*cos(a*1.36)) * (1.38 + 0.12*sin(a)) - 1.7*tide;
+        var_lobes = vec4(base, crest);
+        var_tint = vec4(tint, bloom);
+        float thin = 1.0 - clamp(rgba.a, 0.0, 1.0);
+        float fill = rgba.x > 2.5 && rgba.x < 3.5 ? 0.74 : 0.45;
+        var_color = vec4(fill, smoothstep(2.0, 5.0, u_plume.y), surge, 1.0 - thin*thin*thin);
+    }
+}

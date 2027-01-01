@@ -396,6 +396,7 @@ local function reset(self, options)
         opts.beachRespawn = opts.beachWaypoints and s.flag("beachRespawn", true)
         opts.landingCorners = s.flag("landingCorners", true)
     end
+    opts.smokeArt = s.flag("smokeArt", true)
     opts.aiSpread = s.flag("aiSpread", true)
     air_options(opts)
     if opts.airDemo and opts.airDrop then

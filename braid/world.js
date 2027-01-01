@@ -6826,7 +6826,7 @@
         cloud.had = Object.create(null); // who has breathed it: once is enough
         smokes.push(cloud);
         stinging.push(cloud);
-        effects.push({ kind: 'smokePuff', x: g.ix, z: g.iz, life: 1.2, max: 1.2 });
+        effects.push({ kind: 'smokePuff', handCloud: true, x: g.ix, z: g.iz, life: 1.2, max: 1.2 });
       }
       /* The M15 bursts (M15_WEAPON): its phosphorus rains on whoever is near, in a hole too, and lies there burning. */
       function ignite(g) {
@@ -7422,6 +7422,7 @@
           cloud.grow = type.grow;
           cloud.hides = type.hides;
           cloud.alpha = type.alpha;
+          cloud.look = type.label; // Presentation identity only. Two types share the same opacity.
         }
         smokes.push(cloud);
       }
@@ -7469,7 +7470,7 @@
                   : { reason: 'off-target' }
               );
             }
-            effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
+            effects.push({ kind: 'smokePuff', handCloud: SMOKE_TYPES, x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
           }
           if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t + (g.kind === 'satchel' ? 1e-6 : 0) >= g.fuse) {
             if (g.kind === 'satchel') explodeSatchel(g);

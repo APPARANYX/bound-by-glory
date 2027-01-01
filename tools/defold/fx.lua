@@ -657,6 +657,14 @@ local function layer(list, U, px, now, into, smoke)
             for i = 2, #rec, 8 do
                 push(v, rec[i] * U - 512, rec[i + 1] * U - 512, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7])
             end
+        elseif kind == 10 and smoke then
+            -- One world-space quad. The reserved UV range is disjoint from the legacy discs.
+            local r = rec[4] * 1.28
+            for _, k in ipairs(QUAD) do
+                local x, z = CORNER[k][1], CORNER[k][2]
+                push(v, (rec[2] + x*r)*U - 512, (rec[3] + z*r)*U - 512,
+                    x - 8, z, rec[5], rec[6], rec[7], rec[8])
+            end
         elseif kind == 9 then
             -- Higgins wash. UV packs berth and metres relative to the hull;
             -- rgba locates climate.js tile 11 (bottom left, inset by 4 px).
@@ -1169,6 +1177,10 @@ function M.frame(now, alpha, rounds)
     if not meshes then return end
     for k in pairs(GLIDE) do
         go.set(meshes[k], "u_glide", vmath.vector4(glide_on and gliding[k] and alpha or 1, 0, 0, 0))
+    end
+    if meshes.s and last.s and #last.s.list > 0 then
+        -- Fractional simulation seconds only. No independent clock on pause or restart.
+        go.set(meshes.s, "u_plume", vmath.vector4(alpha * 0.1, s.ppm * s.zoom, 0, 0))
     end
     -- The chimneys' smoke at the battle time drawn (fx/smoke.vp), as climate.js air: still with the scenery, and
     -- none zoomed out past 2 view units a metre (on a phone's detail 5).

@@ -94,6 +94,7 @@ const DEFAULT_ON = [
   'shellTracers',
   'shellWarp',
   'shoreStrip',
+  'smokeArt', // Animated hand smoke on the shared FX sheet.
   'smoothPoses',
   'sound',
   'soundFilter',

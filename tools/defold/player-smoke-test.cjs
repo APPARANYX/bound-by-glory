@@ -17,10 +17,14 @@ const play = (id, more) => {
     })
   )('{}');
   let i = 0;
-  return (pl = {}) => {
+  return (pl = {}, render = false) => {
     const at = i++;
     if (!at) Object.assign(pl, { next: true, id });
-    return JSON.parse(tick(JSON.stringify({ pl: { now: at * 100, ...pl }, views: 6 })));
+    const view = render ? {
+      cx: 0, cz: 0, s: 13.6, rot: 0, ax: 512, ay: 205,
+      x0: -200, y0: 0, x1: 1224, y1: 1024, reach: 90, pack: true
+    } : undefined;
+    return JSON.parse(tick(JSON.stringify({ pl: { now: at * 100, ...pl }, views: 6, view })));
   };
 };
 const gear = f => f.line.find(p => p[0] === 'grenade');
@@ -40,7 +44,20 @@ function throwOne(id, presses, more) {
   for (let k = 0; k < 4; k++) f = step();
   const after = gear(f);
   let seen = 0;
-  for (let k = 0; k < 70; k++) seen = Math.max(seen, clouds(step()));
+  let records;
+  for (let k = 0; k < 70; k++) {
+    const frame = step({}, seen > 0 && !records);
+    if (seen && !records) records = frame.fx.s;
+    seen = Math.max(seen, clouds(frame));
+  }
+  if (seen) {
+    if (more && (more.smokeTypes === false || more.smokeArt === false)) {
+      assert.equal(records.filter(r => r[0] === 1).length, 7);
+    } else {
+      const kind = presses === 3 ? 3 : id.startsWith('ge') ? 4 : id.endsWith('m0') ? 1 : 2;
+      assert.deepEqual(records.filter(r => r[0] === 10).map(r => r[4]), [kind]);
+    }
+  }
   return { start: start[1], ready: ready.slice(1, 3), after: after[1], seen };
 }
 
@@ -51,6 +68,7 @@ assert.match(rifle.ready[0], /^gren 2 · AN-M8 SMOKE 1/);
 assert.equal(rifle.ready[1], 'on');
 assert.match(rifle.after, /^gren 2(?!.*smoke)/i, 'thrown, and the grenades are all still there');
 assert.equal(rifle.seen, 1, 'one cloud');
+assert.deepEqual(throwOne('us-s0-m3', 2, { smokeArt: false }), rifle);
 assert.match(throwOne('us-s0-m0', 2).after, /^gren 3 · M15 smoke 1/);
 
 // The first G is still the grenade.

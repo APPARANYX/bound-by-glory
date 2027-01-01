@@ -148,16 +148,26 @@ function fxRing(x, z, radius, width, color, alpha) {
   ];
 }
 
-// Seven concentric-gradient discs per cloud, on the layer above actors.
-function fxSmoke(list, smokes, scale) {
+// One record per hand cloud. Untyped effects and ?smokeArt=0 keep the seven gradients.
+function fxSmoke(list, smokes, scale, art) {
   if (!smokes.length) return;
   const round = v => Math.round(v * 1000) / 1000;
   const core = [214, 217, 208].map(v => round(v / 255));
   const middle = [196, 200, 190].map(v => round(v / 255));
   const edge = [190, 195, 185].map(v => round(v / 255));
   for (let si = 0; si < smokes.length; si++) {
-    const sm = smokes[si],
-      sp = [sm.x * scale, -sm.z * scale],
+    const sm = smokes[si];
+    if (art && (sm.still || sm.look)) {
+      const kind = sm.still ? 3 : sm.look === 'M15' ? 1 : sm.look === 'AN-M8' ? 2 : 4;
+      const age = sm.age || 0;
+      const opacity =
+        (sm.alpha || 0.62) * Math.min(1, 0.35 + age / (sm.grow || 6.5)) * Math.min(1, sm.life / (sm.still ? 3 : 8));
+      // Lifetime is a stable source of variation even after another cloud expires.
+      const phase = ((sm.max || 1) * 2.39996) % 6.283;
+      list.push([10, round(sm.x), round(sm.z), round(sm.r), kind, round(age), round(phase), round(opacity)]);
+      continue;
+    }
+    const sp = [sm.x * scale, -sm.z * scale],
       build = Math.min(1, (sm.age || 99) / (sm.grow || 6.5)),
       fade = Math.min(1, sm.life / (sm.still ? 3 : 8)),
       alpha = (sm.alpha || 0.62) * Math.min(1, 0.35 + build) * fade,
@@ -1333,6 +1343,8 @@ function createFx(b, look, climate) {
       if (fps && !look.seesEffect(fps, fx)) continue;
       if (fx.kind === 'shot') launchTracer(fx, tracers);
       else if (fx.kind === 'smokePuff') {
+        // The initial bloom now lives on the same quad as its cloud.
+        if (look.smokeArt && fx.handCloud) continue;
         const ep = xy(fx.x, fx.z);
         puff(ep[0], ep[1], 10 * scale, smokeColor, 0.35 * (fx.life / fx.max));
       } else if (fx.kind === 'explosion' && fx.r === 11 && cam.grenadeArt) {
@@ -1623,7 +1635,7 @@ function createFx(b, look, climate) {
     effects(tracers);
     g.layer = 's';
     drawSatchels();
-    fxSmoke(g.lists.s, b.smokes, scale);
+    fxSmoke(g.lists.s, b.smokes, scale, look.smokeArt);
     g.layer = 'w';
     if (b.terrain.damage) wreckage(b.terrain.damage, b.time, true, fps ? fpsSees : null);
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, true);

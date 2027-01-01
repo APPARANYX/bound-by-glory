@@ -39,6 +39,7 @@ function startBattle(options) {
       sees: (m, x, z, st) => sees(m, x, z, st),
       seesEffect: (m, e) => seesEffect(m, e),
       memo: () => mem,
+      smokeArt: options.smokeArt !== false,
       memory: MEM
     },
     typeof BraidClimate !== 'undefined' ? BraidClimate : null
