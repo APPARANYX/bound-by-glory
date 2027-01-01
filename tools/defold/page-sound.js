@@ -156,7 +156,10 @@
         if (name === 'hiss') v = air * (0.71 + 0.11 * Math.sin(wave * 3));
         else if (name === 'rush') v = low + mid * 0.49;
         else if (name === 'fizz') v = (high * 0.29 + mid * 0.24) * (0.75 + 0.14 * Math.sin(wave * 11));
-        else if (name === 'rustle') v = (low + mid * 0.24) * (0.48 + 0.22 * Math.sin(wave * 7));
+        else if (name === 'rasp') {
+          tick = n > 0.994 ? 1 : tick * 0.985;
+          v = (mid * 0.47 + low * 0.52) * (0.52 + 0.73 * tick + 0.12 * Math.sin(wave * 5));
+        } else if (name === 'rustle') v = (low + mid * 0.24) * (0.48 + 0.22 * Math.sin(wave * 7));
         else {
           const coarse = name === 'sputter';
           tick = n > (coarse ? 0.987 : 0.994) ? 1 : tick * (coarse ? 0.98 : 0.952);
@@ -180,6 +183,16 @@
             ? splash
             : ring * (bag ? 0.24 : hard ? 1 : 0.46) + skitter * (bag ? 0.12 : hard ? 0.49 : 0.2));
         if (bag) v += mid * 0.29 * Math.exp(-Math.abs(t - 0.08) * 19);
+        // Keep the floor response and mix the object's resonance into the same contact voice.
+        const strength = surface === 'water' ? 0.14 : hard ? 1 : 0.52;
+        if (object === 'steel') {
+          const ping = 0.24 * Math.sin(w * 2420) + 0.13 * Math.sin(w * 3720);
+          v += strength * (ping * Math.exp(-33 * t) + 0.42 * high * Math.exp(-95 * Math.abs(t - 0.037)));
+        } else if (object === 'stick') {
+          const knock = 0.46 * Math.sin(w * 289) + 0.22 * Math.sin(w * 543) + 0.53 * low;
+          v = v * (1 - 0.47 * strength) + strength * knock * Math.exp(-39 * t);
+          v += strength * (0.18 * Math.sin(w * 211) + 0.34 * mid) * Math.exp(-76 * Math.abs(t - 0.064));
+        }
       } else if (name === 'glass') {
         v = n * 0.68 * Math.exp(-30 * t);
         for (let j = 0; j < 7; j++) {

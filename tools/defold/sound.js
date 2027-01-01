@@ -173,7 +173,12 @@ function createHandFoley(b, groundAt) {
         Math.round(14500 - (d / reach) * 11900)
       ]);
     }
-    function contact(g, bag, placed) {
+    function body(g) {
+      if (g.kind === 'satchel') return 'bag-';
+      if (g.kind === 'smoke') return 'can-';
+      return g.side === 0 ? 'steel-' : g.side === 1 ? 'stick-' : 'can-';
+    }
+    function contact(g, material, placed) {
       if (!on || Math.hypot(g.x - listener.x, g.z - listener.z) >= 38) return;
       const floor = g.on ? 'metal' : groundAt(b.terrain, g.x, g.z);
       const surface =
@@ -182,7 +187,7 @@ function createHandFoley(b, groundAt) {
           : ['metal', 'wood', 'water', 'sand', 'dirt'].includes(floor)
             ? floor
             : 'grass';
-      cue(g, (bag ? 'bag-' : 'can-') + surface, placed ? 0.48 : 0.76);
+      cue(g, material + surface, placed ? 0.48 : 0.76);
     }
     for (const g of b.grenades) {
       if (g.kind === 'bottle') continue; // The new glass cloud owns the single shatter.
@@ -194,15 +199,14 @@ function createHandFoley(b, groundAt) {
       state.thrown = true;
       if (g.bounced && !state.hit && g.t >= g.flightA) {
         state.hit = true;
-        if (g.t - g.flightA < dt)
-          cue({ x: g.ix, z: g.iz, foleyId: state.foleyId }, bag ? 'bag-stone' : 'can-stone', 0.52);
+        if (g.t - g.flightA < dt) cue({ x: g.ix, z: g.iz, foleyId: state.foleyId }, body(g) + 'stone', 0.52);
       }
       if (!g.landed) continue;
       if (!state.landed) {
         state.landed = true;
-        if (g.t - g.flight < dt) contact(g, bag, g.placed && !g.dropped);
+        if (g.t - g.flight < dt) contact(g, body(g), g.placed && !g.dropped);
       }
-      if (!smoke) cue(g, bag ? 'rustle' : 'fizz', bag ? 0.105 : 0.155, true, 17);
+      if (!smoke) cue(g, bag ? 'rustle' : g.side === 1 ? 'rasp' : 'fizz', bag ? 0.105 : 0.155, true, 17);
     }
     for (const site of b.engineers?.sites || []) {
       const bag = site.charge;
@@ -210,7 +214,7 @@ function createHandFoley(b, groundAt) {
       const state = source(bag);
       if (!state.landed) {
         state.landed = true;
-        if (b.time - bag.at < dt) contact(bag, true, true);
+        if (b.time - bag.at < dt) contact(bag, 'bag-', true);
       }
       cue(bag, 'rustle', 0.105, true, 17);
     }

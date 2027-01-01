@@ -255,6 +255,25 @@ function handFoley() {
     assert.deepEqual(names(), []);
     page.quietHand();
   }
+  // Replay the same contact on each side. The material stays audible under both signatures.
+  for (const floor of ['wood', 'metal', 'dirt', 'water', 'cobbles', 'grass', 'sand']) {
+    surface = floor;
+    const hits = [];
+    for (const [side, body, tail] of [[0, 'steel', 'fizz'], [1, 'stick', 'rasp']]) {
+      const g = { side, t: 0.6, flight: 1, flightA: 0.6, bounced: true, ix: 5, iz: 0, x: 4, z: 1 };
+      state.grenades = [g];
+      assert.deepEqual(names(), [body + '-stone']);
+      Object.assign(g, { landed: true, t: 1 });
+      const rows = step();
+      assert.deepEqual(rows.map(r => r[1]), [body + '-' + (floor === 'cobbles' ? 'stone' : floor), tail]);
+      const n = buffers.length;
+      page.hand(rows);
+      hits.push(buffers[n]);
+      assert.deepEqual(names(), [tail]);
+      page.quietHand();
+    }
+    assert.notDeepEqual(hits[0], hits[1]);
+  }
   const regular = { t: 0.6, flight: 1, flightA: 0.6, bounced: true, ix: 5, iz: 0, x: 4, z: 1 };
   state.grenades = [regular];
   assert.deepEqual(names(), ['can-stone']);
@@ -299,3 +318,40 @@ function handFoley() {
   console.log('Hand foley: four clouds, bounce, landing, placed and thrown bags, range, overlap cap, mute and reset passed');
 }
 handFoley();
+
+async function fragMix(missing) {
+  const host = vm.runInNewContext(read('sound.js') + ';createSoundHost()');
+  const bundle = { window: host.window, fetch: host.fetch };
+  vm.runInNewContext(read('../../braid/audio.js'), bundle);
+  const mix = bundle.BraidAudio.create({ base: host.base });
+  const b = { sounds: [], order: [], time: 0 }, ear = { x: 0, z: 0, alt: 1, handSound: true };
+  const takes = manifest.categories.grenades.explosion;
+  host.input(0, { categories: { grenades: { explosion: takes } } });
+  assert(await mix.setEnabled(true, b));
+  mix.update(b, ear, 1);
+  host.input(1, null, host.drain().need.map(url => [url, !missing || url.endsWith(takes[2])]));
+  await settle();
+  function hear(event) {
+    b.sounds.push({ kind: 'explosion', x: 8, z: 0, seq: b.sounds.length + 1, ...event });
+    mix.update(b, ear, 1);
+    mix.update(b, ear, 1);
+    return host.drain().play;
+  }
+  for (const side of [0, 1]) {
+    const plays = hear({ frag: true, side });
+    assert.equal(plays.length, 1);
+    const [, path, gain, pan, rate, delay] = plays[0];
+    assert.equal(path, 'audio/' + takes[missing ? 2 : side]);
+    assert(gain > 0 && pan > 0 && delay > 0 && (side ? rate < 1 : rate > 1));
+  }
+  if (!missing) {
+    assert.equal(hear({ side: 1 })[0][4], 1);
+    ear.handSound = false;
+    assert.equal(hear({ frag: true, side: 1 })[0][4], 1);
+    ear.handSound = true;
+    await mix.setEnabled(false, b);
+    assert.equal(hear({ frag: true, side: 0 }).length, 0);
+  }
+}
+Promise.all([fragMix(false), fragMix(true)]).then(() => console.log('Frag mix and fallback OK'));
+

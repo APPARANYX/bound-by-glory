@@ -7448,7 +7448,7 @@
         stats.explosions++;
         effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
         mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
-        sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side });
+        sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side, frag: true });
         rt.noise(g.tx, g.tz, g.side, 190, true);
         if (reinforce) blastPosts(g.tx, g.tz);
         if (trucks) trucks.blast(g.tx, g.tz, false);

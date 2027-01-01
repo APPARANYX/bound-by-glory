@@ -71,7 +71,11 @@ function throwOne(id, presses, more) {
       assert.equal(plumes[0][6] < 0, kind === 2, 'only full AN-M8 carries the dense rim');
     }
   }
-  if (presses === 1 && id === 'us-s0-m3' && !more) assert.deepEqual(cues, ['can-grass']);
+  if (presses === 1 && !more) {
+    const prefix = id.startsWith('ge') ? 'stick-' : 'steel-';
+    assert.equal(cues.length, 1);
+    assert(cues[0].startsWith(prefix), id + ' missing its contact sound: ' + cues);
+  }
   return { start: start[1], ready: ready.slice(1, 3), after: after[1], seen };
 }
 

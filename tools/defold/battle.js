@@ -899,7 +899,7 @@ function startBattle(options) {
       audio.setEnabled(on, b);
     }
     if (s.foley != null) audio.setFoley(s.foley, s.foleyFalloff); // listen.lua: ?foley=0 off, ?foleyFalloff=linear
-    if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt }, 1);
+    if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt, handSound: s.handSound }, 1);
     const out = soundHost.drain();
     if (s.manifest && !manifest) out.invalidManifest = true;
     out.tick = countdown(s, m);
