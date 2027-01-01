@@ -163,7 +163,7 @@ const OPTIONS = [
   'g5Estimates', // Spec 021, opt in only, with g5Diagnostics: the same question on marches estimated from the map.
   'frontLine', // Spec 019, opt in only: guards on his front line only, and the rest in the attack.
   'cohesionReports', // G6 squad polls and HQ beliefs.
-  'cohesionHold', // Separate opt-in for general decisions, requires the reports.
+  'cohesionHold', // Readiness for the current general, requires reports.
   'sizedDrop', // G5, spec 023: 16 to 32 men in one flight, where the general needs them. Defaults on, 0 off.
   'twoSides', // G5, spec 025, with sizedDrop: that flight joins his main attack from the other side. Defaults on, 0 off.
   'nextMove', // Spec 020, opt in only, with frontLine: his next objective ready for when an attack fails.
@@ -496,11 +496,16 @@ assert(not normal.vehicleDemand and not normal.supportBudget)
 assert(not normal.strongpointEvidence and not normal.strongpointCosts)
 assert(not check({general="off",g5Assessment="1"},false).strongpointCosts)
 assert(not check({supportScene="T1",g5Assessment="1"},false).strongpointCosts)
-assert(not normal.cohesionReports and not normal.cohesionHold)
+assert(normal.cohesionReports and normal.cohesionHold and not normal.cohesionReviewOnly)
+assert(not check({general="off"},false).cohesionReports)
+assert(not check({supportScene="T1"},false).cohesionHold)
+assert(not check({sizedDrop="0"},true).cohesionReports)
+assert(check({respawn="0"},true).cohesionHold)
+assert(check({airSupport="0"},false).cohesionHold)
 local reports=check({cohesionReports="1"},true)
 assert(reports.cohesionReports and not reports.cohesionHold and not reports.g5Opportunity)
 assert(check({cohesionReports="1",cohesionHold="1"},true).cohesionHold)
-assert(not check({cohesionHold="1"},true).cohesionHold)
+assert(check({cohesionHold="1"},true).cohesionHold)
 assert(not check({cohesionReports="0",cohesionHold="1"},true).cohesionHold)
 assert(not check({general="off",cohesionReports="1"},false).cohesionReports)
 assert(not check({supportScene="T1",cohesionReports="1"},false).cohesionReports)
@@ -514,6 +519,9 @@ assert(not check({g5Assessment="1",g5Opportunity="1",general="off"},false).cohes
 assert(not check({g5Assessment="1",g5Opportunity="1",supportScene="T1"},false).cohesionReports)
 assert(not check({g5Assessment="1",g5Opportunity="1",airBombing="1",airDemo="1"},false).cohesionReports)
 for _,off in ipairs({"0","off","FALSE"}) do
+    local observe=check({cohesionHold=off},true)
+    assert(observe.cohesionReports and not observe.cohesionHold)
+    assert(not check({cohesionReports=off},true).cohesionReports)
     values={g5Assessment="1",g5Opportunity="1",cohesionReports=off,cohesionHold="1"}
     local disabled=air_options({cohesionReports=true,cohesionReviewOnly=true,cohesionHold=true})
     assert(disabled.g5Opportunity and disabled.cohesionReports==false and disabled.cohesionHold==false)
@@ -587,3 +595,38 @@ check({airDrop="1",respawn="0"},false)
 return "ok"`),
   'ok'
 );
+
+// G6 (spec 006). Defold overlays URL options on an exported ordinary battle.
+// Exercise the actual state.lua query reader and verify effective flags in World.
+{
+  const { battleOptions } = require('../../braid/battle-setup.js');
+  const { createBattle } = require('../../braid/world.js');
+  const make = search => battleOptions({ scenario: 'meeting', seed: 3, search });
+  function effective(opts) {
+    const { flags } = createBattle(opts).rt;
+    return [!!flags.cohesionReports, !!flags.cohesionHold];
+  }
+  const legacy = '&strongpointEvidence=1&strongpointCourses=1&strongpointLinks=1' +
+    '&strongpointComparison=1&strongpointShelter=1&strongpointCosts=1';
+  for (const search of [
+    '', '?cohesionReports=1', '?cohesionReports=1&cohesionHold=1', '?cohesionHold=1',
+    '?cohesionHold=0', '?cohesionHold=FALSE', '?cohesionReports=off', '?cohesionReports=0&cohesionHold=1',
+    '?g5Assessment=1', '?g5Opportunity=1', '?g5Assessment=1&g5Opportunity=1',
+    '?g5Assessment=1&g5Opportunity=1&cohesionHold=1', '?general=off', '?sizedDrop=0', '?g55=1',
+    '?airSupport=0', '?supportScene=T1', '?airDemo=1&airBombing=1', '?respawn=0&trucks=0', '?trucks=2'
+  ]) {
+    const overrides = run(`
+sys = {get_config_string=function(_, default) return default end}
+html5 = {run=function() return ${JSON.stringify(search)} end}
+local s = (function() ${read('state.lua')} end)()
+${airOptions}
+local out = {}
+for k,v in pairs(air_options({cohesionReports=true, cohesionHold=true, cohesionReviewOnly=true})) do
+    if type(v) == "boolean" then out[#out+1] = '"' .. k .. '":' .. tostring(v) end
+end
+return "{" .. table.concat(out,",") .. "}"`);
+    const expanded = search.includes('g5Assessment=1&g5Opportunity=1') ? search + legacy : search;
+    const baked = make('');
+    assert.deepEqual(effective({ ...baked, ...JSON.parse(overrides) }), effective(make(expanded)), 'G6 ' + search);
+  }
+}
