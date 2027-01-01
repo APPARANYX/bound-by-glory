@@ -866,6 +866,7 @@ function startBattle(options) {
       return null;
     return data;
   }
+  const handFoley = soundHost && audio ? createHandFoley(b, globalThis.BraidAudio.groundAt) : null;
   // One cue per crossed second on the simulation clock. Never queue missed
   // ticks after a pause or mute. Coalesce simultaneous cues to the nearest.
   const heardBags = new WeakMap();
@@ -888,7 +889,6 @@ function startBattle(options) {
         sample(gr, gr.fuse - gr.t);
     return cue;
   }
-  const handFoley = soundHost && audio ? createHandFoley(b, globalThis.BraidAudio.groundAt) : null;
   function hear(s, m) {
     if (!audio) return null;
     const manifest = s.manifest ? audioManifest(s.manifest) : null;
