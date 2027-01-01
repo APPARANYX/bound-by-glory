@@ -71,12 +71,15 @@
   /* #879 (#1041 belief-case count, Kit run 50056330549: of the men under fire with a usable slot who never started a
      move, being pinned held the most, 55 of 310; Ivan 2026-12-18: a pinned man crawls to cover close by). The pin
      keeps him low, not still: pinned in the open with a usable slot within PIN_CRAWL_RANGE_M he crawls to it through
-     take-cover's own search and bound (pinnedCrawl), and the pin holds him there. PIN_CRAWL_RANGE_M is what the slow
-     suppressed crawl (module 11's proneFast band, 0.5-0.8 m/s) covers inside SC-001's 10 s window at its slow end
-     (PIN_CRAWL_PACE). ?pinnedCrawl=0 holds a pinned man where he lies, as before. */
+     take-cover's own search and bound (pinnedCrawl), and the pin holds him there. PIN_CRAWL_RANGE_M limits the choice. PIN_CRAWL_PACE sets
+     the travel timeout independently of the 10 s observation window. ?pinnedCrawl=0 holds a pinned man where he lies, as before. */
   var PINNED_CRAWL = !(
       typeof location !== 'undefined' &&
       /[?&]pinnedCrawl=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+    ),
+    PINNED_CLAIM = !(
+      typeof location !== 'undefined' &&
+      /[?&]pinnedClaim=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
     ),
     PIN_CRAWL_PACE = 0.5,
     PIN_CRAWL_RANGE_M = 6;
@@ -119,6 +122,7 @@
     TAKE_COVER_RANGE = COVER_SEARCH_RANGE ? 50 : 26;
   var COVER_RANGE = 26,
     COVER_ARRIVED = 1.2,
+    SLOT_ARRIVED = 0.35,
     COVER_TUNING = {
       maxRange: TAKE_COVER_RANGE,
       searchInterval: 0.9,
@@ -1468,7 +1472,7 @@
     }
     var p = posOf(s),
       d = dist(p.x, p.z, cover.x, cover.z);
-    if (d <= (cover.slotId ? 0.35 : COVER_ARRIVED)) {
+    if (d <= (cover.slotId ? SLOT_ARRIVED : COVER_ARRIVED)) {
       if (root.BattleMovementProgress) root.BattleMovementProgress.clearFailuresNear(s, battle, cover);
       if (s.suppressedUntil > battle.time) relief('cover', s, battle, { seconds: battle.time - e.since });
       holdPosition(s, battle);
@@ -2618,10 +2622,12 @@
     if (claim && !ownClaim) return false;
     if (ownClaim) {
       var d = dist(p.x, p.z, own.x, own.z);
-      if (d <= COVER_ARRIVED) return false;
+      /* An existing slot has the same arrival tolerance as bound(), even if the pin began mid-run. */
+      if (d <= (PINNED_CLAIM ? SLOT_ARRIVED : COVER_ARRIVED)) return false;
       if (d <= PIN_CRAWL_RANGE_M) {
         transition(s, battle, 'bound', d / PIN_CRAWL_PACE + 1, 'soldier-skill:take-cover pinned-crawl');
         e.pinCrawl = true;
+        if (PINNED_CLAIM) e.moveReason = 'soldier-skill:take-cover pinned-crawl';
         bound(s, battle, false);
         return true;
       }
@@ -2632,6 +2638,9 @@
       threat: threat,
       personalTarget: threat === s.target,
       maxRange: PIN_CRAWL_RANGE_M,
+      /* An in-range live claim already returned above. Do not let the normal preference for
+         staying on the same bound restore an out-of-range slot after the search. */
+      skipIncumbent: PINNED_CLAIM,
       forward: null,
       notBehind: null,
       evade: true,

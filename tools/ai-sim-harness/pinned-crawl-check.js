@@ -28,13 +28,17 @@ function staged(flag, back, pin, setup) {
   const each = setup ? setup(w, man) : null;
   const start = { x: man.root.position.x, z: man.root.position.z },
     frames = [];
-  let crawl = null,
+  let firstCover = null,
+    crawl = null,
     crawling = 0,
     slot = null;
   for (let i = 0; i < 120; i++) {
     if (pin) man.suppressedUntil = w.sim.time + 1.5;
     if (typeof each === 'function') each(w, man);
     w.lab.advance(1);
+    const p = man.root.position;
+    if (firstCover == null && w.root.BattleObstacleField.coverPotentialAt(w.sim.obstacles, p.x, p.z) <= 0.88)
+      firstCover = w.sim.time;
     if (man.crawling) crawling++;
     if (!crawl && /pinned-crawl/.test(man.eng.moveReason || '') && man.eng.state === 'bound') {
       crawl = man.eng.moveReason;
@@ -55,6 +59,7 @@ function staged(flag, back, pin, setup) {
     claimed: claim && claim.slot ? claim.slot.id : null,
     crawl,
     crawling,
+    firstCover,
     slot,
     moved: Math.hypot(p.x - start.x, p.z - start.z),
     atSlot: slot ? Math.hypot(p.x - slot.x, p.z - slot.z) : null,
@@ -117,6 +122,47 @@ test('his own live claim past 6 m: he crawls to a nearer slot, which replaces it
   assert.ok(r.slot.d <= 6, 'to a slot within 6 m: ' + r.slot.d);
   assert.notEqual(r.claimed, 'cover:0:6', 'the far claim is gone');
   assert.ok(r.atSlot <= 0.5 && r.covered, 'and lies in cover');
+});
+/* The normal search prefers a similar-scoring incumbent. A live claim just beyond crawl range
+   used to beat the only in-range choice even after the pinned drill had ruled the incumbent out. */
+const legacy = '&pinnedClaim=0';
+for (const [back, far, oldHash] of [
+  [5.5, 'cover:0:5', '82fa7d695527bce9'],
+  [6.6, 'cover:0:4', '75482427b410c12a']
+])
+  test('pinned, a live ' + far + ' outside 6 m cannot win the replacement search', () => {
+    const off = staged(legacy, back, true, ownRecord(far, true)),
+      on = staged('', back, true, ownRecord(far, true));
+    assert.equal(off.hash, oldHash, 'main ab73af57');
+    assert.ok(off.slot.d > 6 && off.firstCover > 10);
+    assert.equal(off.claimed, far);
+    assert.ok(on.slot.d <= 6, 'crawl starts within range: ' + on.slot.d);
+    assert.equal(on.claimed, 'cover:0:3');
+    assert.ok(on.firstCover != null && on.firstCover <= 10, 'first shelter at ' + on.firstCover);
+    assert.ok(on.covered && on.atSlot <= 0.35);
+    console.log('First cover (s)', off.firstCover.toFixed(2), '->', on.firstCover.toFixed(2));
+  });
+test('a pin on the last metre of a real bound finishes the same slot under sustained fire', () => {
+  function pinLate(w, man) {
+    let step = 0;
+    return () => {
+      if (step++ < 12) return;
+      const claim = w.root.BattleCoverPositions.current(man, w.sim);
+      assert.equal(claim && claim.slot.id, 'cover:0:3', 'retain the live personal reservation');
+      man.suppressedUntil = w.sim.time + 1.5;
+    };
+  }
+  const off = staged(legacy, 4, false, pinLate),
+    on = staged('', 4, false, pinLate);
+  assert.equal(off.firstCover, null, 'main stays in the open');
+  assert.ok(on.crawling > 0 && on.firstCover != null && on.firstCover <= 4.5);
+  assert.ok(on.covered && on.state === 'pinned');
+  console.log('Late pin, first cover (s)', off.firstCover, '->', on.firstCover.toFixed(2));
+});
+test('no nearby alternative: a far claim does not permit an over-range crawl', () => {
+  const on = staged('', 14, true, ownRecord('cover:0:4', true));
+  assert.equal(on.crawl, null);
+  assert.equal(on.hash, staged(legacy, 14, true, ownRecord('cover:0:4', true)).hash);
 });
 /* #1058 census (Kit 7856183449): a man pinned by fire whose target is no combat threat (or who has none) had no
    threat for take-cover's search, so the crawl never searched on most pinned ticks. The pin is the evidence: he
