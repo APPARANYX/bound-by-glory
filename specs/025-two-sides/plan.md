@@ -16,3 +16,18 @@ Seeds 195 up. Every battle three ways: without flights, with them (`sizedDrop`),
 4. Off or omitted: the same battle as on the base, man for man.
 
 If 1 or 2 fails it does not go in. The full test of G5 (#1441) is then run again with both options.
+
+## Result so far (2027-01-01)
+
+Landing, the Americans, seeds 195 to 206, 600 s, 12 battles each way at `cabba8b1`:
+
+|                            | Won      | Lead | After the flight the main objective falls within 180 s |
+| -------------------------- | -------- | ---- | ------------------------------------------------------ |
+| without flights            | 1 of 12  | -567 |                                                        |
+| `sizedDrop`                | 9 of 12  | +242 | 6 of 12                                                |
+| `sizedDrop` and `twoSides` | 10 of 12 | +225 | 9 of 12                                                |
+
+- Mark 1 is passed on these landings. The flights help there. That the Americans lose the landing with them (#1441, seeds 183 to 186) is not the rule: those four battles were a bad draw.
+- Mark 3 points the right way, and 12 battles do not prove it.
+- Mark 2, the other maps, is open. Ivan stopped the large batches ("just do one test not 50"). One battle on strongpoint 195: the flight takes C at 50 s, B falls at 220 s, and the Americans hold both at the end. One on countryside 195: won without a flight.
+- Mark 4 was checked on landing 185 for 200 s with the option omitted: the same battle as on `b4f67653`.
