@@ -9,7 +9,7 @@ name: Braid Defold web build
 # braid.appmanifest means the engine is built by Defold's build server, which GitHub runners reach.
 
 on:
-  # Only the stable BRAID branch uploads itself on push (same folder, overwritten
+  # The stable BRAID branch and isolated R1 pair upload on push (same folder, overwritten
   # in place, so the stable link stays current). Every other branch builds on
   # demand: dispatch this workflow with ref=<branch> (slug optional). One-off
   # preview branches used to add themselves here and their defold/<slug> folders
@@ -17,6 +17,7 @@ on:
   push:
     branches:
       - experiment/braid-solid-world
+      - work/braid-024-r1-backends
     paths:
       - braid/**
       - tools/defold/**
@@ -41,16 +42,21 @@ concurrency:
 
 jobs:
   web:
-    name: Build and upload
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: ${{ fromJSON(github.event_name == 'push' && github.ref_name == 'work/braid-024-r1-backends' && '["webgl","dual"]' || '["ordinary"]') }}
+    name: Build and upload (${{ matrix.preset }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
       DEFOLD_VERSION: 1.14.2
+      PRESET: ${{ matrix.preset }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ matrix.preset != 'ordinary' && github.sha || inputs.ref || github.ref }}
 
       - name: Resolve folder
         id: id
@@ -67,6 +73,10 @@ jobs:
           fi
           slug="$(printf '%s' "${SLUG:-$REF}" | tr '[:upper:]' '[:lower:]' | sed -E 's#[^a-z0-9]+#-#g; s#^-+|-+$##g' | cut -c1-48)"
           [[ "$slug" =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "::error::Invalid folder slug"; exit 1; }
+          if [[ "$PRESET" != ordinary ]]; then
+            [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+            slug="braid-024-r1-$PRESET"
+          fi
           echo "slug=$slug" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
@@ -98,6 +108,14 @@ jobs:
           # Build from the final retained terrain, breakables and memory passes.
           node road/field/build.cjs "$RUNNER_TEMP/braid"
           node road/field/worker-test.cjs "$RUNNER_TEMP/braid/data/battle.js"
+
+      # Both comparison arms use the original decoded assets. The GL-only ASTC probe belongs to R2.
+      - name: Prepare R1 comparison after all scene writers
+        if: matrix.preset != 'ordinary'
+        working-directory: tools/defold
+        run: |
+          node backend-test.cjs
+          node backend.cjs prepare "$RUNNER_TEMP/braid" "$PRESET" "$RUNNER_TEMP/r1.json"
 
       - name: Encode ASTC KTX2
         if: (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
@@ -132,8 +150,13 @@ jobs:
             ls "$out"/*.wasm >/dev/null
             # Apache serves .wasm as a download without this; the engine wants application/wasm.
             printf 'AddType application/wasm .wasm\n' > "$out/.htaccess"
-            printf '{"ref":"%s","sha":"%s","variant":"%s","builtAt":"%s"}\n' \
-              "$REF" "$SHA" "$variant" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/build.json"
+            if [[ "$PRESET" == ordinary ]]; then
+              printf '{"ref":"%s","sha":"%s","variant":"%s","builtAt":"%s"}\n' \
+                "$REF" "$SHA" "$variant" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/build.json"
+            else
+              java -cp "$RUNNER_TEMP/bob.jar" "$GITHUB_WORKSPACE/tools/defold/BackendShaders.java" "$PRESET"
+              node "$GITHUB_WORKSPACE/tools/defold/backend.cjs" stamp "$out" "$variant" "$RUNNER_TEMP/r1.json"
+            fi
             if [[ $variant == release ]]; then mv "$out" "$RUNNER_TEMP/site"; else mv "$out" "$RUNNER_TEMP/site/debug"; fi
           done
           du -sh "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"
@@ -328,6 +351,17 @@ jobs:
             done
             curl -fsSL "$url" -o "$page_html"
             grep -qi '<canvas' "$page_html"
+            if [[ "$PRESET" != ordinary ]]; then
+              local_site="$RUNNER_TEMP/site"
+              [[ "$url" != */debug/ ]] || local_site="$local_site/debug"
+              cmp "$build_json" "$local_site/build.json"
+              grep -Fq "$SHA" "$page_html"
+              grep -Fq '"graphicsPreset":"'"$PRESET"'"' "$page_html"
+              for file in "$local_site/dmloader.js" "$local_site"/*.wasm; do
+                curl -fsSL --retry 2 "$url${file##*/}?sha=$SHA" -o "$RUNNER_TEMP/served"
+                cmp "$RUNNER_TEMP/served" "$file"
+              done
+            fi
             wasm="$(cd "$RUNNER_TEMP/site" && ls *.wasm | head -1)"
             type="$(curl -fsSI "$url$wasm" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print $2}')"
             echo "$url$wasm is served as: $type"

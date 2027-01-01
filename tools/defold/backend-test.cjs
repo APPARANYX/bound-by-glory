@@ -1,0 +1,194 @@
+// Offline only. Exercise the real generator and loader callbacks with synthetic engine reports.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const hash = b => require('node:crypto').createHash('sha256').update(b).digest('hex');
+const sha = 'a'.repeat(40);
+const world = { scenario: 'meeting', seed: 7, pixels: 1024 };
+const original = {};
+require('./project.cjs')(
+  (file, data) => {
+    original[file] = Buffer.from(data);
+  },
+  world,
+  [],
+  true
+);
+// Captured before R1 from #905 32a27dec. Neither preset is a new ordinary default.
+assert.equal(
+  hash(original['game.project']),
+  '9cdbcab37bf70f94a3874a81cebdd7a165a67b678e84c3c28057e6b813240512'
+);
+assert.equal(
+  hash(original['braid.appmanifest']),
+  '45760026faf4b55c86afd98c9f66b992c24a059486d575913ec27dc35238796d'
+);
+assert(!original['page.html'].includes('braidGraphics'));
+assert(!original['view.script'].includes('get_adapter_info'));
+const { prepare, stamp } = require('./backend.cjs');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'braid-backend-'));
+try {
+  for (const [name, data] of Object.entries({
+    ...original,
+    'data/world.json': JSON.stringify(world),
+    'data/battle.js': 'battle',
+    'data/road-battle.js': 'road',
+    'data/sheets.json': '[]'
+  })) {
+    const file = path.join(tmp, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data);
+  }
+  const read = name => fs.readFileSync(path.join(tmp, name), 'utf8');
+  const write = (name, bytes) => fs.writeFileSync(path.join(tmp, name), bytes);
+  assert.throws(() => prepare(tmp, 'typo', sha));
+  const control = prepare(tmp, 'webgl', sha);
+  assert.equal(read('braid.appmanifest'), String(original['braid.appmanifest']));
+  for (const name of ['view.script', 'fx/braid.render_script']) write(name, original[name]);
+  const dual = prepare(tmp, 'dual', sha);
+  assert.equal(control.scene, dual.scene);
+  assert.equal(read('game.project'), String(original['game.project']));
+  const manifest = read('braid.appmanifest');
+  assert.equal(manifest.match(/GraphicsAdapterWebGPU/g).length, 1);
+  assert.match(
+    manifest,
+    /  wasm-web:\n    context:\n      symbols: \[AudioDecoderOpus, ResourceTypeOpus, GraphicsAdapterWebGPU\]/
+  );
+  assert.match(manifest, /libs: \[decoder_opus, opus, graphics_webgpu\]/);
+  for (const flag of [
+    'USE_WEBGPU=1',
+    'GL_WORKAROUND_SAFARI_GETCONTEXT_BUG=0',
+    'ASYNCIFY_IGNORE_INDIRECT=1',
+    'requestDeviceCallback(*)',
+    'WebGPUCreateSwapchain(*)'
+  ])
+    assert(manifest.includes(flag));
+  assert(!manifest.includes('exclude'));
+  assert.match(read('view.script'), /graphics.get_adapter_info\(\)/);
+  assert.match(read('view.script'), /graphics.get_engine_adapters\(\)/);
+  assert(
+    read('fx/braid.render_script').indexOf('braid_first_draw') >
+      read('fx/braid.render_script').indexOf('render.draw(self.text)')
+  );
+  const { lua, lauxlib, to_luastring, to_jsstring } = require('fengari');
+  for (const name of ['view.script', 'fx/braid.render_script']) {
+    const state = lauxlib.luaL_newstate();
+    if (lauxlib.luaL_loadstring(state, to_luastring(read(name))) !== lua.LUA_OK)
+      throw Error(name + ': ' + to_jsstring(lua.lua_tostring(state, -1)));
+    lua.lua_close(state);
+  }
+  for (const variant of ['release', 'debug']) {
+    const page = '<canvas></canvas><script src="dmloader.js"></script>';
+    write('index.html', page);
+    write('dmloader.js', 'probeWebGPUSupport');
+    write('engine.wasm', Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]));
+    const build = stamp(tmp, dual, variant);
+    assert.equal(build.variant, variant);
+    assert(read('index.html').includes(sha));
+    assert.equal(JSON.parse(read('build.json')).graphicsPreset, 'dual');
+    write('index.html', page);
+    write('dmloader.js', '');
+    assert.throws(() => stamp(tmp, dual, variant), /loader/);
+  }
+  write('data/ktx-index.json', '{}');
+  assert.throws(() => prepare(tmp, 'webgl', sha), /KTX/);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+function run({ gpu = true, requested = 'auto', preset = 'dual', stats = 1 } = {}) {
+  const canvas = { getContext: type => ({ type }) },
+    card = { style: {} },
+    params = { engine_arguments: [] };
+  const window = {};
+  let timeout;
+  const build = { sha, variant: 'release', graphicsPreset: preset, textureMode: 'decoded' };
+  vm.runInNewContext(
+    '(' + fs.readFileSync(require.resolve('./backend.js'), 'utf8') + ')(' + JSON.stringify(build) + ')',
+    {
+      window,
+      document: { getElementById: () => canvas, createElement: () => card, body: { appendChild() {} } },
+      Module: { hasWebGPUSupport: () => gpu },
+      CUSTOM_PARAMETERS: params,
+      URLSearchParams,
+      location: { search: '?graphicsAdapter=' + requested + '&graphicsStats=' + stats },
+      setTimeout(fn) {
+        timeout = fn;
+      },
+      clearTimeout() {
+        timeout = null;
+      },
+      console: { info() {} }
+    }
+  );
+  params.start_success?.();
+  function init(family, context, extra = {}) {
+    if (context) canvas.getContext(context);
+    window.braidGraphicsInit({
+      family,
+      adapters: preset === 'dual' ? ['opengl', 'webgpu'] : ['opengl'],
+      sha,
+      version: '1.14.2',
+      variant: 'release',
+      preset,
+      ...extra
+    });
+  }
+  return { init, params, card, window, record: window.braidGraphics, expire: () => timeout() };
+}
+let t = run();
+assert.equal(t.record.actual, null);
+t.init('webgpu', 'webgpu');
+assert.equal(t.record.actual, 'webgpu');
+assert.equal(t.record.firstFrame, false);
+t.window.braidGraphicsFrame();
+assert.equal(t.record.firstFrame, true);
+assert.equal(t.record.fallbackReason, null);
+t = run({ preset: 'webgl' });
+t.init('opengl', 'webgl2');
+assert.equal(t.record.actual, 'webgl2');
+assert.equal(t.record.fallbackReason, null);
+for (const gpu of [true, false]) {
+  t = run({ gpu });
+  t.init('opengl', 'webgl2');
+  assert.equal(t.record.actual, 'webgl2');
+  assert.equal(t.record.fallbackReason, gpu ? 'webgpu-probed-but-not-selected' : 'webgpu-unavailable');
+  assert.deepEqual([...t.params.engine_arguments], []);
+}
+t = run({ requested: 'webgpu' });
+assert.deepEqual([...t.params.engine_arguments], ['--graphics-adapter=webgpu']);
+t.params.start_error(Error('failed'));
+assert.match(t.record.error, /failed/);
+assert.equal(t.record.fallbackReason, null);
+assert(t.card.textContent);
+for (const [family, ctx, extra] of [
+  ['opengl', 'webgl'],
+  ['webgpu', 'webgl2'],
+  ['none', null],
+  ['webgpu', 'webgpu', { sha: 'old' }],
+  ['webgpu', 'webgpu', { variant: 'debug' }],
+  ['webgpu', 'webgpu', { adapters: ['opengl'] }]
+]) {
+  t = run();
+  t.init(family, ctx, extra);
+  t.window.braidGraphicsFrame();
+  assert(t.record.error);
+  assert.equal(t.record.firstFrame, false);
+}
+t = run({ requested: 'opengl' });
+t.init('webgpu', 'webgpu');
+assert(t.record.error);
+t = run();
+t.params.unsupported_webgl_callback();
+assert(t.card.textContent);
+t = run();
+t.expire();
+assert(t.record.error);
+t = run({ stats: 0 });
+assert.equal(t.record, undefined);
+console.log(
+  'R1 ordinary settings, matched snapshot, dual manifest, bundle stamps, selection, failure and first draw passed'
+);
