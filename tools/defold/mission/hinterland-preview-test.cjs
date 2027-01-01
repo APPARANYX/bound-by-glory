@@ -23,7 +23,7 @@ function disposableStorage(saved = null) {
   };
 }
 
-async function page(storage, search = '', replies = [], loading = false, draw = () => {}) {
+async function page(storage, search = '', replies = [], loading = false, draw = () => {}, initialFailure = false) {
   const nodes = new Map(),
     prompts = [],
     blobs = [];
@@ -171,8 +171,19 @@ async function page(storage, search = '', replies = [], loading = false, draw = 
     delayed.onerror();
   }
   // Real generator, simulated events/timers; wait for prepare() and initial camera.
-  for (let i = 0; i < 200 && !el('status').hidden; i++) await tick();
-  assert.ok(el('status').hidden, 'preview failed to start: ' + el('status').textContent);
+  if (initialFailure) {
+    for (
+      let i = 0;
+      i < 200 && !(el('generate').disabled === false && /Could not draw/.test(el('status').textContent));
+      i++
+    )
+      await tick();
+    assert.match(el('status').textContent, /Could not draw/);
+    assert.equal(el('generate').disabled, false);
+  } else {
+    for (let i = 0; i < 200 && !el('status').hidden; i++) await tick();
+    assert.ok(el('status').hidden, 'preview failed to start: ' + el('status').textContent);
+  }
   await tick();
   await tick();
 
@@ -436,6 +447,31 @@ async function mobileRecovery(){
   assert.equal(JSON.parse(storage.getItem(key)).options.season,'autumn');
   console.log('Mobile overview retry, draft retention and recovery PASS');
 }
+async function initialFailureRegression() {
+  let failures = 2;
+  const storage = disposableStorage();
+  const p = await page(
+    storage,
+    '?seed=107',
+    [],
+    false,
+    (_g, _map, view) => {
+      if (view.overview && failures > 0) {
+        failures--;
+        throw new Error('Simulated initial surface failure');
+      }
+    },
+    true
+  );
+  assert.equal(p.el('status').hidden, false);
+  assert.equal(p.el('generate').disabled, false);
+  p.el('seed').value = '108';
+  await p.fire('generate', 'click');
+  assert.equal(p.el('status').hidden, true, p.el('status').textContent);
+  assert.equal(JSON.parse(storage.getItem(key)).seed, 108);
+  console.log('Initial render failure can be retried without reload PASS');
+}
+
 async function layoutRegression() {
   const storage=disposableStorage();
   const p=await page(storage,'?seed=107&size=1000&layout=port&bases=both&defenses=axis&trenches=allies');
@@ -468,6 +504,7 @@ async function layoutRegression() {
   console.log('Layout, both HQ views, seasonal changes and v5 reload PASS');
 }
 async function run() {
+  await initialFailureRegression();
   await layoutRegression();
   await mobileRecovery();
   await settingsRegression();

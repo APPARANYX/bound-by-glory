@@ -645,7 +645,10 @@
     }
   }
   function approveReplacement() {
-    if (busy || !ready) return false;
+    if (busy) return false;
+    // A failed first load has no map to replace. Let Generate and Import retry.
+    if (!map) return true;
+    if (!ready) return false;
     if (protectedDraft)
       return confirm('Replace the saved draft and discard any unsaved edits in this temporary map?');
     return !dirty || confirm('Replace the current landscape and its marker edits?');
@@ -818,6 +821,12 @@
     } catch (e) {
       retainSheets(keys);
       ready = !!map;
+      if (!map) {
+        // Keep the failed first request's settings so Generate/Import can retry it.
+        el('seed').value = next.seed;
+        const o = H.settings(next.options);
+        for (const k of Object.keys(o)) el(k).value = String(o[k]);
+      }
       if (ready && map !== next) {
         msg('', false);
         syncChoices();
@@ -833,7 +842,7 @@
     }
   }
   async function regenerate(seed) {
-    if (busy || !ready) return;
+    if (busy) return;
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
       readout('Choose a whole seed from 0 to 4294967295.');
       return;
@@ -951,7 +960,7 @@
       readout('Landscape saves must be under 100 KB.');
       return;
     }
-    if (!ready || busy) return;
+    if (busy || (map && !ready)) return;
     try {
       const data = await f.text();
       if (!approveReplacement()) return;
