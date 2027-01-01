@@ -627,10 +627,10 @@
       (stk.rearUntil == null || c.t < stk.rearUntil) &&
       (stk.roleCode === TASK.support || stk.retreatSmoke) &&
       // A smoke kept for the retreat goes on no attack lane.
-      (!f.smokeReserve[c.i] || stk.retreatSmoke || stk.rearUntil != null) &&
-      (!beach || stk.retreatSmoke || stk.rearUntil != null) &&
+      (stk.retreatSmoke || stk.rearUntil != null
+        ? Core.screenSmokes(rt, c.i) > 0
+        : !beach && Core.spareSmokes(rt, c.i) > 0) &&
       c.t - stk.smokeReq < 20 &&
-      f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
       name !== 'break' &&
       name !== 'panic' &&
@@ -649,8 +649,7 @@
       name !== 'fallback' &&
       !gun &&
       !beach &&
-      !f.smokeReserve[c.i] &&
-      f.smokes[c.i] > 0 &&
+      Core.spareSmokes(rt, c.i) > 0 &&
       c.t >= f.smokeAt[c.i] &&
       c.contact &&
       c.underFire &&

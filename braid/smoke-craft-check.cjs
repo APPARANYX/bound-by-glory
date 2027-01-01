@@ -4,7 +4,8 @@
 const assert = require('node:assert/strict');
 const { createBattle } = require('./world.js');
 const { battleOptions } = require('./battle-setup.js');
-const { ROLE } = require('./tactics/core/tactics.js');
+const Core = require('./tactics/core/tactics.js');
+const { ROLE } = Core;
 
 const setup = search => battleOptions({ scenario: 'landing', seed: 4, search }).smokeCraft;
 assert.equal(setup(''), true);
@@ -89,6 +90,54 @@ function landing(smokeCraft) {
   }
   return { sand, all };
 }
+/* The assault load: two M15 more for the American sergeant and scout where houses, trenches or a beach are attacked, and
+   those are never a screen. */
+function load(scenario, side, role, smokeCraft = true) {
+  const b = createBattle({ scenario, seed: 4, squads: 3, ...real, smokeCraft }),
+    { rt } = b,
+    man = rt.children[rt.idOf(side + '-s0')].find(j => rt.i.role[j] === role);
+  // Whoever keeps one for the retreat has the rest for an attack, and no more.
+  assert.equal(Core.spareSmokes(rt, man), Core.screenSmokes(rt, man) - rt.f.smokeReserve[man]);
+  return [rt.f.smokes[man], Core.screenSmokes(rt, man)];
+}
+for (const map of ['landing', 'urban-town', 'strongpoint']) {
+  assert.deepEqual(load(map, 'us', ROLE.sergeant), [4, 2], map);
+  assert.deepEqual(load(map, 'us', ROLE.scout), map === 'landing' ? [4, 2] : [3, 1], map);
+  assert.deepEqual(load(map, 'us', ROLE.sergeant, false), [2, 2], map);
+  const each = map === 'landing' ? 2 : 1;
+  for (const role of [ROLE.rifleman, ROLE.gunner]) {
+    assert.deepEqual(load(map, 'us', role), [each, each], map);
+    assert.deepEqual(load(map, 'ge', role), [1, 1], map);
+  }
+  assert.deepEqual(load(map, 'ge', ROLE.sergeant), [2, 2], map);
+}
+assert.deepEqual(load('meeting', 'us', ROLE.sergeant), [2, 2], 'an open field: as ever');
+
+// On the beach the sergeant hides behind his two AN-M8 and throws his two M15 at the enemy. Then he has nothing left.
+{
+  const b = createBattle({ scenario: 'landing', seed: 4, squads: 3, ...real, smokeCraft: true }),
+    { rt } = b,
+    man = rt.children[rt.idOf('us-s0')].find(j => rt.i.role[j] === ROLE.sergeant),
+    body = b.bodies[rt.ext[man]],
+    thrown = [];
+  rt.think = () => {};
+  while (b.time < 3) b.step();
+  for (const intent of ['weapon', 'screen', 'screen', 'weapon', 'weapon']) {
+    const had = new Set(b.grenades);
+    rt.f.smokeAt[man] = 0;
+    rt.f.squadSmokeAt[rt.i.parent[man]] = -1e9;
+    b.smokes.length = 0;
+    rt.i.smoke[man] = 1;
+    rt.f.smokeX[man] = body.x;
+    rt.f.smokeZ[man] = body.z + 20;
+    rt.smokeIntents[man] = { [intent]: true };
+    b.step();
+    thrown.push(b.grenades.find(g => !had.has(g) && g.from === body.id)?.type.label);
+    if (thrown.length === 1) assert.deepEqual([rt.f.smokes[man], Core.screenSmokes(rt, man)], [3, 2]);
+  }
+  assert.deepEqual(thrown, ['M15', 'AN-M8', 'AN-M8', 'M15', undefined]);
+}
+
 const before = landing(false),
   now = landing(true);
 assert.ok(before.sand > 0, 'off: they smoke the sand');
