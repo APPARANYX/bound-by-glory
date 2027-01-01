@@ -212,6 +212,28 @@
          and scout also throw it at men dug in or in a house. It burns whoever is within a few metres, a hole is no
          shelter from it, and nobody can stay where it burns. Needs smokeTypes. Unset: it only smokes. */
         M15_WEAPON = opts.smokeTypes === true && opts.m15Weapon === true,
+        /* smokeCraft:true (?smokeCraft=0 off; Ivan 2027-01-01), how the grenades of smokeTypes are made and used. The
+         M15 smokes as long and as thick as the plain one did and the AN-M8 hides the whole width of its cloud ("the
+         same amount of smoke we had originally and the an-m8 thicker"). An M15 burns where it is thrown at the enemy,
+         or by the played man; one that screens his own side only smokes, since its fire 20 m in front of them stopped
+         their own attack in the open. On the sand of a landing nobody smokes his own way up or a squad's lane: he
+         keeps it for the ground behind ("infantry saved hand grenades for breaking inland off the sand"); a retreat
+         and a medic's screen stay. Where houses, trenches or a beach are attacked the American sergeant and scout carry
+         two M15 more (his notes: "scouts, squad leaders ... grabbed extra M15"): those are for the enemy and never for a
+         screen. On a beach every American has two AN-M8 ("why not give them all an extra an-m8 for the beach?", "in place
+         of their m15 if that's all they had"): gunner and riflemen keep one of them for the retreat, sergeant and scout
+         have them in place of their own M15. Needs smokeTypes. Unset: as in #1435 and #1437. */
+        SMOKE_CRAFT = opts.smokeTypes === true && opts.smokeCraft === true,
+        EXTRA_M15 =
+          SMOKE_CRAFT &&
+          M15_WEAPON &&
+          /^(landing|port|mission|defense|trench|village|strongpoint|urban-village|urban-town|metropolitan|station)$/.test(
+            opts.scenario
+          )
+            ? 2
+            : 0,
+        BEACH_M8 =
+          SMOKE_CRAFT && (opts.scenario === 'landing' || (opts.scenario === 'mission' && opts.road === 1)),
         /* medicProtect:false (Lab ?medicProtect=0): the medic as before, unarmed and a target like any man. On
          (Ivan 2026-12-16): he carries his side's pistol, holstered, and is a protected noncombatant: no
          soldier deliberately shoots at or bombs a medic he has made out (rt.adapter.spares, from his own
@@ -853,6 +875,7 @@
       if (SMOKE_TYPES) rt.flags.smokeTypes = true;
       if (BLENDKORPER) rt.flags.blendkorper = true;
       if (M15_WEAPON) rt.flags.m15Weapon = true;
+      if (SMOKE_CRAFT) rt.flags.smokeCraft = true;
       rt.flags.medicRoute = MEDIC_ROUTE;
       rt.flags.getUpClean = GET_UP_CLEAN;
       rt.flags.dragFixes = DRAG_FIXES;
@@ -1241,6 +1264,10 @@
         m8: { label: 'AN-M8', burn: [105, 150], grow: 6.5, fuse: 1.6, range: 27, hides: 0.85, alpha: 0.72 },
         nb39: { label: 'Nb 39B', burn: [90, 150], grow: 6.5, fuse: 4.5, range: 35, hides: 0.85, alpha: 0.72 }
       };
+      if (SMOKE_CRAFT) {
+        Object.assign(SMOKE.m15, { burn: SMOKE.plain.burn, hides: SMOKE.plain.hides, alpha: 0.62 });
+        Object.assign(SMOKE.m8, { hides: 1, alpha: 0.85, full: true });
+      }
       /* The Blendkoerper 2H: r: m, its cloud (10 to 15 yards across); burn: s, it hangs; blind: s, what it does to a
          man; weight for a throw of `range` m. */
       const BOTTLE = { r: 6, burn: [15, 20], grow: 0.5, range: 30, hides: 0.95, alpha: 0.95, blind: 45 };
@@ -1250,7 +1277,7 @@
       const PHOS = { damage: 45, core: 1.5, reach: 7, rains: true },
         PHOS_FIRE = { damage: 4, core: 5, reach: 5.01, rains: true, lasts: 15 };
       const burning = []; // where it burns: {x, z, side, until, next}
-      const isPhos = g => M15_WEAPON && g.kind === 'smoke' && g.type === SMOKE.m15;
+      const isPhos = g => M15_WEAPON && g.kind === 'smoke' && g.type === SMOKE.m15 && g.burns;
       const isBlind = b => rt.f.blindUntil[b.idx] > time;
       /* Does a cloud at (x, z), in a room or out of doors, get to a man at (mx, mz)? Walls keep it in the room it
          broke in, and out of a house but for a man at the window beside it. A hole keeps nothing out. */
@@ -1261,9 +1288,12 @@
           his = terrain.buildingAt(mx, mz) || null;
         return room === his || (d < 2.5 && !terrain.segmentBlocked(x, z, mx, mz, 0.05));
       }
-      function smokeType(i) {
+      // The grenade he throws next: `weapon` at the enemy, else to hide somebody.
+      function smokeType(i, weapon) {
         if (!SMOKE_TYPES) return SMOKE.plain;
         if (rt.i.side[i] === 1) return SMOKE.nb39;
+        // On a beach sergeant and scout hide behind the AN-M8 while they have one. Their M15s are the smokeFire.
+        if (BEACH_M8 && (weapon ? !rt.f.smokeFire[i] : rt.f.smokes[i] > rt.f.smokeFire[i])) return SMOKE.m8;
         return rt.f.smokeReserve[i] || rt.i.role[i] === ROLE.medic ? SMOKE.m8 : SMOKE.m15;
       }
       function smokeBlocks(ax, az, bx, bz) {
@@ -1742,6 +1772,11 @@
       };
       // How far he throws the smoke he carries (smokeTypes), m.
       if (SMOKE_TYPES) rt.adapter.smokeRange = i => smokeType(i).range;
+      // How many of his smokes are for the enemy only (smokeCraft).
+      if (EXTRA_M15) rt.adapter.smokeKept = i => rt.f.smokeFire[i];
+      // He stands in the surf or on the sand of a landing (smokeCraft).
+      if (SMOKE_CRAFT && terrain.watercourse?.sea)
+        rt.adapter.onBeach = i => /^(surf|sand)$/.test(terrain.watercourse.surface(rt.f.x[i], rt.f.z[i]));
       // Is the line between two points behind a smoke cloud now?
       rt.adapter.screened = function (ax, az, bx, bz) {
         return smokeBlocks(ax, az, bx, bz);
@@ -1973,6 +2008,10 @@
           var build = buildFor(role, dealt ? dealt[m] : null);
           var arm = WEAPONS ? Weapons.issue(side, role) : null;
           var reserve = RETREAT_SMOKE && (role === ROLE.gunner || role === ROLE.rifleman);
+          const m15s =
+            EXTRA_M15 && side === 0 && (role === ROLE.sergeant || role === ROLE.scout)
+              ? (role === ROLE.sergeant || BEACH_M8 ? 2 : 1) + EXTRA_M15
+              : undefined;
           var idx = rt.spawn({
             id: id,
             kind: K.SOLDIER,
@@ -1986,8 +2025,10 @@
             react: build.react,
             nerve: build.nerve,
             grenades: role === ROLE.medic ? 0 : undefined,
-            smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : reserve ? 1 : undefined,
+            smokes:
+              role === ROLE.medic && MEDIC_SMOKE ? 2 : reserve ? (BEACH_M8 && side === 0 ? 2 : 1) : m15s,
             smokeReserve: reserve,
+            smokeFire: m15s ? EXTRA_M15 : 0,
             bottles: BLENDKORPER && side === 1 && (role === ROLE.sergeant || role === ROLE.scout) ? 1 : 0
           });
           bodies[id] = {
@@ -6737,7 +6778,8 @@
           return;
         }
         var d = dist(b.x, b.z, it.smokeX, it.smokeZ);
-        const type = smokeType(b.idx);
+        const weapon = !!it.smokeRequest?.weapon,
+          type = smokeType(b.idx, weapon);
         if (d < 5 || d > (own ? Math.min(40, type.range) : type.range)) {
           reportSmokeResult(b, request, 'rejected', { reason: 'out-of-range' });
           return;
@@ -6757,6 +6799,7 @@
             side: b.side,
             from: b.id,
             request: request,
+            burns: !SMOKE_CRAFT || own || weapon,
             type,
             fuse: type.fuse, // (read only of phosphorus)
             requestedX: it.smokeX,
@@ -6768,6 +6811,9 @@
           50
         );
         grenades.push(g);
+        // At the enemy he uses those he has for that first. The played man's last ones are those too.
+        if (rt.f.smokeFire[b.idx] && (weapon || rt.f.smokes[b.idx] <= rt.f.smokeFire[b.idx]))
+          rt.f.smokeFire[b.idx]--;
         rt.f.smokes[b.idx]--;
         rt.f.smokeAt[b.idx] = cooldown;
         if (parent >= 0 && !screen) rt.f.squadSmokeAt[parent] = time;
@@ -6865,6 +6911,8 @@
         rt.adapter.phosAt = function (id, x, z) {
           const b = bodies[id],
             d = b ? dist(b.x, b.z, x, z) : 0;
+          // Only an M15 burns: a German's 39B, and an American's AN-M8, is no weapon.
+          if (SMOKE_CRAFT && b && smokeType(b.idx, true) !== SMOKE.m15) return null;
           if (d < 11 || d > SMOKE.m15.range - 1 || burning.some(s => dist(s.x, s.z, x, z) < 8)) return null;
           const p = lobPath(b.x, b.z, x, z);
           if (dist(b.x, b.z, p.rx, p.rz) < PHOS.reach + 3) return null;
@@ -7422,6 +7470,7 @@
           cloud.grow = type.grow;
           cloud.hides = type.hides;
           cloud.alpha = type.alpha;
+          if (type.full) cloud.full = true; // drawn as one thick body (tools/defold/fx.js)
         }
         smokes.push(cloud);
       }

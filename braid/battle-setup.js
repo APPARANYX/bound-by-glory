@@ -355,6 +355,8 @@
         blendkorper: !/[?&]blendkorper=(0|false|off)(&|$)/i.test(search),
         // ?m15Weapon=0 (or the token no-m15-weapon): the American M15 only smokes, and burns nobody.
         m15Weapon: !/[?&]m15Weapon=(0|false|off)(&|$)/i.test(search),
+        // ?smokeCraft=0 (or the token no-smoke-craft): a thin M15 that burns in front of its own side too, and smoke on the beach.
+        smokeCraft: !/[?&]smokeCraft=(0|false|off)(&|$)/i.test(search),
         // ?closeQuarters=0 (or the token no-close-quarters): a round at 2 m is rolled like one at 60 m, and an empty rifle does nothing close in.
         closeQuarters: !/[?&]closeQuarters=(0|false|off)(&|$)/i.test(search),
         // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
@@ -507,6 +509,7 @@
       else if (v === 'no-smoke-types') flags.smokeTypes = false;
       else if (v === 'no-blendkorper') flags.blendkorper = false;
       else if (v === 'no-m15-weapon') flags.m15Weapon = false;
+      else if (v === 'no-smoke-craft') flags.smokeCraft = false;
       else if (v === 'no-close-quarters') flags.closeQuarters = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
@@ -657,6 +660,7 @@
       smokeTypes: flags.smokeTypes,
       blendkorper: flags.blendkorper,
       m15Weapon: flags.m15Weapon,
+      smokeCraft: flags.smokeCraft,
       closeQuarters: flags.closeQuarters
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(search);
