@@ -25,7 +25,7 @@ function startBattle(options) {
     stale = 0;
   /* What each step's effects did to the played man,
      for the game to shake, grey and mark his view (view.script, fx/composite.fp). */
-  const feel = createFeel();
+  const feel = createFeel(options.blastFeel !== false, viewer);
   // lab.js drawElevDial: the elevation last shown, and when it changed (battle time).
   let dialElev = 0,
     dialAt = -1e9;
@@ -1622,7 +1622,55 @@ function startBattle(options) {
 }
 
 // Accumulate feedback between render packets. Defold owns the presentation clock.
-function createFeel() {
+// Presentation only. Both event rings are produced even with playback muted.
+// Consume while observing too, so entering a body never replays an old burst.
+// Only a bounded scalar crosses the bridge, never a source, direction or position.
+function createBlastFeel() {
+  let sound = 0,
+    armor = 0;
+  const grenade = [0.58, 24],
+    charge = [0.82, 36],
+    mortar = [1.1, 52],
+    bomb = [1.5, 76];
+  function pulse(m, e, [peak, extent]) {
+    const q = Math.max(0, 1 - Math.hypot(m.x - e.x, m.z - e.z) / extent);
+    return peak * q * q * (3 - 2 * q);
+  }
+  return (b, m) => {
+    let value = 0;
+    const cues = b.sounds,
+      events = b.armor?.events;
+    if (cues?.length) {
+      for (let i = cues.length - 1; m && i >= 0 && cues[i].seq > sound; i--) {
+        const e = cues[i];
+        if (e.kind !== 'explosion') continue;
+        const shape = e.frag
+          ? grenade
+          : e.demolition
+            ? charge
+            : e.mortar
+              ? mortar
+              : e.air === 'bombExplosion'
+                ? bomb
+                : null;
+        if (shape) value += pulse(m, e, shape);
+      }
+      sound = cues[cues.length - 1].seq;
+    }
+    if (events?.length) {
+      for (let i = events.length - 1; m && i >= 0 && events[i].n > armor; i--) {
+        const e = events[i];
+        if (e.kind === 'shell' && e.satchel) value += pulse(m, e, charge);
+      }
+      armor = events[events.length - 1].n;
+    }
+    return Math.min(1.5, value);
+  };
+}
+
+function createFeel(enabled, viewer) {
+  const scanBlast = enabled && createBlastFeel();
+  let blast = 0;
   const feel = { b: null, seen: new WeakSet(), hitAt: null, marks: [] };
   const clock = { now: () => 0 };
   let who = -1,
@@ -1633,7 +1681,9 @@ function createFeel() {
       if (b.rt.player !== who) {
         who = b.rt.player;
         feel.b = null;
+        blast = 0;
       }
+      if (scanBlast) blast = Math.min(1.5, blast + scanBlast(b, viewer()));
       BraidPlayerView.scanFeedback(b, feel, kick, clock);
     },
     take() {
@@ -1641,6 +1691,11 @@ function createFeel() {
       const k = kicks;
       feel.marks = [];
       kicks = [];
+      if (blast > 0) {
+        const b = blast;
+        blast = 0;
+        return { k, m, b };
+      }
       return k.length || m.length ? { k, m } : null;
     }
   };

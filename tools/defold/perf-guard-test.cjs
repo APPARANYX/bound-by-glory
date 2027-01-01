@@ -30,6 +30,7 @@ const DEFAULT_ON = [
   'beachRespawn',
   'beachWaypoints',
   'beamTurn',
+  'blastFeel', // Cool impact feedback in player view. 0 preserves bullet-only feedback.
   'charges',
   'clockFix',
   'closeView',

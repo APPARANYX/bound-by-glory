@@ -410,6 +410,7 @@ local function reset(self, options)
     end
     opts.corpseBatch = actors.batch_ready and s.flag("corpseBatch", true) or false
     opts.smokeArt = s.flag("smokeArt", true)
+    if not (s.flag("blastFeel", true) and s.flag("hitFeel", true)) then opts.blastFeel = false end
     opts.aiSpread = s.flag("aiSpread", true)
     air_options(opts)
     if opts.airDemo and opts.airDrop then
@@ -518,9 +519,20 @@ local function reset(self, options)
     if braid_sim or not WEB_WORKER then started(self, collect(self, true)) end
 end
 
+local function decay_feedback(feel, dt)
+    feel.shake, feel.grey = feel.shake * math.exp(-dt / .09), feel.grey * math.exp(-dt / .22)
+    -- The initial jolt settles ahead of the colour returning. Wall time,
+    -- independent of render cadence, number of views or simulation speed.
+    feel.kick = (feel.kick or 0) * math.exp(-dt / .16)
+    feel.wash = (feel.wash or 0) * math.exp(-dt / .43)
+end
+
 -- What a tick's frame brings for the view's own drawing: the fog shade of each moment (battle.js sends 1 for one
 -- like the moment before), the rounds that shook or hit him, his elevation dial and the squads' symbols.
 local function take_frame(self, f)
+    if not s.frame or s.frame.player ~= f.player or not f.pv then
+        self.feel.kick, self.feel.wash = 0, 0
+    end
     local fog = s.fog_before
     for _, v in ipairs(f.views or {}) do
         if v.f == 1 then v.f = fog end
@@ -530,7 +542,11 @@ local function take_frame(self, f)
         local feel, now = self.feel, socket.gettime()
         local dt = math.max(0, now - feel.at)
         feel.at = now
-        feel.shake, feel.grey = feel.shake * math.exp(-dt / .09), feel.grey * math.exp(-dt / .22)
+        decay_feedback(feel, dt)
+        if f.feel.b and f.pv then
+            feel.kick = math.min(1.5, feel.kick + f.feel.b)
+            feel.wash = math.min(1, feel.wash + f.feel.b * .65)
+        end
         for _, k in ipairs(f.feel.k) do
             feel.shake, feel.grey = math.min(1, feel.shake + k[1]), math.min(1, feel.grey + k[2])
         end
@@ -1233,7 +1249,7 @@ local function feel_at(self)
     local feel, now = self.feel, socket.gettime()
     local dt = math.max(0, now - feel.at)
     feel.at = now
-    feel.shake, feel.grey = feel.shake * math.exp(-dt / .09), feel.grey * math.exp(-dt / .22)
+    decay_feedback(feel, dt)
     local hits, n = {}, 0
     if s.fps then
         local w, h = window.get_size()
@@ -1256,8 +1272,24 @@ local function feel_at(self)
     local sh = feel.shake > .02 and feel.shake or 0
     local px = 9 * sh * css_px()
     local gx, gy, swell = rumble_at(self, now, dt)
-    return vmath.vector4((math.random() * 2 - 1) * px + gx, (math.random() * 2 - 1) * px + gy, 1 + .025 * sh + swell,
-        feel.grey > .02 and feel.grey or 0), hits
+    local x, y = (math.random() * 2 - 1) * px + gx, (math.random() * 2 - 1) * px + gy
+    local scale = 1 + .025 * sh + swell
+    if not s.fps or s.paused or s.menu or s.frame.ended or s.lost then
+        feel.kick, feel.wash = 0, 0
+    end
+    if feel.kick > .01 then
+        -- Time-sampled oscillation avoids drawing more random numbers. Cap
+        -- the combined displacement and cover the edges even on a phone.
+        local w, h = window.get_size()
+        local t = (now % 1000) * 2 * math.pi
+        local cap = math.min(14 * css_px(), .036 * math.min(w, h))
+        local amp = math.min(9 * css_px() * feel.kick, cap)
+        x = clamp(x + amp * (.65 * math.cos(11 * t) + .35 * math.sin(17 * t)), -cap, cap)
+        y = clamp(y + amp * (.72 * math.sin(11 * t) + .28 * math.cos(19 * t)), -cap, cap)
+        scale = math.max(scale, 1 + 2 * math.max(math.abs(x) / w, math.abs(y) / h), 1 + .025 * feel.kick)
+    end
+    local blue = feel.wash > .01 and feel.wash or 0
+    return vmath.vector4(x, y, scale, math.max(feel.grey > .02 and feel.grey or 0, blue)), hits, blue
 end
 -- lab.js drawMedicRange, now: the orange edge's strength (0 none) and how deep it reaches (window px).
 local function medic_at(self)
@@ -1276,7 +1308,9 @@ end
 -- lab.js's player view looks for the render script (fx/shade.fp, fx/composite.fp), in window pixels; in both
 -- views climate.js's film (fx.lua) and the warps.
 local function send_fx(self, alpha, anchor)
-    local feel, hits = feel_at(self)
+    local feel, hits, blue = feel_at(self)
+    local medic = medic_at(self)
+    medic.z = blue -- spare screen-pass component, independent of the medic edge
     local film = fxl.film(s.frame.time + alpha * TICK)
     local nw, warp = warps_at(alpha, anchor)
     local spot = s.warp and vmath.vector4(nw, s.warp.rings, s.warp.bulge, s.warp.ripple) or vmath.vector4()
@@ -1324,7 +1358,7 @@ local function send_fx(self, alpha, anchor)
         warp = warp,
         feel = feel,
         hits = hits,
-        medic = medic_at(self),
+        medic = medic,
         cone_skip = CONE_SKIP
     })
 end
