@@ -164,6 +164,19 @@ class Publisher(unittest.TestCase):
             self.deploy()
         self.assertFalse(self.ftp.uploads)
 
+    @patch.object(job.time, "sleep")
+    def test_verification_retries_and_fails_closed(self, sleep):
+        expected = job.sha(b"module")
+        good = (b"module", "application/wasm")
+        with patch.object(job, "fetch_url", side_effect=[OSError("HTTP 412"), good]):
+            job.check_url("test.wasm", expected, True)
+        sleep.assert_called_once_with(3)
+        for result in [(b"module", "text/html"), (b"other", "application/wasm")]:
+            with patch.object(job, "fetch_url", return_value=result), self.assertRaises(ValueError):
+                job.check_url("test.wasm", expected, True)
+        with patch.object(job, "fetch_url", side_effect=OSError("HTTP 412")), self.assertRaises(OSError):
+            job.check_url("test.wasm", expected, True)
+
     def test_http_checks_both_variants(self):
         self.bundle(self.site / "debug")
         with patch.object(job, "check_url") as check:
