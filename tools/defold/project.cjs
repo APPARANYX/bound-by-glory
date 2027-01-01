@@ -294,6 +294,14 @@ function fx(write, quote) {
       ? 'samplers { name: "art" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n'
       : '');
   write('fx/fxtile.material', fxMaterial('fxtile', 'tile', 'fx.fp'));
+  // Keep settled vertices in local space so camera movement only changes the world matrix.
+  write(
+    'fx/fxsettled.material',
+    fxMaterial('fxsettled', 'tile', 'fx.fp')
+      .replace('/fx/fx.vp', '/fx/settled.vp')
+      .replace('VERTEX_SPACE_WORLD', 'VERTEX_SPACE_LOCAL') +
+      'vertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n'
+  );
   write(
     'fx/fxcloud.material',
     fxMaterial('fxcloud', 'tile', 'cloud.fp').replace('/fx/fx.vp', '/fx/cloud.vp') +
@@ -455,6 +463,8 @@ const FX_MESHES = [
   ['fxcd', 'fxcrop', 0.0652],
   ...[1, 2, 3, 4, 5, 6].map(k => ['fxc' + k, 'fxcrop', 0.0653]),
   ['fxp', 'fxtile', 0.065], // the earth a landing tracer throws up (per frame)
+  ['fxfallenShadow', 'fxsettled', 0.07],
+  ['fxfallen', 'fxsettled', 0.08],
   ['fxs', 'fxcloud', 0.16], // smoke over the men
   ['fxm', 'fxtile', 0.17], // the marks over the men (per frame)
   ['fxw', 'fxroof', 0.35], // over the tops: wall strikes, flying debris

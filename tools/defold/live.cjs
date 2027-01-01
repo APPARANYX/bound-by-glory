@@ -183,7 +183,9 @@ function alphaBounds(image, clip) {
    loads when a man first needs it, as the Lab loads its sheets. */
 async function pack(write, world, all, scale = 0.5) {
   const encode = require('../terrain-bake/png.js').png;
-  const sheets = [],
+  const { finalCell, packFinalCells } = require('./fallen.cjs');
+  const poses = [],
+    sheets = [],
     atlases = {};
   for (const book of roleBooks) {
     const dir = path.join(__dirname, '../../braid/sprites', book);
@@ -228,15 +230,23 @@ async function pack(write, world, all, scale = 0.5) {
         name: c.name,
         side: c.side
       });
+      if (c.name.startsWith('death-')) {
+        if (c.loop) throw Error('Looping death clip ' + c.file);
+        poses.push(finalCell(sheets.at(-1), width, rgba));
+      }
     }
   }
   // Campaign poses follow the complete stock list so the preload table and
   // every shared animation keep their existing indices, including KTX2.
   const crew = require('./road/field/crew.cjs');
   await crew.pack(write);
+  // Last so that both ordinary and campaign sheet IDs stay stable. The normal
+  // PNG / KTX2 packer, upload accounting and eviction budget own this sheet too.
+  const settled = packFinalCells(poses);
+  write('data/sheets/settled.png', encode(settled.width, settled.height, settled.rgba, 4, { level: 5 }));
   write(
     'data/sheets.json',
-    JSON.stringify(sheets.concat(crew.sheets).map(({ name, side, ...rest }) => rest))
+    JSON.stringify(sheets.concat(crew.sheets, settled.sheet).map(({ name, side, ...rest }) => rest))
   );
   // The likely ones, soonest needed first (sheets-ahead.cjs), by their number in sheets.json.
   const at = new Map(sheets.map((e, i) => [e.book + '/' + e.file, i + 1]));
