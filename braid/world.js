@@ -2796,6 +2796,12 @@
         opts.trucks && Trucks
           ? Trucks.create({
               option: opts.trucks,
+              released:
+                opts.logisticsMobility === true
+                  ? (side, j) => {
+                      if (rt.flags.logisticsMobility) logistics.release(side, j);
+                    }
+                  : undefined,
               support,
               gain: opts.truckGain !== false,
               route: opts.truckRoute !== false,
@@ -5945,6 +5951,7 @@
         rt.flags.logisticsFlow = true;
         if (reinforce && opts.logisticsTiming === true && rt.flags.courseChoice && rt.flags.etaSources)
           rt.flags.logisticsTiming = true;
+        if (rt.flags.logisticsTiming && opts.logisticsMobility === true) rt.flags.logisticsMobility = true;
         rt.adapter.logisticsReport = logistics.report;
       }
       function createLogistics() {
@@ -5955,6 +5962,7 @@
               epoch: rt.epoch,
               events: [],
               arrivals: [],
+              released: new Map(),
               posts: new Map(),
               pending: null,
               wasted: 0
@@ -5980,6 +5988,18 @@
           if (kind === 'income') b.wasted += e.wasted;
           return id;
         }
+        function mobility(side, b) {
+          const fleet = trucks ? trucks.mobility(side) : { vehicles: 0, parked: 0, seats: 0, busy: [] };
+          const busy = [];
+          for (const j of fleet.busy) if (rt.i.side[j] === side) busy.push(rt.ext[j]);
+          return Object.freeze({
+            vehicles: fleet.vehicles,
+            parked: fleet.parked,
+            seats: fleet.seats,
+            busy: Object.freeze(busy),
+            released: Object.freeze(Object.fromEntries(b.released))
+          });
+        }
         function report(hq) {
           if (!Number.isInteger(hq) || hq < 0 || hq >= rt.n) return null;
           const side = rt.i.side[hq];
@@ -6001,6 +6021,7 @@
             epoch: b.epoch,
             at: time,
             through: b.events.length,
+            ...(rt.flags.logisticsMobility ? { mobility: mobility(side, b) } : {}),
             enabled: !!reinforce,
             size: perSquad,
             pool,
@@ -6020,6 +6041,10 @@
         return {
           report,
           note,
+          // Preserve trips that began and ended between two force reviews.
+          release(side, j) {
+            if (rt.i.side[j] === side) book(side).released.set(rt.ext[j], time);
+          },
           post(p, kind) {
             if (p.builtAt != null) note(p.side, kind, { post: postId(book(p.side), p), area: p.objective });
           },

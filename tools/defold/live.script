@@ -359,6 +359,7 @@ local function air_options(opts)
     local flow, timing = s.option("logisticsFlow"), s.option("logisticsTiming")
     opts.logisticsFlow = opts.cohesionHold and enabled(flow) and (normal or flow == "1")
     opts.logisticsTiming = opts.logisticsFlow and enabled(timing) and (flow ~= "1" or timing == "1")
+    opts.logisticsMobility = opts.logisticsTiming and s.option("logisticsMobility") == "1"
     return opts
 end
 

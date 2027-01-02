@@ -517,7 +517,7 @@
       else {
         setMission(k, 'fetch');
         if (!goTo(k, lead.x, lead.z, 8)) {
-          k.squad = null;
+          release(k);
           setMission(k, 'park');
           return false;
         }
@@ -585,6 +585,7 @@
       const m = w.body(k.seats[i]);
       k.seats[i] = null;
       if (!m) return;
+      w.released?.(k.side, w.squadIdx(m));
       const side = SEATS[i][0] > 0 ? 1 : -1,
         tries = [
           [side * (TRUCK.half[1] + 0.8), SEATS[i][1]],
@@ -862,7 +863,7 @@
       const q = squadOf(k);
       switch (k.mission) {
         case 'park': {
-          if (k.squad != null && !aboard(k)) k.squad = null;
+          if (k.squad != null && !aboard(k)) release(k);
           if ((tick + k.n) % 10 === 0) assign(k);
           // Not in its place (a new truck, or back from a run): to it.
           if (
@@ -990,9 +991,13 @@
         }
       }
     }
+    function release(k) {
+      if (k.squad != null) w.released?.(k.side, k.squad);
+      k.squad = null;
+    }
     function home(k, why) {
       if (aboard(k)) return setMission(k, 'unload', 'drop');
-      k.squad = null;
+      release(k);
       k.dest = null;
       k.fast = false;
       setMission(k, 'return', why);
@@ -1075,7 +1080,7 @@
       stats.riders.killed += inside.filter(m => !m.alive).length - killedBefore;
       emptyAll(k);
       setMission(k, 'wreck', how);
-      k.squad = null;
+      release(k);
       // The wreck stays where it stopped, blocks and gives cover.
       k.solid = {
         type: 'hull',
@@ -1188,8 +1193,24 @@
       respawn();
     }
 
+    // A parked empty truck is inventory, never a promise of a ride.
+    // Include other squads' riders even when the primary claim differs.
+    function mobility(side) {
+      const busy = new Set();
+      let vehicles = 0,
+        parked = 0;
+      for (const k of trucks) {
+        if (k.wreck || k.side !== side) continue;
+        vehicles++;
+        if (k.squad != null) busy.add(k.squad);
+        if (k.squad == null && k.mission === 'park' && !aboard(k)) parked++;
+        for (const m of riders(k)) if (m) busy.add(w.squadIdx(m));
+      }
+      return { vehicles, parked, seats: parked * SEATS.length, busy };
+    }
     return {
       trucks,
+      mobility,
       replacementDue: (side, now) =>
         trucks.some(k => k.side === side && ready(k, now) && parkFor(side, k.slot)),
       events,

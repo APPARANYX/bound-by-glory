@@ -1126,7 +1126,7 @@
       // HQ remembers what it issued. A return to the same objective, or a
       // change of posture there, cannot revive reports from the earlier order.
       if (
-        this.flags.strongpointEvidence &&
+        (this.flags.strongpointEvidence || this.flags.logisticsMobility) &&
         this.i.kind[from] === KIND.FORCE &&
         this.i.kind[to] === KIND.SQUAD &&
         this.i.parent[to] === from
@@ -1315,7 +1315,9 @@
       issued.times.add(d.assignedAt);
       issued.confirmed = true;
     }
-    if (!Array.isArray(d.works)) return;
+    // G7c requires this particular delivery to match the current epoch and order.
+    if (rt.flags.logisticsMobility) kept.assignmentConfirmed = true;
+    if (!rt.flags.strongpointEvidence || !Array.isArray(d.works)) return;
     const rows = [];
     for (const w of d.works) {
       if (
@@ -1667,7 +1669,10 @@
         (Number.isFinite(d.sentAt) && prior.src <= d.sentAt && d.sentAt <= this.t)
       )
         this.reports[to][this.ext[m.from]] = kept;
-      if (this.flags.strongpointEvidence && this.reports[to][this.ext[m.from]] === kept)
+      if (
+        (this.flags.strongpointEvidence || this.flags.logisticsMobility) &&
+        this.reports[to][this.ext[m.from]] === kept
+      )
         receiveWorks(this, m.from, to, d, kept);
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;

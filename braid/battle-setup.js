@@ -722,6 +722,8 @@
     if (made.cohesionHold && !airOff('logisticsFlow') && ((normal && !assessment) || flow)) {
       made.logisticsFlow = true;
       if (!airOff('logisticsTiming') && (!flow || airOn('logisticsTiming'))) made.logisticsTiming = true;
+      if (made.logisticsTiming && airOn('logisticsMobility') && !airOff('logisticsMobility'))
+        made.logisticsMobility = true;
     }
     made.airGeneral =
       made.airSupport &&
