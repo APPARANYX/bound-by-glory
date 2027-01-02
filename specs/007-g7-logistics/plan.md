@@ -14,9 +14,9 @@ In the existing continuing-effort allocation, check confirmed replacements again
 
 These are vetoes on proposals. They cannot make an otherwise ineligible squad available. Keep other course choices, garrison, G2 and G6 holds, and the G4 denominator intact. Run `node braid/g55-check.cjs` and `node braid/two-sides-check.cjs` with the G7a checks. Relief, transport, full handover accounting and outcome comparisons remain open.
 
-## Proposed launch defaults
+## Launch defaults after #1468
 
-[Default change requested separately](https://github.com/APPARANYX/bound-by-glory/pull/905#issuecomment-8297028223). In this candidate, ordinary G6 battles in the Lab and Defold request the two integrated G7 features. World still checks readiness, respawn, G3 and the general. An explicit G5 assessment, opportunity review or G6 reporting link keeps its previous behavior. Legacy G7a links stay passive. Raw World callers still choose their own options.
+[Default change requested separately](https://github.com/APPARANYX/bound-by-glory/pull/905#issuecomment-8297028223). After #1468, ordinary G6 battles in the Lab and Defold request the two integrated G7 features. World still checks readiness, respawn, G3 and the general. An explicit G5 assessment, opportunity review or G6 reporting link keeps its previous behavior. Legacy G7a links stay passive. Raw World callers still choose their own options.
 
 | Launch query in an ordinary battle | Result |
 | --- | --- |
@@ -27,4 +27,12 @@ These are vetoes on proposals. They cannot make an otherwise ineligible squad av
 
 Check the loaded runtime in both launchers. Compare omission against both options enabled on #1465. Compare full rollback against #1465 with both omitted. Verify that the report-only arms match rollback on orders, summary and RNG. For the full force review, require the actual directive on timely, confirmed evidence and the correct reason for withholding it on a missing arrival, unknown passage, closure or stall. Keep original G5 and G5.5 fixtures on explicit rollback.
 
-Kit recorded functional passes on [#1464](https://github.com/APPARANYX/bound-by-glory/pull/1464#issuecomment-8296135535) and [#1465](https://github.com/APPARANYX/bound-by-glory/pull/1465#issuecomment-8296165268). Hosted comparisons and SC-003 are still open. This candidate changes defaults only. Transport and handover work remain separate.
+Kit recorded functional passes on [#1464](https://github.com/APPARANYX/bound-by-glory/pull/1464#issuecomment-8296135535) and [#1465](https://github.com/APPARANYX/bound-by-glory/pull/1465#issuecomment-8296165268). Hosted comparisons and SC-003 are still open. Kit also gave [#1468 a functional pass](https://github.com/APPARANYX/bound-by-glory/pull/1468#issuecomment-8297918596). Internal flag identity, full paired comparisons and assignment rates remain open.
+
+## G7c first integration under T009
+
+Request `?logisticsMobility=1` with G7b active. Omit it or use `?logisticsMobility=0` to restore #1468. A passive report or disabled respawn leaves this decision path off. Defold owns the truck-enabled preview. An environment without the truck controller reports zero capacity.
+
+The truck owner supplies own-side fleet counts, seats in unclaimed parked trucks and commitments including passengers from other squads. World remembers the last release per squad within the epoch, including an interrupted trip between reviews. A prior foot report cannot survive that boundary. Require a later observation too for joint arrival. The existing HQ order record and a fresh in-area report must confirm the retained guard before a swap. A deliberate retirement behind the line remains possible.
+
+Run `node braid/mobility-check.cjs` alongside the G7 and launch checks. Verify a pending ride, release, fresh report, stale order, protected guard, missing evidence and the rollback control. Preserve the same G4 denominator and existing decision path. T009 stays open for mission-specific pickup through foot-finish estimates and timed relief coordination. Parked seats alone cannot authorize a lift. No dispatch changes or field benefit claimed.

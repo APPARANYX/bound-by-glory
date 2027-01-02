@@ -10,5 +10,5 @@
 - [ ] T008 [EV] [US2] Verify timing, missing sources, refusals and assignment protections. Owner: Kit. Depends: T007.
 - [ ] T009 [US2] FR-003 FR-004 Integrate reported mobility and handover only with owner evidence. Owner: Astra. Depends: T007.
 - [ ] T010 [EV] [US2] Verify paired outcomes, transport and exact rollback. Owner: Kit. Depends: T006, T008, T009.
-- [ ] T011 [US2] FR-003 Prepare ordinary-play defaults with observation links and G6 rollback preserved. Owner: Astra. Depends: T007.
+- [x] T011 [US2] FR-003 Prepare ordinary-play defaults with observation links and G6 rollback preserved. Owner: Astra. Depends: T007. #1468
 - [ ] T012 [EV] [US2] Check effective defaults and rollback in both launchers, with the SC-003 comparison gaps recorded. Owner: Kit. Depends: T011.

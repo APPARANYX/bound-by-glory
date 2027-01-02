@@ -272,6 +272,15 @@ if (process.argv[2]) {
     const { row } = review(undefined, g55);
     assert.equal(row.selected, true, JSON.stringify(row));
     assert.equal(row.timing.expectedAt, 119);
+    const trip = mobility =>
+      review(({ rt, rf }) => {
+        rt.flags.logisticsMobility = true;
+        rf.mobility = mobility;
+      }, g55).row;
+    assert.equal(trip(undefined).timing.veto, 'unknown mobility');
+    assert.equal(trip({ busy: ['S2'], released: {} }).timing.veto, 'transport committed');
+    assert.equal(trip({ busy: [], released: { S2: 98 } }).timing.veto, 'await post-trip report');
+    assert.equal(trip({ busy: [], released: { S2: 97 } }).selected, true);
     assert.equal(
       review(({ L, receipt }) => {
         delete L.second;

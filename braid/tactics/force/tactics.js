@@ -1599,7 +1599,13 @@
         (borrow ? !!released : !P.holdAt || P.holdAt[j] == null) &&
         !P.effort.includes(j) &&
         !onMission(rt, P, j),
-      fix = fit && reactionFix(rt, r) && reactionFix(rt, d) && contactState(rt, r, true) === false,
+      fix =
+        fit &&
+        reactionFix(rt, r) &&
+        reactionFix(rt, d) &&
+        !mobilityVeto(rt, force, rt.ext[j], r) &&
+        !mobilityVeto(rt, force, rt.ext[target], d) &&
+        contactState(rt, r, true) === false,
       // Positive geometry is actual reported fixes + a standoff from reported
       // contacts. It is not a completed foot crossing or absence of enemies.
       areas = objectiveList(rt).filter(o => dist(area.x, area.z, o.x, o.z) <= o.r),
@@ -1833,6 +1839,7 @@
     return a &&
       a.status === 'arrived' &&
       reactionFix(rt, r) &&
+      !mobilityVeto(rt, force, rt.ext[j], r, a.observedAt) &&
       r.posture === 'defend' &&
       r.status === 'observe' &&
       dist(r.x, r.z, m.x, m.z) <= m.r
@@ -4107,17 +4114,37 @@
   }
   // G7b. Only the current own-side RF snapshot can establish arrival. A pending
   // replacement, the promise of a flight and the name of a squad confer no credit.
-  function receiptsAtReview(rt, force) {
+  function currentLogistics(rt, force) {
     const rf = rt.reports.logistics;
     if (
       rf?.enabled !== true ||
       !Number.isSafeInteger(rf.epoch) ||
       rf.side !== sideOf(rt, force) ||
       rf.epoch !== rt.reports.logisticsEpoch ||
-      rf.at !== rt.t ||
-      !Array.isArray(rf.arrivals)
+      rf.at !== rt.t
     )
       return null;
+    return rf;
+  }
+  // G7c. A trip can start and finish between reviews. The last report
+  // before boarding cannot place the squad on foot after release.
+  function mobilityVeto(rt, force, squad, report, observedAt) {
+    if (!rt.flags.logisticsMobility) return null;
+    const m = currentLogistics(rt, force)?.mobility;
+    if (!Array.isArray(m?.busy) || !m.released || typeof m.released !== 'object' || Array.isArray(m.released))
+      return 'unknown mobility';
+    if (m.busy.includes(squad)) return 'transport committed';
+    if (Object.prototype.hasOwnProperty.call(m.released, squad)) {
+      const end = m.released[squad];
+      if (!Number.isFinite(end) || end < 0 || end > rt.t) return 'unknown mobility';
+      if (!fresh(rt, report, true) || !(report.src > end) || (observedAt != null && !(observedAt > end)))
+        return 'await post-trip report';
+    }
+    return report?.transit === 0 ? null : 'await foot report';
+  }
+  function receiptsAtReview(rt, force) {
+    const rf = currentLogistics(rt, force);
+    if (!Array.isArray(rf?.arrivals)) return null;
     const receipts = new Map(),
       ids = new Set();
     for (const e of rf.arrivals) {
@@ -4143,12 +4170,15 @@
   function reinforcementTiming(rt, force, P, receipts, squad, report, route, there, joins, blocked) {
     if (!receipts) return { veto: 'RF uncertainty' };
     const receipt = receipts.get(squad);
+    const veto = mobilityVeto(rt, force, squad, report);
+    if (!receipt && veto) return { veto };
     if (!receipt) return joins ? { veto: 'unconfirmed landing' } : null;
     const age = rt.t - receipt.at;
     const row = { arrival: receipt.id, age, pastAssignmentWindow: age > 30 };
     if (joins && (receipt.area !== 'airborne' || receipt.at > ledgerOf(rt, force).second.at))
       return { ...row, veto: 'unconfirmed landing' };
     if (blocked) return { ...row, veto: 'stalled' };
+    if (veto) return { ...row, veto };
     if (!fresh(rt, report, true) || report.src < receipt.at || report.transit !== 0)
       return { ...row, veto: 'await foot report' };
     if (reportedShut(route)) return { ...row, veto: 'closed' };
@@ -5272,6 +5302,38 @@
     return !wayBlocked(r.x, r.z, o.x, o.z, short, 0, WAY_CLEAR);
   }
   const SEEN_AT = 50; // m past its edge: as far as an enemy counts as at an objective (believedThreat)
+  // The retained guard must have acknowledged the current defend order.
+  // The existing HQ issuance record distinguishes a return to the same objective.
+  function holdsPost(rt, force, P, j, id) {
+    const r = rt.reports[force]?.[rt.ext[j]],
+      o = rt.objectives.get(id);
+    return !!(
+      reactionFix(rt, r) &&
+      r.assignmentConfirmed === true &&
+      r.strength >= 0.3 &&
+      r.order === id &&
+      r.posture === 'defend' &&
+      Number.isFinite(r.assignedAt) &&
+      r.assignedAt >= 0 &&
+      r.assignedAt <= r.src &&
+      !mobilityVeto(rt, force, rt.ext[j], r) &&
+      !(j === P.reserve && !P.reserveOut) &&
+      !P.errand?.[j] &&
+      !onMission(rt, P, j) &&
+      !activeLeg(rt, P, j) &&
+      !shaken(rt, j) &&
+      dist(r.x, r.z, o.x, o.z) <= o.r
+    );
+  }
+  function handoverReady(rt, force, P, held, kids, garrison) {
+    for (const id of held) {
+      // Deliberate retirement behind the line has no successor.
+      if (P.line && !P.line.includes(id)) continue;
+      const leaving = kids.some(j => P.garrison[j] === id && garrison[j] !== id);
+      if (leaving && !kids.some(j => garrison[j] === id && holdsPost(rt, force, P, j, id))) return false;
+    }
+    return true;
+  }
   /* One squad holds each quiet objective on the line, the one that is there or the nearest that is free, and no more than
      HOLD_SHARE of his line does that. All that are at one where an enemy is reported stay. Those behind the line have nobody:
      their squads are free, and go to the attack (fillEffort). */
@@ -5298,7 +5360,11 @@
       posted(id).forEach((j, k) => {
         if (errand[j]) return;
         if (!P.line.includes(id)) free(j, id + ': it is behind the line');
-        else if (quiet && k > 0) free(j, id + ': ' + rt.ext[posted(id)[0]] + ' holds it');
+        else if (quiet && k > 0) {
+          const keeper = posted(id)[0];
+          if (!rt.flags.logisticsMobility || holdsPost(rt, force, P, keeper, id))
+            free(j, id + ': ' + rt.ext[keeper] + ' holds it');
+        }
       });
     }
     const cs = knownContacts(rt, force);
@@ -5312,6 +5378,7 @@
         !onMission(rt, P, j) &&
         !activeLeg(rt, P, j) &&
         fresh(rt, r, true) &&
+        !mobilityVeto(rt, force, rt.ext[j], r) &&
         contactState(rt, r, true) === false &&
         r.transit === 0 &&
         r.strength >= 0.3
@@ -5367,6 +5434,7 @@
         (P.reserveOut || j !== P.reserve) &&
         !P.errand?.[j] &&
         !(g2On(rt) && onMission(rt, P, j)) &&
+        !mobilityVeto(rt, force, rt.ext[j], reps[rt.ext[j]]) &&
         !(reps[rt.ext[j]]?.strength < 0.3)
     );
     const share = Math.max(1, Math.ceil(go.length * HOLD_SHARE)),
@@ -5378,8 +5446,15 @@
       // freeObjective sends the reserve out to hold an objective. From then on it is a squad like the others: the nearest stays.
       const first = j => !rt.flags.freeObjective && j === P.reserve;
       go.sort((a, b) => first(b) - first(a) || range(a, id) - range(b, id) || a - b);
+      // Keep an incumbent instead of waiting indefinitely for an order
+      // the proposed replacement has never received.
+      if (rt.flags.logisticsMobility && !holdsPost(rt, force, P, go[0], id)) {
+        const incumbent = go.findIndex(j => P.garrison[j] === id);
+        if (incumbent > 0) go.unshift(go.splice(incumbent, 1)[0]);
+      }
       garrison[go.shift()] = id;
     }
+    if (rt.flags.logisticsMobility && !handoverReady(rt, force, P, held, kids, garrison)) return P;
     // After a failed attack only the squads out of contact, and only to a destination the ledger's rules allow.
     if (failed) go = go.filter(j => contactState(rt, reps[rt.ext[j]], true) === false);
     const picture = powerPicture(rt, force, kids, { ...P, garrison }, P.reserve, P.reserveOut);

@@ -217,7 +217,9 @@ for (const respawn of [false, true])
     const control = observe(off, respawn, trucks);
     assert.deepEqual(observe(on, respawn, trucks), control);
     assert.deepEqual(observe('?logisticsTiming=0', respawn, trucks), control);
-    assert.deepEqual(observe('', respawn, trucks), observe(both, respawn, trucks));
+    const normal = observe('', respawn, trucks);
+    assert.deepEqual(normal, observe(both, respawn, trucks));
+    assert.deepEqual(normal, observe('?logisticsMobility=0', respawn, trucks));
   }
 console.log('G7 pending, post loss, cooldown, cap and four order/RNG controls passed');
 
