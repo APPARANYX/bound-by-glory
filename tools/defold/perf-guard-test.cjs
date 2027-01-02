@@ -154,6 +154,7 @@ const OPTIONS = [
   'dustLag',
   'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)
   'foleyFalloff', // #1108: =linear restores the first foley falloff
+  'g8Visibility', // Spec 027. Explicit 1 only.
   'general', // =g4b (default) or =off: both sides led by the new general (#1238) unless rolled back
   'keptMs',
   'man',
@@ -489,6 +490,8 @@ local function check(query, active)
     return opts
 end
 local normal=check({},true)
+assert(not normal.g8Visibility and check({g8Visibility="1"},true).g8Visibility)
+assert(not check({g8Visibility="0"},true).g8Visibility)
 assert(normal.supportPoints==true)
 assert(normal.mortarFX and check({mortarFX="1"},true).mortarFX)
 for _,v in ipairs({"0","false","OFF"}) do assert(check({mortarFX=v},true).mortarFX==false) end
@@ -652,6 +655,25 @@ return "ok"`),
   function effective(opts) {
     const { flags } = createBattle(opts).rt;
     return [!!flags.cohesionReports, !!flags.cohesionHold];
+  }
+  for (const [search, active] of [
+    ['', false], ['?g8Visibility=0', false], ['?g8Visibility=true', false],
+    ['?g8Visibility=1', true], ['?g8Visibility=%31', true], ['?general=off&g8Visibility=1', true],
+    ['?playerCam=map&g8Visibility=1', true], ['?g8Visibility=0&g8Visibility=1', false],
+    ['?g8Visibility=1&g8Visibility=0', true]
+  ]) {
+    const live = run(`
+sys = {get_config_string=function(_, default) return default end}
+html5 = {run=function() return ${JSON.stringify(search)} end}
+local s = (function() ${read('state.lua')} end)()
+${airOptions}
+return tostring(air_options({g8Visibility=true}).g8Visibility)`);
+    assert.equal(live, String(active), 'Defold ' + search);
+    const options = make(search);
+    const { flags } = createBattle(options).rt;
+    assert.equal(options.g8Visibility, active || undefined, 'Lab ' + search);
+    assert.equal(!!flags.g8Visibility, active, 'World ' + search);
+    assert.equal(flags.playerCone, !active, 'camera ' + search);
   }
   const legacy = '&strongpointEvidence=1&strongpointCourses=1&strongpointLinks=1' +
     '&strongpointComparison=1&strongpointShelter=1&strongpointCosts=1';
