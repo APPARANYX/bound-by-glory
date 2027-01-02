@@ -1348,8 +1348,9 @@ function g2(trace) {
       // judged at its own decision time (Sol 8072919089): the supporting report at most 15 s old, and the route-out test on the latest
       // sample at or before the decision, whatever kind of distress the census labelled around it (or none: consolidationHold)
       var route = routeOutAt(trace, m.side, m.sq, m.t);
+      var srcFresh = m.srcAge != null && m.srcAge <= 15;
       var why =
-        route == null ? 'unmeasured' : !(m.age != null && m.age <= 15) ? 'stale' : !route ? 'noRoute' : null;
+        route == null ? 'unmeasured' : !srcFresh ? 'stale' : !route ? 'noRoute' : null;
       if (why) out.pullBackIllegal[why]++;
       else out.pullBackLegal++;
       return;
@@ -1366,7 +1367,10 @@ function g2(trace) {
     else if (!before || before.posture !== 'assault') reason = 'noAssault';
     else {
       var epoch = trace.samples.filter(
-        s => s.t > m.t && s.t <= m.t + 10 + 1e-6 && (ordersAt(s, m.side)[m.sq] || {}).posture !== 'assault'
+        s =>
+          s.t >= m.t - 1e-6 &&
+          s.t <= m.t + 10 + 1e-6 &&
+          (ordersAt(s, m.side)[m.sq] || {}).posture !== 'assault'
       )[0];
       if (!epoch) reason = 'notReplaced';
       else {

@@ -1443,7 +1443,16 @@ function trace(spec) {
     }
   };
 }
-var ev = (t, why, ages) => ({ t: t, side: 0, action: 'distress', why: why, ages: ages || { 'us-s0': 3 } });
+// ages: report age by delivery; srcAges: by source time (when it was sent), the age row 15 reads.
+// By default a fixture's report was sent when it was delivered.
+var ev = (t, why, ages, srcAges) => ({
+  t: t,
+  side: 0,
+  action: 'distress',
+  why: why,
+  ages: ages || { 'us-s0': 3 },
+  srcAges: srcAges || ages || { 'us-s0': 3 }
+});
 test('the traced missions are read by name, kind and expiry, and nothing else counts', function () {
   var tr = trace({
     T: 100,
@@ -1575,6 +1584,17 @@ test('row 15 measure (Sol 8072919089): each pull-back is judged at its own decis
     );
   assert.equal(aged(15).pullBackLegal, 1, '15 s');
   assert.equal(aged(16).pullBackIllegal.stale, 1, '16 s');
+  // Row 15 is the age of the report's source (when it was sent), not its delivery.
+  var sourced = srcAge =>
+    P.g2(
+      calm(steady, {
+        events: [
+          ev(42, 'pullBackObserve us-s0: pinned, to A, until 60 s', { 'us-s0': 3 }, { 'us-s0': srcAge })
+        ]
+      })
+    );
+  assert.equal(sourced(15).pullBackLegal, 1, 'source age 15 s');
+  assert.equal(sourced(16).pullBackIllegal.stale, 1, 'sent 16 s ago is stale even when delivered 3 s ago');
   assert.equal(
     P.g2(calm(steady, { events: [ev(42, 'pullBackObserve us-s0: pinned, to A, until 60 s', {})] }))
       .pullBackIllegal.stale,
@@ -1748,6 +1768,24 @@ test('row 18 measure (Sol 8072919089): the defend order is the protected mission
     })
   );
   assert.equal(sameTick.inPlaceLegal, 1, 'the decision-tick sample shows the replacement, not the order before it');
+  var sameTickReassigned = P.g2(
+    trace({
+      T: 200,
+      orders: t => [
+        t < 50
+          ? ['us-s0', 'supporting', 'B', 'assault']
+          : t < 55
+            ? ['us-s0', 'holding', null, 'defend']
+            : ['us-s0', 'holding', 'B', 'defend']
+      ],
+      events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+    })
+  );
+  assert.equal(
+    sameTickReassigned.inPlaceIllegal.reassignedEarly,
+    1,
+    'the replacement on the decision tick is the protected order, not the next sample'
+  );
   var already = P.g2(
     trace({
       T: 200,

@@ -292,8 +292,8 @@ var MUTANTS = [
   [
     'pc',
     'a decision that names no report age is fresh',
-    '!(m.age != null && m.age <= 15)',
-    '!(m.age == null || m.age <= 15)'
+    'var srcFresh = m.srcAge != null && m.srcAge <= 15;',
+    'var srcFresh = m.srcAge == null || m.srcAge <= 15;'
   ],
   [
     'pc',
@@ -355,7 +355,7 @@ var MUTANTS = [
     'full'
   ],
   // the measures (principles-census.js)
-  ['pc', 'a pull-back on a stale report is legal', '!(m.age != null && m.age <= 15)', 'false'],
+  ['pc', 'a pull-back on a stale report is legal', '!srcFresh', 'false'],
   ['pc', 'a pull-back with no route is legal', ": !route ? 'noRoute' : null", ': null'],
   ['pc', 'a pull-back that cannot be measured is legal', "route == null ? 'unmeasured' :", 'false ? 0 :'],
   ['pc', 'an in-place defence need not replace the assault', "if (!epoch) reason = 'notReplaced';", ''],
