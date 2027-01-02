@@ -106,6 +106,9 @@ jobs:
       - name: M5 scene parity and save compatibility
         working-directory: tools/defold
         run: npm run test:scene -- ../../.m5-source/tools/defold/mission/hinterland.js
+      - name: U1 game scenery, paint and simulation parity
+        working-directory: tools/defold
+        run: node mission/project-test.cjs --game-view
       - name: npm test (canvas-test.cjs skips itself without a QuickJS tree)
         working-directory: tools/defold
         env:

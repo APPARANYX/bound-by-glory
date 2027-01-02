@@ -43,6 +43,9 @@ function bundle(opts, { sheets, atlases } = {}, sizes, { native = false } = {}) 
     'grenade-art',
     'atlas'
   ];
+  const modules = Object.fromEntries(order.map(f => [f, local('../../braid/' + f + '.js')]));
+  modules.climate = artGrades(modules.climate);
+  const view = require('./mission/game-view.cjs').assemble(modules);
   /* A factory: the game starts each battle with its options (JSON) over the exported ones. The modules run
      inside it, once a battle, because climate.js reads its scenery (season, light, weather, water) from the
      page's query when it loads, as in the Lab: the battle's own query is built from its options. The UMD
@@ -81,10 +84,11 @@ function bundle(opts, { sheets, atlases } = {}, sizes, { native = false } = {}) 
     'options.__paint?webCanvasHost(options.__base):artCanvasHost(ART_SIZES);\n' +
     'const document=__host.document,Image=__host.Image;\n' +
     // terrain-art.js looks for climate.js as a global name (typeof BraidClimate), as in the Lab's page.
+    view +
     order
       .map(
         f =>
-          (f === 'climate' ? artGrades(local('../../braid/climate.js')) : local('../../braid/' + f + '.js')) +
+          modules[f] +
           (f === 'climate' ? '\n;const BraidClimate=globalThis.BraidClimate;' : '')
       )
       .join('\n;\n') +

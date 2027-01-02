@@ -16,17 +16,18 @@ const beachArt = {
         rz = Math.abs(s) * hw + Math.abs(c) * hd;
       if (f.x + rx < region.x0 || f.x - rx > region.x1 || f.z + rz < region.z0 || f.z - rz > region.z1)
         continue;
-      const grass = f.crop === 'green',
-        soil = f.crop === 'plough',
+      const crop = gameView.variant('field', f.crop),
+        grass = crop === 'green',
+        soil = crop === 'plough',
         [x, y] = xy(f.x, f.z);
-      if (!(f.crop in textures)) {
+      if (!(crop in textures)) {
         const sheet = grass ? ground && ground.grass : soil ? ground && ground.earth : wheat;
-        textures[f.crop] = sheet && groundPattern(g, sheet, [0, 0], (grass ? 28 : 12) * scale, 0);
+        textures[crop] = sheet && groundPattern(g, sheet, [0, 0], (grass ? 28 : 12) * scale, 0);
       }
       g.save();
       g.translate(x, y);
       g.rotate(-angle);
-      g.fillStyle = textures[f.crop] || (grass ? '#63874a' : soil ? '#896347' : '#d3ad58');
+      g.fillStyle = textures[crop] || (grass ? '#63874a' : soil ? '#896347' : '#d3ad58');
       g.fillRect(-hw * scale, -hd * scale, f.w * scale, f.h * scale);
       g.scale(scale, scale);
       g.fillStyle = grass ? '#31693466' : soil ? '#6e392944' : '#f5c26833';
@@ -55,7 +56,7 @@ const beachArt = {
   indexTrees(features) {
     const names = ['spruce', 'ash', 'oak'];
     features.forEach((f, i) => {
-      if (f.canopy) this.crowns.set(f, names[i % names.length]);
+      if (f.canopy) this.crowns.set(f, gameView.variant('tree', names[i % names.length]));
     });
   },
   init(raw, opts) {
@@ -178,7 +179,7 @@ const beachArt = {
     // House geometry is generated floor, building, wall pieces. The
     // concrete floor shows through the detached roof when a soldier enters.
     if (f.concrete && f.type !== 'floor') return true;
-    const skin = f.concrete ? 'pillbox' : f.works;
+    const skin = gameView.variant('works', f.concrete ? 'pillbox' : f.works);
     if (!skin || f.type === 'breach') return false;
     if (skin === 'tide') return true;
     const [sx, sy] = xy(f.x, f.z),
