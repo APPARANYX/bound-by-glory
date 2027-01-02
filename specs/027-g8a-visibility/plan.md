@@ -68,6 +68,21 @@ These are proposed review budgets, not measured performance. Kit pairs identical
 - Flag more than a 5% increase in p95 simulation or rendering time against the matched control. Record bandwidth separately. Fail any incorrect disclosure regardless of performance.
 - Reset three times and verify zero entries retained from previous rounds. Keep real device checks separate from scripted load. Do not claim 400-player readiness from local fixtures.
 
+### Offline load-result intake (not execution or acceptance)
+
+The standalone reader on the solo branch audits JSON from the separate private runner. It does not start a server, open a browser, change the private build or clear SC-004. Use it on preserved results from a selected-input-capable runner (see #1496); older or different artifacts may still be reviewed independently by Kit, but this reader cannot infer their matching.
+
+Before inspecting outcomes, preserve the UTF-8 JSON manifest and its SHA-256. The manifest has `version: 1`, `build` (full private commit SHA) and `cases` (array). Each case records `id`, `sizeMetres` (2000 or 5000), `scene` (sparse or clustered), `clients` (4 or 400), `repeat` (positive integer), `seed`, `warmupTicks` (fixed positive host-tick boundary) and `setup` (SHA-256 of the independently preserved scene, hardware, settings and run protocol). Preserve every planned repeat, including unavailable cases. This schema does not establish that the present runner can construct both scene kinds.
+
+The results file has `build`, `manifestSha256` and `records` (array keyed by case `id`). Each row has `control` and `personal` arms, each carrying `build`, `setup`, a distinct `recording` reference, `exitCode` and the original runner JSON as `result` (wide control and personal respectively, both fixed inputs). An absent arm or failed attempt stays absent or failed; never replace it with another repeat. Run:
+
+```sh
+node braid/g8-offline/load-evidence.cjs MANIFEST.json MANIFEST_SHA256 RESULTS.json
+node braid/g8-load-evidence-check.cjs
+```
+
+The report enumerates all eight cells and at least 24 required pairs, checks the measured per-seat frame denominators, input-prefix and final hashes, tick boundaries and available numeric budgets, and separates byte totals from simulation cost. A digest mismatch is unmatched, not proof of a gameplay defect. The reader cannot authenticate raw recordings, scene labels, hardware or manifest signing; a matching digest is not world-state identity. Render and host CPU costs, physical disclosure, real rollback, independent provenance and review remain separate. Even every synthetic or numeric row within budgets yields HOLD. Only Kit supplies the physical/load verdict; the independent reviewer audits it before Ivan considers activation.
+
 The solo switch `g8Visibility` defaults off. The Lab and Defold select it with `g8Visibility=1`. Use explicit booleans in both launchers. Multiplayer uses a host-owned round setting. The client cannot override it. With the switch off, retain the prior solo path and original per-seat filter. Verify rollback before any default proposal. If compatibility fails, stay on the previous supported map and protocol or decline the session.
 
 ## Review boundaries
