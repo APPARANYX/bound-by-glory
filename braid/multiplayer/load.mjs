@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import WebSocket from 'ws';
+import { deliveryWindow } from './load-window.mjs';
 import { start } from './server.mjs';
 import { assignedSnapshot, decode } from './public/snapshot.mjs';
 
@@ -17,13 +18,15 @@ const fixed = process.argv.includes('--fixed');
 const mapArgs = process.argv.slice(4).filter(arg => arg.startsWith('--size='));
 assert.ok(mapArgs.length <= 1, 'Choose one map size');
 const size = mapArgs.length ? Number(mapArgs[0].slice(7)) : 500;
-const samples = [];
+let samples,
+  delivery,
+  draining = false;
 const game = await start({
   port: 0,
   size,
   g8Visibility: personal,
   wideControl,
-  onSample: sample => samples.push(sample)
+  onSample: sample => samples?.push(sample)
 });
 const codec = game.status().snapshotVersion === 2 && assignedSnapshot([2], game.status().size);
 const clients = [],
@@ -36,13 +39,13 @@ let voices = 0,
   controls = 0,
   seq = 0;
 let clock, speak, interval;
-const gaps = [];
+
 const target = game.address.replace('http:', 'ws:') + '/battle';
 
 function connect(i) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(target, { origin: game.address, handshakeTimeout: 5000 });
-    const c = { ws, frames: 0, team: i % 2, missed: 0 };
+    const c = { ws, team: i % 2 };
     clients.push(c);
     ws.binaryType = 'arraybuffer';
     ws.on('open', () =>
@@ -66,19 +69,14 @@ function connect(i) {
         return;
       }
       const packet = new Uint8Array(data);
-      bytes += packet.length;
+      if (!draining) bytes += packet.length;
       if (packet[0] === 0x56) {
+        if (draining) return;
         voices++;
         if (packet[1] === 2 && (c.team !== 0 || c.seat.squad !== 1 || i === 0)) radioLeaks++;
         return;
       }
       const now = performance.now();
-      c.frames++;
-      if (c.last !== undefined) {
-        gaps.push(now - c.last);
-        c.gapMax = Math.max(c.gapMax ?? 0, now - c.last);
-      }
-      c.last = now;
       // Decode every client’s own view to steer it upfield until contact.
       const frame = codec ? codec.decode(data) : decode(data);
       if (codec) {
@@ -87,11 +85,10 @@ function connect(i) {
         assert.equal(frame.id, c.seat.id);
       }
       const tick = Math.round(frame.time * 10);
-      if (c.tick !== undefined) {
-        assert.ok(tick > c.tick);
-        c.missed += tick - c.tick - 1;
-      }
+      if (c.tick !== undefined) assert.ok(tick > c.tick);
       c.tick = tick;
+      delivery?.receive(i, tick, now, packet.length);
+      if (draining) return;
       const me = frame.bodies.find(m => m.id === c.seat.id);
       assert.ok(me);
       c.start ??= me;
@@ -116,15 +113,10 @@ try {
   await sleep(400);
   const begin = game.status().time;
   const startTime = performance.now();
-  const baseline = clients.map(c => c.frames);
+  delivery = deliveryWindow(Math.round(begin * 10), total);
   bytes = voices = 0;
   const skipped = game.status().skipped;
-  samples.length = gaps.length = 0;
-  for (const c of clients) {
-    c.missed = 0;
-    c.gapMax = 0;
-    c.last = undefined;
-  }
+  samples = [];
   clock = setInterval(() => {
     seq++;
     for (const c of clients) {
@@ -182,27 +174,43 @@ try {
   await sleep(seconds * 1000);
   const elapsed = (performance.now() - startTime) / 1000;
   const end = game.status();
-  const frames = clients.map((c, i) => c.frames - baseline[i]);
-  const times = samples.map(sample => sample.elapsed);
-  const peak = key => samples.reduce((n, s) => Math.max(n, s[key]), 0);
-  const sum = key => samples.reduce((n, s) => n + s[key], 0);
+  // Freeze host and wall-clock counters before draining the last socket writes.
+  // Any later tick belongs to the next window, even if a seat missed the last one.
+  const measured = samples;
+  samples = undefined;
+  draining = true;
+  clearInterval(clock);
+  clearInterval(speak);
+  clearInterval(interval);
+  delivery.close(Math.round(end.time * 10));
+  const drainStart = performance.now();
+  const drainLimitMs = 1000;
+  while (delivery.pending() && performance.now() - drainStart < drainLimitMs) await sleep(5);
+  const drainMs = performance.now() - drainStart;
+  const { gaps } = delivery;
+  const delivered = delivery.summary();
+  const frames = delivered.byClient.map(c => c.frames);
+  const times = measured.map(sample => sample.elapsed);
+  const peak = key => measured.reduce((n, s) => Math.max(n, s[key]), 0);
+  const sum = key => measured.reduce((n, s) => n + s[key], 0);
   const result = {
     mode: personal ? 'personal' : wideControl ? 'wide control' : 'legacy',
     fixed,
     sizeMetres: end.size,
     seed: end.seed,
-    simulationSamples: samples.length,
+    simulationSamples: measured.length,
     gapSamples: gaps.length,
     framesAllocated: sum('frames'),
     frameBytesAllocated: sum('allocatedBytes'),
-    framesReceived: frames.reduce((n, v) => n + v, 0),
-    missingTicks: clients.reduce((n, c) => n + c.missed, 0),
+    ...delivered,
+    drainLimitMs,
+    drainMs,
     workerHeapPeak: peak('heapUsed'),
     workerBuffersPeak: peak('arrayBuffers'),
-    workerHeapEnd: samples.at(-1)?.heapUsed,
-    workerBuffersEnd: samples.at(-1)?.arrayBuffers,
+    workerHeapEnd: measured.at(-1)?.heapUsed,
+    workerBuffersEnd: measured.at(-1)?.arrayBuffers,
     clientMaxGapP95Ms: percentile(
-      clients.map(c => c.gapMax),
+      delivered.byClient.map(c => c.maxGapMs).filter(ms => ms !== null),
       0.95
     ),
     volley,
@@ -229,8 +237,11 @@ try {
     skipped: end.skipped - skipped
   };
   console.log(JSON.stringify(result, null, 2));
-  assert.ok(samples.length && gaps.length);
+  assert.ok(measured.length && gaps.length);
+  assert.equal(result.simulationSamples, delivered.lastTick - delivered.firstTick + 1);
+  assert.equal(result.framesAllocated, result.framesExpected);
   assert.equal(result.missingTicks, 0);
+  assert.equal(result.frameBytesReceived, result.frameBytesAllocated);
   assert.equal(result.skipped, 0);
   assert.equal(lost, 0);
   assert.equal(radioLeaks, 0);

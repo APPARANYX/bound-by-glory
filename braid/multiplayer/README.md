@@ -71,6 +71,8 @@ With personal views enabled, set `BRAID_MAP_METRES` to `2000` or `5000` to selec
 
 The loopback runner accepts `--size=2000` or `--size=5000` after the seat count and seconds. Pair `--wide-control --fixed` with `--personal --fixed` for the same map. The control is available only in a local diagnostic. The runner reports actual map size, gap samples, missing updates and worker memory. A script does not establish browser performance or identical input receipt.
 
+For each scripted seat, `byClient` reports snapshot bytes, frames, missing ticks and the longest interval between measured receipts (null for fewer than two). The measurement includes `firstTick` through `lastTick`. In-flight snapshots have up to one second to arrive after sampling stops. This drain adds no simulation samples or extra ticks. Snapshot byte counts exclude voice. Overall downstream throughput counts socket payloads including voice received during the wall-clock interval only.
+
 The battle ends on elimination or at 15 minutes. Each held objective scores 20 points, plus a point per enemy killed or down. Everyone returns to the lobby. The room resets when empty. Set `BRAID_SQUADS` (1–25 per side), `BRAID_SECONDS` (1–3600) or `BRAID_SEED` in the host environment before startup to change these defaults. Multiplayer mode stays isolated from the solo game.
 
 ## Verify and update
