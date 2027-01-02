@@ -22,8 +22,45 @@ function fixture(search = '?logisticsFlow=1', extra = {}) {
   }
 }
 const on = '?logisticsFlow=1';
+const off = '?logisticsFlow=0';
+const both = on + '&logisticsTiming=1';
+const flags = q => createBattle(setup(q)).rt.flags;
+for (const q of ['', both, '?g55=1', '?airSupport=0', '?trucks=0', '?trucks=2']) {
+  const f = flags(q);
+  assert.ok(f.logisticsFlow && f.logisticsTiming, 'G7 default ' + q);
+}
+// G5f's Lab comparison selects the six assessment stages directly. Its
+// observer switch is the only intended difference between these arms.
+const assessment =
+  '?strongpointEvidence=1&strongpointCourses=1&strongpointLinks=1' +
+  '&strongpointComparison=1&strongpointShelter=1&strongpointCosts=1';
+for (const arm of ['', '&g5Opportunity=0', '&g5Opportunity=1']) {
+  const f = flags(assessment + arm);
+  assert.ok(!f.logisticsFlow && !f.logisticsTiming, 'legacy G5f ' + arm);
+}
+assert.ok(flags(assessment + '&logisticsFlow=1&logisticsTiming=1').logisticsTiming);
+assert.ok(flags('?strongpointCosts=1').logisticsTiming, 'partial settings retain ordinary play');
+for (const q of [on, '?logisticsTiming=0', on + '&logisticsTiming=0', '?respawn=0']) {
+  const f = flags(q);
+  assert.ok(f.logisticsFlow && !f.logisticsTiming, 'reports only ' + q);
+}
+for (const value of ['0', 'off', 'FALSE']) {
+  const f = flags('?logisticsFlow=' + value + '&logisticsTiming=1');
+  assert.ok(!f.logisticsFlow && !f.logisticsTiming);
+  const passive = flags('?logisticsTiming=' + value);
+  assert.ok(passive.logisticsFlow && !passive.logisticsTiming);
+}
 for (const q of [
-  '',
+  '?general=off',
+  '?sizedDrop=0',
+  '?routeCover=0',
+  '?supportScene=T1',
+  '?airBombing=1&airDemo=1',
+  '?cohesionHold=0',
+  '?cohesionReports=1',
+  '?cohesionReports=1&cohesionHold=1',
+  '?g5Assessment=1',
+  '?g5Opportunity=1',
   '?logisticsFlow=0',
   on + '&general=off',
   on + '&cohesionHold=0',
@@ -177,9 +214,10 @@ function observe(search, respawn, trucks) {
 }
 for (const respawn of [false, true])
   for (const trucks of [0, 2]) {
-    const control = observe('', respawn, trucks);
-    assert.deepEqual(observe('?logisticsFlow=0', respawn, trucks), control);
+    const control = observe(off, respawn, trucks);
     assert.deepEqual(observe(on, respawn, trucks), control);
+    assert.deepEqual(observe('?logisticsTiming=0', respawn, trucks), control);
+    assert.deepEqual(observe('', respawn, trucks), observe(both, respawn, trucks));
   }
 console.log('G7 pending, post loss, cooldown, cap and four order/RNG controls passed');
 
@@ -199,10 +237,12 @@ function ordinaryReview(search) {
   for (let i = 0; i < 35; i++) b.step();
   return { at, fresh: rt.ledgers[h].freshAt };
 }
-const controlReview = ordinaryReview('');
+const controlReview = ordinaryReview(off);
 assert.ok(controlReview.fresh > controlReview.at);
 assert.deepEqual(ordinaryReview(on), controlReview);
 assert.deepEqual(ordinaryReview(on + '&logisticsTiming=0'), controlReview);
-const timedReview = ordinaryReview(on + '&logisticsTiming=1');
+const timedReview = ordinaryReview(both);
+assert.deepEqual(ordinaryReview(''), timedReview);
+assert.deepEqual(ordinaryReview('?logisticsTiming=0'), controlReview);
 assert.equal(timedReview.fresh, timedReview.at);
 console.log('G7 World arrival through the general and rollback passed');

@@ -535,10 +535,22 @@ end
 values={cohesionReports="1"}
 local explicit=air_options({cohesionReviewOnly=true,cohesionHold=true})
 assert(explicit.cohesionReports and explicit.cohesionReviewOnly==false and explicit.cohesionHold==false)
-assert(not normal.logisticsTiming and not check({logisticsTiming="1"},true).logisticsTiming)
+assert(normal.logisticsFlow and normal.logisticsTiming)
+assert(not check({logisticsFlow="1"},true).logisticsTiming)
+assert(not check({cohesionHold="off"},true).logisticsFlow)
+assert(not check({cohesionReports="1",cohesionHold="1"},true).logisticsFlow)
+assert(not legacy.logisticsFlow and not reports.logisticsFlow)
+assert(check({airSupport="0"},false).logisticsTiming)
+for _,off in ipairs({"0","off","FALSE"}) do
+    values={logisticsFlow=off,logisticsTiming="1"}
+    local disabled=air_options({logisticsFlow=true,logisticsTiming=true})
+    assert(disabled.logisticsFlow==false and disabled.logisticsTiming==false)
+    values={logisticsTiming=off}
+    local passive=air_options({logisticsFlow=false,logisticsTiming=true})
+    assert(passive.logisticsFlow and passive.logisticsTiming==false)
+end
 assert(not check({logisticsFlow="1",logisticsTiming="0"},true).logisticsTiming)
 assert(check({logisticsFlow="1",logisticsTiming="1"},true).logisticsTiming)
-assert(not normal.logisticsFlow)
 assert(check({logisticsFlow="1"},true).logisticsFlow)
 assert(not check({logisticsFlow="0"},true).logisticsFlow)
 assert(not check({logisticsFlow="1",general="off"},false).logisticsFlow)

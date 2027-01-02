@@ -17,7 +17,7 @@ assert.equal(createBattle(setup('')).rt.flags.twoSides, true);
 assert.ok(!createBattle({ ...setup(''), sizedDrop: false }).rt.flags.twoSides, 'with sizedDrop only');
 
 /* He attacks B with his first squads, and his last two came down at A. The reports are the test's. */
-function battle(search) {
+function battle(search, advancing = false) {
   const b = createBattle(setup(search)),
     { rt } = b,
     owners = {},
@@ -39,14 +39,14 @@ function battle(search) {
   };
   rt.adapter.considerAir = () => false;
   // `lost`: men the attack on B has lost; `word`: one of its squads says its attack has failed.
-  const act = (at, { lost = 0, word = false, closure = false } = {}) => {
+  const act = (at, { lost = 0, word = false, closure = false, travel = null } = {}) => {
     rt.t = at;
     for (const o of rt.objectives.values()) rt.objBelief[h][o.id] = { owner: owners[o.id] || 'ge', t: 1 };
     for (const j of kids) {
       const o = rt.objectives.get(down.includes(j) ? 'A' : 'B'),
         near = !down.includes(j);
       const data = {
-        x: o.x + o.r + (near ? 60 : 0),
+        x: o.x + o.r + (near ? 60 + (advancing ? Math.max(0, 70 - at) : 0) : 0),
         z: o.z,
         size: near ? 8 - lost : 8,
         strength: near ? 1 - lost / 8 : 1,
@@ -75,6 +75,27 @@ function battle(search) {
           }
         ];
       }
+      if (travel != null && j === down[1]) {
+        data.x = o.x;
+        data.ground = [
+          {
+            side: 'us',
+            axis: 'B',
+            approach: 'A',
+            direction: 'inbound',
+            mobility: 'foot',
+            source: 'us-s0-m0',
+            observation: 'crossed',
+            kind: 'traversed',
+            complete: true,
+            observedAt: at - 2,
+            travelSeconds: travel,
+            cover: 'partial',
+            exposedSeconds: 5,
+            reference: { x: o.x, z: o.z, observedAt: at - 2 - travel }
+          }
+        ];
+      }
       if (word && j === kids[0]) data.culminated = { obj: 'B', t: at - 1 };
       rt.deliver({ kind: 'sitrep', from: j, to: h, data });
     }
@@ -97,8 +118,11 @@ function battle(search) {
   };
 }
 
+// Original G5 scenarios supply neither arrival receipts nor passage. Keep
+// exercising those expectations on rollback, then run the default below.
+const priorBattle = query => battle('&logisticsFlow=0' + query);
 for (const on of [true, false]) {
-  const w = battle(on ? '' : '&twoSides=0'),
+  const w = priorBattle(on ? '' : '&twoSides=0'),
     focus = w.plan().focus;
   assert.ok(!w.plan().effort.some(j => w.down.includes(j)), 'they take A first');
   w.owners.A = 'us';
@@ -115,7 +139,7 @@ for (const on of [true, false]) {
 
 // An attack that bleeds: with the men on their way he goes on with it, and after JOIN_S s he judges it as ever.
 const failed = (on, from) => {
-  const w = battle(on ? '' : '&twoSides=0');
+  const w = priorBattle(on ? '' : '&twoSides=0');
   w.owners.A = 'us';
   w.act(70);
   const start = w.traced.length;
@@ -132,7 +156,7 @@ assert.ok(late >= 160, 'with it not before they can be there: ' + late);
 
 // G5.5 exercises the full force review, including landings before the ledger.
 for (const enabled of [false, true]) {
-  const w = battle(enabled ? '&g55=1' : '&g55=0');
+  const w = priorBattle(enabled ? '&g55=1' : '&g55=0');
   w.owners.A = 'us';
   w.act(70);
   const [guard, joiner] = w.down;
@@ -150,7 +174,7 @@ for (const enabled of [false, true]) {
 }
 
 for (const enabled of [false, true]) {
-  const w = battle(enabled ? '&g55=1' : '&g55=0');
+  const w = priorBattle(enabled ? '&g55=1' : '&g55=0');
   w.owners.A = 'us';
   w.act(70, { closure: true });
   const [guard, joiner] = w.down;
@@ -159,6 +183,49 @@ for (const enabled of [false, true]) {
   assert.equal(w.told[w.names[1]]?.objectiveId === 'B', !enabled);
 }
 console.log('two sides: ok', JSON.stringify({ soon, late }));
+
+// The current default needs both a confirmed arrival and a reported passage.
+// Run through the full force review, including the resulting directive.
+for (const mode of ['complete', 'missing', 'unknown', 'closed', 'stalled']) {
+  const w = battle('', mode !== 'stalled');
+  const { rt } = w;
+  assert.ok(rt.flags.logisticsTiming);
+  rt.adapter.logisticsReport = () => ({
+    epoch: rt.epoch,
+    at: rt.t,
+    side: 'us',
+    enabled: true,
+    arrivals:
+      mode === 'missing'
+        ? []
+        : w.names.map((squad, i) => ({
+            kind: 'arrival',
+            id: 'us/' + rt.epoch + '/' + (i + 1),
+            squad,
+            at: 60,
+            area: 'airborne'
+          }))
+  });
+  w.owners.A = 'us';
+  w.act(70, {
+    closure: mode === 'closed',
+    travel: ['complete', 'missing', 'stalled'].includes(mode) ? 17 : null
+  });
+  const [guard, joiner] = w.down;
+  assert.equal(w.plan().garrison[guard], 'A');
+  const row = w.plan().courseChoice.allocation.reinforcement.find(r => r.squad === w.names[1]);
+  const expected = {
+    missing: 'unconfirmed landing',
+    unknown: 'unknown passage',
+    closed: 'closed',
+    stalled: 'stalled'
+  };
+  assert.equal(row.timing.veto, expected[mode], mode);
+  assert.equal(w.plan().effort.includes(joiner), mode === 'complete', mode);
+  assert.equal(w.told[w.names[1]]?.objectiveId === 'B', mode === 'complete', mode);
+  if (mode === 'complete') assert.equal(w.ledger().freshAt, 60);
+}
+console.log('G7 default full review: confirmed, missing, unknown, closed and stalled passed');
 
 // A replacement reaches HQ in the same review that releases the second airborne squad.
 // Only the latter belongs to the G5 flight. The ordinary arrival keeps its own identity.

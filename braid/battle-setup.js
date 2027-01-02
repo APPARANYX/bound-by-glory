@@ -672,8 +672,6 @@
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
     if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
     if (made.g5Diagnostics && airOn('g5Estimates')) made.g5Estimates = true;
-    if (airOn('logisticsFlow')) made.logisticsFlow = true;
-    if (made.logisticsFlow && airOn('logisticsTiming')) made.logisticsTiming = true;
     if (airOn('g55')) made.g55 = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed
@@ -709,6 +707,21 @@
       made.cohesionReports = true;
       if (!normal && !poll) made.cohesionReviewOnly = true;
       if (!airOff('cohesionHold') && (normal || airOn('cohesionHold'))) made.cohesionHold = true;
+    }
+    // G7 (spec 007). Keep explicit G7a reporting links passive and older reviews isolated.
+    const flow = airOn('logisticsFlow');
+    // The Lab also starts the legacy G5 assessment directly, without g5Assessment.
+    // Keep its observer-on, observer-off and omitted controls on the same baseline.
+    const assessment =
+      made.strongpointEvidence &&
+      made.strongpointCourses &&
+      made.strongpointLinks &&
+      made.strongpointComparison &&
+      made.strongpointShelter &&
+      made.strongpointCosts;
+    if (made.cohesionHold && !airOff('logisticsFlow') && ((normal && !assessment) || flow)) {
+      made.logisticsFlow = true;
+      if (!airOff('logisticsTiming') && (!flow || airOn('logisticsTiming'))) made.logisticsTiming = true;
     }
     made.airGeneral =
       made.airSupport &&
