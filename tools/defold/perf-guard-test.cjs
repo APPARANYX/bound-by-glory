@@ -140,6 +140,7 @@ const OPTIONS = [
   'airGeneral', // A5 defaults on with the report-enabled general. 0 disables requests.
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
   'airDropAltitudeFt', // optional transport height for the A3 preview
+  'sharedGameView', // U1. Compare in shadow or select verified game scenery with 1.
   'dropStagger', // 0 restores the original joint touchdown animation.
   'airDropPlayer', // A3: explicit seat on the first US jump
   'airDrop', // A3: requires an existing reinforcement pool

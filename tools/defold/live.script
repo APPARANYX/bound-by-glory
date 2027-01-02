@@ -388,6 +388,8 @@ local function reset(self, options)
     local opts = {}
     for k, v in pairs(options) do opts[k] = v end
     -- The scenery chosen in the battle menu (climate.js's season, light, weather, water, film, life).
+    local shared = s.option("sharedGameView")
+    if shared == "shadow" or shared == "1" then opts.sharedGameView = shared end
     opts.scenery = {detail = s.mobile and "mobile" or "full"}
     for k, v in pairs(options.scenery or {}) do opts.scenery[k] = v end
     -- ?medicSteps=0: atlas.js, which reads the same address, draws the medic's old steps (old-* sheets).

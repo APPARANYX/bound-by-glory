@@ -1,0 +1,41 @@
+{
+  "source": "30b761d99bed25a235e4e91b8cca7e14cdc2b331",
+  "snapshots": {
+    "meeting": {
+      "scene": "30d744c4d939be77a0ed21aef2fa2b6116345c52966db279b07426bcf7b8ab2c",
+      "samples": [
+        "1b82e60b884a2bbc36799a0380cceee2cc8655aa5941c5fdb7649b7e0bc58d6a",
+        "c396532e1f08a655226d137a9acb71989a43da913b19382d3cd24312084b3f70",
+        "7cf18348619e84e3f1776a27d5b0c01401aaf7d2f84837b931c17a2e51574d54",
+        "743545036890cda3cd6fd840f505bda8d48b1505423bd67c45c86d0414c6fa47"
+      ]
+    },
+    "metropolitan": {
+      "scene": "2c980eb24b0fed5a5d5777c7dfd01f028cc3bb19384609dc0d298e1d2daeade6",
+      "samples": [
+        "edfe98170759e268e7ad603d503abbce25d5db78f1b20f0daa182f25d0fa2431",
+        "9019fb5ccad363d87d1cb4a1950a8c8b58e50f1b9c71149f0736b9fe6b1422ef",
+        "793546eb8d8dc94da4ca5a1c66666836819d1dcae2cfa21b5f3be7485e2d2523",
+        "e67d45ff3f4582567c0df866b4b817e4ce9b65e9ba1514b802d75622349fb5c0"
+      ]
+    },
+    "countryside": {
+      "scene": "db3641c0e4f3cfd777bc42ba3d3c6dc94413fff3559b0eb47fea4ea502423b78",
+      "samples": [
+        "0e487075ec8362e3f337fbbbf9025652970e3752ac4d4014251abc752b5105b1",
+        "8732e7f0cf27d9374dce0451d164906453436ce7cb28ccb05b8be4318c306b46",
+        "01f8522929db24c3e00797bf618db828bb7b554cb2bf64caacf2d5c01068f2a5",
+        "20264eef2910cecf020608c5293186549242087ede40ed590b0306815347c5b9"
+      ]
+    },
+    "mission": {
+      "scene": "ef95182fb9228c4d02e5b94ec69ea120b9ff0c3c008a5715e2a33d9ef99b0b9d",
+      "samples": [
+        "c46fd7d3c59ec5c28d2fb74e1c046c72e3b9c47de609585375c05d7022685fd5",
+        "183e03b744313e8c402909ae57ae8e0a465e387f3c4569c2471f2c68bbba61ef",
+        "3488060d8a053ea53750e9b7056191bad23414073da8342c6338bd0594059e93",
+        "962a71f9129eb4b14f222b0b59b7911df1b696e1e73292fe32efdaf9b9f94087"
+      ]
+    }
+  }
+}

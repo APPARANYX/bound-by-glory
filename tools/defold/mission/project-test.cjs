@@ -82,6 +82,7 @@ async function compare(name, projects) {
 }
 
 async function main() {
+  if (process.argv[2] === '--game-view') return require('./game-view-test.cjs')();
   assert.equal(process.argv.length, 4, 'Pass control and candidate project roots');
   const projects = process.argv.slice(2).map(project);
   for (const name of ['bocage', 'ridge', 'hamlet', 'custom']) await compare(name, projects);

@@ -79,7 +79,7 @@ module.exports = function roadFactory(source) {
   after('if (climate) climate.meadow(g, xy, scale, region, w, h);', 'beachArt.ground(g,xy,scale);');
   replace(
     "f.hw * f.hd < 50\n        ? 'tin'\n        : ['clay', 'slate', 'clay', 'slate', 'broken'][hash % 5];",
-    "f.missionRoof || (f.hw * f.hd < 50 ? 'tin' : ['clay','slate','clay','slate','broken'][hash % 5]);"
+    "gameView.variant('house', f.missionRoof) || (f.hw * f.hd < 50 ? 'tin' : ['clay','slate','clay','slate','broken'][hash % 5]);"
   );
 
   // Only suppress ambient pollen, after rays and glints. Both air paths
