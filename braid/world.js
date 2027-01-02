@@ -5955,6 +5955,8 @@
         rt.adapter.logisticsReport = logistics.report;
         if (rt.flags.logisticsMobility && opts.logisticsEstimates === true) {
           rt.flags.logisticsEstimates = true;
+          if (opts.logisticsRelief === true && rt.flags.jointRendezvous && rt.flags.coordinatedAssault)
+            rt.flags.logisticsRelief = true;
           rt.adapter.liftQuotes = logistics.liftQuotes;
         }
       }

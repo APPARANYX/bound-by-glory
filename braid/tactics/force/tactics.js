@@ -1588,6 +1588,31 @@
         .map(o => ({ id: o.id, believedOwner: ownerOf(rt, force, o.id) }))
     };
   }
+  // G7e. Both squads travel concurrently to the same G2 area. A truck
+  // estimate for a named objective cannot stand in for this foot mission.
+  function reliefWindow(rt, force, j, target, area, until, helperEta) {
+    const rf = currentLogistics(rt, force),
+      { stepLead, reportLead } = rt.reports;
+    if (!rf || ![helperEta, stepLead, reportLead, until].every(n => Number.isFinite(n) && n >= 0))
+      return null;
+    const targetEta = reactionEta(rt.reports[force][rt.ext[target]], area, OBS_R);
+    const expectedAt = rt.t + stepLead + Math.max(helperEta, targetEta);
+    return {
+      side: rf.side,
+      epoch: rf.epoch,
+      issue: rt.t,
+      until,
+      helper: rt.ext[j],
+      target: rt.ext[target],
+      area: { x: area.x, z: area.z, r: OBS_R },
+      stepLead,
+      helperEta,
+      targetEta,
+      expectedAt,
+      reportLead,
+      reviewAt: expectedAt + reportLead
+    };
+  }
   function reactionRow(rt, force, P, j, target, area, deadline, cs, kind, borrow) {
     var inbox = rt.reports[force] || {},
       r = inbox[rt.ext[j]],
@@ -1600,6 +1625,7 @@
         // A consolidation hold is active duty too: do not pull its squad away as a helper.
         (borrow ? !!released : !P.holdAt || P.holdAt[j] == null) &&
         !P.effort.includes(j) &&
+        !(rt.flags.logisticsRelief && (shaken(rt, j) || activeLeg(rt, P, j) || P.errand?.[j])) &&
         !onMission(rt, P, j),
       fix =
         fit &&
@@ -1619,15 +1645,25 @@
         cs.every(c => dist(area.x, area.z, c.x, c.z) >= AREA_CLEAR) &&
         !wayBlocked(r.x, r.z, area.x, area.z, cs, 0, WAY_CLEAR),
       eta = fix ? reactionEta(r, area, OBS_R) : null,
-      timely = eta != null && rt.t + eta <= deadline,
+      window =
+        rt.flags.logisticsRelief && fix ? reliefWindow(rt, force, j, target, area, deadline, eta) : null,
+      timely = rt.flags.logisticsRelief
+        ? !!window && window.reviewAt < deadline
+        : eta != null && rt.t + eta <= deadline,
       // A deadline estimate is a guard, not a measured arrival. A fix
       // already inside this rendezvous corroborates timing; distant
       // helpers remain imperfect 2/3 proposals subject to local refusal.
-      timing = timely && (dist(r.x, r.z, area.x, area.z) <= OBS_R || usablePassage(scoped || {})),
+      timing =
+        timely &&
+        (dist(r.x, r.z, area.x, area.z) <= OBS_R ||
+          (usablePassage(scoped || {}) &&
+            (!rt.flags.logisticsRelief ||
+              (areas[0].x === area.x && areas[0].z === area.z && areas[0].r === OBS_R)))),
       c = confidence(fix, geometry, timing);
     return {
       j,
       ...(released ? { holderRelease: released } : {}),
+      ...(window ? { reliefWindow: window } : {}),
       squad: rt.ext[j],
       course: kind,
       target: rt.ext[target],
@@ -1647,7 +1683,9 @@
           : !geometry
             ? 'reported danger or blocked approach'
             : !timely
-              ? 'estimated late'
+              ? rt.flags.logisticsRelief && !window
+                ? 'missing relief timing'
+                : 'estimated late'
               : 'conditional local assent'
     };
   }
@@ -1681,6 +1719,7 @@
         partner: rt.ext[target],
         at: rt.t,
         confidence: row.confidence,
+        ...(row.reliefWindow ? { reliefWindow: row.reliefWindow } : {}),
         eta: row.eta
       }
     };
@@ -1796,6 +1835,7 @@
       at: rt.t,
       partner: chosen ? chosen.squad : null,
       eta: chosen ? chosen.eta : null,
+      ...(chosen?.reliefWindow ? { reliefWindow: chosen.reliefWindow } : {}),
       candidates: entries
     };
     rt.trace(
@@ -1815,6 +1855,7 @@
       ack.at !== m.reaction.at ||
       ack.kind !== m.reaction.kind ||
       ack.partner !== m.reaction.partner ||
+      (rt.flags.logisticsRelief && ack.partner && ack.observedAt < m.reaction.at) ||
       !Number.isFinite(ack.observedAt) ||
       ack.observedAt < m.at ||
       ack.observedAt > r.src ||
@@ -1840,6 +1881,7 @@
       r = (rt.reports[force] || {})[rt.ext[j]];
     return a &&
       a.status === 'arrived' &&
+      (!rt.flags.logisticsRelief || !a.partner || r.order === null) &&
       reactionFix(rt, r) &&
       !mobilityVeto(rt, force, rt.ext[j], r, a.observedAt) &&
       r.posture === 'defend' &&
@@ -1849,7 +1891,11 @@
       : null;
   }
   function jointReceipt(rt, force, P, j, m) {
-    if (!['awaitHelp', 'rendezvous'].includes(m.reaction.kind) || !m.reaction.partner || m.jointReceipt)
+    if (
+      !['awaitHelp', 'rendezvous'].includes(m.reaction.kind) ||
+      !m.reaction.partner ||
+      (m.jointReceipt && (!rt.flags.logisticsRelief || m.jointReceipt.issue === m.reaction.at))
+    )
       return;
     var h = livingChildren(rt, force).find(k => rt.ext[k] === m.reaction.partner),
       hm = h != null ? P.g2[h] : null;
@@ -1867,6 +1913,26 @@
     var a = reportedArrival(rt, force, j, m),
       b = reportedArrival(rt, force, h, hm);
     if (!a || !b) return;
+    if (rt.flags.logisticsRelief) {
+      const w = m.reaction.reliefWindow,
+        rf = currentLogistics(rt, force);
+      if (
+        !w ||
+        !rf ||
+        w.side !== rf.side ||
+        w.epoch !== rf.epoch ||
+        w.issue !== m.reaction.at ||
+        !(w.reviewAt < w.until) ||
+        w.until !== m.until ||
+        w.target !== rt.ext[j] ||
+        w.helper !== rt.ext[h] ||
+        w.area.x !== m.x ||
+        w.area.z !== m.z ||
+        w.area.r !== m.r ||
+        rt.t >= w.until
+      )
+        return;
+    }
     m.jointReceipt = {
       at: rt.t,
       issue: m.reaction.at,
@@ -1876,6 +1942,18 @@
       helper: { squad: rt.ext[h], ...b }
     };
     rt.trace(force, 'reaction', 'joint rendezvous reported ' + rt.ext[j] + ' with ' + rt.ext[h]);
+    if (rt.flags.logisticsRelief) {
+      // Record observation, delivery and review separately. A receipt confirms
+      // this meeting only. Both missions retain their original protection.
+      const met = Object.freeze({
+        issue: m.reaction.at,
+        observedAt: Math.max(a.observedAt, b.observedAt),
+        receivedAt: Math.max(rt.reports[force][rt.ext[j]].t, rt.reports[force][rt.ext[h]].t),
+        reviewedAt: rt.t,
+        remaining: m.until - rt.t
+      });
+      m.reaction.meeting = hm.reaction.meeting = met;
+    }
   }
   function rearRendezvous(rt, force, P, j, m) {
     if (m.reaction.kind !== 'rendezvous' || rt.t >= m.until) return;
@@ -1895,7 +1973,12 @@
         (ack || rt.t - m.reaction.at <= EVIDENCE_HOT)
       )
         return;
-      if (hm && hm.reaction?.kind === 'helper' && hm.reaction.partner === rt.ext[j]) {
+      if (
+        hm &&
+        hm.reaction?.kind === 'helper' &&
+        hm.reaction.partner === rt.ext[j] &&
+        (!rt.flags.logisticsRelief || hm.reaction.at === m.reaction.at)
+      ) {
         hm.course = 'defendObserve';
         hm.reaction = { ...hm.reaction, kind: 'helperStopped', at: rt.t, reason: 'rear partner unavailable' };
       }
@@ -1915,9 +1998,30 @@
       best = reactionHelpers(rt, force, P, j, area, m.until, warnings, 'reinforceObserve', true).best;
     if (!best) return;
     m.rearTried = true;
-    m.reaction = { kind: 'rendezvous', at: rt.t, partner: best.squad, eta: best.eta };
+    m.reaction = {
+      kind: 'rendezvous',
+      at: rt.t,
+      partner: best.squad,
+      eta: best.eta,
+      ...(best.reliefWindow ? { reliefWindow: best.reliefWindow } : {})
+    };
     assignReactionHelper(rt, force, P, j, best, m.until, { cx: m.lookX, cz: m.lookZ });
     rt.trace(force, 'reaction', 'rear rendezvous paired ' + rt.ext[j] + ' with ' + best.squad);
+  }
+  function reliefBrief(rt, m) {
+    const a = m.reaction;
+    if (!a) return { legal: false, reason: 'no delivered rendezvous access/ETA contract' };
+    const legal = !!a.partner && a.kind !== 'helperStopped';
+    const row = { legal, conditional: true, ...a };
+    if (rt.flags.logisticsRelief && a.reliefWindow) {
+      // A changed partner or a refusal retires the forecast, including
+      // a previous successful meeting on the same protection period.
+      if (!legal || a.at !== a.reliefWindow.issue) {
+        delete row.reliefWindow;
+        delete row.meeting;
+      } else row.conditional = !a.meeting;
+    }
+    return row;
   }
   function reactionRebrief(rt, force, P, j, m) {
     var ack = reactionReport(rt, force, j, m);
@@ -1950,6 +2054,9 @@
       hm.until > rt.t &&
       hm.reaction?.kind === 'helper' &&
       hm.reaction.partner === rt.ext[j] &&
+      (!rt.flags.logisticsRelief ||
+        (hm.reaction.at === m.reaction.at &&
+          !(ack && ['refused', 'late', 'expired'].includes(ack.status)))) &&
       (!denied || !['refused', 'late', 'expired'].includes(denied.status)) &&
       (denied || rt.t - m.reaction.at <= EVIDENCE_HOT) &&
       (denied?.status === 'arrived' || rt.t < m.until)
@@ -1957,7 +2064,12 @@
       return;
     var r = (rt.reports[force] || {})[rt.ext[j]];
     if (!reactionFix(rt, r)) return;
-    if (hm && hm.reaction?.kind === 'helper' && hm.reaction.partner === rt.ext[j]) {
+    if (
+      hm &&
+      hm.reaction?.kind === 'helper' &&
+      hm.reaction.partner === rt.ext[j] &&
+      (!rt.flags.logisticsRelief || hm.reaction.at === m.reaction.at)
+    ) {
       // Cancel this specific conditional journey; the stopped action holds
       // locally even when HQ has no current fix for the helper.
       hm.course = 'defendObserve';
@@ -4343,16 +4455,7 @@
           course: m.course,
           until: m.until,
           axis: m.axis,
-          // An objective-centre crossing cannot prove arrival at a squad's
-          // actual reported observation area. Preserve G2's protection until
-          // such endpoint evidence and G2c's helper contract are available.
-          relief: m.reaction
-            ? {
-                legal: !!m.reaction.partner && m.reaction.kind !== 'helperStopped',
-                conditional: true,
-                ...m.reaction
-              }
-            : { legal: false, reason: 'no delivered rendezvous access/ETA contract' }
+          relief: reliefBrief(rt, m)
         }))
       };
       return;
@@ -5953,13 +6056,7 @@
         axis: m.axis,
         selected: m.course,
         until: m.until,
-        relief: m.reaction
-          ? {
-              legal: !!m.reaction.partner && m.reaction.kind !== 'helperStopped',
-              conditional: true,
-              ...m.reaction
-            }
-          : { legal: false, reason: 'no delivered rendezvous access/ETA contract' }
+        relief: reliefBrief(rt, m)
       }));
     }
     if (rt.flags.freeObjective) sendToFree(rt, force, P);

@@ -30,7 +30,17 @@ for (const k of Object.keys(flags))
   assert.equal(createBattle({ ...opts, [k]: false }).rt.flags.jointRendezvous, undefined, k);
 assert.equal(createBattle({ ...opts, jointRendezvous: undefined }).rt.flags.jointRendezvous, undefined);
 
+const { battleOptions } = require('./battle-setup.js');
+const base = '?logisticsMobility=1&logisticsEstimates=1';
+const timed = base + '&logisticsRelief=1';
+const options = search => battleOptions({ scenario: 'meeting', seed: 4, search });
 function fixture({
+  timing = false,
+  helperX = 210,
+  helperZ = 150,
+  cadence,
+  reportEpoch,
+  trip = {},
   contactNear = false,
   noHelper = false,
   stale = false,
@@ -42,10 +52,21 @@ function fixture({
   allHeld = false,
   missingFix = false
 } = {}) {
-  const b = createBattle({ ...opts, jointRendezvous: on }),
+  const b = createBattle({ ...(timing ? options(timed) : {}), ...opts, jointRendezvous: on }),
     { rt } = b,
     h = rt.idOf('us-hq'),
     P = rt.plans[h];
+  if (timing) {
+    assert.ok(rt.flags.logisticsRelief);
+    if (cadence != null) rt.cfg.sitrepEvery = cadence;
+    // This fixture advances the HQ review clock by hand. Mirror that time
+    // on the real World report and stage only the specified trip changes.
+    const read = rt.adapter.logisticsReport;
+    rt.adapter.logisticsReport = hq => {
+      const rf = read(hq);
+      return { ...rf, at: rt.t, mobility: { ...rf.mobility, ...trip } };
+    };
+  }
   const kids = rt.children[h],
     target = kids[0],
     helper = kids[1],
@@ -83,15 +104,16 @@ function fixture({
         stress: 0,
         transit: 0,
         reaction,
+        ...(timing ? { probeEpoch: reportEpoch ?? rt.epoch } : {}),
         status
       }
     });
   const threat = { x: 250, z: contactNear ? 180 : 240, conf: 0.8, observedAt: 39 };
   fix(target, { contact: threat });
-  fix(helper, { x: noHelper ? 20 : 210, z: noHelper ? 450 : 150, sentAt: stale ? 20 : 39 });
-  fix(other, { x: 185, z: 150 }); // second legal but slower, or disqualified below
+  fix(helper, { x: noHelper ? 20 : helperX, z: noHelper ? 450 : helperZ, sentAt: stale ? 20 : 39 });
+  fix(other, timing && noHelper ? { x: 20, z: 450 } : { x: 185, z: 150 }); // second legal but slower, or disqualified below
   fix(P.reserve, { x: 240, z: 150 });
-  fix(last, { x: 240, z: 150 });
+  fix(last, timing ? { x: 20, z: 450 } : { x: 240, z: 150 });
   P.garrison[last] = 'A';
   if (noHelper || stale) P.garrison[other] = 'C';
   // For an unsafe retreat, put a second reported contact behind target.
@@ -237,40 +259,43 @@ report(denied, denied.helper, dh, { status: 'refused' });
 denied.run();
 assert.equal(mission(denied, denied.target).jointReceipt, undefined);
 
-const actual = fixture();
-actual.rt.t = 43;
-actual.rt.adapter.boundMember = () => true;
-actual.rt.adapter.wayBlocked = () => false;
-for (const j of [actual.target, actual.helper]) {
-  const ord = actual.sent.find(o => o.to === j && o.data.reactionKind).data;
-  actual.rt.deliver({ kind: 'directive', from: actual.h, to: j, data: ord });
-  actual.rt.f.x[j] = ord.x;
-  actual.rt.f.z[j] = ord.z;
-  const c = Object.assign(Core.context(actual.rt, j), {
-    contact: false,
-    threat: null,
-    danger: false,
-    underFire: false,
-    kind: KIND.SQUAD
-  });
-  actual.rt.actionName[j] = 'observe';
-  observe.run(c);
-  assert.equal(actual.rt.reactionStatus[j].status, 'arrived');
-  const sent = [],
-    old = actual.rt.send;
-  actual.rt.send = function (from, to, kind, data) {
-    if (from === j && kind === 'sitrep') sent.push({ from, to, kind, data });
-    return old.apply(this, arguments);
-  };
-  actual.rt.f.sitrepAt[j] = 0;
-  Tactics.post(c);
-  actual.rt.send = old;
-  assert.equal(sent.length, 1);
-  actual.rt.deliver(sent[0]);
+for (const timing of [false, true]) {
+  const actual = fixture({ timing });
+  actual.rt.t = 43;
+  actual.rt.adapter.boundMember = () => true;
+  actual.rt.adapter.wayBlocked = () => false;
+  for (const j of [actual.target, actual.helper]) {
+    const ord = actual.sent.find(o => o.to === j && o.data.reactionKind).data;
+    actual.rt.deliver({ kind: 'directive', from: actual.h, to: j, data: ord });
+    actual.rt.f.x[j] = ord.x;
+    actual.rt.f.z[j] = ord.z;
+    const c = Object.assign(Core.context(actual.rt, j), {
+      contact: false,
+      threat: null,
+      danger: false,
+      underFire: false,
+      kind: KIND.SQUAD
+    });
+    actual.rt.actionName[j] = 'observe';
+    observe.run(c);
+    assert.equal(actual.rt.reactionStatus[j].status, 'arrived');
+    const sent = [],
+      old = actual.rt.send;
+    actual.rt.send = function (from, to, kind, data) {
+      if (from === j && kind === 'sitrep') sent.push({ from, to, kind, data });
+      return old.apply(this, arguments);
+    };
+    actual.rt.f.sitrepAt[j] = 0;
+    Tactics.post(c);
+    actual.rt.send = old;
+    assert.equal(sent.length, 1);
+    actual.rt.deliver(sent[0]);
+  }
+  actual.rt.t = 44;
+  actual.run();
+  assert.ok(mission(actual, actual.target).jointReceipt);
+  if (timing) assert.equal(mission(actual, actual.helper).reaction.meeting.reviewedAt, 44);
 }
-actual.rt.t = 44;
-actual.run();
-assert.ok(mission(actual, actual.target).jointReceipt);
 
 const stalePair = fixture(),
   sm = mission(stalePair, stalePair.target),
@@ -380,3 +405,156 @@ rt.reset(4);
 assert.equal(rt.reactionStatus, undefined);
 assert.equal(rt.plans.length, 0);
 console.log('G4b4 delivered reciprocal rendezvous, bounded eyes, protected duty, refusal and reset passed');
+
+// G7e exercises real launch options and the existing issue and report paths.
+for (const search of [
+  '',
+  base,
+  base + '&logisticsRelief=0',
+  '?logisticsRelief=1',
+  timed + '&respawn=0',
+  timed + '&logisticsTiming=0',
+  timed + '&jointRendezvous=0'
+]) {
+  assert.ok(!createBattle(options(search)).rt.flags.logisticsRelief, search);
+}
+const pair = fixture({ timing: true });
+const targetMission = mission(pair, pair.target);
+const helperMission = mission(pair, pair.helper);
+assert.equal(targetMission.reaction.kind, 'awaitHelp');
+assert.equal(helperMission.reaction.kind, 'helper');
+const window7 = targetMission.reaction.reliefWindow;
+assert.deepEqual(window7, helperMission.reaction.reliefWindow);
+assert.ok(window7.reviewAt < window7.until);
+assert.equal(
+  window7.reviewAt,
+  window7.issue + window7.stepLead + Math.max(window7.helperEta, window7.targetEta) + window7.reportLead
+);
+assert.equal(window7.until, 100);
+assert.equal(window7.issue, 40);
+const summary = f =>
+  Tactics.brief(f.rt, f.h).courseChoice.protection.find(r => r.squad === f.rt.ext[f.target]).relief;
+pair.rt.t = 44;
+report(pair, pair.helper, helperMission);
+pair.run();
+assert.ok(!targetMission.jointReceipt && summary(pair).conditional);
+pair.rt.t = 46;
+report(pair, pair.target, targetMission);
+pair.rt.t = 47;
+pair.run();
+assert.equal(targetMission.jointReceipt.at, 47);
+assert.deepEqual(summary(pair).meeting, {
+  issue: 40,
+  observedAt: 45,
+  receivedAt: 46,
+  reviewedAt: 47,
+  remaining: 53
+});
+assert.equal(summary(pair).conditional, false);
+assert.equal(helperMission.until, 100);
+assert.equal(targetMission.until, 100);
+console.log('G7e reciprocal delivery before original expiry passed');
+const equalCadence = pair.rt.cfg.sitrepEvery + window7.until - window7.reviewAt;
+const proposal = f => mission(f, f.target).reaction.candidates.find(row => row.j === f.helper);
+for (const delta of [-0.1, 0, 0.1]) {
+  const f = fixture({ timing: true, cadence: equalCadence + delta });
+  const row = proposal(f);
+  assert.equal(row.legal, delta < 0, JSON.stringify(row));
+  assert.ok(Math.abs(row.reliefWindow.reviewAt - 100 - delta) < 1e-9);
+}
+const slow = fixture({ timing: true, helperX: 150 });
+assert.ok(proposal(slow).eta < 60 && !proposal(slow).timely);
+assert.equal(mission(slow, slow.target).reaction.partner, slow.rt.ext[slow.other]);
+// The helper is already inside the rear area. The target has the longer journey.
+const rearFirst = fixture({ timing: true, contactNear: true, helperX: 250, helperZ: 90 });
+const rearWindow = mission(rearFirst, rearFirst.target).reaction.reliefWindow;
+assert.ok(rearWindow.targetEta > rearWindow.helperEta);
+assert.equal(rearWindow.expectedAt, rearWindow.issue + rearWindow.stepLead + rearWindow.targetEta);
+const noLead = fixture({ timing: true, cadence: NaN });
+assert.equal(proposal(noLead).reason, 'missing relief timing');
+assert.equal(proposal(noLead).legal, false);
+const hiddenPair = fixture({ timing: true, hidden: true });
+assert.deepEqual(mission(hiddenPair, hiddenPair.target).reaction.reliefWindow, window7);
+for (const test of [
+  'wrong epoch',
+  'wrong order',
+  'busy',
+  'old observation',
+  'accepted',
+  'refused',
+  'late',
+  'deadline'
+]) {
+  const trip = {};
+  const f = fixture({ timing: true, trip, reportEpoch: test === 'wrong epoch' ? -1 : undefined });
+  const m = mission(f, f.target),
+    helper = mission(f, f.helper);
+  f.rt.t = test === 'deadline' ? 100 : 45;
+  const opts = {};
+  if (test === 'busy') trip.busy = [f.rt.ext[f.helper]];
+  if (test === 'old observation') trip.released = { [f.rt.ext[f.helper]]: 43 };
+  if (test === 'accepted' || test === 'late') opts.status = test;
+  if (test === 'old observation') opts.observedAt = 43;
+  report(f, f.target, m, test === 'refused' ? { status: 'refused' } : {});
+  report(f, f.helper, helper, opts);
+  if (test === 'wrong order') f.rt.reports[f.h][f.rt.ext[f.helper]].order = 'B';
+  f.run();
+  assert.equal(m.jointReceipt, undefined, test);
+  if (test === 'refused' || test === 'late') {
+    assert.equal(helper.reaction.kind, 'helperStopped');
+    assert.equal(helper.until, 100);
+    assert.equal(m.until, 100);
+    assert.ok(!summary(f).legal && !summary(f).meeting);
+  }
+}
+// An old refusal cannot cancel a helper already on a different issue.
+const newer = fixture({ timing: true });
+const newHelper = mission(newer, newer.helper);
+newer.rt.t = 45;
+newHelper.reaction.at = 44;
+report(newer, newer.target, mission(newer, newer.target), { status: 'refused' });
+newer.run();
+assert.equal(newHelper.reaction.kind, 'helper');
+assert.equal(newHelper.reaction.at, 44);
+const rejoin = fixture({ timing: true, noHelper: true });
+const m7 = mission(rejoin, rejoin.target);
+assert.equal(m7.reaction.kind, 'rendezvous');
+assert.equal(m7.reaction.partner, null);
+rejoin.rt.t = 56;
+report(rejoin, rejoin.target, m7);
+rejoin.fix(rejoin.helper, { x: m7.x + 5, z: m7.z, sentAt: 55 });
+// Stage a free helper. A live review never releases a guard for this purpose.
+delete plan(rejoin).garrison[rejoin.helper];
+delete plan(rejoin).errand?.[rejoin.helper];
+delete plan(rejoin).holdAt?.[rejoin.helper];
+rejoin.run();
+assert.equal(m7.reaction.partner, rejoin.rt.ext[rejoin.helper]);
+assert.equal(m7.reaction.reliefWindow.issue, 56);
+assert.equal(m7.reaction.reliefWindow.until, 100);
+const h7 = mission(rejoin, rejoin.helper);
+rejoin.rt.t = 58;
+report(rejoin, rejoin.target, m7, { observedAt: 55 });
+report(rejoin, rejoin.helper, h7);
+rejoin.run();
+assert.equal(m7.jointReceipt, undefined, 'old observation cannot certify a new pairing');
+rejoin.rt.t = 60;
+report(rejoin, rejoin.target, m7);
+rejoin.run();
+assert.equal(m7.jointReceipt.at, 60);
+console.log('G7e deadline, opposite reports, interruption, refusal, expiry and re-pairing passed');
+
+function rollback(search) {
+  const b = createBattle({ ...options(search), trucks: 2 }),
+    { rt } = b;
+  const orders = [],
+    send = rt.send;
+  rt.send = function (from, to, kind, data) {
+    if (kind === 'directive') orders.push(JSON.stringify([rt.t, from, to, data]));
+    return send.apply(this, arguments);
+  };
+  for (let step = 0; step < 40; step++) b.step();
+  assert.ok(orders.length);
+  return { orders, summary: b.summary(), rng: rt.rng.s, radio: rt.radioRng.s };
+}
+assert.deepEqual(rollback(base), rollback(base + '&logisticsRelief=0'));
+console.log('G7e omitted/off order stream, RNG and summary match');

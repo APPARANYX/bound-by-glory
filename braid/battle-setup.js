@@ -726,6 +726,8 @@
         made.logisticsMobility = true;
       if (made.logisticsMobility && airOn('logisticsEstimates') && !airOff('logisticsEstimates'))
         made.logisticsEstimates = true;
+      if (made.logisticsEstimates && airOn('logisticsRelief') && !airOff('logisticsRelief'))
+        made.logisticsRelief = true;
     }
     made.airGeneral =
       made.airSupport &&
