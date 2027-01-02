@@ -12,19 +12,7 @@ const art = require('../terrain-art.js');
 const layout = require('../../tools/defold/fieldworks/layout.cjs');
 const seeds = [0, 7, 107, 4294967295];
 
-// Read otherwise private, literal art tables. An exporter rename must be reviewed.
-function table(file, name, pattern) {
-  const code = read(file);
-  const m = code.match(new RegExp('\\b' + name + '\\s*=\\s*(' + pattern + ')\\s*;'));
-  assert(m, 'missing ' + file + ' ' + name);
-  return vm.runInNewContext('(' + m[1] + ')');
-}
-function named(file, name) {
-  return table(file, name, '\\{[^}]*\\}');
-}
-function frames(file, name) {
-  return table(file, name, '\\[[\\d.,\\s\\[\\]]+\\]');
-}
+const { artTables, frames } = require('./art-tables.cjs');
 
 function collect(add) {
   function features(group, list) {
@@ -108,22 +96,8 @@ function collect(add) {
       if (sc.urban || sc.city || sc.port) for (const o of life.plan(t)) add('maps.street', 'street/' + o.id);
       if (scenario === 'meeting') for (const o of layout(b).props) add('maps.camp', o.kind);
     }
-  const ground = named('../../braid/terrain-art.js', 'frames');
-  frames('../../braid/terrain-art.js', 'regionalFrames').forEach((_, i) =>
-    add('art.regional', 'regional/' + i)
-  );
-  for (const key of Object.keys(named('../../braid/terrain-art.js', 'villageFrames')))
-    add('art.village', 'village/' + key);
-  for (const key of Object.keys(ground)) add('art.frames', key);
-  for (const [name, start] of [
-    ['frames', 0],
-    ['marine', 16]
-  ])
-    frames('../../braid/climate.js', name).forEach((_, i) => add('art.props', 'prop/' + (i + start)));
-  frames('../../braid/street-life.js', 'frames').forEach((_, i) => add('art.street', 'street/' + i));
-  frames('../../braid/woodland.js', 'frames').forEach((_, i) => add('art.woodland', 'woodland/' + i));
-  frames('../../braid/climate.js', 'carCuts').forEach((_, i) => add('art.cars', 'car/' + (i + 1)));
-  for (const key of Object.keys(named('../../braid/climate.js', 'gardenCuts'))) add('art.garden', key);
+  const { ground, rows } = artTables();
+  for (const { source, key } of rows) add(source, key);
   for (const frame of frames('mission/paint.js', 'frames')) {
     const keys = Object.keys(ground).filter(key => String(ground[key]) === String(frame));
     assert.equal(keys.length, 1, 'unresolved or ambiguous Builder frame ' + frame);
