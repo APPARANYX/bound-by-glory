@@ -511,7 +511,10 @@
        cone as every soldier (cos 0.38, ~136 degrees). On (Ivan 2026-12-14):
        his cone is 160 degrees (cos 80 degrees); every other man's is
        unchanged, so a battle with no player is the same. */
-      rt.flags.playerCone = opts.playerCone !== false;
+      // Spec 027. One World setting per match, independent of the viewer.
+      const sharedView = opts.g8Visibility === true;
+      if (sharedView) rt.flags.g8Visibility = true;
+      rt.flags.playerCone = !sharedView && opts.playerCone !== false;
       /* breakReach:false: a man on break crawls to his cover spot even when a
        wall stands between him and it, the long way round. On: he takes only
        cover he can crawl to straight; with none, he goes to ground where he
@@ -898,6 +901,7 @@
         size: size,
         watercourse: country && country.watercourse,
         scenery: country && country.scenery,
+        ...(sharedView ? { observationLand: country || {} } : {}),
         roads: country ? country.roads : [],
         features: country
           ? nestPlaces.length
@@ -3425,10 +3429,10 @@
       }
 
       var medicOn = Object.create(null); // squad -> has a medic on his feet (perception)
-      // Spec 027. Internal comparison only. Snapshot the published sets before
+      // Spec 027. Snapshot the published sets before
       // movement, never reconstruct a previous observation from a later body.
       // Opaque object identities are local to the match and never go on the wire.
-      const observerAudit = opts.observerAudit === true ? makeObserverAudit() : null;
+      const observerAudit = sharedView || opts.observerAudit === true ? makeObserverAudit() : null;
       function makeObserverAudit() {
         const identities = new WeakMap();
         let frames = new WeakMap();
@@ -3523,8 +3527,17 @@
         }
         return { record, finish, read };
       }
+      // Game balance values for the opt-in comparison. Sample once per
+      // character per tick. Keep open and unsupported tiles at the legacy value.
+      const viewScale = sharedView ? [] : null;
       function perception() {
         var all = bodyList(null, true);
+        if (sharedView) {
+          for (const actor of all) {
+            const profile = terrain.observationProfiles.at(actor.x, actor.z);
+            viewScale[actor.idx] = profile === 'woods' ? 0.65 : profile === 'wheat' ? 0.75 : 1;
+          }
+        }
         var cas = [];
         medicOn = Object.create(null);
         for (var mi = 0; mi < all.length; mi++)
@@ -3586,6 +3599,8 @@
             // 25 m, in his field of view.
             if (o.downed) {
               // downedMedicSight: an enemy lying down he can see, by the rule for a prone man on his feet.
+              if (sharedView && o.side !== b.side && dist(b.x, b.z, o.x, o.z) > 112 * 0.5 * viewScale[o.idx])
+                continue;
               if (visibleDown && o.side !== b.side) {
                 var dv = dist(b.x, b.z, o.x, o.z);
                 if (
@@ -3642,6 +3657,7 @@
               continue;
             }
             var range = 112 * (o.stance === 'prone' ? 0.5 : o.stance === 'crouch' ? 0.75 : 1);
+            if (sharedView) range *= viewScale[o.idx];
             if (o.moving) range *= 1.18;
             if (d > range) continue;
             var fx = Math.sin(b.heading),
