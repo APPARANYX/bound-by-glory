@@ -1,5 +1,15 @@
 // Standalone Meeting art study. Metres, +z north. No write-back to the battle.
 const assert = require('node:assert/strict');
+function central(path, bay) {
+  // The central trench network is shared by the fieldworks art package and
+  // the Hinterland preview's parked-defenses sample.
+  path([-7, 0], [-5, 0], [-5, 1], [-2, 1], [-2, 0], [2, 0], [2, -1], [5, -1], [5, 0], [7, 0]);
+  path([-6, 0], [-6, -2], [-2, -2], [-2, 0]);
+  path([2, 0], [2, 2], [6, 2], [6, 0]);
+  bay(-4, 1);
+  bay(0, 0);
+  bay(6, 2);
+}
 function layout(battle) {
   const lines = battle.covers.filter(f => f.type === 'trench');
   assert.equal(lines.length, 5);
@@ -136,3 +146,4 @@ function layout(battle) {
   return { cells: [...cells.values()], paths, props, components, loops };
 }
 module.exports = layout;
+module.exports.central = central;
