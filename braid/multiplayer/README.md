@@ -65,6 +65,8 @@ Choose US Army or German Army and the same squad number as friends, or let the s
 
 Touch controls use a movement stick and an aiming stick. Push the aim stick past its firing ring to shoot. Tap Enable mic once to allow capture, then hold a channel. Mic access starts off. Mute incoming silences playback. Disable mic releases the input device. Lost focus, incapacity or disconnect stops transmission. The server relays short audio frames without writing them to disk. HTTPS protects the connection to the host. The host can access speech. Up to four simultaneous speakers reach each listener, including at most three local voices.
 
+The host can opt into personal views by setting `BRAID_G8_VISIBILITY=1` before starting a private round. Use the bundled client. Older clients cannot join that round. A hollow diamond on the map shows the last personal sighting for up to five simulation seconds. A stalled view clears after 250 ms and waits for a fresh update. To restore the original 500 m room, stop the host, unset the variable and restart. The switch does not change the map or enable a spectator view.
+
 The battle ends on elimination or at 15 minutes. Each held objective scores 20 points, plus a point per enemy killed or down. Everyone returns to the lobby. The room resets when empty. Set `BRAID_SQUADS` (1–25 per side), `BRAID_SECONDS` (1–3600) or `BRAID_SEED` in the host environment before startup to change these defaults. Multiplayer mode stays isolated from the solo game.
 
 ## Verify and update

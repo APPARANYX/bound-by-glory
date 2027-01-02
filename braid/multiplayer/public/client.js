@@ -1,6 +1,6 @@
 /* global BraidTerrain, BraidSprites */
 // No battle clock or simulation in the browser. Interpolate only the bodies this seat received.
-import { decode } from './snapshot.mjs';
+import { assignedSnapshot, decode } from './snapshot.mjs';
 import { createVoice } from './voice.js';
 
 const $ = id => document.getElementById(id);
@@ -21,6 +21,11 @@ let socket,
   seq,
   live = false;
 let byId = new Map();
+let assigned = null,
+  lastTick = -1;
+// A stalled participant waits for another complete frame. Keep the high
+// water mark through stalls, so a delayed duplicate cannot repaint a view.
+const MAX_VIEW_AGE = 250;
 let w,
   h,
   dpr,
@@ -143,17 +148,32 @@ function voiceStatus({ mic, muted, pending, talking, error }) {
 $('mic').onclick = () => voice?.toggleMic();
 $('mute').onclick = () => voice?.toggleMute();
 
+function clearView() {
+  setMap(false);
+  live = false;
+  voice?.setAlive(false);
+  self = state = null;
+  byId.clear();
+  resetControls();
+  speakingUntil = 0;
+  $('speaking').textContent = '';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  $('map').getContext('2d').clearRect(0, 0, 500, 500);
+  for (const key of ['posture', 'ammo', 'condition', 'message', 'us', 'ge', 'clock']) $(key).textContent = '';
+  $('hp').value = $('sta').value = 0;
+  $('casualty').hidden = true;
+}
+
 function leave(notice = '') {
   const old = socket;
   socket = null;
-  setMap(false);
-  live = false;
+  clearView();
+  assigned = null;
+  lastTick = -1;
   voice?.close();
   voice = null;
   old?.close();
-  resetControls();
-  info = terrain = seat = self = state = null;
-  byId.clear();
+  info = terrain = seat = null;
   $('notice').textContent = notice;
   $('lobby').hidden = false;
   $('field').hidden = true;
@@ -169,7 +189,31 @@ window.addEventListener('pagehide', () => {
 function receive(data) {
   if (typeof data !== 'string') {
     if (new Uint8Array(data)[0] === 0x56) return voice.receive(data);
-    if (seat) snapshot(decode(data));
+    if (!seat) return;
+    if (!assigned) return snapshot(decode(data));
+    const next = assigned.decode(data);
+    if (
+      next.round !== info.round ||
+      next.assignment !== seat.assignment ||
+      next.id !== seat.id ||
+      next.tick <= lastTick
+    )
+      return;
+    const me = next.bodies.find(b => b.id === seat.id);
+    if (!me || me.side !== seat.team) throw new Error('Missing seat');
+    if ((!me.alive || me.downed) && (next.bodies.length !== 1 || next.marks.length || next.effects.length))
+      throw new Error('Inactive view');
+    if (
+      state &&
+      (next.tick !== lastTick + 1 ||
+        performance.now() - arrived > MAX_VIEW_AGE ||
+        live !== (me.alive && !me.downed))
+    ) {
+      byId.clear();
+      if (!me.alive || me.downed) clearView();
+    }
+    lastTick = next.tick;
+    snapshot(next);
     return;
   }
   const m = JSON.parse(data);
@@ -178,14 +222,26 @@ function receive(data) {
     $('message').textContent = m.message;
     $('deploy').disabled = false;
   } else if (m.type === 'welcome') {
+    if (info) return;
+    if (m.snapshotVersion !== undefined) {
+      if (m.snapshotVersion !== 2 || !Number.isSafeInteger(m.round) || m.round < 1)
+        throw new Error('Unsupported room version');
+      assigned = assignedSnapshot([2], m.size);
+    }
     info = m;
     terrain = BraidTerrain.create(m);
   } else if (m.type === 'seat') {
+    if (!info || m.team !== info.team) return;
+    if (
+      assigned &&
+      (m.round !== info.round ||
+        !Number.isSafeInteger(m.assignment) ||
+        m.assignment <= (seat?.assignment ?? 0) ||
+        !Number.isInteger(m.id))
+    )
+      return;
+    clearView();
     seat = m;
-    self = null;
-    voice.setAlive(false);
-    live = false;
-    resetControls();
     $('unit').textContent = factions[info.team] + ' · Squad ' + seat.squad;
     $('weapon').textContent = seat.weapon || roles[seat.role];
     $('aid').hidden = seat.role !== 4;
@@ -213,7 +269,12 @@ $('join').onsubmit = async event => {
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = (socket = new WebSocket(url));
   ws.binaryType = 'arraybuffer';
-  const join = { type: 'join', team: $('join').elements.team.value, code: $('code').value };
+  const join = {
+    type: 'join',
+    snapshotVersions: [1, 2],
+    team: $('join').elements.team.value,
+    code: $('code').value
+  };
   if (join.team !== 'auto' && $('squad').value) join.squad = Number($('squad').value);
   seq = 0;
   arrived = performance.now();
@@ -497,13 +558,27 @@ function drawMap() {
     if (b !== self && b.side === info.team && b.squad === seat.squad && !b.downed)
       circle(g, b.x * scale, 500 - b.z * scale, 4, '#c2ed8d', true);
   }
+  if (state.marks) {
+    g.strokeStyle = '#ffe6a4';
+    for (const mark of state.marks) {
+      const x = mark.x * scale,
+        y = 500 - mark.z * scale;
+      g.beginPath();
+      g.moveTo(x, y - 6);
+      g.lineTo(x + 6, y);
+      g.lineTo(x, y + 6);
+      g.lineTo(x - 6, y);
+      g.closePath();
+      g.stroke();
+    }
+  }
   const x = self.x * scale,
     y = 500 - self.z * scale;
   circle(g, x, y, 10, 'white');
   circle(g, x, y, 5, '#fbe4af', true);
   g.fillStyle = '#fff5dc';
   g.fillText('N ↑', 250, 26);
-  g.fillText('◎ You     • Squad', 250, 486);
+  g.fillText(state.marks ? '◎ You    • Squad    ◇ Last seen' : '◎ You     • Squad', 250, 486);
 }
 function resize() {
   w = canvas.clientWidth;
@@ -608,6 +683,10 @@ function draw(now) {
 }
 
 function frame(now) {
+  if (assigned && state && now - arrived > MAX_VIEW_AGE) {
+    clearView();
+    $('network').textContent = 'Waiting for server…';
+  }
   if (state && self && !document.hidden) {
     try {
       draw(now);

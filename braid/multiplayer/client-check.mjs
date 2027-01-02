@@ -164,3 +164,101 @@ assert.match(field('notice').textContent, /US Army wins/);
 console.log(
   'Client smoke passed: lobby, Room frames, native canvas, map, movement, fire, blur, transfer and result.'
 );
+
+// T011. Reuse the real client and move to its assigned format on a new socket.
+// Capture what was handed to the renderer, not internal visibility state.
+const oldSocket = socket;
+Object.defineProperty(performance, 'now', { value: () => 2000, configurable: true });
+const scoped = new Room({ seed: 3, squads: 1, round: 7, g8Visibility: true });
+await field('join').onsubmit({ preventDefault() {} });
+await socket.onopen();
+assert.deepEqual(outgoing.at(-1).snapshotVersions, [1, 2]);
+const alpha = scoped.deploy('player', 'us'),
+  beta = scoped.deploy('second', 'ge');
+socket.receive({ type: 'welcome', team: alpha.team, ...scoped.info, ...scoped.terrain });
+socket.receive({ type: 'seat', ...alpha });
+const actor = scoped.seats.get('player').body;
+const contact = scoped.seats.get('second').body;
+function at(dx, dz) {
+  scoped.world.rt.f.x[contact.idx] = contact.x = actor.x + dx;
+  scoped.world.rt.f.z[contact.idx] = contact.z = actor.z + dz;
+}
+const calls = [];
+const drawSprite = BraidSprites.draw;
+BraidSprites.draw = (ctx, pose, ...args) => {
+  calls.push({ ...pose });
+  drawSprite(ctx, pose, ...args);
+};
+function paint(bytes, delay = 0) {
+  calls.length = 0;
+  if (bytes) socket.receive(bytes);
+  draw(performance.now() + delay);
+  assert.equal(socket.readyState, Socket.OPEN, field('notice').textContent);
+  return calls.find(row => row.id === beta.id);
+}
+const blank = id => {
+  const canvas = field(id);
+  return !canvas
+    .getContext('2d')
+    .getImageData(0, 0, canvas.width, canvas.height)
+    .data.some(x => x);
+};
+at(0, 9);
+const startFrame = scoped.tick(0);
+const visible = startFrame.frames[0].bytes;
+assert.ok(paint(visible));
+key('KeyM');
+assert.equal(field('map').hidden, false);
+at(0, 200);
+const gone = scoped.tick(100);
+assert.equal(paint(gone.frames[0].bytes), undefined);
+assert.equal(paint(visible), undefined);
+assert.equal(paint(gone.frames[1].bytes), undefined);
+const pointSeen = scoped.world.observationAt(actor).marks[0];
+assert.ok(pointSeen);
+const mapContext = field('map').getContext('2d');
+const diamond = () =>
+  mapContext
+    .getImageData(Math.round(pointSeen.x) - 1, 500 - Math.round(pointSeen.z) - 7, 3, 3)
+    .data.some((n, i) => i % 4 === 3 && n > 160);
+assert.ok(diamond());
+at(12, 6);
+const back = scoped.tick(200).frames[0].bytes;
+const reappeared = paint(back);
+assert.ok(reappeared);
+assert.equal(reappeared.x, reappeared.x0);
+assert.equal(reappeared.step, 0);
+assert.equal(diamond(), false);
+at(2, 6);
+scoped.tick(300); // lost packet
+const skipped = scoped.tick(400).frames[0].bytes;
+assert.equal(paint(skipped).step, 0);
+assert.equal(paint(null, 300), undefined);
+assert.ok(blank('view') && blank('map') && field('map').hidden);
+assert.equal(paint(skipped), undefined);
+assert.ok(blank('view'));
+const fresh = scoped.tick(500).frames[0].bytes;
+const wrongRound = fresh.slice(0);
+new DataView(wrongRound).setUint32(22, 6, true);
+assert.equal(paint(wrongRound), undefined);
+assert.ok(blank('view'));
+assert.equal(paint(fresh).step, 0);
+actor.downed = true;
+actor.hp = 14;
+scoped.world.rt.signal(actor.idx, 'incapacitated');
+assert.equal(paint(scoped.tick(600).frames[0].bytes), undefined);
+assert.equal(field('casualty').hidden, false);
+const nextSeat = scoped.deploy('player');
+socket.receive({ type: 'seat', ...nextSeat });
+assert.ok(blank('view') && blank('map'));
+socket.receive({ type: 'seat', ...alpha });
+const late = fresh.slice(0);
+new DataView(late).setUint32(1, 8, true);
+oldSocket.receive(late);
+assert.equal(paint(late), undefined);
+assert.ok(blank('view'));
+paint(scoped.tick(700).frames.find(f => f.key === 'player').bytes);
+assert.ok(calls.some(row => row.id === nextSeat.id));
+socket.receive({ type: 'end', winner: 'draw' });
+assert.ok(blank('view') && blank('map'));
+console.log('Assigned canvas passed: map, gaps, stale frames, stall, transfer, former socket and reset');

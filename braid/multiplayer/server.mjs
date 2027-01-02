@@ -294,6 +294,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     origin: env.BRAID_ORIGIN,
     code: env.BRAID_CODE,
     tls,
+    g8Visibility: env.BRAID_G8_VISIBILITY === '1',
     seed: Number(env.BRAID_SEED || 7),
     squads: Number(env.BRAID_SQUADS || 25),
     duration: Number(env.BRAID_SECONDS || 900)
