@@ -1,6 +1,6 @@
-# G8a implementation plan for review
+# G8a implementation plan
 
-The first deliverable is a shared answer to “what may this observer know now?” Keep the current solo branch and the separate multiplayer client independent. This draft changes documentation only.
+The first deliverable is a shared answer to “what may this observer know now?” Keep the current solo branch and the separate multiplayer client independent. The [task list](tasks.md) distinguishes implementation checks from physical acceptance.
 
 ## Existing owners and gaps
 
@@ -68,10 +68,12 @@ These are proposed review budgets, not measured performance. Kit pairs identical
 - Flag more than a 5% increase in p95 simulation or rendering time against the matched control. Record bandwidth separately. Fail any incorrect disclosure regardless of performance.
 - Reset three times and verify zero entries retained from previous rounds. Keep real device checks separate from scripted load. Do not claim 400-player readiness from local fixtures.
 
-Proposed switch `g8Visibility` defaults off. Use explicit booleans in both launchers. Multiplayer uses a host-owned round setting. The client cannot override it. With the switch off, retain the prior solo path and original per-seat filter. Verify rollback before any default proposal. If compatibility fails, stay on the previous supported map and protocol or decline the session.
+The solo switch `g8Visibility` defaults off. The Lab and Defold select it with `g8Visibility=1`. Use explicit booleans in both launchers. Multiplayer uses a host-owned round setting. The client cannot override it. With the switch off, retain the prior solo path and original per-seat filter. Verify rollback before any default proposal. If compatibility fails, stay on the previous supported map and protocol or decline the session.
 
 ## Review boundaries
 
 This work depends on an approved map profile for each terrain case and a compatible private host for network trials. Missing data is a recorded dependency. Do not merge the multiplayer branches, invent shared team sight, change G7, or activate [the offline G8 experiments](https://github.com/APPARANYX/bound-by-glory/pull/1182). Preserve [the ownership decision](https://github.com/APPARANYX/bound-by-glory/pull/905#issuecomment-8282406111). No new movement writer, order loop or gameplay timer.
 
-Documentation review uses the repository checker and a traceability review only. Future implementation needs owner approval, separate reviewable changes, exact-commit CI and Kit evidence. Runtime or browser acceptance cannot be inferred from this draft.
+For generated terrain, [the pinned #1418 authoring source](https://github.com/APPARANYX/bound-by-glory/commit/8308aafefe9eb7ad2ba4b723b079eb83034738a0) stores vertices from the north-west with Y increasing southward. Convert to world Z once using map size minus Y. Preserve existing world coordinates on compiled maps. Validate the raw parcel, hedge and road data with `node braid/observation-land-check.cjs --hinterland PATH` on a verified checkout. This checks terrain data only. The large private fixtures use the existing Countryside generator.
+
+Each slice needs exact-commit CI and a Kit verdict. Record physical comparisons, representative loads and independent review separately. Mark unavailable cases as pending.

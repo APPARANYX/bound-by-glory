@@ -1,8 +1,8 @@
 # G8a · Shared visibility for people and AI
 
-**Status**: Draft
+**Status**: Active
 
-**Feature Branch**: `work/astra-g8a-visibility`
+**Integration branches**: `experiment/braid-solid-world` for solo and `experiment/astra-g8a-multiplayer` for the private room
 
 **Created**: 2027-01-01
 
@@ -10,7 +10,7 @@
 
 A player watches a rival leave an open patch and disappear into wheat. The moving figure, name and map dot disappear together. A faint marker stays where the observer last saw the rival. It cannot follow them through the field. A second player may still have a clear view. Swapping either player for AI should leave the same two views.
 
-This proposal covers solo player versus AI, AI versus AI, player versus player and mixed human/AI rooms. It is a design for review. Implementation, multiplayer integration and activation require separate decisions.
+This feature covers solo player versus AI, AI versus AI, player versus player and mixed human/AI rooms. Ivan approved implementation in [ordered slices](https://github.com/APPARANYX/bound-by-glory/pull/905#issuecomment-8299463600). The two integration branches stay separate. Enabling the feature by default requires an independent decision.
 
 ## User scenarios and requirements
 
