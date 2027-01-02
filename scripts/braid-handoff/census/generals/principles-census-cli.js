@@ -327,6 +327,7 @@ function main(P) {
         Object.keys(doc.arms).forEach(
           n => (doc.arms[n].reset = P.resetLeaks(doc.arms[n].root, doc.arms[n].opts))
         );
+      if (F) doc.armDigest = G.armDigest(doc);
       if (A.json) fs.writeFileSync(A.json, JSON.stringify(doc) + '\n');
       console.error('done');
       if (A.json) console.error('wrote ' + A.json);

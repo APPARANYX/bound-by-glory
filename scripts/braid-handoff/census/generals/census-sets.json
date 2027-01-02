@@ -142,6 +142,7 @@
         }
       ],
       "requireGated": true,
+      "requireArmRoles": true,
       "requireArms": ["baseline", "g1only", "cand", "baseline@t2", "g1only@t2", "cand@t2"]
     }
   }

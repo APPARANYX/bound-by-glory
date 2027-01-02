@@ -1469,12 +1469,22 @@ test('the real frozen sets match the census cases and are not the sets already u
   assert.equal(file.sets.g1.battles.length, 9);
 });
 var ARMS6 = ['baseline', 'g1only', 'cand', 'baseline@t2', 'g1only@t2', 'cand@t2'];
+// A six-arm positive control must specify the six actual roles, even in a metadata-only check.
+var OPTIONS6 = [
+  {},
+  { axisLedger: true },
+  { axisLedger: true, defendObserve: true, pullBackObserve: true },
+  { trucks: 2 },
+  { trucks: 2, axisLedger: true },
+  { trucks: 2, axisLedger: true, defendObserve: true, pullBackObserve: true }
+];
 test("a frozen run needs the whole set, both respawn settings and a head; the offset is the set's", function () {
   var FA = { frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' };
   var run = (A, armOpts, names) =>
     refusal(() => G.validateFrozen(A, M, armOpts, names === undefined ? ARMS6 : names));
   assert.equal(run({}), null);
-  assert.equal(run(FA), null);
+  assert.match(run(FA), /incomplete or duplicate arm options/);
+  assert.equal(run(FA, OPTIONS6), null);
   assert.match(run({ frozen: 'nope', head: 'abcdef1' }), /no frozen set called "nope"/);
   assert.match(run({ frozen: 'g1-reserve', gated: 'abcdef1' }), /pass --head/);
   assert.match(run({ frozen: 'g1-reserve', head: 'not-a-sha', gated: 'not-a-sha' }), /pass --head/);
@@ -1491,8 +1501,14 @@ test("a frozen run needs the whole set, both respawn settings and a head; the of
     o[k] = 1;
     assert.match(run(FA, [o]), new RegExp(k), 'an --arm may not replace the frozen battle ' + k);
   });
-  assert.equal(run(FA, [{ axisLedger: true }]), null);
-  var ok = G.validateFrozen(Object.assign({}, FA, { 'seed-offset': '3', respawn: 'off,on' }), M, [{}], ARMS6);
+  assert.match(run(FA, [{ axisLedger: true }]), /incomplete or duplicate arm options/);
+  assert.match(run(FA, OPTIONS6.concat({}), ARMS6.concat('baseline')), /incomplete or duplicate arm options/);
+  var ok = G.validateFrozen(
+    Object.assign({}, FA, { 'seed-offset': '3', respawn: 'off,on' }),
+    M,
+    OPTIONS6,
+    ARMS6
+  );
   assert.deepEqual([ok.name, ok.offset, ok.head], ['g1-reserve', 3, 'abcdef1']);
 });
 test('the spent set g1 is never run again; g1-reserve is run only for the head Kit gated, with the whole arm set', function () {
@@ -1581,7 +1597,7 @@ test('an edited frozen set, or a case that changed, makes every judgement refuse
 });
 test('a result file is a gate run only if it is the frozen set, for a head, from this sets file, and the same as its baseline', function () {
   var good = {
-    frozen: G.validateFrozen({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, M, [], ARMS6),
+    frozen: G.validateFrozen({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, M, OPTIONS6, ARMS6),
     seedOffset: 3,
     seconds: 600,
     arms: {}
