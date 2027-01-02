@@ -14,6 +14,18 @@ function M.option(name)
     end
     return v
 end
+-- The accepted Lab G7 options are raw query switches, not decoded text:
+-- a literal 1 opts in, and any literal off form wins over positive duplicates.
+-- Native engine settings still take precedence. Leave ordinary option() users alone.
+function M.switch_option(name)
+    local v = sys.get_config_string("braid." .. name, "")
+    if v ~= "" or not html5 then return v end
+    query = query or html5.run("location.search") or ""
+    local raw = query .. "&"
+    local lower, key = raw:lower(), "[?&]" .. name:lower() .. "="
+    if lower:find(key .. "0&") or lower:find(key .. "false&") or lower:find(key .. "off&") then return "0" end
+    return raw:find("[?&]" .. name .. "=1&") and "1" or ""
+end
 function M.flag(name, default)
     local v = M.option(name)
     if v == "" then return default end
