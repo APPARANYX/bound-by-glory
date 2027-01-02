@@ -53,15 +53,15 @@ Share the HTTPS address and the value of `BRAID_CODE` privately. Never send the 
 
 Choose US Army or German Army and the same squad number as friends, or let the server assign an open seat. Each squad holds eight soldiers including one medic. The 500 m meeting map starts with 25 squads per side. Unclaimed soldiers fight under BRAID AI. There is no queue. A disconnect hands the soldier back. When wounded, wait for a medic or take another unoccupied ally. A full side may have no replacement available. Friendly fire applies.
 
-| Action | Control |
-| --- | --- |
-| Move and sprint | WASD and Shift |
-| Aim, fire and steady | Mouse, left button and right button |
-| Change stance | C crouches and Z goes prone. Press again to stand. |
-| Aid a nearby ally as a medic | Stand still within 1.6 m and hold E |
-| Zoom and map | Wheel and M, or tap the score |
-| Local voice | Hold V. Both sides can hear within 35 m. |
-| Squad radio | Hold B. Only living squadmates on your side hear it. |
+| Action                       | Control                                              |
+| ---------------------------- | ---------------------------------------------------- |
+| Move and sprint              | WASD and Shift                                       |
+| Aim, fire and steady         | Mouse, left button and right button                  |
+| Change stance                | C crouches and Z goes prone. Press again to stand.   |
+| Aid a nearby ally as a medic | Stand still within 1.6 m and hold E                  |
+| Zoom and map                 | Wheel and M, or tap the score                        |
+| Local voice                  | Hold V. Both sides can hear within 35 m.             |
+| Squad radio                  | Hold B. Only living squadmates on your side hear it. |
 
 Touch controls use a movement stick and an aiming stick. Push the aim stick past its firing ring to shoot. Tap Enable mic once to allow capture, then hold a channel. Mic access starts off. Mute incoming silences playback. Disable mic releases the input device. Lost focus, incapacity or disconnect stops transmission. The server relays short audio frames without writing them to disk. HTTPS protects the connection to the host. The host can access speech. Up to four simultaneous speakers reach each listener, including at most three local voices.
 
@@ -72,6 +72,8 @@ With personal views enabled, set `BRAID_MAP_METRES` to `2000` or `5000` to selec
 The loopback runner accepts `--size=2000` or `--size=5000` after the seat count and seconds. Pair `--wide-control --fixed` with `--personal --fixed` for the same map. The control is available only in a local diagnostic. The runner reports actual map size, gap samples, missing updates and worker memory. A script does not establish browser performance or identical input receipt.
 
 For each scripted seat, `byClient` reports snapshot bytes, frames, missing ticks and the longest interval between measured receipts (null for fewer than two). The measurement includes `firstTick` through `lastTick`. In-flight snapshots have up to one second to arrive after sampling stops. This drain adds no simulation samples or extra ticks. Snapshot byte counts exclude voice. Overall downstream throughput counts socket payloads including voice received during the wall-clock interval only.
+
+The loopback runner also reports `inputEvidence.before` and `after`. These are cumulative SHA-256 fingerprints of selected controller requests by simulated body index and host tick, including idle and inactive seats. They include the warm-up prefix and reset with the room. Match both tick boundaries and digests for paired runs on the same build, seed and setup. A mismatch leaves input matching open. A digest does not record each incoming socket message, prove world-state equivalence or certify a physical comparison. Row capture is included in step cost; the separate `digestP95Ms` measures digest processing outside that interval. No input rows or digests are sent to players or public status.
 
 The battle ends on elimination or at 15 minutes. Each held objective scores 20 points, plus a point per enemy killed or down. Everyone returns to the lobby. The room resets when empty. Set `BRAID_SQUADS` (1–25 per side), `BRAID_SECONDS` (1–3600) or `BRAID_SEED` in the host environment before startup to change these defaults. Multiplayer mode stays isolated from the solo game.
 

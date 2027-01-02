@@ -14,7 +14,14 @@ async function waitFor(ready) {
   }
 }
 const samples = [];
-const game = await start({ port: 0, seed: 3, squads: 1, g8Visibility: true, onSample: s => samples.push(s) });
+const game = await start({
+  port: 0,
+  seed: 3,
+  squads: 1,
+  g8Visibility: true,
+  measureInputs: true,
+  onSample: s => samples.push(s)
+});
 const sockets = [];
 async function connect(team, snapshotVersions, host = game) {
   const wsUrl = host.address.replace(/^http/, 'ws') + '/battle';
@@ -51,6 +58,7 @@ try {
       assert.equal(frame.round, peer.welcome.round);
       assert.equal(frame.assignment, peer.seat.assignment);
       assert.equal(frame.id, peer.seat.id);
+      assert.equal(frame.inputEvidence, undefined);
       assert.ok(frame.tick > tick);
       tick = frame.tick;
     }
@@ -63,6 +71,23 @@ try {
   assert.deepEqual(c.frames[0].marks, []);
   assert.ok(samples.some(s => s.frames === 2 && s.allocatedBytes > 0 && s.heapUsed > 0 && s.elapsed >= 0));
   assert.equal(game.status().heapUsed, undefined);
+  assert.equal(game.status().inputEvidence, undefined);
+  assert.equal((await (await fetch(game.address + '/status')).json()).inputEvidence, undefined);
+  assert.equal(c.welcome.inputEvidence, undefined);
+  const firstRound = samples.filter(s => s.inputEvidence?.round === a.welcome.round);
+  const secondRound = samples.filter(s => s.inputEvidence?.round === c.welcome.round);
+  assert.ok(firstRound.length && secondRound.length);
+  for (const round of [firstRound, secondRound]) {
+    assert.equal(round[0].inputEvidence.tick, 1);
+    for (const [i, sample] of round.entries()) {
+      assert.equal(sample.inputEvidence.tick, i + 1);
+      assert.equal(sample.inputEvidence.selected, 0);
+      assert.match(sample.inputEvidence.historySha256, /^[a-f0-9]{64}$/);
+      assert.ok(sample.inputEvidenceMs >= 0);
+    }
+  }
+  assert.notEqual(firstRound[0].inputEvidence.historySha256, secondRound[0].inputEvidence.historySha256);
+  console.log('Local selected-input evidence stayed private and restarted with the round');
   console.log(
     'Private sockets passed: incompatible clients declined, two independent assignments and clean reconnect'
   );
@@ -72,6 +97,17 @@ try {
 }
 
 await assert.rejects(start({ port: 0, wideControl: true }), /local diagnostic/);
+await assert.rejects(start({ port: 0, measureInputs: true }), /local diagnostic/);
+await assert.rejects(
+  start({
+    port: 0,
+    measureInputs: true,
+    onSample() {},
+    origin: 'https://example.invalid',
+    code: 'test-code-only'
+  }),
+  /local diagnostic/
+);
 await assert.rejects(
   start({ port: 0, g8Visibility: true, wideControl: true, onSample() {} }),
   /local diagnostic/
@@ -90,7 +126,7 @@ for (const size of [2000, 5000]) {
     assert.equal(peer.welcome.objectives.length, 3);
     const self = peer.frames[0].bodies.find(m => m.id === peer.seat.id);
     assert.ok(self.x > 655.35 && self.z > 655.35 && self.x <= size && self.z <= size);
-    console.log('Assigned WebSocket welcome and first pose passed at',size,'m');
+    console.log('Assigned WebSocket welcome and first pose passed at', size, 'm');
   } finally {
     await large.close();
   }
