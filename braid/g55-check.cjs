@@ -20,7 +20,9 @@ mod._compile(
 );
 const F = mod.exports;
 const setup = search => battleOptions({ scenario: 'meeting', seed: 4, search });
-const flags = createBattle(setup('?g55=1')).rt.flags;
+// The original G5.5 fixture deliberately has no World receipts. Isolate that
+// baseline and use the actual launcher defaults in the G7 review below.
+const flags = createBattle(setup('?g55=1&logisticsFlow=0')).rt.flags;
 assert.equal(flags.g55, true);
 for (const q of ['', '?g55=0', '?general=off&g55=1', '?renewedAttack=0&g55=1'])
   assert.ok(!createBattle(setup(q)).rt.flags.g55, q);
@@ -210,7 +212,9 @@ if (process.argv[2]) {
     }
     return h.update(JSON.stringify(b.summary())).digest('hex');
   }
-  const prior = run(process.argv[2], '');
+  const prior = run(process.argv[2], '?logisticsFlow=1&logisticsTiming=1');
+  const rollback = run(process.argv[2], '?logisticsFlow=0');
+  assert.equal(run(path.resolve(__dirname, '..'), '?logisticsFlow=0'), rollback);
   console.log('control', prior);
   for (const flag of ['', '?g55=0']) {
     const next = run(path.resolve(__dirname, '..'), flag);
@@ -229,10 +233,11 @@ if (process.argv[2]) {
   const on = '?logisticsFlow=1&logisticsTiming=1';
   const flags = q => createBattle(setup(q)).rt.flags;
   assert.equal(flags(on).logisticsTiming, true);
+  const defaults = flags('');
+  assert.equal(defaults.logisticsTiming, true);
   for (const q of [
-    '',
+    '?logisticsTiming=0',
     '?logisticsFlow=1',
-    '?logisticsTiming=1',
     '?logisticsFlow=0&logisticsTiming=1',
     on + '&respawn=0',
     on + '&cohesionHold=0',
@@ -243,7 +248,7 @@ if (process.argv[2]) {
   function review(change = () => {}, g55 = true) {
     const w = stage(g55),
       { rt, P, L, ground } = w;
-    rt.flags.logisticsTiming = true;
+    rt.flags = { ...defaults, g55 };
     L.second.at = 30;
     rt.reports.logisticsEpoch = 2;
     rt.reports.stepLead = 2;

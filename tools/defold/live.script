@@ -354,9 +354,11 @@ local function air_options(opts)
     local normal = opts.sizedDrop and not legacy and reports ~= "1"
     opts.cohesionReports = general and enabled(reports) and (normal or reports == "1" or review)
     opts.cohesionReviewOnly = opts.cohesionReports and review and reports ~= "1"
-    opts.logisticsFlow = general and s.option("logisticsFlow") == "1"
-    opts.logisticsTiming = opts.logisticsFlow and s.option("logisticsTiming") == "1"
     opts.cohesionHold = opts.cohesionReports and enabled(hold) and (normal or hold == "1")
+    -- G7. Overwrite baked defaults on rollback. Existing reporting-only links stay passive.
+    local flow, timing = s.option("logisticsFlow"), s.option("logisticsTiming")
+    opts.logisticsFlow = opts.cohesionHold and enabled(flow) and (normal or flow == "1")
+    opts.logisticsTiming = opts.logisticsFlow and enabled(timing) and (flow ~= "1" or timing == "1")
     return opts
 end
 
