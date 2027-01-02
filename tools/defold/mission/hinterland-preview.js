@@ -351,15 +351,17 @@
   };
   const caption = v => titles[v] || v[0].toUpperCase() + v.slice(1);
   const sky = ['season', 'light', 'weather'];
-  const picking = () =>
-    H.settings(
+  const picking = () => {
+    const fallback = map?.options || H.settings();
+    return H.settings(
       Object.fromEntries(
-        Object.keys(H.choices).map(k => [
-          k,
-          ['size', 'count'].includes(k) ? Number(el(k).value) : el(k).value
-        ])
+        Object.keys(H.choices).map(k => {
+          const raw = el(k).value;
+          return [k, raw === '' ? fallback[k] : ['size', 'count'].includes(k) ? Number(raw) : raw];
+        })
       )
     );
+  };
   function summary() {
     const o = H.settings(map.options);
     el('place').textContent =
@@ -647,7 +649,15 @@
     }
   }
   function approveReplacement() {
-    if (busy || !ready) return false;
+    if (busy) return false;
+    // A failed first render leaves no current map. Allow the recovery controls
+    // to make a fresh temporary map, but keep any bytes that were already
+    // saved protected until the user explicitly chooses Keep map.
+    if (!map) {
+      protectedDraft = !!lastSaved;
+      return true;
+    }
+    if (!ready) return false;
     if (protectedDraft)
       return confirm('Replace the saved draft and discard any unsaved edits in this temporary map?');
     return !dirty || confirm('Replace the current landscape and its marker edits?');
@@ -828,6 +838,10 @@
         readout('Could not draw the new map. Kept the current map. ' + e.message);
         return;
       }
+      // There is no current map after a first-render failure. Keep an already
+      // saved draft protected while leaving Generate/Random/Import available
+      // as recovery paths.
+      protectedDraft = !!lastSaved;
       msg('Could not draw the landscape: ' + e.message);
       console.error(e);
     } finally {
@@ -835,7 +849,7 @@
     }
   }
   async function regenerate(seed) {
-    if (busy || !ready) return;
+    if (busy || (map && !ready)) return;
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
       readout('Choose a whole seed from 0 to 4294967295.');
       return;
@@ -846,7 +860,8 @@
       msg('Generating seed ' + seed + '…');
       await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
       const o = picking();
-      await prepare(H.create(seed, o));
+      const temporary = !map && !!lastSaved;
+      await prepare(H.create(seed, o), { persist: !temporary, protect: temporary });
       if (innerWidth <= 780 && ready) el('sidebar').classList.remove('open');
     } catch (e) {
       msg(e.message);
@@ -953,11 +968,12 @@
       readout('Landscape saves must be under 100 KB.');
       return;
     }
-    if (!ready || busy) return;
+    if (busy || (map && !ready)) return;
     try {
       const data = await f.text();
       if (!approveReplacement()) return;
-      await prepare(H.restore(JSON.parse(data)));
+      const temporary = !map && !!lastSaved;
+      await prepare(H.restore(JSON.parse(data)), { persist: !temporary, protect: temporary });
     } catch (e) {
       readout('Import failed: ' + e.message);
     }
