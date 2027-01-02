@@ -3425,6 +3425,51 @@
       }
 
       var medicOn = Object.create(null); // squad -> has a medic on his feet (perception)
+      // Spec 027. Internal comparison only. Snapshot the published sets before
+      // movement, never reconstruct a previous observation from a later body.
+      // Opaque object identities are local to the match and never go on the wire.
+      const observerAudit = opts.observerAudit === true ? makeObserverAudit() : null;
+      function makeObserverAudit() {
+        const identities = new WeakMap();
+        let frames = new WeakMap();
+        let epoch = rt.epoch;
+        function identity(body) {
+          if (!identities.has(body)) identities.set(body, Object.freeze({}));
+          return identities.get(body);
+        }
+        function contacts(indices) {
+          const rows = [];
+          if (indices)
+            for (const idx of indices) {
+              const o = bodies[rt.ext[idx]];
+              if (!o || o.idx !== idx) continue;
+              rows.push(Object.freeze({ idx, generation: identity(o), x: o.x, z: o.z }));
+            }
+          return Object.freeze(rows);
+        }
+        function record(all) {
+          epoch = rt.epoch;
+          frames = new WeakMap();
+          for (const m of all) {
+            if (!m.alive || m.downed) continue;
+            frames.set(
+              m,
+              Object.freeze({
+                epoch,
+                at: time,
+                observer: identity(m),
+                live: contacts(m.visible),
+                downed: contacts(m.visibleDown)
+              })
+            );
+          }
+        }
+        function read(m) {
+          if (epoch !== rt.epoch || !m || bodies[rt.ext[m.idx]] !== m || !m.alive || m.downed) return null;
+          return frames.get(m) || null;
+        }
+        return { record, read };
+      }
       function perception() {
         var all = bodyList(null, true);
         var cas = [];
@@ -3584,6 +3629,7 @@
           if (visibleDown) b.visibleDown = new Set(visibleDown);
           if (SIGHT_REACT) sighting(b);
         }
+        if (observerAudit) observerAudit.record(all);
         // squadReports: a man lost unseen is found when a squadmate comes upon him lying there.
         for (var ul = unknownLoss.length - 1, finder; ul >= 0; ul--) {
           var lost = unknownLoss[ul];
@@ -8253,6 +8299,7 @@
         terrain: terrain,
         objectives: objectives,
         reinforce: reinforce,
+        ...(observerAudit ? { observationAt: observerAudit.read } : {}),
         bodies: bodies,
         order: order,
         effects: effects,
