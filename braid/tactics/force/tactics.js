@@ -5306,13 +5306,8 @@
   // The existing HQ issuance record distinguishes a return to the same objective.
   function holdsPost(rt, force, P, j, id) {
     const r = rt.reports[force]?.[rt.ext[j]],
-      o = rt.objectives.get(id),
-      issued = rt.workOrders?.[j];
+      o = rt.objectives.get(id);
     return !!(
-      issued?.confirmed &&
-      issued.from === force &&
-      issued.axis === id &&
-      issued.posture === 'defend' &&
       reactionFix(rt, r) &&
       r.assignmentConfirmed === true &&
       r.strength >= 0.3 &&
@@ -5321,7 +5316,6 @@
       Number.isFinite(r.assignedAt) &&
       r.assignedAt >= 0 &&
       r.assignedAt <= r.src &&
-      issued.times.has(r.assignedAt) &&
       !mobilityVeto(rt, force, rt.ext[j], r) &&
       !(j === P.reserve && !P.reserveOut) &&
       !P.errand?.[j] &&

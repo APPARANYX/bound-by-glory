@@ -1137,6 +1137,9 @@
           issued[to] = { from, axis: data.objectiveId, posture: data.posture, times: new Set() };
           const old = this.reports[from]?.[this.ext[to]];
           if (old?.works) delete old.works;
+          // The force sees only the delivered acknowledgement. Revoke it
+          // here on reassignment, including a change of posture in place.
+          if (this.flags.logisticsMobility && old) delete old.assignmentConfirmed;
         }
         // A retry may be the first order received. Once the squad reports
         // which issue it adopted, further copies cannot begin a new epoch.

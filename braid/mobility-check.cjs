@@ -47,14 +47,40 @@ for (const search of [
   });
   // Ordinary HQ issues and squad acknowledgements work even without G5 sightings.
   for (let i = 0; i < 65; i++) b.step();
-  assert.ok(
-    rt.children[h].some(
-      j =>
-        rt.workOrders?.[j]?.confirmed &&
-        rt.reports[h][rt.ext[j]].assignmentConfirmed &&
-        rt.workOrders[j].times.has(rt.reports[h][rt.ext[j]].assignedAt)
-    )
-  );
+  const j = rt.children[h].find(j => rt.reports[h]?.[rt.ext[j]]?.assignmentConfirmed);
+  assert.ok(Number.isInteger(j));
+  const read = () => rt.reports[h][rt.ext[j]];
+  const { order, posture, assignedAt } = read();
+  const issue = axis => {
+    rt.t++;
+    rt.send(h, j, 'directive', { objectiveId: axis, posture, issuedAt: rt.t }, 'voice');
+    return rt.t;
+  };
+  const ack = (time, epoch = rt.epoch) => {
+    rt.t++;
+    rt.deliver({
+      kind: 'sitrep',
+      from: j,
+      to: h,
+      data: {
+        sentAt: rt.t,
+        assignedAt: time,
+        probeEpoch: epoch,
+        order,
+        posture,
+        assignmentConfirmed: true // an untrusted sender cannot grant itself confirmation
+      }
+    });
+    return read().assignmentConfirmed;
+  };
+  issue(order);
+  assert.ok(read().assignmentConfirmed, 'an ordinary retry preserves the receipt');
+  issue('other');
+  assert.ok(!read().assignmentConfirmed, 'a different assignment revokes the old receipt immediately');
+  const current = issue(order);
+  assert.ok(!ack(assignedAt), 'return to the same objective cannot revive an older assignment');
+  assert.ok(!ack(current, rt.epoch - 1));
+  assert.ok(ack(current));
 }
 {
   const b = battle(on, 2),
@@ -110,7 +136,6 @@ function stage() {
   };
   const m = { busy: [], released: {} };
   const rf = { enabled: true, side: 'us', epoch: 2, at: 100, mobility: m };
-  const issued = { from: 0, axis: 'B', posture: 'defend', confirmed: true, times: new Set([70]) };
   const rt = {
     t: 100,
     flags: { logisticsMobility: true, evidenceAge: true, cohesionHold: true },
@@ -120,12 +145,11 @@ function stage() {
     i: { side: [0, 0, 0], parent: [-1, 0, 0], alive: [1, 1, 1] },
     f: { safeX: [0], safeZ: [0] },
     reports: { 0: { keeper: r, leaving: { ...r, x: 105 } }, logisticsEpoch: 2, logistics: rf },
-    workOrders: [null, issued],
     objBelief: [{ A: { owner: 'us' }, B: { owner: 'us' } }],
     objectives: new Map(['A', 'B', 'C'].map((id, i) => [id, { id, x: 100 * i, z: 0, r: 10 }]))
   };
   const P = { garrison: { 1: 'B', 2: 'B' }, effort: [], g2: {} };
-  return { rt, P, m, r, issued, rf };
+  return { rt, P, m, r, rf };
 }
 function relieved(change) {
   const x = stage();
@@ -150,9 +174,6 @@ for (const deny of [
   ({ rf }) => rf.epoch++,
   ({ rf }) => rf.at--,
   ({ rf }) => delete rf.mobility,
-  ({ issued }) => (issued.confirmed = false),
-  ({ issued }) => issued.from++,
-  ({ issued }) => (issued.times = new Set([77])),
   ({ r }) => delete r.assignmentConfirmed,
   ({ r }) => (r.order = 'A'),
   ({ r }) => (r.posture = 'assault'),
