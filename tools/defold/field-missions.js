@@ -7,7 +7,11 @@ function builder() {
     score.menu();
   }
   customMission = null;
-  paint('builder', '<iframe id="fm-builder" title="Mission Builder" src="mission-builder.html"></iframe>');
+  const view = query.get('sharedBuilderView') === '1' ? '?sharedBuilderView=1' : '';
+  paint(
+    'builder',
+    '<iframe id="fm-builder" title="Mission Builder" src="mission-builder.html' + view + '"></iframe>'
+  );
   const frame = get('builder');
   frame.addEventListener('load', () => {
     if (screen !== 'builder' || frame !== get('builder')) return;

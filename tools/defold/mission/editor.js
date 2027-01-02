@@ -656,7 +656,7 @@ function viewTemplates() {
       ctx = e.querySelector('canvas').getContext('2d'),
       s = 190 / m.size;
     ctx.setTransform(s, 0, 0, s, 0, -27);
-    paintTerrain(ctx, m, Art);
+    paintBuilder(ctx, m);
   }
 }
 function exportFile() {

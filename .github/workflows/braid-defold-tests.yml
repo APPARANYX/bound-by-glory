@@ -109,6 +109,11 @@ jobs:
       - name: U1 game scenery, paint and simulation parity
         working-directory: tools/defold
         run: node mission/project-test.cjs --game-view
+      - name: U2 Builder previews, gameplay parity and save integrity
+        working-directory: tools/defold
+        run: |
+          node mission/builder-pixels-test.cjs
+          node mission/builder-view-test.cjs
       - name: npm test (canvas-test.cjs skips itself without a QuickJS tree)
         working-directory: tools/defold
         env:

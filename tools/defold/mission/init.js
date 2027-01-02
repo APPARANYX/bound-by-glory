@@ -367,7 +367,18 @@ async function boot() {
         })
     )
   );
-  for (const el of $$('#palette button')) paintSwatch(el.querySelector('canvas'), el.dataset.tool, Art);
+  await openBuilderView();
+  const palette = () => {
+    for (const el of $$('#palette button'))
+      paintSwatch(el.querySelector('canvas'), el.dataset.tool, Art, builderView);
+  };
+  try {
+    palette();
+  } catch (error) {
+    if (!builderView) throw error;
+    builderFallback(error);
+    palette();
+  }
   resize();
   loaded = true;
   resetView(restored || !mission.objects.length);
