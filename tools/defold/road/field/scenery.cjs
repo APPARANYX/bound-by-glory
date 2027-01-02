@@ -17,6 +17,32 @@ exports.terrain = function ({ after, replace }) {
     "f.hw * f.hd < 50\n        ? 'tin'\n        : ['clay', 'slate', 'clay', 'slate', 'broken'][hash % 5];",
     "gameView.variant('house', f.missionRoof) || (f.hw * f.hd < 50 ? 'tin' : ['clay','slate','clay','slate','broken'][hash % 5]);"
   );
+  // Authored landscapes supply filtered atlas materials, not a second
+  // placement pass. Their roof decorations already include the chimney.
+  after(
+    'function roof(g, f, hw, hd) {',
+    `if (f.roofMaterial) {
+      const key = gameView.variant('house', f.missionRoof);
+      const tile = f.roofMaterial.tiles?.[key];
+      if (tile) g.drawImage(tile, -hw, -hd, 2 * hw, 2 * hd);
+      else g.drawImage(f.roofMaterial.sheet, ...villageFrames[key], -hw, -hd, 2 * hw, 2 * hd);
+      return true;
+    }`
+  );
+  after(
+    'reach = r * 1.09;',
+    `const surface = scenery?.crownMaterials?.[crown];
+    if (surface) {
+      const x = p[0], y = p[1];
+      if (surface.tile && !stampOnly) {
+        g.drawImage(surface.tile, x - r, y - r, 28 * r / 11, 29 * r / 11);
+      } else {
+        if (!stampOnly) g.drawImage(surface.shadow, x - r * 0.91, y - r * 0.79, r * 2.4, r * 2.4);
+        g.drawImage(surface.sheet, ...frames[crown], x - r, y - r, 2 * r, 2 * r);
+      }
+      continue;
+    }`
+  );
   // Animated crowns use the same atlas picture as the static base, without
   // thousands of extra leaf vertices per tree. Keep the ordinary hedge path.
   after('function chooseCrown(f, rnd) {', 'if(beachArt.crowns.has(f))return beachArt.crowns.get(f);');

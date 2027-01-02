@@ -160,7 +160,13 @@ const draws = source =>
 const paint = renderer.match(/^local function paint_decals\(self, identity\)[\s\S]*?^end$/m);
 assert.ok(paint, 'missing decal prepass');
 assert.deepEqual(draws(paint[0]), ['paint']);
-const passes = draws(renderer.replace(paint[0], ''));
+const explorer = renderer.match(/^    if self\.explorer then[\s\S]*?^    end$/m);
+assert.ok(explorer, 'missing isolated Explorer pass');
+assert.deepEqual(draws(explorer[0]), ['tile']);
+assert.match(explorer[0], /render\.draw\(self\.tile[^]*msg\.post\("main:\/view#view", "braid_presented"/);
+assert.match(read('live.script'), /hash\("braid_presented"\)[^]*explorerReady/);
+assert.match(explorer[0], /return\s+end$/);
+const passes = draws(renderer.replace(paint[0], '').replace(explorer[0], ''));
 assert.deepEqual(passes, ['tile', 'fxadd', 'roof', 'fogt', 'sky', 'screen', 'sky2', 'gui', 'text']);
 const tops = renderer.slice(
   renderer.indexOf('render.draw(self.fxadd'),

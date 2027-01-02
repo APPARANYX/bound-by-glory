@@ -1550,6 +1550,12 @@ local function watch_speed(self, dt)
     self.watch_rate = rate
 end
 
+function on_message(self, message_id, message)
+    if message_id == hash("braid_presented") then
+        html5.run("window.braidMenu.explorerReady(" .. message.ticket .. ",true)")
+    end
+end
+
 function update(self, dt)
     local t_frame = perf.now()
     perf.frame(s.frame and s.frame.time)

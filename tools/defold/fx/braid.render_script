@@ -196,6 +196,24 @@ function update(self)
     render.disable_state(graphics.STATE_STENCIL_TEST)
     render.disable_state(graphics.STATE_CULL_FACE)
 
+    if self.explorer then
+        -- The paused battle occupies z -1..1. Use the same tile material and
+        -- isolate the editor plane at z=10, independent of the player's camera.
+        local editor = vmath.matrix4_orthographic(0, 1024, 0, 1024, -11, -9)
+        render.set_render_target(render.RENDER_TARGET_DEFAULT)
+        render.set_viewport(0, 0, w, h)
+        render.set_color_mask(true, true, true, true)
+        render.clear(self.clear)
+        render.set_view(identity)
+        render.set_projection(editor)
+        render.disable_state(graphics.STATE_BLEND)
+        render.draw(self.tile, {frustum = editor})
+        if self.ticket then
+            msg.post("main:/view#view", "braid_presented", {ticket = self.ticket})
+            self.ticket = nil
+        end
+        return
+    end
     paint_decals(self, identity)
     -- The world.
     render.set_render_target(self.scene)
@@ -326,6 +344,9 @@ function update(self)
 end
 
 function on_message(self, message_id, message)
+    if message_id == hash("braid_explorer") then
+        self.explorer, self.ticket = message.active, message.ticket
+    end
     if message_id == hash("braid_decals") then self.dirty, self.replace = message.dirty, message.replace end
     if message_id == hash("braid_fx") then self.fx = message end
     if message_id == hash("braid_aa") then

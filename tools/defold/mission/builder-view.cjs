@@ -2,7 +2,7 @@
 // battle, start a controller or admit a draft just to make a thumbnail.
 'use strict';
 const scenery = require('../road/field/scenery.cjs');
-module.exports = function builderView(read) {
+function sharedTerrain(read) {
   const modules = Object.fromEntries(
     ['terrain-art', 'climate', 'woodland', 'street-life'].map(f => [f, read('../../../braid/' + f + '.js')])
   );
@@ -13,7 +13,7 @@ module.exports = function builderView(read) {
     terrain = terrain.replace(key, () => value);
   }
   scenery.terrain({ replace, after: (key, code) => replace(key, key + '\n' + code) });
-  return read('builder-view.js').replace('/* DEFOLD_TERRAIN */', () =>
+  return read('shared-terrain.js').replace('/* DEFOLD_TERRAIN */', () =>
     [
       view,
       modules.climate,
@@ -24,4 +24,6 @@ module.exports = function builderView(read) {
       read('../road/field/render.js')
     ].join('\n;\n')
   );
-};
+}
+module.exports = read => read('builder-view.js').replace('/* SHARED_TERRAIN */', () => sharedTerrain(read));
+module.exports.sharedTerrain = sharedTerrain;

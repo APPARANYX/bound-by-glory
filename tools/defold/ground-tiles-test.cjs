@@ -147,6 +147,79 @@ function game(flags) {
   return { run: call, update, shown, value };
 }
 
+// Explorer shares the tile factory. A late decode cannot replace the active
+// camera or come back after leaving the editor.
+const liveLoop = fs.readFileSync(path.join(__dirname, 'live.script'), 'utf8').split('function update(self, dt)')[1];
+const menuBranch = liveLoop.match(/    if self\.field then\s+vehicle_sound\.reset\(\)[\s\S]*?\n    end/);
+assert(menuBranch && menuBranch[0].includes('field.update('), 'review live menu dispatch');
+game({}).run(`
+  package.loaded.fx={prepare_art=function() return true end}
+  package.loaded.ground=G
+  package.loaded.state={}
+  local field=(function()
+    ${fs.readFileSync(path.join(__dirname, 'field.lua'), 'utf8')}
+  end)()
+  local self, raw, draws = {field={phase="idle"}}, nil, 0
+  local vehicle_sound={reset=function() end}
+  local function draw() draws=draws+1 G.update(nil,1) end
+  local function frame(q)
+    raw=q
+    ${menuBranch[0]}
+    draw()
+  end
+  json.decode=function() return raw end
+  local callbacks, replies, freed = {}, {}, 0
+  http = {request=function(url, method, cb) callbacks[url]=cb end}
+  html5 = {run=function(cmd)
+    if cmd:find("braidMenu.take") then return raw and "command" or "" end
+    if cmd:find("explorerCurrent") then return "ok" end
+    if cmd:find("explorerReady") then table.insert(replies,cmd) return "ok" end
+  end}
+  resource.create_texture=function(p,t)
+    assert(t.width==769 and t.height==512)
+    return p
+  end
+  image = {TYPE_RGBA=4,TYPE_RGB=3,load_buffer=function(bytes)
+    if bytes~="bad" then
+      return {type=bytes=="rgb" and 3 or 4,buffer={},width=bytes=="wrong" and 768 or 769,height=512}
+    end
+  end}
+  resource.release=function() freed=freed+1 end
+  local function request(n)
+    frame({action="explorerTile",id=n,url="blob:"..n,width=768,height=512,x=0,y=.125,w=.75,h=.75})
+  end
+  local function reply(n, bytes)
+    callbacks["blob:"..n](nil, nil, {status=200,response=bytes})
+    frame()
+  end
+  request(1) request(2) reply(1, "good")
+  assert(not next(OBJECTS) and #replies==0)
+  reply(2, "good")
+  local id,o=next(OBJECTS)
+  assert(o.pos.x==384 and o.pos.y==512 and o.z==10 and o.scale.x==1 and o.scale.y==1.5)
+  assert(o.width==768 and o.height==512 and o.uv[5]==768)
+  for i,bytes in ipairs({"bad","rgb","wrong"}) do
+    request(3) reply(3,bytes)
+    assert(OBJECTS[id] and #replies==i and replies[i]:find("false"))
+  end
+  for n=4,8 do
+    request(n) reply(n,"good")
+    if n==8 then self.field.hull=true end
+    frame() frame()
+    assert(not self.field.hull)
+    assert(freed==2*(n-4), "released before three idle frames")
+    frame()
+    assert(freed==2*(n-3), "replaced tile retained in idle menu")
+  end
+  request(9) frame({action="explorerClose"}) reply(9,"good")
+  frame()
+  assert(freed==10)
+  frame()
+  -- Only failed uploads reply directly. Successful replies belong to the render script.
+  assert(draws==0 and not next(OBJECTS) and #replies==3 and freed==12)
+`, 'Explorer viewport')
+console.log('Explorer camera placement, stale reply, failed decode, close and resource release passed')
+
 // M3: observe the real sprite transforms and HUD occlusion, not just a list
 // sorted in the test. Reverse roof replies and the two immutable atlas pages.
 for (const mode of ['', '0', '1']) {

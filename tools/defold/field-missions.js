@@ -34,6 +34,110 @@ function closeBuilder(draft) {
   home();
 }
 
+// The Explorer is an opt-in view of the same scene catalog used by mission
+// authoring. Keep it behind its own flag until the playable landscape slices
+// are released; opening it must never alter the normal title-screen path.
+function explorer() {
+  if (!explorerEnabled || pending) return;
+  if (customMission) {
+    made = false;
+    score.menu();
+  }
+  customMission = null;
+  paint(
+    'explorer',
+    '<iframe id="fm-explorer" title="Hinterland Explorer" src="hinterland-preview.html?sharedExplorerView=1"></iframe>'
+  );
+  const frame = get('explorer');
+  frame.addEventListener('load', () => {
+    if (screen !== 'explorer' || frame !== get('explorer')) return;
+    try {
+      // Loading the page only mounts controls. Focus follows the first presented viewport.
+      if (frame.contentDocument?.getElementById('exitExplorer')?.hidden === false) return;
+    } catch {}
+    home('Could not load Hinterland Explorer. Reload the game to try again.');
+  });
+}
+
+function closeExplorer() {
+  if (screen === 'explorer') home();
+}
+
+// A single unconsumed frame. Only the mounted same-origin editor can publish.
+let explorerSequence = 0,
+  explorerPending,
+  explorerActive;
+function explorerTile(source, blob, rect, current, done, pixelWidth, pixelHeight) {
+  if (screen !== 'explorer' || get('explorer')?.contentWindow !== source || !current()) return;
+  explorerPending = { source, blob, rect, current, done, pixelWidth, pixelHeight, id: ++explorerSequence };
+}
+function takeExplorer() {
+  if (screen !== 'explorer') {
+    explorerPending = null;
+    if (!explorerActive) return '';
+    explorerActive = null;
+    return JSON.stringify({ action: 'explorerClose' });
+  }
+  if (!explorerPending) return '';
+  const next = explorerPending;
+  explorerPending = null;
+  if (!next.current() || next.source !== get('explorer')?.contentWindow) return '';
+  explorerActive = next;
+  const { left, bottom, width, height } = next.rect;
+  const frame = get('explorer').getBoundingClientRect();
+  const target = document.getElementById('canvas').getBoundingClientRect();
+  const x = left + frame.left - target.left;
+  const y = target.bottom - frame.top - bottom;
+  // A letterboxed engine cannot present a full-window editor. Keep the
+  // working preview and draft instead of acknowledging a clipped map.
+  if (
+    !target.width ||
+    !target.height ||
+    x < -0.5 ||
+    y < -0.5 ||
+    x + width > target.width + 0.5 ||
+    y + height > target.height + 0.5
+  ) {
+    explorerReady(next.id, false);
+    return '';
+  }
+  const url = URL.createObjectURL(next.blob);
+  next.blob = null;
+  return JSON.stringify({
+    action: 'explorerTile',
+    id: next.id,
+    url,
+    width: next.pixelWidth,
+    height: next.pixelHeight,
+    x: x / target.width,
+    y: y / target.height,
+    w: width / target.width,
+    h: height / target.height
+  });
+}
+function explorerCurrent(id) {
+  const active = explorerActive;
+  if (
+    screen !== 'explorer' ||
+    active?.id !== id ||
+    !active.current() ||
+    get('explorer')?.contentWindow !== active.source
+  )
+    return 'stale';
+  return 'ok';
+}
+function explorerReady(id, ok) {
+  if (explorerCurrent(id) !== 'ok' || explorerActive.answered) return 'stale';
+  explorerActive.answered = true;
+  explorerActive.done(ok);
+  const frame = get('explorer');
+  if (ok && !frame.presented) {
+    frame.presented = true;
+    frame.focus();
+  }
+  return 'ok';
+}
+
 function playMission(raw, faction) {
   if (screen !== 'builder' || pending || (faction !== 0 && faction !== 1)) return false;
   const engine = get('builder').contentWindow.MissionEngine;
