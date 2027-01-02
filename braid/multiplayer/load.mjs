@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { deliveryWindow } from './load-window.mjs';
+import { fixedWindow, tickBoundary } from './tick-boundary.mjs';
 import { start } from './server.mjs';
 import { assignedSnapshot, decode } from './public/snapshot.mjs';
 
@@ -15,6 +16,8 @@ assert.ok(Number.isInteger(seconds) && seconds >= 2 && seconds <= 300);
 const personal = process.argv.includes('--personal');
 const wideControl = process.argv.includes('--wide-control');
 const fixed = process.argv.includes('--fixed');
+const window = fixedWindow(process.argv.slice(4), { fixed, personal, wideControl }, seconds);
+const boundary = window && tickBoundary();
 const mapArgs = process.argv.slice(4).filter(arg => arg.startsWith('--size='));
 assert.ok(mapArgs.length <= 1, 'Choose one map size');
 const size = mapArgs.length ? Number(mapArgs[0].slice(7)) : 500;
@@ -31,6 +34,7 @@ const game = await start({
   onSample: sample => {
     latestInputEvidence = sample.inputEvidence;
     samples?.push(sample);
+    boundary?.observe(sample.inputEvidence);
   }
 });
 const codec = game.status().snapshotVersion === 2 && assignedSnapshot([2], game.status().size);
@@ -115,7 +119,16 @@ try {
   }
   assert.equal(ids.size, total);
   assert.deepEqual(sides, [Math.ceil(total / 2), Math.floor(total / 2)]);
-  await sleep(400);
+  if (window) {
+    const start = await boundary.wait(window.warmupTicks, Math.max(30000, window.warmupTicks * 1000));
+    assert.equal(latestInputEvidence?.round, start.round);
+    assert.equal(latestInputEvidence?.tick, start.tick);
+    assert.equal(Math.round(game.status().time * 10), start.tick);
+    assert.ok(
+      clients.every(c => c.me),
+      'Not all seats received a view before the warm-up boundary'
+    );
+  } else await sleep(400);
   const begin = game.status().time;
   const inputPrefix = latestInputEvidence ?? null;
   const startTime = performance.now();
@@ -163,7 +176,12 @@ try {
       if (ws.readyState === WebSocket.OPEN) ws.send(i === 0 ? radio : local);
     }
   }, 20);
-  console.log('Joined', total, 'clients on seed 7. Sampling for', seconds, 'seconds');
+  console.log(
+    'Joined',
+    total,
+    'clients on seed 7. Sampling for',
+    window ? window.requestedTicks + ' host ticks' : seconds + ' seconds'
+  );
   interval = setInterval(
     () =>
       console.log(
@@ -177,7 +195,13 @@ try {
       ),
     15000
   );
-  await sleep(seconds * 1000);
+  if (window) {
+    const target = window.warmupTicks + window.requestedTicks;
+    const finish = await boundary.wait(target, Math.max(30000, seconds * 2000));
+    assert.equal(latestInputEvidence?.round, finish.round);
+    assert.equal(latestInputEvidence?.tick, target);
+    assert.equal(Math.round(game.status().time * 10), target);
+  } else await sleep(seconds * 1000);
   const elapsed = (performance.now() - startTime) / 1000;
   const end = game.status();
   // Freeze host and wall-clock counters before draining the last socket writes.
@@ -205,6 +229,7 @@ try {
     sizeMetres: end.size,
     seed: end.seed,
     simulationSamples: measured.length,
+    ...(window ? { windowMode: 'fixed-ticks', ...window } : {}),
     inputEvidence: {
       before: inputPrefix,
       after: measured.at(-1)?.inputEvidence ?? null,
@@ -256,6 +281,11 @@ try {
   console.log(JSON.stringify(result, null, 2));
   assert.ok(measured.length && gaps.length);
   assert.equal(result.simulationSamples, delivered.lastTick - delivered.firstTick + 1);
+  if (window) {
+    assert.equal(delivered.firstTick, window.warmupTicks + 1);
+    assert.equal(delivered.lastTick, window.warmupTicks + window.requestedTicks);
+    assert.equal(result.simulationSamples, window.requestedTicks);
+  }
   assert.equal(result.inputEvidence.before?.tick ?? 0, delivered.firstTick - 1);
   assert.equal(result.inputEvidence.after?.tick, delivered.lastTick);
   assert.ok(measured.every(s => s.inputEvidence?.round === result.inputEvidence.after.round));
