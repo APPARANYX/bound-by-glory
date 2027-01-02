@@ -472,7 +472,10 @@
        cone as every soldier (cos 0.38, ~136 degrees). On (Ivan 2026-12-14):
        his cone is 160 degrees (cos 80 degrees); every other man's is
        unchanged, so a battle with no player is the same. */
-      rt.flags.playerCone = opts.playerCone !== false;
+      // Spec 027. One World setting per match, independent of the viewer.
+      const sharedView = opts.g8Visibility === true;
+      if (sharedView) rt.flags.g8Visibility = true;
+      rt.flags.playerCone = !sharedView && opts.playerCone !== false;
       /* breakReach:false: a man on break crawls to his cover spot even when a
        wall stands between him and it, the long way round. On: he takes only
        cover he can crawl to straight; with none, he goes to ground where he
@@ -648,6 +651,7 @@
         size: size,
         watercourse: country && country.watercourse,
         scenery: country && country.scenery,
+        ...(sharedView ? { observationLand: country || {} } : {}),
         roads: country ? country.roads : [],
         features: country
           ? nestPlaces.length
@@ -2997,8 +3001,115 @@
       }
 
       var medicOn = Object.create(null); // squad -> has a medic on his feet (perception)
+      // Spec 027. Snapshot the published sets before
+      // movement, never reconstruct a previous observation from a later body.
+      // Opaque object identities are local to the match and never go on the wire.
+      const observerAudit = sharedView || opts.observerAudit === true ? makeObserverAudit() : null;
+      function makeObserverAudit() {
+        const identities = new WeakMap();
+        let frames = new WeakMap();
+        let epoch = rt.epoch;
+        function identity(body) {
+          if (!identities.has(body)) identities.set(body, Object.freeze({}));
+          return identities.get(body);
+        }
+        function contacts(indices) {
+          const rows = [];
+          if (indices)
+            for (const idx of indices) {
+              const o = bodies[rt.ext[idx]];
+              if (!o || o.idx !== idx) continue;
+              rows.push(Object.freeze({ idx, generation: identity(o), x: o.x, z: o.z }));
+            }
+          return Object.freeze(rows);
+        }
+        // Only a personal sighting still held by the observer can support a
+        // mark. A relay replacing that track cannot move it or renew its age.
+        let history = new WeakMap();
+        const pending = [];
+        function record(all) {
+          if (epoch !== rt.epoch) history = new WeakMap();
+          epoch = rt.epoch;
+          frames = new WeakMap();
+          pending.length = 0;
+          for (const m of all) {
+            if (!m.alive || m.downed) {
+              history.delete(m);
+              continue;
+            }
+            // observe() has stamped this step's tracks on the runtime clock.
+            // World advances that clock in rt.step immediately after perception.
+            pending.push({ m, stamp: rt.t, live: contacts(m.visible), downed: contacts(m.visibleDown) });
+          }
+        }
+        function finish() {
+          for (const { m, stamp, live, downed } of pending) {
+            if (!m.alive || m.downed) {
+              history.delete(m);
+              continue;
+            }
+            const direct = history.get(m) || new Map();
+            const marks = [];
+            // Downed contacts have no fresh personal position track of their
+            // own. Retire any earlier standing mark without creating another.
+            for (const row of downed) direct.delete(row.idx);
+            for (const row of live) {
+              const { idx, x, z } = row;
+              direct.set(idx, {
+                stamp,
+                mark: Object.freeze({ x, z, observedAt: time, expiresAt: +(time + 5).toFixed(6) })
+              });
+            }
+            const base = m.idx * Braid.TRACKS;
+            const { tr } = rt;
+            const held = new Set();
+            for (let i = base; i < base + Braid.TRACKS; i++) {
+              const idx = tr.sub[i];
+              const entry = direct.get(idx);
+              if (
+                !entry ||
+                tr.src[i] !== Braid.SRC.seen ||
+                tr.seen[i] !== entry.stamp ||
+                !(tr.conf[i] > 0) ||
+                time >= entry.mark.expiresAt
+              )
+                continue;
+              held.add(idx);
+              if (entry.mark.observedAt < time) marks.push(entry.mark);
+            }
+            for (const idx of direct.keys()) if (!held.has(idx)) direct.delete(idx);
+            history.set(m, direct);
+            frames.set(
+              m,
+              Object.freeze({
+                epoch,
+                at: time,
+                observer: identity(m),
+                live,
+                downed,
+                marks: Object.freeze(marks)
+              })
+            );
+          }
+          pending.length = 0;
+        }
+        function read(m) {
+          if (epoch !== rt.epoch || !m || bodies[rt.ext[m.idx]] !== m || !m.alive || m.downed) return null;
+          return frames.get(m) || null;
+        }
+        return { record, finish, read };
+      }
+      // Game balance values for the opt-in comparison. Sample once per
+      // character per tick. Keep open and unsupported tiles at the legacy value.
+      const viewScale = sharedView ? [] : null;
       function perception() {
         var all = bodyList(null, true);
+        if (sharedView) {
+          for (const actor of all) {
+            const profile = terrain.observationProfiles.at(actor.x, actor.z);
+            viewScale[actor.idx] = profile === 'woods' ? 0.65 : profile === 'wheat' ? 0.75 : 1;
+          }
+        }
         var cas = [];
         medicOn = Object.create(null);
         for (var mi = 0; mi < all.length; mi++)
@@ -3038,6 +3149,8 @@
             // 25 m, in his field of view.
             if (o.downed) {
               // downedMedicSight: an enemy lying down he can see, by the rule for a prone man on his feet.
+              if (sharedView && o.side !== b.side && dist(b.x, b.z, o.x, o.z) > 112 * 0.5 * viewScale[o.idx])
+                continue;
               if (visibleDown && o.side !== b.side) {
                 var dv = dist(b.x, b.z, o.x, o.z);
                 if (
@@ -3079,6 +3192,7 @@
               continue;
             }
             var range = 112 * (o.stance === 'prone' ? 0.5 : o.stance === 'crouch' ? 0.75 : 1);
+            if (sharedView) range *= viewScale[o.idx];
             if (o.moving) range *= 1.18;
             if (d > range) continue;
             var fx = Math.sin(b.heading),
@@ -3119,6 +3233,7 @@
           if (visibleDown) b.visibleDown = new Set(visibleDown);
           if (SIGHT_REACT) sighting(b);
         }
+        if (observerAudit) observerAudit.record(all);
       }
 
       /* A grenade that has landed near him: he sees it land or hears the thud
@@ -6931,6 +7046,7 @@
           nextHistory += 30;
         }
         checkEnd();
+        if (observerAudit) observerAudit.finish();
         return !ended;
       }
 
@@ -7038,6 +7154,7 @@
         terrain: terrain,
         objectives: objectives,
         reinforce: reinforce,
+        ...(observerAudit ? { observationAt: observerAudit.read } : {}),
         bodies: bodies,
         order: order,
         effects: effects,

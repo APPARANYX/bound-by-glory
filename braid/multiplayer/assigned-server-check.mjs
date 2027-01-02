@@ -1,0 +1,69 @@
+// Spec 027. Local transport integration only. No hosted or load result.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
+import WebSocket from 'ws';
+import { start } from './server.mjs';
+import { assignedSnapshot } from './public/snapshot.mjs';
+
+async function waitFor(ready) {
+  const limit = performance.now() + 5000;
+  while (!ready()) {
+    if (performance.now() > limit) throw Error('Timed out waiting for a room update');
+    await sleep(10);
+  }
+}
+const game = await start({ port: 0, seed: 3, squads: 1, g8Visibility: true });
+const wsUrl = game.address.replace(/^http/, 'ws') + '/battle';
+const sockets = [];
+async function connect(team, snapshotVersions) {
+  const ws = new WebSocket(wsUrl, { origin: game.address });
+  sockets.push(ws);
+  ws.binaryType = 'arraybuffer';
+  const log = { ws, frames: [] };
+  ws.on('message', (data, binary) => {
+    if (!binary) {
+      const message = JSON.parse(data);
+      log[message.type] = message;
+    } else log.frames.push(assignedSnapshot([2], log.welcome.size).decode(data));
+  });
+  await once(ws, 'open');
+  ws.send(JSON.stringify({ type: 'join', team, snapshotVersions, g8Visibility: false }));
+  await waitFor(() => log.error || log.frames.length);
+  return log;
+}
+try {
+  for (const versions of [undefined, [1], []]) {
+    const old = await connect('us', versions);
+    assert.match(old.error.message, /Incompatible/);
+    assert.equal(old.seat, undefined);
+    assert.equal(old.frames.length, 0);
+  }
+  const a = await connect('us', [2]),
+    b = await connect('ge', [1, 2]);
+  await waitFor(() => b.frames.length >= 2);
+  assert.notEqual(a.seat.assignment, b.seat.assignment);
+  for (const peer of [a, b]) {
+    assert.equal(peer.welcome.snapshotVersion, 2);
+    let tick = 0;
+    for (const frame of peer.frames) {
+      assert.equal(frame.round, peer.welcome.round);
+      assert.equal(frame.assignment, peer.seat.assignment);
+      assert.equal(frame.id, peer.seat.id);
+      assert.ok(frame.tick > tick);
+      tick = frame.tick;
+    }
+    peer.ws.close();
+  }
+  await waitFor(() => game.status().round > a.welcome.round);
+  const c = await connect('us', [2]);
+  assert.ok(c.seat.round > a.seat.round);
+  assert.equal(c.frames[0].tick, 1);
+  assert.deepEqual(c.frames[0].marks, []);
+  console.log(
+    'Private sockets passed: incompatible clients declined, two independent assignments and clean reconnect'
+  );
+} finally {
+  for (const ws of sockets) ws.terminate();
+  await game.close();
+}

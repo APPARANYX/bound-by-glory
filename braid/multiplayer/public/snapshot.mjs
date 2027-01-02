@@ -7,6 +7,18 @@ const noMarks = Object.freeze([]);
 const legacy = { tag: 0x53, HEADER: 20, BODY: 11, EFFECT: 6, width: 2 };
 const wide = { tag: 0x54, HEADER: 22, BODY: 15, EFFECT: 10, width: 4 };
 
+// Only paired clients accept the assigned format. Extend the v2 header by
+// round (u32), assignment (u32) and controlled character (u16). Never put
+// the transport key, personal token or observer history on another seat.
+const assigned = { ...wide, tag: 0x55, HEADER: 32 };
+export function assignedSnapshot(supported, size) {
+  negotiateSnapshot(2, supported, { minX: 0, minZ: 0, maxX: size, maxZ: size });
+  return Object.freeze({
+    makeEncoder: room => encoderFor(room, assigned, true),
+    decode: bytes => decodeAs(bytes, assigned)
+  });
+}
+
 // Host selects the format for a round. A peer may refuse it but cannot
 // downgrade it. Bounds are absolute metres, including the map origin.
 export function negotiateSnapshot(version, supported, { minX, minZ, maxX, maxZ }) {
@@ -50,6 +62,8 @@ function validateMark(seen, expires, tick) {
     throw new RangeError('Invalid historical time');
 }
 
+const publicFields = new Set(['kind', 'x', 'z', 'life', 'max', 'r', 'rMax', 'age']);
+const independentEffect = f => Object.keys(f).every(key => publicFields.has(key));
 const owners = ['neutral', 'us', 'ge'];
 const stances = ['stand', 'crouch', 'prone'];
 const effects = ['grenade', 'smoke', 'explosion'];
@@ -63,7 +77,7 @@ export function makeEncoder(room) {
 function encoderFor(room, format, negotiated = false) {
   const { HEADER, BODY, EFFECT, tag } = format;
   const end = BODY - 1;
-  const markCapacity = format === wide ? room.soldiers.length : 0;
+  const markCapacity = format !== legacy ? room.soldiers.length : 0;
   const { world, soldiers, seats } = room;
   const bytes = new ArrayBuffer(HEADER + soldiers.length * BODY + 64 * EFFECT + markCapacity * MARK);
   const out = new Uint8Array(bytes);
@@ -108,6 +122,24 @@ function encoderFor(room, format, negotiated = false) {
     if (negotiated && !ready) throw new Error('Snapshot not prepared');
     if (!Array.isArray(marks) || marks.length > markCapacity) throw new RangeError('Invalid marker count');
     const m = seat.body;
+    const scoped = format === assigned;
+    const frame = scoped ? world.observationAt(m) : null;
+    if (scoped) {
+      if (!Number.isInteger(seat.round) || seat.round <= 0 || seat.round > 0xffffffff ||
+          !Number.isInteger(seat.assignment) || seat.assignment <= 0 || seat.assignment > 0xffffffff ||
+          !Number.isInteger(m.idx) || m.idx < 0 || m.idx > 65535)
+        throw new RangeError('Invalid assignment');
+      if (frame && (frame.at !== world.time || frame.epoch !== world.rt.epoch))
+        throw new Error('Stale observation');
+      v.setUint32(22, seat.round, true);
+      v.setUint32(26, seat.assignment, true);
+      v.setUint16(30, m.idx, true);
+      marks = frame ? frame.marks.map(point => ({
+        x: point.x, z: point.z, seenTick: Math.round(point.observedAt * 10),
+        expiresTick: Math.round(point.expiresAt * 10)
+      })) : noMarks;
+      if (marks.length > markCapacity) throw new RangeError('Invalid history');
+    }
     const active = m.alive && !m.downed;
     v.setUint8(12, m.sidearm?.ammo ?? m.ammo);
     v.setUint8(13, Math.max(0, Math.ceil(m.reload * 10)));
@@ -117,10 +149,12 @@ function encoderFor(room, format, negotiated = false) {
     let at = HEADER;
     function contacts(indices, downed) {
       if (!indices) return;
-      for (const i of indices) {
-        const row = rows[i];
+      for (const contact of indices) {
+        const row = rows[scoped ? contact.idx : contact];
         if (!row || row.b.side === m.side || !row.b.alive || !!row.b.downed !== downed) continue;
         out.set(row.bytes, at);
+        // World captures the observed location before the next movement.
+        if (scoped) writePosition(v, at + 2, contact, format);
         // No opponent squad or possession flag.
         out[at + end - 1] &= 15;
         out[at + end] = 0;
@@ -133,8 +167,8 @@ function encoderFor(room, format, negotiated = false) {
         out.set(pose, at);
         at += BODY;
       }
-      contacts(m.visible, false);
-      contacts(m.visibleDown, true);
+      contacts(scoped ? frame?.live : m.visible, false);
+      contacts(scoped ? frame?.downed : m.visibleDown, true);
     } else {
       out.set(rows[m.idx].bytes, at);
       at += BODY;
@@ -150,13 +184,16 @@ function encoderFor(room, format, negotiated = false) {
       count++;
     }
     if (active) {
-      for (const f of world.grenades)
+      // In a personal round only independent, already public area effects
+      // survive. No actor action, flight, owner or other linked cue.
+      if (!scoped) for (const f of world.grenades)
         if (f.landed || (f.x - m.x) ** 2 + (f.z - m.z) ** 2 < 20 ** 2) add(f, 0);
-      for (const f of world.smokes) add(f, 1);
-      for (const f of world.effects) if (f.kind === 'explosion') add(f, 2);
+      const independent = f => !scoped || independentEffect(f);
+      for (const f of world.smokes) if (independent(f)) add(f, 1);
+      for (const f of world.effects) if (f.kind === 'explosion' && independent(f)) add(f, 2);
     }
     v.setUint8(19, count);
-    if (format === wide) {
+    if (format !== legacy) {
       // Caller supplies only this seat's permitted direct history. Do not
       // serialize a subject id, pose, owner or link to a live row.
       v.setUint16(20, active ? marks.length : 0, true);
@@ -183,8 +220,8 @@ function decodeAs(bytes, format) {
   const v = new DataView(bytes);
   if (v.byteLength < HEADER || v.getUint8(0) !== tag) throw new Error('Bad battle frame');
   const distance = offset =>
-    (format === wide ? v.getInt32(offset, true) : v.getUint16(offset, true)) / 100;
-  const count = format === wide ? v.getUint16(20, true) : 0;
+    (format !== legacy ? v.getInt32(offset, true) : v.getUint16(offset, true)) / 100;
+  const count = format !== legacy ? v.getUint16(20, true) : 0;
   const n = v.getUint16(17, true),
     k = v.getUint8(19);
   if (HEADER + n * BODY + k * EFFECT + count * MARK !== v.byteLength)
@@ -233,7 +270,13 @@ function decodeAs(bytes, format) {
     bodies,
     effects: fx
   };
-  if (format === wide) {
+  if (format === assigned) {
+    frame.round = v.getUint32(22, true);
+    frame.assignment = v.getUint32(26, true);
+    frame.id = v.getUint16(30, true);
+    frame.tick = v.getUint32(1, true);
+  }
+  if (format !== legacy) {
     frame.marks = [];
     for (let i = 0; i < count; i++, at += MARK) {
       const seenTick = v.getUint32(at + 8, true);

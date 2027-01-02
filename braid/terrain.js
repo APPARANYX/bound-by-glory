@@ -1589,8 +1589,140 @@
       tileSet.draw(ctx, view, layer);
     }
 
+    // Spec 027. Index only simulation features and authored land, once per
+    // revision. Drawn grain, decals and detail sprites are never map inputs.
+    function observationProfiles(land) {
+      const cells = new Map();
+      let version, damageVersion, count, missing;
+      function add(x0, z0, x1, z1, profile, contains) {
+        if (![x0, z0, x1, z1].every(Number.isFinite)) {
+          missing++;
+          return;
+        }
+        const item = { profile, contains };
+        for (let iz = cellOf(z0); iz <= cellOf(z1); iz++)
+          for (let ix = cellOf(x0); ix <= cellOf(x1); ix++) {
+            const key = iz * GRID + ix;
+            if (!cells.has(key)) cells.set(key, []);
+            cells.get(key).push(item);
+          }
+      }
+      function rectangle(f, profile) {
+        if (![f.x, f.z, f.hw, f.hd, f.a].every(Number.isFinite) || f.hw <= 0 || f.hd <= 0) {
+          missing++;
+          return;
+        }
+        const r = Math.hypot(f.hw, f.hd);
+        add(f.x - r, f.z - r, f.x + r, f.z + r, profile, (x, z) => rectDist(x, z, f) === 0);
+      }
+      function parcel(p) {
+        const points = p?.points;
+        if (
+          !Array.isArray(points) ||
+          points.length < 3 ||
+          !points.every(v => Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1])) ||
+          !['wood', 'wheat', 'pasture', 'meadow', 'soil'].includes(p.kind)
+        ) {
+          missing++;
+          return;
+        }
+        let x0 = Infinity,
+          z0 = Infinity,
+          x1 = -Infinity,
+          z1 = -Infinity;
+        for (const [x, z] of points) {
+          x0 = Math.min(x0, x);
+          z0 = Math.min(z0, z);
+          x1 = Math.max(x1, x);
+          z1 = Math.max(z1, z);
+        }
+        const kind = p.kind === 'wood' ? 'woods' : p.kind === 'wheat' ? 'wheat' : 'open';
+        add(x0, z0, x1, z1, kind, (x, z) => {
+          let inside = false;
+          for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+            const [ax, az] = points[i],
+              [bx, bz] = points[j];
+            if (az > z !== bz > z && x < ax + ((bx - ax) * (z - az)) / (bz - az)) inside = !inside;
+          }
+          return inside;
+        });
+      }
+      function rebuild() {
+        cells.clear();
+        missing = 0;
+        version = land.revision;
+        damageVersion = damage.revision;
+        count = features.length;
+        function records(items) {
+          if (items == null) return [];
+          if (Array.isArray(items)) return items;
+          missing++;
+          return [];
+        }
+        for (const p of records(land.parcels)) parcel(p);
+        for (const f of records(land.fields)) {
+          if (
+            f?.type !== 'field' ||
+            !['wheat', 'green', 'plough'].includes(f.crop) ||
+            ![f.w, f.h, f.angle].every(Number.isFinite)
+          ) {
+            missing++;
+            continue;
+          }
+          rectangle(
+            { x: f.x, z: f.z, hw: f.w / 2, hd: f.h / 2, a: (f.angle * Math.PI) / 180 },
+            f.crop === 'wheat' ? 'wheat' : 'open'
+          );
+        }
+        for (const f of features) {
+          if (f.off || f.skin != null || f.works || f.parked || f.bench || f.regional != null) continue;
+          if (f.type === 'hedgerow') rectangle(f, 'hedge');
+          if (f.type !== 'hedge' || !(f.h >= 4)) continue;
+          const r = f.canopy ?? f.r;
+          if (!(Number.isFinite(r) && r > 0)) {
+            missing++;
+            continue;
+          }
+          add(
+            f.x - r,
+            f.z - r,
+            f.x + r,
+            f.z + r,
+            'woods',
+            (x, z) => (x - f.x) ** 2 + (z - f.z) ** 2 <= r * r
+          );
+        }
+      }
+      function refresh() {
+        if (version !== land.revision || damageVersion !== damage.revision || count !== features.length)
+          rebuild();
+      }
+      function at(x, z) {
+        if (!Number.isFinite(x) || !Number.isFinite(z) || x < 0 || z < 0 || x > size || z > size) return null;
+        refresh();
+        const list = cells.get(cellOf(z) * GRID + cellOf(x));
+        if (!list) return 'open';
+        for (let i = list.length - 1; i >= 0; i--) {
+          const item = list[i];
+          if (!item.contains(x, z)) continue;
+          if (item.profile === 'hedge') return 'hedge';
+          if (onRoad(x, z) || buildingAt(x, z)) return 'open';
+          return item.profile;
+        }
+        return 'open';
+      }
+      return Object.freeze({
+        at,
+        get missing() {
+          refresh();
+          return missing;
+        }
+      });
+    }
+
     return {
       damage: opts.destruction ? damage : null,
+      ...(opts.observationLand ? { observationProfiles: observationProfiles(opts.observationLand) } : {}),
       // Checks only: the camera tiles' cache and invalidation counters (null before the first draw).
       tileStats: function () {
         return tileSet && tileSet.stats ? tileSet.stats() : null;

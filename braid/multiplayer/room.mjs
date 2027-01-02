@@ -1,6 +1,6 @@
 // Sole authority for seat ownership. All movement, combat and sensing stay in BRAID.
 import World from '../world.js';
-import { makeEncoder } from './public/snapshot.mjs';
+import { assignedSnapshot, makeEncoder } from './public/snapshot.mjs';
 
 const active = b => b.alive && !b.downed;
 const INPUT_TTL = 350;
@@ -43,9 +43,14 @@ function medicTarget(m, soldiers) {
 }
 
 export class Room {
-  constructor({ seed = 7, squads = 25, duration = 900 } = {}) {
+  constructor({ seed = 7, squads = 25, duration = 900, g8Visibility = false, round = 1 } = {}) {
     if (!Number.isInteger(squads) || squads < 1 || squads > 25) throw new Error('Expected 1 to 25 squads');
+    if (!Number.isInteger(round) || round < 1 || round > 0xffffffff) throw new RangeError('Invalid round');
+    this.round = round;
+    this.assignment = 0;
+    this.shared = g8Visibility === true;
     this.world = World.createBattle({
+      g8Visibility: this.shared,
       seed,
       scenario: 'meeting',
       squads,
@@ -65,8 +70,10 @@ export class Room {
       if (!group.has(m.squad)) group.set(m.squad, group.size + 1);
       this.squads[m.idx] = group.get(m.squad);
     }
-    this.encoder = makeEncoder(this);
+    if (!this.shared && b.size > 655.35) throw new RangeError('Map needs wide snapshots');
+    this.encoder = this.shared ? assignedSnapshot([2], b.size).makeEncoder(this) : makeEncoder(this);
     this.info = {
+      ...(this.shared ? { round, snapshotVersion: 2 } : {}),
       capacity: this.soldiers.length,
       size: b.size,
       seed,
@@ -98,9 +105,11 @@ export class Room {
       (!old && choice === 'auto' && this.soldiers.find(free));
     if (!m || !this.world.rt.claimRemote(m.idx)) return null;
     if (old) this.leave(key);
-    const seat = { body: m, seq: old?.seq ?? -1, pressed: false };
+    const scope = this.shared ? { round: this.round, assignment: ++this.assignment } : {};
+    const seat = { ...scope, body: m, seq: old?.seq ?? -1, pressed: false };
     this.seats.set(key, seat);
     return {
+      ...scope,
       id: m.idx,
       squad: this.squads[m.idx],
       team: m.side,
@@ -153,7 +162,7 @@ export class Room {
     const frames = [];
     for (const [key, s] of this.seats) {
       const m = s.body;
-      frames.push({ key, x: m.x, z: m.z, alive: active(m), bytes: this.encoder.encode(s) });
+      frames.push({ round: s.round, assignment: s.assignment, key, x: m.x, z: m.z, alive: active(m), bytes: this.encoder.encode(s) });
     }
     return { state, frames, winner: b.winner };
   }
