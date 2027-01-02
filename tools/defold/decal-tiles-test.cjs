@@ -95,6 +95,21 @@ const evicted = fast.frame();
 assert.equal(evicted.decals.paint[0][4], false);
 assert.equal(evicted.decals.paint[0][3][0].length, bake.length);
 assert.notDeepEqual(Array.from(evicted.decals.paint[0][3][0]), Array.from(bake));
+// Below 5 px/m the stamp has a minimum screen size. Measure repaint traffic
+// separately from stationary samples. Frame times require the real GPU.
+const sweep = scene(true, crowded);
+const traffic = [2, 2, 4, 4, 2, 2].map(s => {
+  const { decals } = sweep.frame({ s });
+  if (!decals) return 0;
+  assert.equal(decals.paint.length, 1);
+  assert.equal(decals.paint[0][4], false);
+  return bytes(decals.paint);
+});
+assert.deepEqual(
+  traffic.filter((_, i) => i % 2),
+  [0, 0, 0]
+);
+console.log('Settled paint bytes at 2, 2, 4, 4, 2, 2 px/m', traffic);
 const split = scene(true, [...crowded.slice(0, 8), mark(50, 32, 32)]);
 const edge = split.frame();
 assert.equal(edge.decals.paint.length, 4);
@@ -200,37 +215,54 @@ f.reset()
 assert(posted[4]==0 and SHOWN.decals.streams.rgba[4]==0 and SHOWN.fresh.streams.rgba[4]==0)
 `
 );
-run(
-  project['fx/braid.render_script'] +
-    `
-PAINT=paint_decals
-`
-);
+run(project['fx/braid.render_script']);
 run(`
 local no=function() end
 local draws,target,erased,deleted=0,nil,0,0
-vmath.matrix4_orthographic=function(l,r,b,t) assert(math.abs((r-l)*254/32-256)<0.001) end
+local viewport,projection
+vmath.matrix4=function() return {} end
+vmath.matrix4_orthographic=function(l,r,b,t) return r-l end
 render=setmetatable({
   render_target=function(name,p)
     assert(name=="decal_tiles" and p[graphics.BUFFER_TYPE_COLOR0_BIT].width==1024)
     return 'cache'
   end,
+  get_window_width=function() return 1024 end,
+  get_window_height=function() return 1024 end,
+  set_projection=function(p) projection=p end,
   set_render_target=function(t) target=t end,
   delete_render_target=function(t) assert(t=='cache');deleted=deleted+1 end,
-  set_viewport=function(x,y,w,h) assert(w==256 and h==256 and x>=0 and x<=768 and y>=0 and y<=768) end,
-  clear=function() error("full clear") end,
+  set_viewport=function(x,y,w,h)
+    assert(w==h)
+    if target=='cache' then assert(w==256 and x>=0 and x<=768 and y>=0 and y<=768)
+    else assert(x==0 and y==0) end
+    viewport=w
+  end,
+  clear=function() assert(target=='scene', "cleared the whole decal atlas") end,
   draw=function(pred)
-    assert(target=='cache')
-    if pred=='paint' then draws=draws+1 else assert(pred=='quad');erased=erased+1 end
+    if pred=='tile' then
+      assert(target=='scene' and viewport==1024 and projection==1024, 'scene not restored')
+      return coroutine.yield('world')
+    end
+    assert(target=='cache' and viewport==256)
+    if pred=='paint' then
+      assert(math.abs(projection*254/32-256)<0.001)
+      draws=draws+1
+    else assert(pred=='quad');erased=erased+1 end
   end
 },{__index=function() return no end})
-local self={fill={},paint="paint",quad="quad"}
+local self={fill={},paint="paint",quad="quad",tile="tile",scene="scene",w=1024,h=1024,samples=1}
+-- Run the actual render update up to and including the first world draw.
+local function through_tile()
+    local ok,stage=coroutine.resume(coroutine.create(update), self)
+    assert(ok and stage=="world", tostring(stage))
+end
 on_message(self,"braid_decals",{dirty=32769,replace=1})
-PAINT(self,{})
-for i=1,180 do PAINT(self,{}) end
+through_tile()
+for i=1,180 do through_tile() end
 assert(draws==2 and erased==1)
 on_message(self,"braid_decals",{dirty=0})
-PAINT(self,{})
+through_tile()
 assert(deleted==1 and self.decals==nil)
 `);
 console.log(
