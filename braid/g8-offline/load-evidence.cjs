@@ -53,13 +53,17 @@ function evidenceMatches(e, first, last, clients) {
     integer(p.selected) &&
     p.selected <= clients &&
     sha(p.historySha256, 64);
+  const ticks = last - first + 1;
   return (
     point(e?.before, first - 1) &&
     point(e?.after, last) &&
     e.before.round === e.after.round &&
+    e.before.historySha256 !== e.after.historySha256 &&
     integer(e.selected) &&
     e.selected > 0 &&
-    e.selected <= (last - first + 1) * clients &&
+    e.selected >= e.after.selected &&
+    (ticks !== 1 || e.selected === e.after.selected) &&
+    e.selected <= ticks * clients &&
     number(e.digestP95Ms)
   );
 }

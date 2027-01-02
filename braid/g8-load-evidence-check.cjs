@@ -168,6 +168,19 @@ state(
 state((_, r) => (r.personal.result.inputEvidence.after.historySha256 = 'b'.repeat(64)), 'unmatched');
 state((_, r) => r.personal.result.inputEvidence.selected--, 'unmatched');
 state(
+  (_, r) =>
+    (r.personal.result.inputEvidence.selected = r.personal.result.inputEvidence.after.selected - 1),
+  'incomplete',
+  'selected-input'
+);
+state(
+  (_, r) =>
+    (r.personal.result.inputEvidence.after.historySha256 =
+      r.personal.result.inputEvidence.before.historySha256),
+  'incomplete',
+  'selected-input'
+);
+state(
   (_, r) => {
     r.personal.result.gapP95Ms = r.personal.result.gapMaxMs = 251;
     r.personal.result.byClient[0].maxGapMs = 251;
