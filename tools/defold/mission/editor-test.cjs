@@ -16,7 +16,7 @@ require('./export.cjs')((file, page) => {
 });
 
 const saved = new Map();
-async function editor(pending = null, blocked = false, menu, web) {
+async function editor(pending = null, blocked = false, menu, web, search = '') {
   const events = {},
     nodes = {},
     result = {};
@@ -49,7 +49,8 @@ async function editor(pending = null, blocked = false, menu, web) {
     getBoundingClientRect: () => ({ left: 0, top: 0 })
   });
   // Exercise the palette created by boot(), including the real swatch painter.
-  const swatches = new Map();
+  const swatches = new Map(),
+    thumbnails = new Map();
   const document = {
     body: { append() {} },
     createElement: tag => (tag === 'canvas' ? createCanvas(1, 1) : { click() {}, remove() {} }),
@@ -59,6 +60,13 @@ async function editor(pending = null, blocked = false, menu, web) {
     },
     querySelector: node,
     querySelectorAll(selector) {
+      if (selector === '[data-template]') {
+        return Array.from(node('modal').innerHTML.matchAll(/data-template="([^"]+)"/g), ([, template]) => {
+          const canvas = createCanvas(190, 136);
+          thumbnails.set(template, canvas);
+          return { dataset: { template }, querySelector: () => canvas };
+        });
+      }
       if (selector !== '#palette button') return [];
       return Array.from(node('palette').innerHTML.matchAll(/<button data-tool="([^"]+)"/g), ([, tool]) => {
         const canvas = createCanvas(160, 104);
@@ -94,6 +102,8 @@ async function editor(pending = null, blocked = false, menu, web) {
     ready = resolve;
   });
   const context = {
+    location: { search },
+    URLSearchParams,
     document,
     localStorage,
     parent: { braidMenu: menu || braidMenu },
@@ -187,6 +197,8 @@ async function editor(pending = null, blocked = false, menu, web) {
     });
   return {
     nodes,
+    swatches,
+    thumbnails,
     click,
     place,
     prop,
@@ -281,7 +293,67 @@ async function check() {
     'Mission editor passed. Three starter maps, blank map editing, undo/redo, deployment on both sides, incomplete map rejection, named save, JSON round trip, draft restore and storage-denied Back.'
   );
 }
+async function contract(search) {
+  const { click, place, result, nodes, thumbnails, swatches, engine } = await editor(
+    null,
+    false,
+    null,
+    null,
+    search
+  );
+  const read = async () => {
+    click('export');
+    return JSON.parse(await result.exported.text());
+  };
+  click('new');
+  assert.deepEqual([...thumbnails.keys()], ['bocage', 'ridge', 'hamlet']);
+  const images = [...thumbnails.values(), ...swatches.values()].map(c => c.toBuffer('image/png'));
+  assert.equal(
+    new Set(images.map(x => x.toString('base64'))).size,
+    12,
+    'three different maps and nine different swatches'
+  );
+  nodes.size = { value: '400' };
+  nodes.name = { value: 'Incomplete draft' };
+  click('blank');
+  place('house', 240, 200);
+  place('select', 240, 200);
+  const before = await read();
+  assert.equal(before.objects.length, 1);
+  assert.equal(before.objects[0].x, 200);
+  click('rotate');
+  const rotated = await read();
+  assert.equal(rotated.objects[0].angle, before.objects[0].angle + 15);
+  click('undo');
+  assert.deepEqual(await read(), before);
+  click('redo');
+  assert.deepEqual(await read(), rotated);
+  click('play');
+  assert.match(nodes.modal.innerHTML, /CHECK THE MAP/);
+  assert(!result.m);
+  const draft = await editor(null, false, null, null, search);
+  draft.click('back');
+  assert.deepEqual(structuredClone(draft.result.closed), rotated);
+  const v2 = require('./crossings.json');
+  await nodes.upload.onchange({ target: { files: [new Blob([JSON.stringify(v2)])] } });
+  const imported = await read();
+  assert.deepEqual(imported, structuredClone(engine.sanitize(v2)));
+  assert(imported.plan.orders.length);
+  click('play');
+  assert.match(nodes.modal.innerHTML, /MISSION BRIEFING/);
+  click('start', { side: 'us' });
+  const back = await editor(result.m, true, null, null, search);
+  back.click('back');
+  assert.deepEqual(structuredClone(back.result.closed), imported);
+  console.log(
+    'Builder',
+    search,
+    'thumbnails, touch selection, rotation, history, incomplete draft, orders and return passed'
+  );
+  return { images, rotated, imported };
+}
 module.exports = editor;
+module.exports.contract = contract;
 if (require.main === module)
   check().catch(error => {
     console.error(error);
