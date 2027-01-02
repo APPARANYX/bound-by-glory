@@ -22,6 +22,7 @@ local function target(name, w, h, stencil, samples)
 end
 
 function init(self)
+    self.paint = render.predicate({"decal_paint"})
     self.tile = render.predicate({"tile"})
     self.roof = render.predicate({"roof"})
     self.fxadd = render.predicate({"fxadd"})
@@ -149,6 +150,41 @@ local function smaa(self, from, to)
     pass(to, "smaa_blend", {scene = {from, true}, weights = {self.weights, true}})
 end
 
+-- 4 MiB only while the map uses settled decals. Do not clear the whole
+-- target on a dirty frame. The fill quad replaces just the dirty viewport.
+local function paint_decals(self, identity)
+    local bits, replace = self.dirty, self.replace
+    if bits == nil then return end
+    self.dirty = nil
+    if bits == 0 then
+        if self.decals then render.delete_render_target(self.decals); self.decals = nil end
+        return
+    end
+    if not self.decals then self.decals = target("decal_tiles", 1024, 1024) end
+    render.set_render_target(self.decals)
+    render.set_view(identity)
+    render.set_color_mask(true, true, true, true)
+    self.fill.fill = vmath.vector4(0,0,0,0)
+    local pad = 32/254
+    for slot = 0, 15 do
+        if bits % 2 == 1 then
+            render.set_viewport((slot%4)*256, math.floor(slot/4)*256, 256, 256)
+            if replace % 2 == 1 then
+                render.disable_state(graphics.STATE_BLEND)
+                render.enable_material("fill")
+                render.draw(self.quad, {constants = self.fill})
+                render.disable_material()
+            end
+            local x = slot*128
+            render.set_projection(vmath.matrix4_orthographic(x-pad,x+32+pad,-pad,32+pad,-1,1))
+            render.enable_state(graphics.STATE_BLEND)
+            render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+            render.draw(self.paint)
+        end
+        bits, replace = math.floor(bits / 2), math.floor(replace / 2)
+    end
+end
+
 function update(self)
     sizes(self)
     local w, h = self.w, self.h
@@ -160,6 +196,7 @@ function update(self)
     render.disable_state(graphics.STATE_STENCIL_TEST)
     render.disable_state(graphics.STATE_CULL_FACE)
 
+    paint_decals(self, identity)
     -- The world.
     render.set_render_target(self.scene)
     render.set_viewport(0, 0, w, h)
@@ -171,7 +208,9 @@ function update(self)
     render.enable_state(graphics.STATE_BLEND)
     render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
     render.set_color_mask(true, true, true, false)
+    if self.decals then render.enable_texture("decal_sheet", self.decals, graphics.BUFFER_TYPE_COLOR0_BIT) end
     render.draw(self.tile, world)
+    if self.decals then render.disable_texture("decal_sheet") end
     -- Added light (fx.lua: the tracers, the canvas's 'lighter'), over the tiles and the men, in colour only.
     render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE)
     render.draw(self.fxadd, world)
@@ -287,6 +326,7 @@ function update(self)
 end
 
 function on_message(self, message_id, message)
+    if message_id == hash("braid_decals") then self.dirty, self.replace = message.dirty, message.replace end
     if message_id == hash("braid_fx") then self.fx = message end
     if message_id == hash("braid_aa") then
         self.aa = message.mode

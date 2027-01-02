@@ -153,9 +153,14 @@ console.log(
 // Assert the exported pass sequence independently of the resolver's own table.
 // Alpha writes start with the tops pass. The actual shaders still own occlusion.
 const renderer = read('fx/braid.render_script');
-const passes = [...renderer.matchAll(/render\.draw\(self\.(\w+)/g)]
-  .map(m => m[1])
-  .filter(id => id !== 'quad');
+// Scope the offscreen pass by its function, never by ignoring a predicate
+// globally. A stray paint draw in the scene must still fail the order check.
+const draws = source =>
+  [...source.matchAll(/render\.draw\(self\.(\w+)/g)].map(m => m[1]).filter(id => id !== 'quad');
+const paint = renderer.match(/^local function paint_decals\(self, identity\)[\s\S]*?^end$/m);
+assert.ok(paint, 'missing decal prepass');
+assert.deepEqual(draws(paint[0]), ['paint']);
+const passes = draws(renderer.replace(paint[0], ''));
 assert.deepEqual(passes, ['tile', 'fxadd', 'roof', 'fogt', 'sky', 'screen', 'sky2', 'gui', 'text']);
 const tops = renderer.slice(
   renderer.indexOf('render.draw(self.fxadd'),

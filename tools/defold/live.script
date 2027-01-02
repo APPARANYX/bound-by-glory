@@ -415,6 +415,7 @@ local function reset(self, options)
         opts.landingCorners = s.flag("landingCorners", true)
     end
     opts.corpseBatch = actors.batch_ready and s.flag("corpseBatch", true) or false
+    opts.decalTiles = s.flag("decalTiles", false)
     opts.smokeArt = s.flag("smokeArt", true)
     if not (s.flag("blastFeel", true) and s.flag("hitFeel", true)) then opts.blastFeel = false end
     opts.aiSpread = s.flag("aiSpread", true)
@@ -720,6 +721,9 @@ function init(self)
     for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "i", "z", "j", "k", "y", "l", "q"}) do
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
+    meshes.paint = msg.url("fxpaint#mesh")
+    meshes.decals = msg.url("fxdecals#mesh")
+    meshes.fresh = msg.url("fxfresh#mesh")
     meshes.boat = msg.url("fxboat#mesh")
     fxl.init(meshes, tex, sun_tex)
     actors.init_batch(tex)

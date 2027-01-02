@@ -62,7 +62,7 @@ function M.init(urls, atlas_texture, sun_texture)
         height = ART, format = graphics.TEXTURE_FORMAT_RGBA}, blank)
     texture = atlas_texture
     for k, url in pairs(meshes) do
-        if k ~= "z" and k ~= "i" then -- (the chimneys' smoke and the desert's dust draw no texture)
+        if k ~= "z" and k ~= "i" and k ~= "decals" then -- (the chimneys' smoke and the desert's dust draw no texture)
             go.set(url, "texture0", k == "d" and sun_texture or texture)
             if k ~= "d" then go.set(url, "texture1", art_texture) end
         end
@@ -135,7 +135,20 @@ local function upload(url, v)
     perf.count("upload")
 end
 
+-- Dirty slots accumulate across simulation ticks up to the next drawn frame.
+local pending, placed = {}, false
+local function clear_decals()
+    if not placed then return end
+    placed, pending = false, {}
+    upload(meshes.fresh, {})
+    last.fresh = nil
+    upload(meshes.decals, {})
+    upload(meshes.paint, {})
+    msg.post("@render:", "braid_decals", {dirty = 0})
+end
+
 function M.reset()
+    clear_decals()
     if last.boat then upload(meshes.boat, {}) end
     -- The new painter has no outstanding requests. Keep uploaded textures and
     -- retry each unfinished sheet in its own slot on first use.
@@ -706,6 +719,56 @@ local function layer(list, U, px, now, into, smoke)
     return v, round, waiting
 end
 
+-- One persistent quad per 32 m cell. A one-pixel apron on each edge lets
+-- neighbouring cells sample the same paint with linear filtering.
+local function take_decals(change, U)
+    if not change then return end
+    if change.clear then clear_decals(); return end
+    if change.layout then
+        local v, keep = {}, {}
+        for _, cell in ipairs(change.layout) do
+            local slot, x, z = cell[1], cell[2], cell[3]
+            keep[slot] = pending[slot]
+            for _, k in ipairs(QUAD) do
+                local a, b = (CORNER[k][1]+1)/2, (CORNER[k][2]+1)/2
+                push(v, (x+a*32)*U-512, (z+b*32)*U-512,
+                    ((slot%4)*256+1+a*254)/1024, (math.floor(slot/4)*256+1+b*254)/1024, 1,1,1,1)
+            end
+        end
+        pending, placed = keep, true
+        upload(meshes.decals, v)
+    end
+    for _, cell in ipairs(change.paint) do
+        local old = pending[cell[1]]
+        if old and cell[5] then
+            -- Two or more ticks before the draw. Preserve the earlier clear.
+            for _, rec in ipairs(cell[4]) do old[4][#old[4]+1] = rec end
+        else
+            pending[cell[1]] = cell
+        end
+    end
+end
+
+function M.flush_decals()
+    if not next(pending) then return end
+    local v, dirty, replace = {}, 0, 0
+    for slot, cell in pairs(pending) do
+        local start = #v + 1
+        layer(cell[4], 1, 254/32, 0, v)
+        -- Leave space between islands. The orthographic viewport clips the art
+        -- to the requested cell plus its gutter, including cross-border marks.
+        for i = start, #v, 8 do
+            v[i] = v[i]+512-cell[2]+128*slot
+            v[i+1] = v[i+1]+512-cell[3]
+        end
+        dirty = dirty + 2^slot
+        if not cell[5] then replace = replace + 2^slot end
+    end
+    pending = {}
+    upload(meshes.paint, v)
+    msg.post("@render:", "braid_decals", {dirty = dirty, replace = replace})
+end
+
 -- The layers the Lab moves every frame but the battle redraws once a tick: birds, chimney smoke and pollen (x),
 -- flying debris and its dust (w), and what climate.js air draws after the chimneys' smoke the GPU draws (j: the
 -- hedges' sun rays, glints and pollen, ?airGpu). Each vertex also carries where it was a tick ago (stream "from": x, y, alpha) and
@@ -976,6 +1039,7 @@ M.dust_take = dust_take -- (checks)
 function M.tick(fx)
     if not meshes then return end
     if not fx then
+        clear_decals()
         if meshes.z then smoke_mesh({}) end
         if meshes.i then dust_cells = nil; dust_mesh(nil) end
         for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "j", "y"}) do
@@ -1023,11 +1087,19 @@ function M.tick(fx)
     local same = fx.sm or {}
     same.f, same.g = same.e, same.u
     if fx.e then fx.e, fx.f = cut(fx.e, 6) end
-    if fx.u and FADE then fx.u, fx.g = cut(fx.u, 5) end
     local U = s.ppm
+    take_decals(fx.decals, U)
+    -- Split live marks first. Footprints may be disabled or absent on this map.
+    if placed then
+        same.fresh = same.u
+        if fx.u then fx.u, fx.fresh = cut(fx.u, 11) end
+    end
+    if fx.u and FADE then fx.u, fx.g = cut(fx.u, 5) end
     local px = U * s.zoom -- screen px a metre
     local now = s.frame and s.frame.time or 0
-    for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "j", "y"}) do
+    local keys = {"u", "g", "e", "f", "s", "w", "a", "x", "j", "y"}
+    if placed then keys[#keys+1] = "fresh" end
+    for _, k in ipairs(keys) do
         local t0 = perf.now()
         local was = same[k] and last[k]
         -- Unchanged: made again only for a new zoom (its curves), a sheet that was missing, or footprints
@@ -1176,6 +1248,7 @@ local TRACER_TRUE_PPM = 11 / 2.6
 -- rounds: the tanks' shells (tank_battle.lua M.rounds), or nil.
 function M.frame(now, alpha, rounds)
     if not meshes then return end
+    M.flush_decals()
     for k in pairs(GLIDE) do
         go.set(meshes[k], "u_glide", vmath.vector4(glide_on and gliding[k] and alpha or 1, 0, 0, 0))
     end
