@@ -1628,7 +1628,8 @@
           !Array.isArray(points) ||
           points.length < minimum ||
           !points.every(v => Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1]))
-        ) return null;
+        )
+          return null;
         return native ? points.map(([x, y]) => [x, size - y]) : points;
       }
       function strip(line, kind) {
@@ -1639,20 +1640,22 @@
           return;
         }
         for (let i = 1; i < points.length; i++) {
-          const [x, z] = points[i - 1], [x2, z2] = points[i];
+          const [x, z] = points[i - 1],
+            [x2, z2] = points[i];
           const segment = { x, z, x2, z2 };
           add(
-            Math.min(x, x2) - r, Math.min(z, z2) - r, Math.max(x, x2) + r, Math.max(z, z2) + r,
-            kind, (px, pz) => distToSegment(px, pz, segment) <= r
+            Math.min(x, x2) - r,
+            Math.min(z, z2) - r,
+            Math.max(x, x2) + r,
+            Math.max(z, z2) + r,
+            kind,
+            (px, pz) => distToSegment(px, pz, segment) <= r
           );
         }
       }
       function parcel(p, native) {
         const points = vertices(p?.points, native, 3);
-        if (
-          !points ||
-          !['wood', 'wheat', 'pasture', 'meadow', 'soil'].includes(p.kind)
-        ) {
+        if (!points || !['wood', 'wheat', 'pasture', 'meadow', 'soil'].includes(p.kind)) {
           missing++;
           return;
         }
