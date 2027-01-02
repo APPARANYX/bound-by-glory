@@ -1,1140 +1,394 @@
-/* BRAID tactics — the whole doctrine, as data and small pure helpers.
- *
- * There is no Macro module, Meso module or Micro module here. All three
- * echelons run the same Runtime.think(). They differ by table and by reach:
- *   force : allocate objectives to squads (radio)
- *   squad : shape an order into an area, run the two-team token protocol
- *   soldier: take cover, move, fire, fall back — from his own beliefs
- *
- * Movement is a field, not a route: an order is (anchor, direction, radius).
- * A soldier resolves it into a local point, then into cover. Squads never
- * publish per-man slots, and soldiers never read the squad's plan.
- *
- * Fire and movement are orthogonal channels. The action chooses locomotion;
- * post() independently chooses weapon and posture. A man can walk, crouch and
- * shoot without a state for every combination.
- */
+/* BRAID tactics public facade. Internal implementation is split by echelon and concern. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./braid.js'));
-  else root.BraidTactics = factory(root.Braid);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Braid) {
-  'use strict';
+  if (typeof module === 'object' && module.exports)
+    module.exports = factory(
+      require('./tactics/core/tactics.js'),
+      require('./tactics/soldier/tactics.js'),
+      require('./tactics/squad/tactics.js'),
+      require('./tactics/force/tactics.js'),
+      require('./tactics/post/tactics.js'),
+      require('./tactics/force/terrain-ledger.js'),
+      require('./cohesion.js')
+    );
+  else
+    root.BraidTactics = factory(
+      root.BraidTacticsCore,
+      root.BraidTacticsSoldier,
+      root.BraidTacticsSquad,
+      root.BraidTacticsForce,
+      root.BraidTacticsPost,
+      root.BraidTerrainLedger,
+      root.BraidCohesion
+    );
+})(
+  typeof globalThis !== 'undefined' ? globalThis : this,
+  function (Core, Soldier, Squad, Force, Post, Land, Cohesion) {
+    'use strict';
 
-  var K = Braid.KIND;
-  var ROLE = { rifleman: 0, gunner: 1, scout: 2, sergeant: 3 };
-  var TASK = { hold: 0, advance: 1, bound: 2, support: 3, withdraw: 4, regroup: 5, scout: 6 };
-  var clamp = Braid.clamp;
-  var dist = Braid.dist;
-
-  /* Doctrine is data, not a second code path. The lab can create a battle with
-     a different doctrine object; the same functions make the decisions. */
-  var defaults = {
-    aggression: 0.5,
-    caution: 0.5,
-    coverBase: 0.6,
-    coverPressure: 0.5,
-    coverUnderFire: 0.55,
-    coverRadius: 40,
-    boundBase: 0.82,
-    boundLength: 22,
-    boundRest: 1.1,
-    boundMaxSeconds: 12,
-    breakStress: 0.88,
-    breakHp: 18,
-    advanceBase: 0.44,
-    supportBase: 0.7,
-    engageBase: 0.48,
-    defendBase: 0.62,
-    withdrawStrength: 0.34,
-    withdrawStress: 0.8
-  };
-  function doctrine(overrides) {
-    var d = {};
-    for (var k in defaults) d[k] = defaults[k];
-    if (overrides)
-      for (var j in overrides) if (Object.prototype.hasOwnProperty.call(overrides, j)) d[j] = overrides[j];
-    return d;
-  }
-
-  function ramp(v, a, b) {
-    return clamp((v - a) / (b - a), 0, 1);
-  }
-  function norm(x, z) {
-    var d = Math.sqrt(x * x + z * z) || 1;
-    return { x: x / d, z: z / d };
-  }
-  function round(v) {
-    return Math.round(v || 0);
-  }
-  function round5(v) {
-    return Math.round((v || 0) / 5);
-  }
-  function livingChildren(rt, i, team) {
-    var kids = rt.children[i],
-      out = [];
-    for (var k = 0; k < kids.length; k++) {
-      var j = kids[k];
-      if (!rt.i.alive[j]) continue;
-      if (team != null && rt.i.team[j] !== team) continue;
-      out.push(j);
+    // Only map coordinates from deployment. Never consult the live spawn
+    // queue, objective ownership, post availability or actual squad positions.
+    function assemblyMap(side, line, slots, hq) {
+      const name = side ? 'ge' : 'us';
+      const areas = [];
+      function add(key, point, radius) {
+        if (areas.some(a => a.x === point.x && a.z === point.z)) return;
+        areas.push(Object.freeze({ id: '@' + name + '/' + key, side: name, x: point.x, z: point.z, radius }));
+      }
+      add('line', line, Force.holdRadius);
+      slots.forEach((p, i) => add('slot-' + i, p, Force.holdRadius));
+      const reserve = Force.reserveArea(hq.x, hq.z, side);
+      add('reserve', reserve, reserve.r);
+      return Object.freeze(areas);
     }
-    return out;
-  }
-  function orderDir(o) {
-    if (!o) return { x: 0, z: 1 };
-    if (o.dx != null || o.dz != null) return norm(o.dx || 0, o.dz || 0);
-    return norm((o.x || 0) - (o.fromX || 0), (o.z || 0) - (o.fromZ || 1));
-  }
 
-  /* Sparse outbox keys. A changed order is sent at once; an unchanged order
-     is repeated only as a slow heartbeat for late joiners. No order churn. */
-  function sendTask(rt, from, to, data) {
-    if (!rt._taskKeys) {
-      rt._taskKeys = [];
-      rt._taskAt = [];
-      rt._orderKeys = [];
-      rt._orderAt = [];
-    }
-    var key = [
-      data.roleCode,
-      data.posture,
-      round(data.x),
-      round(data.z),
-      round(data.boundX),
-      round(data.boundZ),
-      round5(data.rallyX),
-      round5(data.rallyZ)
-    ].join('|');
-    if (rt._taskKeys[to] !== key || rt.t - (rt._taskAt[to] || -1e9) > 8) {
-      data.issuedAt = rt.t;
-      rt.send(from, to, 'directive', data, 'voice');
-      rt._taskKeys[to] = key;
-      rt._taskAt[to] = rt.t;
-    }
-  }
-  function sendOrder(rt, from, to, data) {
-    if (!rt._orderKeys) {
-      rt._orderKeys = [];
-      rt._orderAt = [];
-      rt._taskKeys = [];
-      rt._taskAt = [];
-    }
-    var key = [data.objectiveId, data.posture, round(data.x), round(data.z)].join('|');
-    if (rt._orderKeys[to] !== key || rt.t - (rt._orderAt[to] || -1e9) > 5) {
-      data.issuedAt = rt.t;
-      rt.send(from, to, 'directive', data, 'radio');
-      rt._orderKeys[to] = key;
-      rt._orderAt[to] = rt.t;
-    }
-  }
-
-  /* ---- context: one bounded snapshot, built from beliefs only ---- */
-
-  function context(rt, i) {
-    var f = rt.f,
-      I = rt.i,
-      t = rt.t;
-    var c = {
-      rt: rt,
-      i: i,
-      t: t,
-      kind: I.kind[i],
-      doctrine: rt.doctrine || defaults,
-      role: I.role[i],
-      team: I.team[i],
-      x: f.x[i],
-      z: f.z[i],
-      hp: f.hp[i],
-      ammo: f.ammo[i],
-      stress: f.stress[i],
-      strength: f.strength[i],
-      morale: f.morale[i],
-      contact: false,
-      threat: null,
-      threatDist: 1e9,
-      pressure: 0,
-      friends: 0,
-      isolated: !!I.isolated[i],
-      sawWithdraw: !!I.sawWithdraw[i],
-      order: rt.orders[i] || null,
-      task: rt.tasks[i] || null,
-      underFire: !!I.underFire[i],
-      _cover: undefined,
-      _coverFor: undefined
-    };
-    var th = rt.bestTrack(i);
-    if (th) {
-      c.threat = th;
-      c.threatDist = th.d;
-      c.contact = th.conf > 0.2;
-    }
-    c.pressure = rt.pressure(i);
-    if (I.underFire[i]) c.contact = true;
-    var p = I.parent[i];
-    if (p >= 0) {
-      var sib = rt.children[p];
-      for (var k = 0; k < sib.length; k++) {
-        var j = sib[k];
-        if (j === i || !I.alive[j]) continue;
-        if (dist(c.x, c.z, f.x[j], f.z[j]) < 45) c.friends++;
-      }
-      if (I.kind[i] === K.SOLDIER) {
-        c.parentX = f.x[p];
-        c.parentZ = f.z[p];
-      }
-    }
-    if (c.order) {
-      c.inOrder = dist(c.x, c.z, c.order.x, c.order.z) <= (c.order.r || 32);
-    }
-    if (c.task) {
-      c.inTask = dist(c.x, c.z, c.task.x, c.task.z) <= (c.task.r || 22);
-    }
-    return c;
-  }
-
-  function coverFor(c) {
-    if (c._cover !== undefined) return c._cover;
-    var rt = c.rt,
-      o = c.order || c.task,
-      d = orderDir(o);
-    var tx = c.threat ? c.threat.x : c.x + d.x * 20;
-    var tz = c.threat ? c.threat.z : c.z + d.z * 20;
-    rt.stats.coverQueries++;
-    var res = rt.adapter.cover
-      ? rt.adapter.cover(rt.ext[c.i], tx, tz, c.doctrine.coverRadius, d.x, d.z)
-      : null;
-    c._cover = res || { sheltered: false, spots: [] };
-    if (!rt.coverState) rt.coverState = [];
-    rt.coverState[c.i] = {
-      t: c.t,
-      sheltered: c._cover.sheltered,
-      spots: c._cover.spots.slice(0, 4),
-      threat: c.threat ? { x: c.threat.x, z: c.threat.z } : null
-    };
-    return c._cover;
-  }
-
-  function formationPoint(c) {
-    var o = c.task || c.order;
-    if (!o) return { x: c.x, z: c.z };
-    var d = orderDir(o),
-      rx = 1,
-      rz = 0;
-    var slot = c.i % 10,
-      row = Math.floor(slot / 2),
-      side = slot % 2 ? 1 : -1;
-    var lateral = side * (2.4 + row * 0.35),
-      depth = -row * 2.6;
-    return {
-      x: o.x + rx * lateral + d.x * depth,
-      z: o.z + rz * lateral + d.z * depth
-    };
-  }
-
-  function coverToward(c, tx, tz) {
-    var cov = coverFor(c);
-    if (!cov.spots.length) return null;
-    var current = dist(c.x, c.z, tx, tz),
-      best = null,
-      bestScore = -Infinity;
-    for (var k = 0; k < cov.spots.length; k++) {
-      var s = cov.spots[k];
-      var travel = dist(c.x, c.z, s.x, s.z);
-      if (travel < 3) continue;
-      var remaining = dist(s.x, s.z, tx, tz);
-      if (remaining > current - 2) continue;
-      var score = current - remaining - travel * 0.1 + (s.score || 0) * 0.2;
-      if (score > bestScore) {
-        bestScore = score;
-        best = s;
-      }
-    }
-    return best;
-  }
-
-  function useCoverStance(c, spot) {
-    if (!spot) return;
-    c.rt.i.desiredStance[c.i] = spot.stance === 'prone' ? 2 : spot.stance === 'crouch' ? 1 : 0;
-  }
-
-  function moveTo(c, x, z, mode) {
-    c.rt.move(c.i, x, z, mode);
-  }
-
-  /* ---- soldier table ---- */
-
-  var soldier = [
-    {
-      id: 'idle',
-      min: 0.6,
-      score: function () {
-        return 0.08;
-      },
-      run: function (c) {
-        c.rt.hold(c.i);
-      }
-    },
-    {
-      id: 'break',
-      min: 2.5,
-      hard: true,
-      when: function (c) {
-        return c.stress > c.doctrine.breakStress || c.hp < c.doctrine.breakHp;
-      },
-      score: function (c) {
-        return 1.4 + c.stress * 0.3;
-      },
-      why: function (c) {
-        return c.hp < 18 ? 'wounded' : 'nerve';
-      },
-      run: function (c) {
-        var f = c.rt.f;
-        var x = f.safeX[c.i],
-          z = f.safeZ[c.i];
-        if (c.threat && dist(c.x, c.z, x, z) < 2) {
-          x = c.x - (c.threat.x - c.x);
-          z = c.z - (c.threat.z - c.z);
-        }
-        moveTo(c, x, z, 'dash');
-      }
-    },
-    {
-      id: 'fallback',
-      min: 1.4,
-      hard: true,
-      when: function (c) {
-        return c.isolated || c.sawWithdraw || (c.task && c.task.roleCode === TASK.withdraw);
-      },
-      score: function (c) {
-        return c.task && c.task.roleCode === TASK.withdraw ? 1.12 : 1.05;
-      },
-      why: function (c) {
-        return c.isolated
-          ? 'cut-off'
-          : c.task && c.task.roleCode === TASK.withdraw
-            ? 'squad-withdraw'
-            : 'saw-withdrawal';
-      },
-      run: function (c) {
-        var rt = c.rt,
-          f = rt.f;
-        var x = f.safeX[c.i],
-          z = f.safeZ[c.i];
-        if (dist(c.x, c.z, x, z) < 4) {
-          rt.i.isolated[c.i] = 0;
-          rt.i.sawWithdraw[c.i] = 0;
-          rt.hold(c.i);
-          return;
-        }
-        if (c.contact) {
-          var cov = coverFor(c);
-          if (cov.spots.length) {
-            useCoverStance(c, cov.spots[0]);
-            moveTo(c, cov.spots[0].x, cov.spots[0].z, 'dash');
-            return;
-          }
-        }
-        moveTo(c, x, z, c.underFire ? 'dash' : 'walk');
-      }
-    },
-    {
-      id: 'cover',
-      min: 1.6,
-      hard: true,
-      when: function (c) {
-        return c.contact && !!c.threat;
-      },
-      score: function (c) {
-        var cov = coverFor(c);
-        if (c._cover.sheltered || !cov.spots.length) return 0;
-        var D = c.doctrine;
-        var s =
-          (D.coverBase +
-            ramp(c.pressure, 0.03, 0.55) * D.coverPressure +
-            (c.underFire ? D.coverUnderFire : 0)) *
-          (0.85 + D.caution * 0.3);
-        if (c.task && c.task.roleCode === TASK.support) s *= 0.92;
-        if (c.role === ROLE.scout) s += 0.04;
-        return s;
-      },
-      why: function (c) {
-        return c.underFire ? 'under-fire' : 'exposed';
-      },
-      run: function (c) {
-        var rt = c.rt,
-          f = rt.f,
-          I = rt.i;
-        var target = null;
-        if (f.coverSetAt[c.i] > 0 && c.t - f.coverSetAt[c.i] < 6) {
-          target = {
-            x: f.coverX[c.i],
-            z: f.coverZ[c.i],
-            stance: ['stand', 'crouch', 'prone'][I.coverStanceTarget[c.i]] || 'crouch'
-          };
-        } else {
-          var cov = coverFor(c);
-          if (cov.spots.length) {
-            var spot = cov.spots[0];
-            f.coverX[c.i] = spot.x;
-            f.coverZ[c.i] = spot.z;
-            f.coverSetAt[c.i] = c.t;
-            I.coverStanceTarget[c.i] = spot.stance === 'prone' ? 2 : 1;
-            target = spot;
-          }
-        }
-        if (!target) {
-          rt.hold(c.i);
-          return;
-        }
-        useCoverStance(c, target);
-        if (dist(c.x, c.z, target.x, target.z) < 1.2) {
-          rt.hold(c.i);
-          return;
-        }
-        moveTo(c, target.x, target.z, c.underFire ? 'dash' : 'walk');
-      }
-    },
-    {
-      id: 'bound',
-      min: 0.55,
-      when: function (c) {
-        return !!c.task && c.task.roleCode === TASK.bound;
-      },
-      score: function () {
-        return 0.96;
-      },
-      why: function () {
-        return 'token-moving-team';
-      },
-      run: function (c) {
-        var tk = c.task;
-        var x = tk.boundX != null ? tk.boundX : tk.x,
-          z = tk.boundZ != null ? tk.boundZ : tk.z;
-        if (dist(c.x, c.z, x, z) < 2.5) {
-          c.rt.hold(c.i);
-          return;
-        }
-        var cov = coverFor(c);
-        if (cov.spots.length && dist(cov.spots[0].x, cov.spots[0].z, x, z) < 9) {
-          useCoverStance(c, cov.spots[0]);
-          x = cov.spots[0].x;
-          z = cov.spots[0].z;
-        } else {
-          var next = coverToward(c, x, z);
-          if (next) {
-            useCoverStance(c, next);
-            x = next.x;
-            z = next.z;
-          }
-        }
-        moveTo(c, x, z, 'dash');
-      }
-    },
-    {
-      id: 'advance',
-      min: 0.8,
-      when: function (c) {
-        return !!c.task && (c.task.roleCode === TASK.advance || c.task.roleCode === TASK.scout) && !c.inTask;
-      },
-      score: function (c) {
-        var s = c.doctrine.advanceBase + (c.contact ? 0 : 0.2) + (c.doctrine.aggression - 0.5) * 0.16;
-        if (c.role === ROLE.scout) s += 0.06;
-        if (c.strength < 0.5) s -= 0.12;
-        return s;
-      },
-      why: function () {
-        return 'order-area';
-      },
-      run: function (c) {
-        var p = formationPoint(c);
-        if (c.contact) {
-          var next = coverToward(c, p.x, p.z);
-          if (next) {
-            useCoverStance(c, next);
-            moveTo(c, next.x, next.z, 'dash');
-            return;
-          }
-        }
-        moveTo(c, p.x, p.z, c.contact ? 'dash' : 'walk');
-      }
-    },
-    {
-      id: 'support',
-      min: 0.9,
-      when: function (c) {
-        return !!c.task && c.task.roleCode === TASK.support;
-      },
-      score: function (c) {
-        return (
-          c.doctrine.supportBase + (c.role === ROLE.gunner ? 0.1 : 0) + (c.role === ROLE.sergeant ? 0.04 : 0)
-        );
-      },
-      why: function () {
-        return 'token-overwatch';
-      },
-      run: function (c) {
-        if (c.task && !c.inTask) {
-          var p = formationPoint(c);
-          moveTo(c, p.x, p.z, c.contact ? 'dash' : 'walk');
-          return;
-        }
-        c.rt.hold(c.i);
-      }
-    },
-    {
-      id: 'engage',
-      min: 0.7,
-      when: function (c) {
-        return c.contact;
-      },
-      score: function (c) {
-        return c.doctrine.engageBase + (c._cover && c._cover.sheltered ? 0.08 : 0);
-      },
-      why: function (c) {
-        return c.threat && c.threat.src === 0 ? 'seen-target' : 'last-known';
-      },
-      run: function (c) {
-        c.rt.hold(c.i);
-      }
-    },
-    {
-      id: 'hold',
-      min: 0.9,
-      score: function (c) {
-        return 0.34 + (c.task && c.task.posture === 'defend' ? 0.2 : 0);
-      },
-      run: function (c) {
-        if (c.task && !c.inTask) {
-          var p = formationPoint(c);
-          moveTo(c, p.x, p.z, c.contact ? 'dash' : 'walk');
-          return;
-        }
-        c.rt.hold(c.i);
-      }
-    },
-    {
-      id: 'regroup',
-      min: 1.0,
-      when: function (c) {
-        return (
-          (c.task && c.task.roleCode === TASK.regroup) || (!c.contact && c.friends === 0 && c.parentX != null)
-        );
-      },
-      score: function (c) {
-        return c.task && c.task.roleCode === TASK.regroup ? 0.62 : 0.42;
-      },
-      why: function (c) {
-        return c.task && c.task.roleCode === TASK.regroup ? 'squad-regroup' : 'no-squadmate-near';
-      },
-      run: function (c) {
-        if (c.task && c.task.roleCode === TASK.regroup) moveTo(c, c.task.x, c.task.z, 'walk');
-        else moveTo(c, c.parentX, c.parentZ, 'walk');
-      }
-    }
-  ];
-
-  /* ---- squad token protocol ---- */
-
-  function squadOrder(c) {
-    var o = c.order || { x: c.x, z: c.z + 1, dx: 0, dz: 1, r: 30, posture: 'assault' };
-    return o;
-  }
-
-  function issueSquadTask(c, roleCode, extra) {
-    var rt = c.rt,
-      o = squadOrder(c),
-      d = orderDir(o);
-    var kids = livingChildren(rt, c.i);
-    for (var k = 0; k < kids.length; k++) {
-      var j = kids[k];
-      var data = {
-        x: o.x,
-        z: o.z,
-        dx: d.x,
-        dz: d.z,
-        r: o.r || 30,
-        posture: o.posture || 'assault',
-        roleCode: roleCode,
-        boundX: extra && extra.boundX,
-        boundZ: extra && extra.boundZ,
-        rallyX: rt.f.safeX[c.i],
-        rallyZ: rt.f.safeZ[c.i],
-        threatX: c.threat ? c.threat.x : null,
-        threatZ: c.threat ? c.threat.z : null
-      };
-      if (roleCode === TASK.bound || roleCode === TASK.support) {
-        if (rt.i.team[j] !== c.boundTeamNow) data.roleCode = TASK.support;
-      }
-      sendTask(rt, c.i, j, data);
-    }
-  }
-
-  function tokenRun(c) {
-    var rt = c.rt,
-      f = rt.f,
-      I = rt.i,
-      t = rt.t,
-      o = squadOrder(c),
-      d = orderDir(o);
-    if (!c.contact) {
-      I.boundState[c.i] = 0;
-      I.boundTeam[c.i] = -1;
-      issueSquadTask(c, TASK.advance);
-      return;
-    }
-    if (I.boundState[c.i] === 0) {
-      if (t < f.tokenRest[c.i]) {
-        c.boundTeamNow = -1;
-        issueSquadTask(c, TASK.support);
-        return;
-      }
-      var team = I.token[c.i] & 1;
-      var supportTeam = livingChildren(rt, c.i, 1 - team);
-      var ready = 0;
-      for (var s = 0; s < supportTeam.length; s++) {
-        var sj = supportTeam[s];
-        if (f.ammo[sj] > 0 && f.stress[sj] < 0.8 && !I.underFire[sj]) ready++;
-      }
-      if (!ready) {
-        /* No base of fire, no bound. The squad keeps shooting and waits. */
-        c.boundTeamNow = -1;
-        issueSquadTask(c, TASK.support);
-        f.tokenRest[c.i] = t + 0.8;
-        rt.trace(c.i, 'bound', 'no-base-of-fire');
-        return;
-      }
-      I.boundTeam[c.i] = team;
-      I.boundState[c.i] = 1;
-      f.boundStart[c.i] = t;
-      var len = Math.max(10, c.doctrine.boundLength * (1 - 0.35 * clamp(c.pressure, 0, 1)));
-      f.boundX[c.i] = clamp(c.x + d.x * len + (team ? 6 : -6), 4, 496);
-      f.boundZ[c.i] = clamp(c.z + d.z * len, 4, 496);
-      if (rt.metrics) rt.metrics.boundsStarted++;
-      rt.trace(c.i, 'bound', 'team-' + team + '-moves');
-    }
-    c.boundTeamNow = I.boundTeam[c.i];
-    issueSquadTask(c, TASK.bound, { boundX: f.boundX[c.i], boundZ: f.boundZ[c.i] });
-
-    var teamNow = I.boundTeam[c.i],
-      movers = livingChildren(rt, c.i, teamNow),
-      arrived = 0,
-      stressed = 0;
-    for (var k = 0; k < movers.length; k++) {
-      var j = movers[k];
-      if (dist(f.x[j], f.z[j], f.boundX[c.i], f.boundZ[c.i]) < 8) arrived++;
-      if (f.stress[j] > 0.75) stressed++;
-    }
-    var aborted = movers.length > 0 && stressed > movers.length * 0.5;
-    var done =
-      !movers.length ||
-      arrived >= Math.ceil(movers.length * 0.6) ||
-      aborted ||
-      t - f.boundStart[c.i] > c.doctrine.boundMaxSeconds;
-    if (done) {
-      if (!aborted) I.token[c.i] = 1 - I.token[c.i];
-      I.boundState[c.i] = 0;
-      I.boundTeam[c.i] = -1;
-      f.tokenRest[c.i] = t + (aborted ? 2.0 : c.doctrine.boundRest);
-      if (rt.metrics) rt.metrics.boundsCompleted++;
-      rt.trace(c.i, 'bound', aborted ? 'bound-aborted-pinned' : 'token-passes');
-    }
-  }
-
-  var squad = [
-    {
-      id: 'idle',
-      min: 0.8,
-      score: function () {
-        return 0.08;
-      },
-      run: function (c) {
-        issueSquadTask(c, TASK.hold);
-      }
-    },
-    {
-      id: 'withdraw',
-      min: 3.0,
-      hard: true,
-      when: function (c) {
-        return c.strength < c.doctrine.withdrawStrength || c.morale > c.doctrine.withdrawStress;
-      },
-      score: function (c) {
-        return 1.25 + (1 - c.strength) * 0.3;
-      },
-      why: function (c) {
-        return c.strength < 0.34 ? 'combat-ineffective' : 'broken';
-      },
-      run: function (c) {
-        c.rt.i.boundState[c.i] = 0;
-        issueSquadTask(c, TASK.withdraw);
-      }
-    },
-    {
-      id: 'bound',
-      min: 1.0,
-      when: function (c) {
-        return c.contact && !!c.order && c.order.posture !== 'defend' && !c.inOrder;
-      },
-      score: function (c) {
-        return (
-          c.doctrine.boundBase +
-          (c.doctrine.aggression - 0.5) * 0.3 +
-          (c.strength > 0.5 ? 0.12 : 0) +
-          (c.morale < 0.45 ? 0.06 : 0)
-        );
-      },
-      why: function () {
-        return 'contact-assault';
-      },
-      run: tokenRun
-    },
-    {
-      id: 'advance',
-      min: 1.0,
-      when: function (c) {
-        return !!c.order && !c.inOrder;
-      },
-      score: function (c) {
-        return 0.5 + c.doctrine.aggression * 0.14 + (c.contact ? 0 : 0.14);
-      },
-      why: function () {
-        return 'approach';
-      },
-      run: function (c) {
-        c.rt.i.boundState[c.i] = 0;
-        issueSquadTask(c, TASK.advance);
-      }
-    },
-    {
-      id: 'defend',
-      min: 1.0,
-      when: function (c) {
-        return !!c.order && c.inOrder;
-      },
-      score: function (c) {
-        return (
-          c.doctrine.defendBase +
-          (c.doctrine.caution - 0.5) * 0.24 +
-          (c.order && c.order.posture === 'defend' ? 0.22 : 0)
-        );
-      },
-      why: function () {
-        return 'hold-area';
-      },
-      run: function (c) {
-        c.rt.i.boundState[c.i] = 0;
-        issueSquadTask(c, c.contact ? TASK.support : TASK.hold);
-      }
-    },
-    {
-      id: 'regroup',
-      min: 1.8,
-      when: function (c) {
-        return !c.contact && c.strength < 0.85 && c.morale > 0.22;
-      },
-      score: function () {
-        return 0.5;
-      },
-      why: function () {
-        return 'cohesion';
-      },
-      run: function (c) {
-        c.rt.i.boundState[c.i] = 0;
-        issueSquadTask(c, TASK.regroup);
-      }
-    },
-    {
-      id: 'scout',
-      min: 1.2,
-      when: function (c) {
-        if (!c.order || c.contact || c.inOrder) return false;
-        var kids = livingChildren(c.rt, c.i);
-        for (var k = 0; k < kids.length; k++) if (c.rt.i.role[kids[k]] === ROLE.scout) return true;
-        return false;
-      },
-      score: function (c) {
-        return c.order && dist(c.x, c.z, c.order.x, c.order.z) > 70 ? 0.3 : 0;
-      },
-      why: function () {
-        return 'unknown-approach';
-      },
-      run: function (c) {
-        var rt = c.rt,
-          o = squadOrder(c),
-          d = orderDir(o),
-          kids = livingChildren(rt, c.i);
-        for (var k = 0; k < kids.length; k++) {
-          var j = kids[k];
-          var scout = rt.i.role[j] === ROLE.scout;
-          sendTask(rt, c.i, j, {
-            x: scout ? o.x + d.x * 35 : o.x,
-            z: scout ? o.z + d.z * 35 : o.z,
-            dx: d.x,
-            dz: d.z,
-            r: o.r || 30,
-            posture: o.posture,
-            roleCode: scout ? TASK.scout : TASK.advance,
-            rallyX: rt.f.safeX[c.i],
-            rallyZ: rt.f.safeZ[c.i]
-          });
-        }
-      }
-    }
-  ];
-
-  /* ---- force table: allocation, not a global plan ---- */
-
-  function chooseObjective(rt, force, squad, current, assigned) {
-    var best = null,
-      bestScore = -Infinity;
-    var belief = rt.objBelief[force] || {};
-    var sideName = rt.i.side[force] === 0 ? 'us' : 'ge';
-    var it = rt.objectives.values();
-    for (var step = it.next(); !step.done; step = it.next()) {
-      var o = step.value;
-      var b = belief[o.id];
-      var owner = b ? b.owner : 'neutral';
-      var d = dist(rt.f.x[squad], rt.f.z[squad], o.x, o.z);
-      var s = o.priority * 0.35 + 1 / (1 + d / 140) + (owner === sideName ? -0.25 : 0.55);
-      if (current && current.objectiveId === o.id) s += 0.35;
-      if (assigned && assigned[o.id]) s -= 0.45 * assigned[o.id];
-      if (o.garrison === squad && owner === sideName) s += 0.55;
-      else if (o.garrison >= 0 && rt.i.alive[o.garrison] && owner === sideName) {
-        if (dist(rt.f.x[o.garrison], rt.f.z[o.garrison], o.x, o.z) < 55) s -= 0.75;
-      }
-      if (s > bestScore) {
-        bestScore = s;
-        best = o;
-      }
-    }
-    return best;
-  }
-
-  function forceRun(c) {
-    var rt = c.rt,
-      f = rt.f,
-      I = rt.i;
-    var kids = livingChildren(rt, c.i);
-    var anyContact = false;
-    for (var a = 0; a < kids.length; a++) {
-      var r = rt.reports[c.i] && rt.reports[c.i][rt.ext[kids[a]]];
-      if (r && r.contact) anyContact = true;
-    }
-    var assigned = Object.create(null);
-    for (var q = 0; q < kids.length; q++) {
-      var existing = rt.orders[kids[q]];
-      if (existing && existing.objectiveId)
-        assigned[existing.objectiveId] = (assigned[existing.objectiveId] || 0) + 1;
-    }
-    for (var k = 0; k < kids.length; k++) {
-      var j = kids[k];
-      var reserve = I.role[j] === 1;
-      var current = rt.orders[j] || null;
-      if (reserve && c.t < 40 && !anyContact) {
-        sendOrder(rt, c.i, j, {
-          objectiveId: null,
-          x: f.safeX[c.i] + 18,
-          z: f.safeZ[c.i] + (I.side[j] ? -12 : 12),
-          r: 22,
-          posture: 'defend',
-          fromX: f.safeX[c.i],
-          fromZ: f.safeZ[c.i]
-        });
-        continue;
-      }
-      if (current && current.objectiveId && assigned[current.objectiveId] > 0)
-        assigned[current.objectiveId]--;
-      var o = chooseObjective(rt, c.i, j, current, assigned);
-      if (o) assigned[o.id] = (assigned[o.id] || 0) + 1;
-      if (!o) continue;
-      var belief = rt.objBelief[c.i] || {};
-      var b = belief[o.id];
-      var sideName = I.side[j] === 0 ? 'us' : 'ge';
-      var owner = b ? b.owner : 'neutral';
-      var d = orderDir({
-        dx: o.x - f.x[j],
-        dz: o.z - f.z[j]
+    /* G5h. Every opportunity review of this battle, not only the one the brief still shows: one decision can commit several
+     plans, each replacing the last. Counters for the whole battle, traces for the newest, each eligible one and the one
+     that came nearest. The force hands a review over and never sees the record. */
+    const TRACES = 16;
+    // g5Estimates (spec 021): the reading on estimated marches, counted apart so that no estimate is taken for a report.
+    function noteEstimate(log, estimate, add) {
+      const e = (log.estimates ||= {
+        reviews: 0,
+        stops: 0,
+        compared: 0,
+        reviewsCompared: 0,
+        sooner: 0,
+        engaged: 0,
+        reasons: {},
+        stopReasons: {},
+        traces: []
       });
-      sendOrder(rt, c.i, j, {
-        objectiveId: o.id,
-        x: o.x,
-        z: o.z,
-        dx: d.x,
-        dz: d.z,
-        r: o.r,
-        posture: owner === sideName ? 'defend' : 'assault',
-        fromX: f.x[j],
-        fromZ: f.z[j],
-        rallyX: f.safeX[c.i],
-        rallyZ: f.safeZ[c.i]
-      });
-    }
-  }
-
-  var force = [
-    {
-      id: 'allocate',
-      min: 1.0,
-      score: function () {
-        return 1;
-      },
-      run: forceRun
-    }
-  ];
-
-  /* ---- post: weapon + posture channels, reports, isolation ---- */
-
-  function postSoldier(c) {
-    var rt = c.rt,
-      f = rt.f,
-      I = rt.i,
-      name = rt.actionName[c.i];
-    I.fire[c.i] = 0;
-    I.target[c.i] = -1;
-    if (name !== 'break' && name !== 'fallback' && c.threat && c.ammo > 0) {
-      if (c.threat.sub >= 0 && c.threat.src === 0 && c.threat.d < 115) {
-        I.fire[c.i] = 1;
-        I.target[c.i] = c.threat.sub;
-      } else if (
-        c.threat.conf > 0.45 &&
-        (c.role === ROLE.gunner || c.role === ROLE.sergeant || c.underFire)
-      ) {
-        I.fire[c.i] = 2; // suppression on a last-known point
+      const rows = estimate.rows.filter(r => !r.reason);
+      e.reviews++;
+      e.stops += estimate.rows.length;
+      e.compared += rows.length;
+      if (rows.length) e.reviewsCompared++;
+      if (rows.length && estimate.engaged) e.engaged++;
+      e.sooner += rows.filter(r => r.sooner.length).length;
+      if (estimate.reason) add(e.reasons, estimate.reason);
+      for (const r of estimate.rows) if (r.reason) add(e.stopReasons, r.reason);
+      if (rows.length) {
+        e.traces.push(estimate);
+        if (e.traces.length > TRACES) e.traces.shift();
       }
     }
-    var coverNow = c.contact ? coverFor(c) : null;
-    if (name === 'break') I.stance[c.i] = 0;
-    else if (I.desiredStance[c.i] >= 0) I.stance[c.i] = I.desiredStance[c.i];
-    else if (I.move[c.i]) I.stance[c.i] = c.contact ? 1 : 0;
-    else if (c.underFire && !(coverNow && coverNow.sheltered)) I.stance[c.i] = 2;
-    else if (coverNow && coverNow.sheltered) I.stance[c.i] = 1;
-    else if (c.contact) I.stance[c.i] = 1;
-    else I.stance[c.i] = 0;
-
-    if (c.threat && c.contact) rt.face(c.i, c.threat.x, c.threat.z);
-    else if (I.move[c.i]) rt.face(c.i, f.intentX[c.i], f.intentZ[c.i]);
-
-    if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);
-    if (c.friends >= 2 && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.006, 0, 1);
-    if (
-      I.fire[c.i] &&
-      coverNow &&
-      coverNow.sheltered &&
-      coverNow.feature !== 'trench' &&
-      coverNow.feature !== 'foxhole' &&
-      coverNow.feature !== 'crater'
-    )
-      I.stance[c.i] = 0;
-
-    I.throw[c.i] = 0;
-    if (
-      name !== 'break' &&
-      name !== 'fallback' &&
-      f.grenades[c.i] > 0 &&
-      c.t >= f.throwAt[c.i] &&
-      (I.parent[c.i] < 0 || c.t - f.squadGrenadeAt[I.parent[c.i]] >= 4) &&
-      c.threat &&
-      (c.threat.src === 0 || c.threat.conf > 0.5) &&
-      c.threat.d > 8 &&
-      c.threat.d < 68
-    ) {
-      var value = rt.adapter.grenadeValue ? rt.adapter.grenadeValue(rt.ext[c.i], c.threat.x, c.threat.z) : 0;
-      var safe = true;
-      var parent = I.parent[c.i];
-      if (parent >= 0) {
-        var sib = rt.children[parent];
-        for (var s = 0; s < sib.length; s++) {
-          var j = sib[s];
-          if (j === c.i || !I.alive[j]) continue;
-          if (dist(f.x[j], f.z[j], c.threat.x, c.threat.z) < 4.5) {
-            safe = false;
-            break;
-          }
-        }
+    function noteOpportunity(rt, hq, audit, estimate) {
+      const logs = rt.opportunityLogs || (rt.opportunityLogs = []);
+      let log = logs[hq];
+      if (!log || log.epoch !== rt.epoch)
+        log = logs[hq] = {
+          epoch: rt.epoch,
+          attempts: 0,
+          objectives: 0,
+          candidates: 0,
+          legal: 0, // stops the general's own rules allowed
+          onlyWalks: 0, // stops with everything but proof of the three walks
+          eligible: 0,
+          stops: {},
+          reasons: {},
+          decisionBlockers: {},
+          directBlockers: {},
+          rowBlockers: {},
+          soleBlockers: {},
+          missing: {},
+          sightings: {},
+          funding: {},
+          traces: [],
+          examples: [],
+          closest: null
+        };
+      const add = (into, key) => (into[key] = (into[key] || 0) + 1);
+      log.attempts++;
+      log.objectives += audit.objectives.length;
+      log.candidates += audit.rows.length;
+      log.eligible += audit.eligible;
+      if (audit.reason) add(log.stops, audit.reason);
+      for (const b of audit.blockers) add(log.decisionBlockers, b);
+      for (const b of audit.direct?.blockers || []) add(log.directBlockers, b);
+      for (const row of audit.rows) {
+        if (row.veto == null) log.legal++;
+        if (row.onlyWalks) log.onlyWalks++;
+        if (row.reason) add(log.reasons, row.reason);
+        for (const b of row.blockers) add(log.rowBlockers, b);
+        if (row.blockers.length === 1 && !audit.blockers.length) add(log.soleBlockers, row.blockers[0]);
+        const { first, onward, sightAge } = row.evidence;
+        if (first.reason) add(log.missing, 'first crossing: ' + first.reason);
+        if (onward.reason) add(log.missing, 'onward crossing: ' + onward.reason);
+        const hot = sightAge <= Force.evidence.HOT;
+        add(log.sightings, sightAge == null ? 'none in 30 s' : hot ? 'up to 15 s' : '15 to 30 s');
+        add(log.funding, row.funding);
       }
-      if (value >= 0.5 && safe) {
-        I.throw[c.i] = 1;
-        f.throwX[c.i] = c.threat.x;
-        f.throwZ[c.i] = c.threat.z;
-        if (parent >= 0) f.squadGrenadeAt[parent] = c.t;
-      }
+      // The attempt that came nearest: the fewest conditions failing, for its best stop.
+      const short = audit.blockers.length + Math.min(...audit.rows.map(r => r.blockers.length));
+      if (audit.rows.length && !(log.closest?.short <= short)) log.closest = { short, audit };
+      if (estimate) noteEstimate(log, estimate, add);
+      log.traces.push(audit);
+      if (log.traces.length > TRACES) log.traces.shift();
+      if (audit.eligible && log.examples.length < TRACES) log.examples.push(audit);
     }
 
-    I.smoke[c.i] = 0;
-    if (
-      name !== 'break' &&
-      name !== 'fallback' &&
-      f.smokes[c.i] > 0 &&
-      c.t >= f.smokeAt[c.i] &&
-      c.contact &&
-      c.underFire &&
-      c.threat &&
-      c.threat.d > 18 &&
-      c.threat.d < 95 &&
-      (I.parent[c.i] < 0 || c.t - f.squadSmokeAt[I.parent[c.i]] >= 12)
-    ) {
-      var sdx = c.threat.x - c.x,
-        sdz = c.threat.z - c.z,
-        sd = Math.sqrt(sdx * sdx + sdz * sdz) || 1;
-      var reach = Math.min(24, c.threat.d * 0.55);
-      I.smoke[c.i] = 1;
-      f.smokeX[c.i] = c.x + (sdx / sd) * reach;
-      f.smokeZ[c.i] = c.z + (sdz / sd) * reach;
-      if (I.parent[c.i] >= 0) f.squadSmokeAt[I.parent[c.i]] = c.t;
-    }
-
-    if (c.threat && c.threat.src === 0 && c.threat.sub >= 0) {
-      var p = I.parent[c.i];
-      if (p >= 0 && c.t - f.reportAt[c.i] > 1.5) {
-        rt.send(
-          c.i,
-          p,
-          'contact',
-          {
-            sub: c.threat.sub,
-            x: c.threat.x,
-            z: c.threat.z,
-            vx: c.threat.vx,
-            vz: c.threat.vz,
-            conf: c.threat.conf
+    /* G6 live (spec 006, cohesionReports; on only with G5, Ivan 2026-12-31). The HQ keeps the polls its squads'
+     sitreps delivered (30 s, the offline belief's window), and each review asks Cohesion.picture for every squad
+     it has a report from: distress, protection and the power it may put into a new assault. The switch is only
+     set when G2, the coordinated assault (CA), G3, G4 and G5 are all on, so the picture's own gate is passed as
+     met; kit stands for this switch. A belief carries from review to review, and nothing here issues an order. */
+    var COHESION_GATE = {
+      cohesionReports: true,
+      g2: true,
+      ca: true,
+      g3: true,
+      g4: true,
+      g5: true,
+      kit: true
+    };
+    function cohesionView(rt, hq, inbox) {
+      var books = rt.cohesionBooks || (rt.cohesionBooks = []),
+        book =
+          books[hq] || (books[hq] = { log: [], last: Object.create(null), previous: Object.create(null) });
+      if (book.at === rt.t) return book.out;
+      var side = rt.i.side[hq] === 0 ? 'us' : 'ge',
+        id,
+        r;
+      for (id in inbox) {
+        r = inbox[id];
+        if (!r || !r.cohesion || !(r.cohesion.at > (book.last[id] ?? -1))) continue;
+        book.last[id] = r.cohesion.at;
+        book.log.push(Object.assign({}, r.cohesion, { battleId: 'live', side: side, received: r.t }));
+      }
+      book.log = book.log.filter(e => rt.t - e.at <= 30);
+      var out = Object.create(null);
+      for (id in inbox) {
+        r = inbox[id];
+        if (!r || book.last[id] == null) continue;
+        var start = r.assignedAt != null && r.assignedAt >= 0 && r.assignedAt <= rt.t ? r.assignedAt : 0,
+          scope = {
+            battleId: 'live',
+            side: side,
+            squad: id,
+            epoch: rt.epoch,
+            axis: r.order != null ? String(r.order) : 'none',
+            start: start,
+            now: rt.t,
+            phase: r.transit > 0.5 ? 'transport' : 'foot'
           },
-          'voice'
-        );
-        f.reportAt[c.i] = c.t;
+          size = r.cohesion ? r.cohesion.size : 0,
+          p = Cohesion.picture(null, COHESION_GATE, {
+            scope: scope,
+            inbox: book.log,
+            previous: book.previous[id],
+            g2: false,
+            eligiblePower: size,
+            protectedByG2: false
+          });
+        book.previous[id] = p.belief;
+        // The protection timer may expire while HQ is still waiting for recovery evidence.
+        out[id] = Object.assign({ state: p.belief.state, awaitingRecovery: p.belief.since !== null }, p.g4);
       }
+      book.at = rt.t;
+      book.out = out;
+      return out;
     }
 
-    /* The cut-off checklist: only when he has no friend near and nothing has
-       been seen or heard for a while. A callout is a real message with a real
-       answer window; it can be late in a busy fight, never a fixed timer. */
-    var alone = c.friends === 0 && c.t - f.lastSeenFriend[c.i] > 6 && c.t - f.lastHeardFriend[c.i] > 6;
-    if (!c.isolated && !c.sawWithdraw && alone && name !== 'break') {
-      if (!f.answerWait[c.i]) {
-        rt.broadcast(c.i, 'callout', {}, 45);
-        f.answerWait[c.i] = c.t;
-      } else if (c.t - f.answerWait[c.i] > 3.5) {
-        I.isolated[c.i] = 1;
-        f.answerWait[c.i] = 0;
-        rt.trace(c.i, 'isolated', 'no-answer');
-        if (rt.metrics) rt.metrics.isolations++;
-        rt.schedule(c.i, c.t + 0.05);
+    // The force gets squad fixes from its own reports. Before a fix, the known
+    // HQ rally point is the planning origin. No soldier positions or survivor
+    // lists participate in the unreported squad centroid fallback.
+    function forceView(rt, hq) {
+      var x = [],
+        z = [],
+        alive = [],
+        squads = rt.children[hq],
+        inbox = rt.reports[hq] || {},
+        reports = Object.create(null),
+        picture = [],
+        assignments = [];
+      picture[hq] = reports;
+      if (rt.flags.logisticsFlow) {
+        picture.logistics = rt.adapter.logisticsReport(hq);
+        if (rt.flags.logisticsTiming) picture.logisticsEpoch = rt.epoch;
+        if (rt.flags.logisticsEstimates)
+          picture.liftQuotes = (squad, axis, since, pace) =>
+            rt.adapter.liftQuotes(hq, picture.logistics, squad, axis, reports[squad], since, pace);
       }
-    } else if (!alone) {
-      f.answerWait[c.i] = 0;
-    }
-  }
-
-  function postSquad(c) {
-    var rt = c.rt,
-      f = rt.f,
-      I = rt.i;
-    if (!c.contact && c.strength > 0.5 && c.t - f.safeAt[c.i] > 2) {
-      f.safeX[c.i] = c.x;
-      f.safeZ[c.i] = c.z;
-      f.safeAt[c.i] = c.t;
-    }
-    if (!c.contact) {
-      I.boundState[c.i] = 0;
-      I.boundTeam[c.i] = -1;
-    }
-    var p = I.parent[c.i];
-    if (p >= 0 && c.t - f.sitrepAt[c.i] > rt.cfg.sitrepEvery) {
-      var nearest = null,
-        nd = 1e9;
-      var it = rt.objectives.values();
-      for (var step = it.next(); !step.done; step = it.next()) {
-        var o = step.value,
-          d = dist(c.x, c.z, o.x, o.z);
-        if (d < nd) {
-          nd = d;
-          nearest = o.id;
+      if (rt.flags.airRecon) picture.recon = rt.adapter.reconReport(hq);
+      // nextMove: he has the map, and knows how many trucks he was given.
+      if (rt.flags.nextMove || rt.flags.g5Estimates) picture.trip = rt.adapter?.trip;
+      if (rt.flags.g5Opportunity) picture.account = () => rt.adapter.opportunityAccount(hq);
+      if (rt.flags.g5Diagnostics)
+        picture.noteOpportunity = (audit, estimate) => noteOpportunity(rt, hq, audit, estimate);
+      // G6 live (cohesionReports): what this HQ believes of each squad's cohesion, from the polls its sitreps carried.
+      if (rt.flags.cohesionReports) picture.cohesion = cohesionView(rt, hq, inbox);
+      // Issued radio propagation allowance plus a squad decision interval.
+      if (rt.flags.coordinatedAssault)
+        picture.stepLead = rt.cfg.radioDelay + 0.4 + rt.cfg.think[Core.K.SQUAD];
+      // Allow for the next squad report, ordinary radio delivery and HQ review.
+      // Loss or a runner can take longer. Only delivered reports count.
+      if (rt.flags.logisticsRelief)
+        picture.reportLead = rt.cfg.sitrepEvery + picture.stepLead + rt.cfg.think[Core.K.FORCE];
+      if (rt.flags.boundedProbe) picture.probeEpoch = rt.epoch;
+      if (rt.flags.openingCommitment || rt.flags.nextMove) picture.issuedLifts = rt.cfg.issuedLifts;
+      if (rt.flags.terrainIntel && rt.reports.ground) {
+        picture.ground = [];
+        picture.ground[hq] = rt.reports.ground[hq];
+      }
+      if (rt.flags.shiftAccess) {
+        const issued = Array.from(rt.objectives.values(), o => ({ id: o.id, x: o.x, z: o.z, radius: o.r }));
+        const delivered = picture.ground?.[hq] || [];
+        const side = rt.i.side[hq] === 0 ? 'us' : 'ge';
+        const flags = rt.flags,
+          now = rt.t;
+        const rear = flags.assemblyIntel ? rt.assemblyAreas?.[hq] : undefined;
+        picture.shiftAccess = (axis, movers) =>
+          Land.shift(flags, now, side, axis, issued, reports, delivered, movers, rear);
+        if (flags.strongpointComparison)
+          picture.legReference = leg => Land.legReference(flags, now, side, leg, delivered);
+        if (flags.strongpointLinks)
+          picture.objectiveLink = (origin, axis) =>
+            origin !== axis && issued.some(o => o.id === origin) && issued.some(o => o.id === axis)
+              ? Land.objectiveLink(flags, now, side, origin, axis, delivered)
+              : { access: 'unknown', reason: 'unissued endpoints' };
+      }
+      // The HQ report picture has two uses. Fresh squad fixes support planning.
+      // The last delivered warning may still veto a route after the squad is gone.
+      // Build it from this HQ's inbox, independent of the current roster.
+      if (rt.flags.evidenceAge) {
+        var warnings = [];
+        picture.routeWarnings = [];
+        picture.routeWarnings[hq] = warnings;
+        for (var id in inbox) {
+          var report = inbox[id];
+          if (report && report.contact)
+            warnings.push({
+              t: report.t,
+              src: report.src,
+              contact: { x: report.contact.x, z: report.contact.z }
+            });
         }
       }
-      rt.send(
-        c.i,
-        p,
-        'sitrep',
-        {
-          x: c.x,
-          z: c.z,
-          strength: c.strength,
-          stress: c.morale,
-          contact: c.threat ? { x: c.threat.x, z: c.threat.z, conf: c.threat.conf } : null,
-          objective: nearest,
-          status: rt.actionName[c.i]
-        },
-        'radio'
-      );
-      f.sitrepAt[c.i] = c.t;
-    }
-  }
-
-  function post(c) {
-    if (c.kind === K.SOLDIER) postSoldier(c);
-    else if (c.kind === K.SQUAD) postSquad(c);
-  }
-
-  function explain(rt, i) {
-    var c = context(rt, i),
-      table = rt.tactics.tables[c.kind],
-      current = rt.i.action[i],
-      rows = [];
-    for (var k = 0; k < table.length; k++) {
-      var a = table[k];
-      var eligible = !a.when || !!a.when(c);
-      var s = eligible && a.score ? a.score(c) : 0;
-      if (k === current) s += rt.cfg.hysteresis;
-      rows.push({
-        id: a.id,
-        eligible: eligible,
-        score: +s.toFixed(3),
-        current: k === current,
-        min: a.min || 0,
-        why: eligible && a.why ? a.why(c) : null
+      alive[hq] = rt.i.alive[hq];
+      for (var k = 0; k < squads.length; k++) {
+        var j = squads[k],
+          r = inbox[rt.ext[j]];
+        if (rt.flags.evidenceAge && !Force.evidence.fresh(rt, r)) r = null;
+        if (r) {
+          reports[rt.ext[j]] = r;
+          // The squad reports what it obeyed. HQ cannot inspect its live inbox.
+          if (r.order != null || r.posture != null)
+            assignments[j] = { objectiveId: r.order, posture: r.posture };
+        }
+        alive[j] = rt.i.alive[j];
+        x[j] = r ? r.x : rt.f.safeX[hq];
+        z[j] = r ? r.z : rt.f.safeZ[hq];
+      }
+      var positions = { x: x, z: z, safeX: rt.f.safeX, safeZ: rt.f.safeZ },
+        roster = Object.create(rt.i);
+      roster.alive = alive;
+      // Only decision inputs change. Writes (including first-use order keys)
+      // go to the same runtime. Transport and tracing retain their real receiver.
+      return new Proxy(rt, {
+        get: function (target, key) {
+          if (key === 'orders' && rt.flags.evidenceAge) return assignments;
+          if (key === 'reports') return picture;
+          if (key === 'f') return positions;
+          if (key === 'i') return roster;
+          if (key === 'send' || key === 'trace') return target[key].bind(target);
+          return target[key];
+        }
       });
     }
-    rows.sort(function (a, b) {
-      return b.score - a.score;
+
+    function prepare(rt) {
+      if (!rt.cfg || rt.cfg.ownForceReports !== true) return Force.prepare(rt);
+      for (var h = 0; h < rt.n; h++)
+        if (rt.i.kind[h] === Core.K.FORCE && rt.i.alive[h]) Force.prepare(forceView(rt, h));
+    }
+    var forceTable = Force.table.map(function (action) {
+      var entry = Object.assign({}, action);
+      entry.run = function (c) {
+        if (!c.rt.cfg || c.rt.cfg.ownForceReports !== true) return action.run(c);
+        const plan = { rt: forceView(c.rt, c.i), i: c.i, t: c.t };
+        // A write-only support request for this force. The world acknowledges
+        // the schedule, never an impact, casualty, cancellation or occupancy.
+        if (c.rt.flags.recoveryBarrage && c.rt.adapter?.requestBarrage)
+          plan.requestBarrage = (x, z) => c.rt.adapter.requestBarrage(c.i, x, z);
+        if (c.rt.adapter?.considerAir) plan.considerAir = () => c.rt.adapter.considerAir(c.i);
+        if (c.rt.adapter?.landedSquads) plan.landedSquads = () => c.rt.adapter.landedSquads(c.i);
+        return action.run(plan);
+      };
+      return entry;
     });
+
     return {
-      id: rt.ext[i],
-      kind: ['soldier', 'squad', 'force'][c.kind],
-      action: rt.actionName[i],
-      commitmentLeft: +Math.max(0, rt.f.commitUntil[i] - rt.t).toFixed(2),
-      contact: c.contact,
-      pressure: +c.pressure.toFixed(2),
-      strength: +c.strength.toFixed(2),
-      morale: +c.morale.toFixed(2),
-      stress: +c.stress.toFixed(2),
-      friends: c.friends,
-      isolated: c.isolated,
-      threat: c.threat
-        ? {
-            sub: c.threat.sub,
-            x: +c.threat.x.toFixed(1),
-            z: +c.threat.z.toFixed(1),
-            distance: +c.threat.d.toFixed(1),
-            confidence: +c.threat.conf.toFixed(2),
-            source: ['seen', 'told', 'heard'][c.threat.src],
-            age: +(rt.t - c.threat.seen).toFixed(1)
+      assemblyMap,
+      vehicleDemand: Force.vehicleDemand,
+      reconNeed: (rt, hq) => Force.reconNeed(forceView(rt, hq), hq),
+      // G5h, for the offline census and the Lab. Neither is read by a decision.
+      opportunityEvidence: (rt, hq) => Force.opportunityEvidence(forceView(rt, hq), hq),
+      assemblyAt: (areas, x, z) => Land.assemblyAt(areas, x, z),
+      ROLE: Core.ROLE,
+      TASK: Core.TASK,
+      defaults: Core.defaults,
+      doctrine: Core.doctrine,
+      context: Core.context,
+      prepare: prepare,
+      brief: function (rt, hq) {
+        var view = rt.cfg && rt.cfg.ownForceReports === true ? forceView(rt, hq) : rt;
+        var brief = Force.brief(view, hq);
+        if (brief && view.flags.terrainIntel && brief.axes && view.ledgers && view.ledgers[hq]) {
+          var fixes = view.reports[hq] || {};
+          var origins = Array.from(view.objectives.values(), function (o) {
+            return { id: o.id, x: o.x, z: o.z, radius: o.r };
+          });
+          var delivered = (view.reports.ground && view.reports.ground[hq]) || [];
+          const ledger = view.ledgers[hq];
+          const terrainFor = axis =>
+            Land.approaches(view.flags, ledger, view.t, brief.side, axis, origins, fixes, delivered);
+          for (var axis in ledger.last) brief.axes[axis].terrain = terrainFor(axis);
+          // Forecasts are geography. A report can precede the first assault
+          // on its destination. Never invent a row in the combat ledger.
+          if (view.flags.footEta) {
+            brief.footEtas = [];
+            // Separate from the three objective approaches. A completed walk
+            // remains evidence of travel even without a subsequent mover at
+            // the origin. A forecast still needs a fresh, matched foot fix.
+            if (view.flags.assemblyIntel) {
+              brief.assembly = [];
+              const areas = view.assemblyAreas?.[hq] || [];
+              for (const area of areas) {
+                for (const { id } of origins) {
+                  if (!delivered.some(r => r.approach === area.id && r.axis === id)) continue;
+                  const row = Land.assemblyReport(view.flags, view.t, brief.side, id, area, delivered);
+                  brief.assembly.push(row);
+                  for (const key of Object.keys(fixes).sort()) {
+                    const fix = fixes[key];
+                    if (Land.assemblyAt(areas, fix.x, fix.z) !== area) continue;
+                    const proof = view.reports.shiftAccess(id, [key]);
+                    if (proof.origin === area.id && proof.footEta) {
+                      brief.footEtas.push(proof.footEta);
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+            for (const { id } of origins) {
+              if (!delivered.some(r => r.axis === id)) continue;
+              const rows = brief.axes[id]?.terrain || terrainFor(id);
+              for (const row of rows) if (row.footEta) brief.footEtas.push(row.footEta);
+            }
           }
-        : null,
-      order: rt.orders[i] || null,
-      task: rt.tasks[i] || null,
-      candidates: rows
+        }
+        if (brief && rt.flags.logisticsFlow) brief.logistics = view.reports.logistics;
+        if (brief && rt.flags.g5Diagnostics) brief.opportunityLog = rt.opportunityLogs?.[hq] ?? null;
+        return brief;
+      },
+      noteOpportunity,
+      record: Post.record,
+      VERDICT: Core.VERDICT,
+      post: Post.post,
+      coverFor: Soldier.coverFor,
+      formationPoint: Soldier.formationPoint,
+      moveKeepTier: Soldier.moveKeepTier,
+      tables: [Soldier.table, Squad.table, forceTable]
     };
   }
-
-  return {
-    ROLE: ROLE,
-    TASK: TASK,
-    defaults: defaults,
-    doctrine: doctrine,
-    context: context,
-    explain: explain,
-    post: post,
-    coverFor: coverFor,
-    formationPoint: formationPoint,
-    tables: [soldier, squad, force]
-  };
-});
+);

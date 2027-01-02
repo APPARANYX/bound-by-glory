@@ -1,0 +1,30 @@
+{
+  "status": "PROVISIONAL until Sol's plan fixes them; PREDECLARED before the candidate runs: the CLI records this file's hash in every result file and the report refuses a result judged against a different gate. Where a number is Sol's (8052741767, 8053780244) or Opus's (8053625191) it is theirs; the rest are regression guards (not worse than the baseline arm). A rule needing a denominator the arm does not have is PENDING, never a pass.",
+  "params": {
+    "coverage": 0.5,
+    "ageSlack": 5,
+    "minCommits": 4,
+    "strengthSlack": 0,
+    "minAlloc": 4,
+    "raOn": 0.5,
+    "latencyS": 90,
+    "flipAdd": 2,
+    "E": 1.2,
+    "D": 1.1,
+    "L": 1.0,
+    "captures": 0.9,
+    "reliefNothing": 0.3,
+    "reliefOverrunRoute": 4,
+    "reliefLost": 0.8,
+    "shelterSlack": 0.03,
+    "reliefArrive": 0.7,
+    "T": 1.1,
+    "minShifts": 4,
+    "shiftProductive": 0.5,
+    "minEpisodes": 8,
+    "reportFresh": 0.9,
+    "postureSlack": 0.02,
+    "arriveRatio": 1.5,
+    "churnAdd": 1
+  }
+}

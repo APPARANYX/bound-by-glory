@@ -1,0 +1,47 @@
+name: Preview on demand
+
+# Hosted previews upload only when someone actually needs one. Before this, the
+# Native Tactical Skills Lab QA workflow published preview/pr-<number> on every
+# pull-request head and nothing ever deleted those folders; with the one-off
+# Defold branch folders the server reached ~50 GB.
+#
+# To get a hosted Battle Sim preview of a pull request (no BRAID Lab) at
+# https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/preview/pr-<number>/:
+#   - add the `preview-needed` label to the PR. The current head uploads, and
+#     while the label stays on, each new head re-uploads so the preview always
+#     matches the PR head a gate is checking. Remove the label to stop.
+#   - or dispatch this workflow (or deploy-50webs-preview.yml directly) with
+#     ref=<branch or commit> and preview_slug=pr-<number> for a one-off upload
+#     that does not follow later pushes.
+# Defold builds are separate: dispatch braid-defold-web.yml with ref=<branch>
+# (slug optional). Only the stable BRAID branch uploads itself on push.
+# Nothing here is a required check; ordinary PR pushes upload nothing.
+
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to preview (defaults to the selected branch)
+        required: false
+        default: ''
+      preview_slug:
+        description: Folder under preview/ (defaults to the branch name; required for a commit, e.g. pr-1234)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    # On a PR, only the explicit label opts in; a dispatch is already explicit.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'preview-needed')
+    uses: ./.github/workflows/deploy-50webs-preview.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || inputs.ref || github.sha }}
+      preview_slug: ${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || inputs.preview_slug }}
+    secrets: inherit

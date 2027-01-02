@@ -1,0 +1,200 @@
+#field-menu .edit-photo {
+  grid-area:edit; align-self:start; width:100%; justify-content:flex-start; color:#f3d594;
+  background:#161e18; border-color:#c8af755e;
+}
+#field-menu .edit-photo .icon:last-child {margin-left:auto}
+#field-menu.studio .paper {display:none}
+#field-menu .custom-photo {background:#292d22; height:auto}
+#field-menu.studio {
+  padding:max(18px,env(safe-area-inset-top)) max(4vw,env(safe-area-inset-right))
+    max(18px,env(safe-area-inset-bottom)) max(4vw,env(safe-area-inset-left));
+}
+#field-menu .atelier {
+  margin:auto; flex:none; width:min(100%,1000px); padding:clamp(20px,3vw,42px);
+  background:linear-gradient(145deg,#29312a,#101711 93%); border:1px solid #ebe5c339;
+  border-top:3px solid var(--gold); box-shadow:0 20px 80px #0008;
+}
+#field-menu .bench {display:grid; grid-template-columns:38% 1fr; gap:clamp(20px,3vw,46px); margin:26px 0}
+#field-menu .proof, #field-menu .features {min-width:0}
+#field-menu .print {
+  background:linear-gradient(148deg,#f5edd3,#cabe99); box-shadow:0 3px 16px #0005;
+  padding:8px; position:relative;
+}
+#field-menu .print canvas, #field-menu .bases canvas {display:block; width:100%; height:auto; aspect-ratio:1}
+#field-menu .bases {display:grid; grid-template-columns:repeat(6,1fr); gap:7px; margin-top:14px}
+#field-menu .bases button {padding:2px; border-color:#aaa5847a; border-radius:0}
+#field-menu .bases [aria-pressed=true] {background:var(--gold); border-color:var(--gold)}
+#field-menu .sections {display:grid; grid-template-columns:1fr 1fr auto 1fr; border-bottom:1px solid #baa77863}
+#field-menu .sections button {
+  border:none; border-radius:0; background:transparent; color:#c6c7b9; font-weight:600;
+  padding:8px 12px; font-size:15px; white-space:nowrap;
+}
+#field-menu .sections [aria-pressed=true] {box-shadow:inset 0 -3px var(--gold); color:#ffdf9f; background:#ecc37410}
+#field-menu .features {display:flex; flex-direction:column}
+#field-menu .features > label {display:flex; align-items:center; gap:12px; margin-bottom:10px}
+#field-menu .features > label select {margin:0; min-width:0; flex:1; max-width:310px}
+#field-menu .options {padding:23px 0 16px; display:grid; gap:17px}
+#field-menu .tools {display:flex; margin-top:auto; gap:8px}
+#field-menu .tools button {background:#19221c; padding:8px 14px; font-size:13px}
+#field-menu .tools button:disabled {opacity:.52}
+#field-menu .tools button:last-child {margin-left:auto; color:#f3d697}
+#field-menu .line {
+  display:flex; justify-content:space-between; gap:8px; color:#d4d4c4;
+  font:700 12px/1.35 var(--mono); text-transform:uppercase; letter-spacing:.09em;
+}
+#field-menu .line span, #field-menu .line output {color:#efcf91; font-weight:500; text-transform:none; letter-spacing:.02em}
+#field-menu .palette div:last-child {display:flex; gap:clamp(4px,.7vw,12px); margin-top:6px}
+#field-menu .palette button {border-radius:50%; border:2px solid transparent; background:transparent; flex:1; max-width:46px; min-height:0; aspect-ratio:1; padding:3px}
+#field-menu .palette button span {display:block; width:100%; height:100%; border:1px solid #ffffff2b; border-radius:50%; box-shadow:inset 0 2px 4px #0003}
+#field-menu .palette [aria-pressed=true] {border-color:var(--gold)}
+#field-menu .palette button:focus-visible {outline-offset:1px}
+#field-menu .slider input {
+  display:block; height:34px; min-height:0; padding:0; margin:0; cursor:pointer; background:none;
+  border:0; accent-color:#edbf64; touch-action:pan-y;
+}
+#field-menu .portrait-error:not(:empty) {padding:8px; color:#f2bb87}
+#field-menu .atelier .actions .gold {gap:22px}
+@media (max-width:1000px) {
+  #field-menu .bench {grid-template-columns:40% 1fr; gap:22px}
+  #field-menu .bases {grid-template-columns:repeat(6,1fr); gap:4px}
+  #field-menu .sections button {padding:7px 8px; font-size:14px}
+  #field-menu .options {gap:12px; padding:15px 0}
+  #field-menu .tools button {padding:8px 10px}
+}
+@media (max-width:800px), (max-height:720px) {
+  #field-menu .atelier {padding:18px}
+  #field-menu .bench {margin:14px 0}
+  #field-menu .options {padding:12px 0; gap:8px}
+  #field-menu .line {font-size:11px}
+}
+@media (max-width:800px), (max-height:630px) {
+  #field-menu .edit-photo {margin:0 0 14px; justify-content:center}
+  #field-menu .edit-photo .icon:last-child {display:none}
+}
+@media (max-width:720px) and (orientation:portrait), (max-width:519px), (max-width:614px) and (min-height:556px) {
+  #field-menu.studio {
+    padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right))
+      max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
+    background:#182019;
+  }
+  #field-menu .atelier {width:100%; max-width:520px; padding:14px; display:flex; flex-direction:column}
+  #field-menu .atelier h1 {font-size:22px; margin:0 0 12px}
+  #field-menu .atelier .kicker {display:none}
+  #field-menu .bench {display:block; margin:0 0 12px}
+  #field-menu .proof {
+    display:flex; justify-content:center; align-items:center; gap:14px; margin-bottom:10px;
+  }
+  #field-menu .print {width:min(68%,28vh,266px); padding:5px}
+  #field-menu .bases {margin:0; width:min(31%,120px); grid-template-columns:repeat(2,1fr); gap:5px}
+  #field-menu .sections button {font-size:13px; padding:7px 6px}
+  #field-menu .features {min-height:365px}
+  #field-menu .options {gap:8px; padding:12px 0}
+  #field-menu .options select {margin-top:4px; min-height:42px}
+  #field-menu .slider input {height:30px}
+  #field-menu .atelier .actions {padding-top:10px}
+}
+@media (max-height:555px) and (min-width:520px) and (orientation:landscape) {
+  #field-menu.studio {padding-block:6px}
+  #field-menu .atelier {max-width:850px; padding:10px 14px}
+  #field-menu .atelier h1, #field-menu .atelier .kicker {display:none}
+  #field-menu .bench {grid-template-columns:36% 1fr; margin:0 0 8px}
+  #field-menu .proof {align-self:center}
+  #field-menu .print {max-width:min(100%,55vh); margin:auto; padding:4px}
+  #field-menu .bases {margin:6px auto 0; max-width:290px}
+  #field-menu .sections button, #field-menu .tools button, #field-menu .atelier .actions button {min-height:36px; padding:6px}
+  #field-menu .options {padding:6px 0; gap:6px; grid-template-columns:repeat(2,minmax(0,1fr))}
+  #field-menu .options .palette, #field-menu .options .slider:last-child {grid-column:1/-1}
+  #field-menu .palette button {max-width:36px}
+  #field-menu .options select {min-height:36px; margin-top:3px; padding:5px}
+  #field-menu .atelier .actions {padding-top:8px}
+}
+/* Reserve room for all five sliders so changing sections keeps the photo still. */
+@media (min-width:1001px) and (min-height:721px) {
+  #field-menu .features {min-height:444px}
+}
+@media (min-width:801px) and (max-width:1000px) and (min-height:721px) {
+  #field-menu .features {min-height:420px}
+}
+@media (orientation:portrait) and (max-width:720px) and (max-height:720px) {
+  #field-menu .atelier {padding:9px}
+  #field-menu .atelier h1 {display:none}
+  #field-menu .proof {margin-bottom:6px}
+  #field-menu .print {width:min(58%,25vh)}
+  #field-menu .bases {width:min(36%,31vh,114px)}
+  #field-menu .features {min-height:310px}
+  #field-menu .options {gap:5px; padding:6px 0}
+  #field-menu .options select {min-height:36px; padding:4px}
+  #field-menu .slider input {height:25px}
+  #field-menu .sections button,#field-menu .tools button {min-height:38px}
+  #field-menu .bench {margin-bottom:6px}
+  #field-menu .atelier .actions {padding-top:6px}
+  #field-menu .atelier .actions button {min-height:40px; padding:8px 10px}
+}
+#field-menu .atelier .actions .gold:disabled {background:#514d3d; border-color:#70684f; color:#e5dfce}
+@media (orientation:landscape) and (max-height:555px) and (min-width:520px) and (max-width:665px) {
+  #field-menu.studio {padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+  #field-menu .atelier {padding:6px}
+  #field-menu .bench {gap:10px; margin-bottom:6px}
+  #field-menu .sections button {font-size:12px; padding:3px}
+  #field-menu .print {max-width:46vh}
+  #field-menu .bases {max-width:128px; grid-template-columns:repeat(3,1fr)}
+  #field-menu .bases button {min-height:0; padding:0}
+  #field-menu .options {padding:4px 0; gap:4px}
+  #field-menu .slider input {height:24px}
+  #field-menu .options select {padding:2px; min-height:32px}
+  #field-menu .palette button {max-width:31px}
+  #field-menu .atelier .actions {padding-top:5px}
+}
+#field-menu .skin-control {grid-column:1/-1}
+#field-menu .skin-control input[type=range] {
+  -webkit-appearance:none; appearance:none; border-radius:0; background:
+    linear-gradient(#241a11a6,#241a11a6) center/2px 16px no-repeat,
+    var(--skin-scale) center/100% 10px no-repeat;
+}
+#field-menu .skin-control input::-webkit-slider-thumb {
+  -webkit-appearance:none; appearance:none; width:18px; height:22px; border-radius:4px;
+  background:#f2cb7b; border:2px solid #211910; box-shadow:0 0 0 1px #f2d89e;
+}
+#field-menu .skin-control input::-moz-range-thumb {
+  width:14px; height:18px; border-radius:4px;
+  background:#f2cb7b; border:2px solid #211910; box-shadow:0 0 0 1px #f2d89e;
+}
+#field-menu .skin-scale {
+  display:grid; grid-template-columns:1fr auto 1fr; align-items:center; margin-top:-2px;
+  font:12px/1.2 'Courier New',monospace; color:#cecbb7;
+}
+#field-menu .skin-scale button {
+  padding:4px 14px; min-height:26px; font:600 12px/1.2 'Courier New',monospace;
+  background:#ebbd6d0a; border:1px solid #e7c7844d; color:#efcf91;
+}
+#field-menu .skin-scale span:last-child {text-align:right}
+#field-menu .studio-head {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+}
+#field-menu .studio-head h1 {margin-bottom:0}
+#field-menu .sex-picker {display:flex; align-items:center; gap:4px}
+#field-menu .sex-picker span {
+  font:700 12px/1.2 var(--mono); letter-spacing:.1em; text-transform:uppercase;
+  color:#d4d4c4; margin-right:6px;
+}
+#field-menu .sex-picker button {
+  padding:8px 14px; min-height:42px; font-size:14px; color:#eee8d7;
+  background:#141d16; border-color:#827c5e;
+}
+#field-menu .sex-picker [aria-pressed=true] {
+  background:var(--gold); color:#141a12; border-color:var(--gold);
+}
+@media(max-width:720px), (max-height:555px) {
+  #field-menu .studio-head {gap:6px; margin-bottom:10px}
+  #field-menu .sex-picker button {padding:6px 10px; min-height:38px; font-size:13px}
+}
+@media(max-width:394px) {
+  #field-menu .studio-head h1 {font-size:18px}
+  #field-menu .sex-picker span {display:none}
+}
+@media(max-height:555px) and (min-width:520px) and (orientation:landscape) {
+  #field-menu .studio-head {margin-bottom:5px}
+  #field-menu .studio-head>div:first-child {display:none}
+  #field-menu .sex-picker {margin:auto}
+  #field-menu .sex-picker button {min-height:32px; padding:5px 12px}
+}

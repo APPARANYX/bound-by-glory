@@ -1,0 +1,368 @@
+#!/usr/bin/env node
+/* Mutation check of the G1 + G2a/G2b gate: each change below weakens a row, a measure or a guard, and braid/g2-gate-check.cjs must FAIL on it
+ * (the end-to-end part too, for the changes in the command line). The files are restored afterwards, also on an error or an interrupt.
+ *   node scripts/braid-handoff/census/generals/g2-gate-mutants.cjs
+ * A mutant the check does not catch is a row or a guard it does not test: the script exits 1. */
+'use strict';
+var fs = require('fs');
+var path = require('path');
+var cp = require('child_process');
+var check = path.join(__dirname, '..', '..', '..', '..', 'braid', 'g2-gate-check.cjs');
+var F = {
+  gate: 'g2-gate.js',
+  json: 'g2-gate.json',
+  pc: 'principles-census.js',
+  guard: 'census-guard.js',
+  cli: 'principles-census-cli.js',
+  sets: 'census-sets.json'
+};
+var original = {};
+Object.keys(F).forEach(k => (original[k] = fs.readFileSync(path.join(__dirname, F[k]), 'utf8')));
+
+// [file, what the mutant does, text, replacement, 'full' to run the end-to-end part, null, 'all' to replace every occurrence]
+var MUTANTS = [
+  // the bars (g2-gate.json)
+  ['json', 'row 7: losses 1.10 -> 1.30', '"lossRatio": 1.1', '"lossRatio": 1.3'],
+  ['json', 'row 7: flips +2 -> +5', '"flipsAdd": 2', '"flipsAdd": 5'],
+  ['json', 'row 8: 0.70 -> 0.90', '"consolidationRatio": 0.7', '"consolidationRatio": 0.9'],
+  ['json', 'row 9: half -> a third', '"stillDivisor": 2', '"stillDivisor": 1.5'],
+  ['json', 'row 11: 8 episodes -> 4', '"minEpisodes": 8', '"minEpisodes": 4'],
+  ['json', 'row 11: 30% -> 50%', '"noChangeMax": 0.3', '"noChangeMax": 0.5'],
+  ['json', 'row 12: shelter 50% -> 20%', '"shelterMin": 0.5', '"shelterMin": 0.2'],
+  ['json', 'row 13: 90% -> 60%', '"reportFresh": 0.9', '"reportFresh": 0.6'],
+  ['json', 'row 13: churn +1 -> +100', '"churnAdd": 1', '"churnAdd": 100'],
+  ['json', 'row 14: 0.90 -> 1.20', '"harmRatio": 0.9', '"harmRatio": 1.2'],
+  ['json', 'row 16: 4 -> 9', '"routeOutMax": 4', '"routeOutMax": 9'],
+  ['json', 'row 16: 0.50 -> 0.90', '"noRouteRatio": 0.5', '"noRouteRatio": 0.9'],
+  ['json', 'row 17: 0.80 -> 1.20', '"g2bLostRatio": 0.8', '"g2bLostRatio": 1.2'],
+  // the rows (g2-gate.js)
+  ['gate', 'row 7: losses not held', 'cc / cb <= P.lossRatio + 1e-9 ? PASS : FAIL', 'PASS'],
+  [
+    'gate',
+    'row 7: no casualties in the prior stack is a pass',
+    '!(okNum(cb) && cb > 0) || !okNum(cc)',
+    'false'
+  ],
+  [
+    'gate',
+    'row 7: flips not held',
+    'C.timing.reversals <= B.timing.reversals + P.flipsAdd ? PASS : FAIL',
+    'PASS'
+  ],
+  [
+    'gate',
+    'row 7: a differing flag-off battle passes',
+    'fo.flagoff.length === fo.baseline.length && !diff ? PASS : FAIL',
+    'PASS'
+  ],
+  ['gate', 'row 7: no flag-off arm passes', '!fo || !fo.flagoff || !fo.flagoff.length', 'false'],
+  ['gate', 'row 8: consolidation not held', 'cs / gs <= P.consolidationRatio + 1e-9 ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 8: no G1-only consolidation is a pass', '!(gs > 0) || cs == null', 'false'],
+  [
+    'gate',
+    'row 9: still not held',
+    'cc2.still <= Math.ceil(gc.still / P.stillDivisor) ? PASS : FAIL',
+    'PASS'
+  ],
+  [
+    'gate',
+    'row 9: not ceiled',
+    'Math.ceil(gc.still / P.stillDivisor) ? PASS',
+    'Math.floor(gc.still / P.stillDivisor) ? PASS'
+  ],
+  [
+    'gate',
+    'row 9: no still G1-only battle-side is a pass',
+    '!(okNum(gc.still) && gc.still > 0) || !okNum(cc2.still)',
+    'false'
+  ],
+  ['gate', 'row 10: clock-only exits pass', 'cc2.clockOnly === 0 ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 10: no exit is a pass', '!(okNum(cc2.exits) && cc2.exits > 0)', 'false'],
+  [
+    'gate',
+    'row 11: unchanged responses pass',
+    'd.unchanged <= P.noChangeMax * d.episodes + 1e-9 ? PASS : FAIL',
+    'PASS'
+  ],
+  ['gate', 'row 11: a sparse arm passes', '|| d.episodes < P.minEpisodes', '|| false'],
+  ['gate', 'row 12: assault orders pass', 'C.g2.assaultIssued === 0 ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 12: no mission is a pass', '!okNum(C.g2 && C.g2.missions) || C.g2.missions === 0', 'false'],
+  ['gate', 'row 12: attacking not held', 'return [a <= b + 1e-9, f3(a)', 'return [true, f3(a)'],
+  ['gate', 'row 12: closing not held', 'pa.closeMetres / pa.episodes >= 0,', 'true,'],
+  [
+    'gate',
+    'row 12: shelter below the baseline passes',
+    'a >= b - 1e-9 && a >= P.shelterMin',
+    'a >= P.shelterMin'
+  ],
+  ['gate', 'row 12: shelter under 50% passes', 'a >= b - 1e-9 && a >= P.shelterMin', 'a >= b - 1e-9'],
+  ['gate', 'row 12: a thin baseline passes', 'pb.episodes >= P.minEpisodes', 'true'],
+  [
+    'gate',
+    'row 13: reporting not held',
+    'pa.reportSamples > 0 && pa.reportFresh >= P.reportFresh * pa.reportSamples - 1e-9 ? PASS : FAIL',
+    'PASS'
+  ],
+  ['gate', 'row 13: writes pass', 'ctx.scan.writes.length === 0 ? PASS : FAIL', 'PASS'],
+  [
+    'gate',
+    'row 13: an unlooked-for write scan passes',
+    '!ctx.scan || !Array.isArray(ctx.scan.writes)',
+    'false'
+  ],
+  ['gate', 'row 13: churn not held', 'ch <= chb + P.churnAdd + 1e-9 ? PASS : FAIL', 'PASS'],
+  [
+    'gate',
+    'row 14: harm not held',
+    'cDestroyed <= Math.floor(P.harmRatio * gDestroyed + 1e-9) && d.lost90 <= P.harmRatio * gd.lost90 + 1e-9',
+    'true'
+  ],
+  [
+    'gate',
+    'row 14: destruction not held',
+    'cDestroyed <= Math.floor(P.harmRatio * gDestroyed + 1e-9) &&',
+    'true &&'
+  ],
+  ['gate', 'row 14: men lost not held', '&& d.lost90 <= P.harmRatio * gd.lost90 + 1e-9', '&& true'],
+  [
+    'gate',
+    'row 14: no G1-only harm is a pass',
+    '!(okNum(gd.lost90) && gd.lost90 > 0) || !(gDestroyed > 0)',
+    'false'
+  ],
+  ['gate', 'row 15: an illegal pull-back passes', 'g.pullBackLegal === g.pullBacks ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 15: no pull-back is a pass', '!g || !okNum(g.pullBacks) || g.pullBacks === 0', 'false'],
+  [
+    'gate',
+    'row 16: route-out destruction not held',
+    'route(d).destroyed <= route(gd).destroyed && route(d).destroyed <= P.routeOutMax ? PASS : FAIL',
+    'PASS'
+  ],
+  [
+    'gate',
+    'row 16: route-out worse than G1-only passes',
+    'route(d).destroyed <= route(gd).destroyed &&',
+    'true &&'
+  ],
+  ['gate', 'row 16: route-out over 4 passes', '&& route(d).destroyed <= P.routeOutMax ? PASS', '? PASS'],
+  ['gate', 'row 16: no route-out episode is a pass', '!(route(d).n > 0)', 'false'],
+  [
+    'gate',
+    'row 16: no-route not held',
+    'nor(d).destroyed <= Math.floor(P.noRouteRatio * nor(gd).destroyed + 1e-9) ? PASS : FAIL',
+    'PASS'
+  ],
+  ['gate', 'row 16: no G1-only no-route destruction is a pass', '!(nor(gd).destroyed > 0)', 'false'],
+  ['gate', 'row 17: men lost not held', 'q.lost <= P.g2bLostRatio * expected + 1e-9 ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 17: no qualifying episode is a pass', '!q || !(q.seen > 0)', 'false'],
+  ['gate', 'row 17: a kind G1-only lacks is a pass', 'missing || !(expected > 0)', 'false'],
+  ['gate', 'row 18: illegal defend-in-place passes', 'n === 0 ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 18: none traced is a pass', '!g || !okNum(g.inPlace) || g.inPlace === 0', 'false'],
+  [
+    'gate',
+    'rows 1-7 are not the G1 bars',
+    'G1.g1Rules(B, C, { params: ctx.g1params, scan: ctx.scan, reset: ctx.reset }).forEach(',
+    '[].forEach('
+  ],
+  ['gate', 'a judged cell has its inputs changed', 'var o = Object.assign({}, a);', 'var o = a;'],
+  // the measures (principles-census.js)
+  ['pc', 'a pull-back on a stale report is legal', '!(m.age != null && m.age <= 15)', 'false'],
+  ['pc', 'a pull-back with no route is legal', ": !ep.route ? 'noRoute' : null", ': null'],
+  ['pc', 'a pull-back with no episode is legal', "!ep ? 'unmeasured' :", 'false ? 0 :'],
+  ['pc', 'an in-place defence need not replace the assault', "if (!replaced) reason = 'notReplaced';", ''],
+  ['pc', 'an in-place defence may be reassigned early', "if (!traced) reason = 'reassignedEarly';", ''],
+  ['pc', 'a fresh loss does not explain a reassignment', '/^(lost |collapse)/.test(', '/^(zzz)/.test('],
+  ['pc', 'an in-place defence with no expiry is legal', "if (m.until == null) reason = 'incomplete';", ''],
+  [
+    'pc',
+    'an in-place defence of a squad not assaulting is legal',
+    "else if (!before || before.posture !== 'assault') reason = 'noAssault';",
+    "else if (false) reason = 'noAssault';"
+  ],
+  [
+    'pc',
+    'assault orders to protected squads are not counted',
+    "if (n.sq === m.sq && n.posture === 'assault' && n.t > m.t && n.t <= m.t + win + 1e-6)\n        out.assaultIssued++;",
+    'if (false) out.assaultIssued++;'
+  ],
+  [
+    'pc',
+    'assault orders before the mission count',
+    'n.t > m.t && n.t <= m.t + win + 1e-6',
+    'n.t <= m.t + win + 1e-6'
+  ],
+  [
+    'pc',
+    'a consolidation exit need not name a squad',
+    "(String(e.why || '').match(/\\b(?:us|ge)-[sr]\\d+\\b/g) || []).forEach(q => (named[q] = 1));",
+    '(["us-s0","us-s1","us-s2","us-s3","us-s4","ge-s0","ge-s1","ge-s2","ge-s3","ge-s4"]).forEach(q => (named[q] = 1));'
+  ],
+  [
+    'pc',
+    'a trace 10 s before the consolidation exit is too early',
+    'if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 5 + 1e-6)',
+    'if (e.side === side && e.t >= t0 - 100 - 1e-6 && e.t <= smp.t + 5 + 1e-6)'
+  ],
+  [
+    'pc',
+    'a trace 5 s after the consolidation exit is too late',
+    'if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 5 + 1e-6)',
+    'if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 50 + 1e-6)'
+  ],
+  ['pc', 'a report 15 s -> 100 s old is fresh at the exit', '!(r[0] <= 15)', '!(r[0] <= 100)'],
+  ['pc', 'a report from before the consolidation counts', '!(smp.t - r[0] > s0.t)', 'false'],
+  [
+    'pc',
+    'a move of 10 m is not a change',
+    'dist(r[3], r[4], r0[3], r0[4]) >= 10',
+    'dist(r[3], r[4], r0[3], r0[4]) >= 100'
+  ],
+  [
+    'pc',
+    'a contact moving 20 m is not a change',
+    'dist(r[5][0], r[5][1], r0[5][0], r0[5][1]) >= 20',
+    'dist(r[5][0], r[5][1], r0[5][0], r0[5][1]) >= 200'
+  ],
+  [
+    'pc',
+    'reported power 0.10 is not a change',
+    'Math.abs(r[1] - r0[1]) >= 0.1 - 1e-9',
+    'Math.abs(r[1] - r0[1]) >= 1'
+  ],
+  ['pc', 'a posture change is not a change', 'r[8] !== r0[8] ||', 'false ||'],
+  [
+    'pc',
+    'a squad with no start report shows a change',
+    'if (!r || !r0) return false;',
+    'if (!r) return false;'
+  ],
+  ['pc', 'consolidation seconds are not counted', 'out.seconds += SAMPLE;', ''],
+  ['pc', 'still consolidating is not counted', 'if (k === lastK) out.still++;', ''],
+  ['pc', 'an exit is not counted', 'out.exits++;', 'void 0;'],
+  [
+    'pc',
+    'an unchanged response counts changes after 30 s',
+    'e.t >= ep.t0 - 5 && e.t <= ep.t0 + 30',
+    'e.t >= ep.t0 - 5'
+  ],
+  [
+    'pc',
+    'an unchanged episode ignores the traced mission',
+    'if (!orderChanged && !mission) out.unchanged++;',
+    'if (!orderChanged) out.unchanged++;'
+  ],
+  [
+    'pc',
+    'an unchanged episode ignores the changed order',
+    'if (!orderChanged && !mission) out.unchanged++;',
+    'if (!mission) out.unchanged++;'
+  ],
+  [
+    'pc',
+    'a defendObserve is a qualifying G2b episode',
+    "if (mission.kind !== 'defendObserve') {",
+    'if (true) {'
+  ],
+  ['pc', 'static writes are not looked for', "'\\\\b(?:rt\\\\.(?:f|i)'", "'\\\\b(?:rt\\\\.(?:ZZ|YY)'"],
+  [
+    'pc',
+    'casualties of one side only',
+    "return k && typeof k.us === 'number' && typeof k.ge === 'number' ? k.us + k.ge : 0;",
+    "return k && typeof k.us === 'number' ? k.us : 0;"
+  ],
+  ['pc', 'churn per squad-minute is not squad-minutes', 'squadMinutes: +(', 'squadMinutesX: +('],
+  [
+    'pc',
+    'a pull-back event needs no distress action',
+    "ev.action === 'distress' && G2_MISSION.exec(ev.why || '')",
+    "G2_MISSION.exec(ev.why || '')"
+  ],
+  // the guards (census-guard.js, census-sets.json)
+  ['guard', 'the spent set is run again', 'if (def.spent) refuse(', 'if (false) refuse('],
+  [
+    'guard',
+    'a run needs no gate from Kit',
+    "if (def.requireGated && String(A.gated || '') !== String(A.head))",
+    'if (false)'
+  ],
+  [
+    'guard',
+    'a gate for another head will do',
+    "String(A.gated || '') !== String(A.head)",
+    "String(A.gated || '') === ''"
+  ],
+  ['guard', 'a run may lack arms', 'if (need.length)', 'if (false)'],
+  ['sets', 'g1 is not spent', '"spent":', '"spentX":'],
+  ['sets', 'g1-reserve needs no gate', '"requireGated": true', '"requireGated": false'],
+  ['sets', 'g1-reserve needs no arms', '"requireArms": [', '"requireArmsX": ['],
+  // the report and the command line (end to end)
+  ['gate', 'a changed G2 gate is judged', 'if (doc.g2Gate !== gh)', 'if (false)', 'full'],
+  [
+    'gate',
+    'a result of another set is judged',
+    "name: 'g1-reserve',\n    hash: G.frozenSet('g1-reserve', M).hash",
+    'name: doc.frozen && doc.frozen.name,\n    hash: doc.frozen && doc.frozen.hash',
+    'full'
+  ],
+  ['gate', 'a missing arm is judged', 'if (need.length) G.refuse(', 'if (false) G.refuse(', 'full'],
+  [
+    'gate',
+    'a blind or empty arm is judged',
+    'G.checkMeasured(x[1].aggregate,',
+    'void (x[1].aggregate,',
+    'full'
+  ],
+  [
+    'gate',
+    'a pending row passes',
+    'process.exit(fail || pending ? 1 : 0);\n}\n\nmodule.exports',
+    'process.exit(fail ? 1 : 0);\n}\n\nmodule.exports',
+    'full'
+  ],
+  ['cli', 'the G2 gate hash is not recorded', 'g2Gate: F ?', 'g2Gate: false ?', 'full'],
+  [
+    'cli',
+    'the per-battle hash is not recorded',
+    "res.hash = require('crypto')",
+    "res.hashX = require('crypto')",
+    'full'
+  ]
+];
+
+function run(full) {
+  return cp.spawnSync(process.execPath, [check], {
+    encoding: 'utf8',
+    timeout: 600000,
+    env: Object.assign({}, process.env, full ? {} : { G2_CHECK_NO_BATTLE: '1' })
+  }).status;
+}
+function restore() {
+  Object.keys(F).forEach(k => fs.writeFileSync(path.join(__dirname, F[k]), original[k]));
+}
+process.on('SIGINT', function () {
+  restore();
+  process.exit(130);
+});
+
+var missed = [];
+try {
+  if (run(true) !== 0) throw new Error('the check fails on the unmutated files');
+  MUTANTS.forEach(function (m) {
+    if (original[m[0]].indexOf(m[2]) < 0)
+      throw new Error('mutant "' + m[1] + '": the text to change is not in ' + F[m[0]] + ': ' + m[2]);
+    restore();
+    var text = m[5] === 'all' ? original[m[0]].split(m[2]).join(m[3]) : original[m[0]].replace(m[2], m[3]);
+    fs.writeFileSync(path.join(__dirname, F[m[0]]), text);
+    var status = run(m[4] === 'full');
+    console.log((status !== 0 ? 'caught ' : 'MISSED ') + m[1]);
+    if (status === 0) missed.push(m[1]);
+  });
+} finally {
+  restore();
+}
+console.log(
+  missed.length
+    ? missed.length + ' of ' + MUTANTS.length + ' mutants missed: ' + missed.join('; ')
+    : 'all ' + MUTANTS.length + ' mutants caught'
+);
+process.exit(missed.length ? 1 : 0);

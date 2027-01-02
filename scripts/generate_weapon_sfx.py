@@ -38,10 +38,12 @@ MODEL_ID = os.environ.get("ELEVENLABS_MODEL_ID", "eleven_text_to_sound_v2")
 MAX_DURATION_S = 22.0
 
 
-def generate(prompt, duration_s, prompt_influence):
+def generate(prompt, duration_s, prompt_influence, loop=False):
     payload = {"text": prompt, "model_id": MODEL_ID,
                "duration_seconds": min(max(0.5, duration_s), MAX_DURATION_S),
                "prompt_influence": prompt_influence}
+    if loop:  # one that repeats without a seam (engines, tracks)
+        payload["loop"] = True
     req = urllib.request.Request(API_URL, data=json.dumps(payload).encode("utf-8"),
                                   method="POST",
                                   headers={"xi-api-key": API_KEY, "Content-Type": "application/json",

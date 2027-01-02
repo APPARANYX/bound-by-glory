@@ -1,0 +1,39 @@
+#version 140
+
+/* climate.js air's chimney smoke (fx.lua smoke_mesh; ?airGpu=0: fx.js draws it into the 'x' layer instead), placed
+   from the battle time every frame as the Lab draws it: puff i of a chimney at x, z is k = (0.15 t + i / 14) mod 1
+   through its life, its centre at x + 5k + 0.42 sin(t + i), z + 5k, a radial gradient filling a square 1 + 2.4k m
+   from it at 0.53 (1 - k); its ember a 0.055 m by 0.09 m spark from that centre (east and south), at 1 - k. In the
+   mesh's own space (the view's units: U a metre, 512 the map's middle). u_smoke: t (0 if the scenery is still),
+   U, 1 to draw (0: zoomed out past the Lab's air), 0. */
+in highp vec4 position; // (not drawn by: the mesh's required stream, spanning each puff's flight, fx.lua)
+in highp vec4 smoke;    // the chimney's x, z (m), the puff i, the part (0 its cloud, 1 its ember)
+in highp vec2 corner;   // the cloud: -1 or 1 each way; the ember: 0 or 1
+
+out highp vec2 var_at;      // where in the cloud's gradient (1 at its radius)
+out mediump float var_alpha;
+out mediump float var_part;
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+    highp mat4 world;
+    highp vec4 u_smoke;
+};
+
+void main()
+{
+    highp float t = u_smoke.x, k = fract(t * 0.15 + smoke.z / 14.0);
+    highp vec2 c = vec2(smoke.x + k * 5.0 + 0.42 * sin(t + smoke.z), smoke.y + k * 5.0);
+    highp vec2 m;
+    if (smoke.w < 0.5) {
+        m = c + corner * (1.0 + k * 2.4);
+        var_alpha = 0.53 * (1.0 - k);
+    } else {
+        m = c + vec2(corner.x * 0.055, -corner.y * 0.09);
+        var_alpha = 1.0 - k;
+    }
+    var_at = corner;
+    var_part = smoke.w;
+    gl_Position = u_smoke.z > 0.5 ? view_proj * (world * vec4(m * u_smoke.y - 512.0, 0.0, 1.0)) : vec4(2.0, 2.0, 2.0, 1.0);
+}

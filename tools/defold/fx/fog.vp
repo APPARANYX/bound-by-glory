@@ -1,0 +1,18 @@
+#version 140
+
+// The fog shade's triangles, in world space (the view's transform applied by the engine).
+in highp vec4 position;
+in highp vec2 texcoord0;
+
+out highp vec2 var_t;
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+};
+
+void main()
+{
+    gl_Position = view_proj * vec4(position.xyz, 1.0);
+    var_t = texcoord0;
+}

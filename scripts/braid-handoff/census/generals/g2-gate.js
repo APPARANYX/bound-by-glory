@@ -1,0 +1,602 @@
+'use strict';
+/* The cumulative G1 + G2a/G2b gate (Sol 8068574905, option 1), rows 1 to 18, predeclared in g2-gate.json and judged on the frozen set
+ * g1-reserve. One cell is a truck setting x a respawn setting; its arms are the prior-stack baseline (B), G1-only (G) and the cumulative
+ * candidate (C): 'baseline', 'g1only', 'cand' for trucks 0 and the same with '@t2' for trucks 2 (and an optional 'flagoff' / 'flagoff@t2').
+ * Strict: a row with no denominator is PENDING and a PENDING fails; blind, empty, wrong-gate or non-frozen results are refused.
+ *
+ *   node principles-census.js --frozen g1-reserve --head <sha> --gated <sha> --arm baseline: ... --json out.json   (only after Kit's gate)
+ *   node principles-census.js --g2 out.json
+ */
+var fs = require('fs');
+var path = require('path');
+var G = require('./census-guard.js');
+var G1 = require('./g1-gate.js');
+var GATE = path.join(__dirname, 'g2-gate.json');
+var PASS = 'PASS',
+  FAIL = 'FAIL',
+  PENDING = 'PENDING';
+var okNum = x => typeof x === 'number' && isFinite(x) && x >= 0;
+var f3 = x => (okNum(x) ? (+x).toFixed(3) : 'n/a');
+var sumBy = (d, k) => Object.keys(d.by || {}).reduce((n, key) => n + (d.by[key][k] || 0), 0);
+
+/* One cell. B, G, C: the principles aggregates of the three arms for one respawn setting. ctx: {params (this gate), g1params, scan, reset,
+   flagoff: {baseline: [hash...], flagoff: [hash...]} or null}. Returns [{row, id, name, status, detail}]. */
+function g2Rules(B, G_, C, ctx) {
+  // an arm that lacks a measure has the empty one: every row that needs it then has no denominator (PENDING), and none throws
+  var fill = a => {
+    var o = Object.assign({}, a);
+    ['consol', 'g2', 'cas', 'posture', 'mobility', 'timing'].forEach(k => (o[k] = o[k] || {}));
+    o.distress = Object.assign({ by: {}, qual: { kinds: {} } }, o.distress);
+    o.distress.by = o.distress.by || {};
+    o.distress.qual = o.distress.qual || { kinds: {} };
+    o.distress.qual.kinds = o.distress.qual.kinds || {};
+    return o;
+  };
+  B = fill(B);
+  G_ = fill(G_);
+  C = fill(C);
+  var P = ctx.params,
+    R = [];
+  var add = (row, id, name, status, detail) =>
+    R.push({ row: row, id: id, name: name, status: status, detail: detail });
+  // rows 1-7: the G1 rows, restored for the cumulative stack, candidate against the prior stack
+  var ROW = {
+    'g1.captures': 1,
+    'g1.mainLong': 2,
+    'g1.lostLong': 3,
+    'g1.time': 4,
+    'g1.displacement': 5,
+    'g1.oneMain': 5,
+    'g1.power': 5,
+    'g1.unnamed': 6,
+    'g1.support': 6,
+    'g1.culmAdds': 6,
+    'g1.release': 6,
+    'g1.reversals': 6,
+    'g1.beliefs': 7,
+    'g1.reset': 7,
+    'g1.stale': 7,
+    'g1.epoch': 7
+  };
+  G1.g1Rules(B, C, { params: ctx.g1params, scan: ctx.scan, reset: ctx.reset }).forEach(r =>
+    add(ROW[r.id], r.id, r.name, r.status, r.detail)
+  );
+  // row 7, the rest: whole-battle losses, A to B to A, flag-off exactness
+  var cb = B.cas && B.cas.n,
+    cc = C.cas && C.cas.n;
+  if (!(okNum(cb) && cb > 0) || !okNum(cc))
+    add(
+      7,
+      'g2.losses',
+      'whole-battle losses (both sides) C/B <= ' + P.lossRatio,
+      PENDING,
+      'no casualties measured in the prior stack: no denominator'
+    );
+  else
+    add(
+      7,
+      'g2.losses',
+      'whole-battle losses (both sides) C/B <= ' + P.lossRatio,
+      cc / cb <= P.lossRatio + 1e-9 ? PASS : FAIL,
+      cc + ' / ' + cb + ' = ' + f3(cc / cb)
+    );
+  if (!okNum(C.timing && C.timing.reversals) || !okNum(B.timing && B.timing.reversals))
+    add(7, 'g2.flips', 'A to B to A inside 90 s <= baseline + ' + P.flipsAdd, PENDING, 'not measured');
+  else
+    add(
+      7,
+      'g2.flips',
+      'A to B to A inside 90 s <= baseline + ' + P.flipsAdd,
+      C.timing.reversals <= B.timing.reversals + P.flipsAdd ? PASS : FAIL,
+      C.timing.reversals + ' against baseline ' + B.timing.reversals
+    );
+  var fo = ctx.flagoff;
+  if (!fo || !fo.flagoff || !fo.flagoff.length)
+    add(
+      7,
+      'g2.flagoff',
+      'flag-off exactness: every battle of a flag-off arm is the baseline',
+      PENDING,
+      'no flagoff arm in the run'
+    );
+  else {
+    var diff = fo.flagoff.filter((h, i) => h !== fo.baseline[i]).length;
+    add(
+      7,
+      'g2.flagoff',
+      'flag-off exactness: every battle of a flag-off arm is the baseline',
+      fo.flagoff.length === fo.baseline.length && !diff ? PASS : FAIL,
+      diff + ' of ' + fo.flagoff.length + ' battles differ'
+    );
+  }
+
+  // rows 8-10: the mechanism, candidate against G1-only
+  var gc = G_.consol,
+    cc2 = C.consol;
+  var perSide = c => (okNum(c.seconds) && c.sides > 0 ? c.seconds / c.sides : null);
+  var gs = perSide(gc),
+    cs = perSide(cc2);
+  if (!(gs > 0) || cs == null)
+    add(
+      8,
+      'g2.consolidation',
+      'consolidation seconds per battle-side C/G <= ' + P.consolidationRatio,
+      PENDING,
+      'G1-only spent no time consolidating: no denominator'
+    );
+  else
+    add(
+      8,
+      'g2.consolidation',
+      'consolidation seconds per battle-side C/G <= ' + P.consolidationRatio,
+      cs / gs <= P.consolidationRatio + 1e-9 ? PASS : FAIL,
+      f3(cs) + ' s / ' + f3(gs) + ' s = ' + f3(cs / gs)
+    );
+  if (!(okNum(gc.still) && gc.still > 0) || !okNum(cc2.still))
+    add(
+      9,
+      'g2.still',
+      'battle-sides still consolidating at 600 s <= ceil(G/' + P.stillDivisor + ')',
+      PENDING,
+      'no battle-side of G1-only was still consolidating: no denominator'
+    );
+  else
+    add(
+      9,
+      'g2.still',
+      'battle-sides still consolidating at 600 s <= ceil(G/' + P.stillDivisor + ')',
+      cc2.still <= Math.ceil(gc.still / P.stillDivisor) ? PASS : FAIL,
+      cc2.still + ' against G1-only ' + gc.still + ' (needs <= ' + Math.ceil(gc.still / P.stillDivisor) + ')'
+    );
+  if (!(okNum(cc2.exits) && cc2.exits > 0))
+    add(
+      10,
+      'g2.exits',
+      'every consolidation exit names a fresh post-distress report showing a change; clock-only exits 0',
+      PENDING,
+      'the candidate made no consolidation exit: no denominator'
+    );
+  else
+    add(
+      10,
+      'g2.exits',
+      'every consolidation exit names a fresh post-distress report showing a change; clock-only exits 0',
+      cc2.clockOnly === 0 ? PASS : FAIL,
+      cc2.clockOnly +
+        ' of ' +
+        cc2.exits +
+        ' exits are clock-only or name no squad (' +
+        cc2.unnamed +
+        ' name none)'
+    );
+
+  // rows 11-14: G2a
+  var d = C.distress,
+    pa = C.posture,
+    pb = B.posture;
+  if (!(d && okNum(d.episodes)) || d.episodes < P.minEpisodes)
+    add(
+      11,
+      'g2.episodes',
+      'at least ' +
+        P.minEpisodes +
+        ' observable distress episodes in the arm; those with no changed response <= ' +
+        Math.round(P.noChangeMax * 100) +
+        '%',
+      PENDING,
+      (d ? d.episodes : 'n/a') + ' episodes (needs ' + P.minEpisodes + ')'
+    );
+  else
+    add(
+      11,
+      'g2.episodes',
+      'at least ' +
+        P.minEpisodes +
+        ' observable distress episodes in the arm; those with no changed response <= ' +
+        Math.round(P.noChangeMax * 100) +
+        '%',
+      d.unchanged <= P.noChangeMax * d.episodes + 1e-9 ? PASS : FAIL,
+      d.unchanged + ' of ' + d.episodes + ' unchanged = ' + f3(d.unchanged / d.episodes)
+    );
+  var thin = !(
+    pa &&
+    okNum(pa.episodes) &&
+    pa.episodes >= P.minEpisodes &&
+    pb &&
+    okNum(pb.episodes) &&
+    pb.episodes >= P.minEpisodes
+  );
+  var row12 = (id, name, f) =>
+    thin
+      ? add(
+          12,
+          id,
+          name,
+          PENDING,
+          'protected-posture episodes ' +
+            (pa ? pa.episodes : 'n/a') +
+            ' (baseline ' +
+            (pb ? pb.episodes : 'n/a') +
+            '), needs ' +
+            P.minEpisodes
+        )
+      : (r => add(12, id, name, r[0] ? PASS : FAIL, r[1]))(f());
+  if (!okNum(C.g2 && C.g2.missions) || C.g2.missions === 0)
+    add(
+      12,
+      'g2.assault',
+      'force-issued assault orders to a protected squad: 0',
+      PENDING,
+      'the candidate traced no protected mission: no denominator'
+    );
+  else
+    add(
+      12,
+      'g2.assault',
+      'force-issued assault orders to a protected squad: 0',
+      C.g2.assaultIssued === 0 ? PASS : FAIL,
+      C.g2.assaultIssued + ' in ' + C.g2.missions + ' missions'
+    );
+  row12('g2.attacking', "attacking-action man-time no greater than the baseline's", () => {
+    var a = pa.attackSamples / pa.manSamples,
+      b = pb.attackSamples / pb.manSamples;
+    return [a <= b + 1e-9, f3(a) + ' against baseline ' + f3(b)];
+  });
+  row12('g2.closing', 'mean distance to the fresh reported contact does not close', () => [
+    pa.closeMetres / pa.episodes >= 0,
+    f3(pa.closeMetres / pa.episodes) + ' m mean change (baseline ' + f3(pb.closeMetres / pb.episodes) + ')'
+  ]);
+  row12(
+    'g2.shelter',
+    "sheltered man-time >= the baseline's and >= " + Math.round(P.shelterMin * 100) + '%',
+    () => {
+      var a = pa.shelteredSamples / pa.manSamples,
+        b = pb.shelteredSamples / pb.manSamples;
+      return [a >= b - 1e-9 && a >= P.shelterMin, f3(a) + ' against baseline ' + f3(b)];
+    }
+  );
+  if (thin)
+    add(
+      13,
+      'g2.reporting',
+      'a <= 15 s-old sitrep in >= ' + Math.round(P.reportFresh * 100) + '% of protected samples',
+      PENDING,
+      'protected-posture episodes ' + (pa ? pa.episodes : 'n/a') + ', needs ' + P.minEpisodes
+    );
+  else
+    add(
+      13,
+      'g2.reporting',
+      'a <= 15 s-old sitrep in >= ' + Math.round(P.reportFresh * 100) + '% of protected samples',
+      pa.reportSamples > 0 && pa.reportFresh >= P.reportFresh * pa.reportSamples - 1e-9 ? PASS : FAIL,
+      pa.reportFresh + ' of ' + pa.reportSamples + ' = ' + f3(pa.reportFresh / pa.reportSamples)
+    );
+  if (!ctx.scan || !Array.isArray(ctx.scan.writes))
+    add(
+      13,
+      'g2.writes',
+      'direct force-to-soldier writes: 0',
+      PENDING,
+      'the static scan did not look for writes'
+    );
+  else
+    add(
+      13,
+      'g2.writes',
+      'direct force-to-soldier writes: 0',
+      ctx.scan.writes.length === 0 ? PASS : FAIL,
+      ctx.scan.writes.length ? 'writes: ' + ctx.scan.writes.slice(0, 3).join('; ') : 'none'
+    );
+  var churn = x =>
+    x && okNum(x.orderChanges) && okNum(x.squadMinutes) && x.squadMinutes > 0
+      ? x.orderChanges / x.squadMinutes
+      : null;
+  var ch = churn(C.mobility),
+    chb = churn(B.mobility);
+  if (ch == null || chb == null)
+    add(13, 'g2.churn', 'order churn per squad-minute <= baseline + ' + P.churnAdd, PENDING, 'not measured');
+  else
+    add(
+      13,
+      'g2.churn',
+      'order churn per squad-minute <= baseline + ' + P.churnAdd,
+      ch <= chb + P.churnAdd + 1e-9 ? PASS : FAIL,
+      f3(ch) + ' against baseline ' + f3(chb)
+    );
+  var gd = G_.distress,
+    gDestroyed = sumBy(gd, 'destroyed'),
+    cDestroyed = sumBy(d, 'destroyed');
+  if (!(okNum(gd.lost90) && gd.lost90 > 0) || !(gDestroyed > 0))
+    add(
+      14,
+      'g2.harm',
+      'destruction and men lost in the 90 s after distress C/G <= ' + P.harmRatio,
+      PENDING,
+      'G1-only: ' + gDestroyed + ' destroyed, ' + (gd.lost90 || 0) + ' lost: no denominator'
+    );
+  else
+    add(
+      14,
+      'g2.harm',
+      'destruction and men lost in the 90 s after distress C/G <= ' + P.harmRatio,
+      cDestroyed <= Math.floor(P.harmRatio * gDestroyed + 1e-9) && d.lost90 <= P.harmRatio * gd.lost90 + 1e-9
+        ? PASS
+        : FAIL,
+      'destroyed ' +
+        cDestroyed +
+        ' against ' +
+        gDestroyed +
+        ', men lost ' +
+        d.lost90 +
+        ' against ' +
+        gd.lost90
+    );
+
+  // rows 15-18: G2b
+  var g = C.g2;
+  if (!g || !okNum(g.pullBacks) || g.pullBacks === 0)
+    add(
+      15,
+      'g2.pullBack',
+      'pull-backs with fresh, known-reachable safer-area evidence: 100%',
+      PENDING,
+      'no pull-back traced: no denominator'
+    );
+  else
+    add(
+      15,
+      'g2.pullBack',
+      'pull-backs with fresh, known-reachable safer-area evidence: 100%',
+      g.pullBackLegal === g.pullBacks ? PASS : FAIL,
+      g.pullBackLegal +
+        ' of ' +
+        g.pullBacks +
+        ' (stale ' +
+        g.pullBackIllegal.stale +
+        ', no route ' +
+        g.pullBackIllegal.noRoute +
+        ', unmeasured ' +
+        g.pullBackIllegal.unmeasured +
+        ')'
+    );
+  var route = x => (x.by['overrun, route out'] ? x.by['overrun, route out'] : { n: 0, destroyed: 0 }),
+    nor = x => (x.by['overrun, no route'] ? x.by['overrun, no route'] : { n: 0, destroyed: 0 });
+  if (!(route(d).n > 0))
+    add(
+      16,
+      'g2.routeOut',
+      'route-out overrun destruction no worse than G1-only and <= ' + P.routeOutMax,
+      PENDING,
+      'no route-out overrun episode in the candidate: no denominator'
+    );
+  else
+    add(
+      16,
+      'g2.routeOut',
+      'route-out overrun destruction no worse than G1-only and <= ' + P.routeOutMax,
+      route(d).destroyed <= route(gd).destroyed && route(d).destroyed <= P.routeOutMax ? PASS : FAIL,
+      route(d).destroyed +
+        ' of ' +
+        route(d).n +
+        ' against G1-only ' +
+        route(gd).destroyed +
+        ' of ' +
+        route(gd).n
+    );
+  if (!(nor(gd).destroyed > 0))
+    add(
+      16,
+      'g2.noRoute',
+      'no-route overrun destruction <= ' + P.noRouteRatio + ' x G1-only',
+      PENDING,
+      'G1-only destroyed none with no route out: no denominator'
+    );
+  else
+    add(
+      16,
+      'g2.noRoute',
+      'no-route overrun destruction <= ' + P.noRouteRatio + ' x G1-only',
+      nor(d).destroyed <= Math.floor(P.noRouteRatio * nor(gd).destroyed + 1e-9) ? PASS : FAIL,
+      nor(d).destroyed +
+        ' against G1-only ' +
+        nor(gd).destroyed +
+        ' (needs <= ' +
+        Math.floor(P.noRouteRatio * nor(gd).destroyed + 1e-9) +
+        ')'
+    );
+  var q = d.qual;
+  var expected = 0,
+    missing = null;
+  Object.keys((q && q.kinds) || {}).forEach(function (k) {
+    var gk = gd.by[k];
+    if (!gk || !(gk.n > 0)) missing = k;
+    else expected += q.kinds[k] * (gk.lost / gk.n);
+  });
+  if (!q || !(q.seen > 0))
+    add(
+      17,
+      'g2.lost90',
+      'men lost in the 90 s after qualifying G2b episodes <= ' + P.g2bLostRatio + ' x G1-only (same kinds)',
+      PENDING,
+      'no qualifying G2b episode observed 90 s: no denominator'
+    );
+  else if (missing || !(expected > 0))
+    add(
+      17,
+      'g2.lost90',
+      'men lost in the 90 s after qualifying G2b episodes <= ' + P.g2bLostRatio + ' x G1-only (same kinds)',
+      PENDING,
+      missing
+        ? 'G1-only has no episode of kind "' + missing + '": no comparator'
+        : 'G1-only lost no men in episodes of these kinds: no denominator'
+    );
+  else
+    add(
+      17,
+      'g2.lost90',
+      'men lost in the 90 s after qualifying G2b episodes <= ' + P.g2bLostRatio + ' x G1-only (same kinds)',
+      q.lost <= P.g2bLostRatio * expected + 1e-9 ? PASS : FAIL,
+      q.lost +
+        ' lost in ' +
+        q.seen +
+        ' episodes against ' +
+        f3(expected) +
+        " expected at G1-only's rates (needs <= " +
+        f3(P.g2bLostRatio * expected) +
+        ')'
+    );
+  if (!g || !okNum(g.inPlace) || g.inPlace === 0)
+    add(
+      18,
+      'g2.inPlace',
+      'defend-in-place replaces the failing assault, holds to its expiry, no early reassignment',
+      PENDING,
+      'no defend-in-place traced: no denominator'
+    );
+  else {
+    var ill = g.inPlaceIllegal,
+      n = ill.incomplete + ill.noAssault + ill.notReplaced + ill.reassignedEarly;
+    add(
+      18,
+      'g2.inPlace',
+      'defend-in-place replaces the failing assault, holds to its expiry, no early reassignment',
+      n === 0 ? PASS : FAIL,
+      g.inPlaceLegal +
+        ' of ' +
+        g.inPlace +
+        ' legal (incomplete ' +
+        ill.incomplete +
+        ', no assault to replace ' +
+        ill.noAssault +
+        ', not replaced ' +
+        ill.notReplaced +
+        ', reassigned early ' +
+        ill.reassignedEarly +
+        ')'
+    );
+  }
+  return R;
+}
+
+var TRUCKS = [
+  { suffix: '', label: 'trucks 0' },
+  { suffix: '@t2', label: 'trucks 2' }
+];
+
+/* The judgement of a frozen result file: every cell, strictly. Exit 0 only if every row passes in every cell. */
+function report(P, A, M) {
+  var doc = JSON.parse(fs.readFileSync(A.g2[0]));
+  var gate = JSON.parse(fs.readFileSync(GATE, 'utf8')),
+    g1gate = JSON.parse(fs.readFileSync(G1.GATE, 'utf8'));
+  var gh = G.gateHash(GATE);
+  var f = G.checkFrozenResult(doc, M, 'the result file', {
+    name: 'g1-reserve',
+    hash: G.frozenSet('g1-reserve', M).hash
+  });
+  if (doc.g2Gate !== gh)
+    G.refuse(
+      'G2 GATE CHANGED AFTER THE RUN: the results were made for gate ' +
+        (doc.g2Gate || 'none recorded') +
+        ', this judgement uses ' +
+        gh
+    );
+  var sets = JSON.parse(fs.readFileSync(path.join(__dirname, 'census-sets.json'), 'utf8')).sets['g1-reserve'];
+  var need = sets.requireArms.filter(n => !doc.arms[n]);
+  if (need.length) G.refuse('the result file lacks the arms ' + need.join(', '));
+  console.log(
+    'G2 gate ' +
+      gh +
+      ' (G1 bars ' +
+      G.gateHash(G1.GATE) +
+      '), frozen set ' +
+      f.name +
+      ' ' +
+      f.hash +
+      ', head ' +
+      f.head
+  );
+  var fail = 0,
+    pending = 0,
+    cells = 0;
+  TRUCKS.forEach(function (T) {
+    ['off', 'on'].forEach(function (r) {
+      var arm = n => doc.arms[n + T.suffix] && doc.arms[n + T.suffix].respawn[r];
+      var b = arm('baseline'),
+        g = arm('g1only'),
+        c = arm('cand');
+      [
+        ['the baseline', b],
+        ['G1-only', g],
+        ['the candidate', c]
+      ].forEach(x => G.checkMeasured(x[1].aggregate, x[0] + ' (' + T.label + ', respawn ' + r + ')'));
+      cells++;
+      var fo = arm('flagoff');
+      var hashes = x =>
+        Object.keys(x.cases)
+          .sort()
+          .map(k => x.cases[k].hash);
+      var rs = g2Rules(b.aggregate, g.aggregate, c.aggregate, {
+        params: gate.params,
+        g1params: g1gate.params,
+        scan: doc.arms['cand' + T.suffix].scan,
+        reset: doc.arms['cand' + T.suffix].reset || null,
+        flagoff: fo ? { baseline: hashes(b), flagoff: hashes(fo) } : null
+      });
+      console.log(
+        '\n## ' +
+          T.label +
+          ', respawn ' +
+          r +
+          ' (' +
+          c.aggregate.battles +
+          ' battles an arm; distress episodes: baseline ' +
+          b.aggregate.distress.episodes +
+          ', G1-only ' +
+          g.aggregate.distress.episodes +
+          ', candidate ' +
+          c.aggregate.distress.episodes +
+          ')\n'
+      );
+      console.log('| row | rule | verdict | detail |\n| --- | --- | --- | --- |');
+      rs.sort((x, y) => x.row - y.row).forEach(function (x) {
+        if (x.status === FAIL) fail++;
+        if (x.status === PENDING) pending++;
+        console.log('| ' + x.row + ' | ' + x.name + ' | ' + x.status + ' | ' + x.detail + ' |');
+      });
+    });
+  });
+  // information only, never a gate: the pooled episode counts the per-cell strictness leaves out
+  var pooled = n =>
+    ['off', 'on'].reduce(
+      (a, r) =>
+        a +
+        TRUCKS.reduce(
+          (s, T) =>
+            s + (doc.arms[n + T.suffix] ? doc.arms[n + T.suffix].respawn[r].aggregate.distress.episodes : 0),
+          0
+        ),
+      0
+    );
+  console.log(
+    '\nnot a gate: distress episodes pooled over all four cells: baseline ' +
+      pooled('baseline') +
+      ', G1-only ' +
+      pooled('g1only') +
+      ', candidate ' +
+      pooled('cand')
+  );
+  console.log(
+    '\nG2 GATE (G1 + G2a/G2b, one verdict): ' +
+      (fail || pending ? 'NOT PASSED' : 'PASSED') +
+      ' over ' +
+      cells +
+      ' cells (' +
+      fail +
+      ' FAIL, ' +
+      pending +
+      ' PENDING, which fails under strict mode)'
+  );
+  process.exit(fail || pending ? 1 : 0);
+}
+
+module.exports = { g2Rules: g2Rules, report: report, GATE: GATE };

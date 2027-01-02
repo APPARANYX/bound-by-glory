@@ -1,0 +1,33 @@
+#version 140
+
+// The moving water (water.lua). part.x: 0 the water, 1 the foam over the sand, 2 a rain ring, 3 a rope.
+// place: metres (0, 1: x, z, the banks north and south; 2: from the ring's middle, its radius and turn; 3: the
+// rope's side and how far it moves with the swell). u_move: time, the mesh's units a metre, screen px a metre.
+in highp vec4 position;
+in highp vec4 place;
+in highp vec4 part;
+
+out highp vec4 var_place;
+out highp vec4 var_part;
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+    highp mat4 world;
+    highp vec4 u_move;
+};
+
+void main()
+{
+    highp vec4 p = vec4(position.xyz, 1.0);
+    var_place = place;
+    if (part.x > 2.5)
+    {
+        // climate.js moorings: 0.053 m wide, its middle lifted 0.1 sin(time); never thinner than a px (fainter).
+        highp float hw = max(0.0265, 0.5 / u_move.z);
+        p.y += (place.x * hw - place.y * 0.1 * sin(u_move.x)) * u_move.y;
+        var_place.z = 0.0265 / hw;
+    }
+    gl_Position = view_proj * world * p;
+    var_part = part;
+}

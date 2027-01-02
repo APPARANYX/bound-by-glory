@@ -46,9 +46,12 @@ method_for() {
     # A footstep is a ~1.2 s clip built around one foot-strike transient, same shape as
     # weapon foley.
     */footsteps/*.mp3) echo "transient" ;;
+    # Soldier foley (combat-sfx-manifest.json group foley): a stance change, a crawl stroke, gear rattling.
+    */foley/*.mp3) echo "transient" ;;
     # Combat effects (combat-sfx-manifest.json): cracks, hits and short cries, all one event.
     */combat/*.mp3) echo "transient" ;;
-    */vehicles/tank-cannon-*.mp3|*/vehicles/tank-impact-*.mp3|*/vehicles/tank-destroyed-*.mp3) echo "transient" ;;
+    */vehicles/tank-cannon-*.mp3|*/vehicles/tank-impact-*.mp3|*/vehicles/tank-destroyed-*.mp3|*/vehicles/truck-destroyed-*.mp3) echo "transient" ;;
+    */vehicles/tank-hatch-*.mp3|*/vehicles/tank-hit-*.mp3|*/vehicles/tank-shell-burst-*.mp3) echo "transient" ;;
     */aircraft/bomb-explosion-*.mp3) echo "transient" ;;
     *) echo "integrated" ;;
   esac
@@ -60,7 +63,7 @@ transient_target_for() {
     */weapons/foley/*.mp3) echo "-26.0" ;;
     # Handling a grenade is quiet mechanical foley; the detonation is not.
     */grenades/pin-*.mp3|*/grenades/spoon-*.mp3|*/grenades/igniter-*.mp3) echo "-26.0" ;;
-    */footsteps/*.mp3) echo "-26.0" ;;
+    */footsteps/*.mp3|*/foley/*.mp3) echo "-26.0" ;;
     # Flybys, ricochets, impacts and flesh hits sit under the shot itself; a cry of pain is a
     # voice, levelled near the callouts.
     */combat/pain/*.mp3) echo "-18.0" ;;
@@ -69,7 +72,8 @@ transient_target_for() {
     # handling foley.
     */weapons/shared/*.mp3) echo "-22.0" ;;
     */weapons/cannon-*.mp3|*/vehicles/tank-cannon-*.mp3) echo "-13.0" ;;
-    */grenades/explosion-*.mp3|*/aircraft/bomb-explosion-*.mp3|*/vehicles/tank-destroyed-*.mp3) echo "-14.0" ;;
+    */grenades/explosion-*.mp3|*/aircraft/bomb-explosion-*.mp3|*/vehicles/tank-destroyed-*.mp3|*/vehicles/truck-destroyed-*.mp3|*/vehicles/tank-shell-burst-*.mp3) echo "-14.0" ;;
+    */vehicles/tank-hatch-*.mp3) echo "-26.0" ;;
     *) echo "-16.0" ;;
   esac
 }
@@ -87,7 +91,7 @@ target_for() {
     */voices/*) echo "-18.0" ;;
     */weapons/foley/*.mp3) echo "-20.0" ;;
     "$ROOT/rifle.mp3"|"$ROOT/carbine.mp3"|"$ROOT/lmg.mp3"|"$ROOT/pistol.mp3"|*/weapons/rifle-*.mp3|*/weapons/smg-*.mp3|*/weapons/lmg-*.mp3|*/weapons/hmg-*.mp3|*/weapons/pistol-*.mp3) echo "-19.0" ;;
-    */grenades/*.mp3|*/weapons/cannon-*.mp3|*/vehicles/tank-cannon-*.mp3|*/vehicles/tank-impact-*.mp3|*/vehicles/tank-destroyed-*.mp3|*/aircraft/bomb-explosion-*.mp3) echo "-21.0" ;;
+    */grenades/*.mp3|*/weapons/cannon-*.mp3|*/vehicles/tank-cannon-*.mp3|*/vehicles/tank-impact-*.mp3|*/vehicles/tank-destroyed-*.mp3|*/vehicles/truck-destroyed-*.mp3|*/aircraft/bomb-explosion-*.mp3) echo "-21.0" ;;
     */vehicles/*.mp3|*/aircraft/*.mp3) echo "-22.0" ;;
     */ambience/*.mp3) echo "-26.0" ;;
     *) echo "" ;;
@@ -224,12 +228,18 @@ fi
 count=0
 skipped=0
 uncovered=0
+music=0
 declare -A seen=()
 while IFS= read -r -d '' file; do
   # Ask the table that actually governs this file. Consulting target_for for everything
   # meant a transient-only category was skipped outright unless it also happened to have an
   # integrated entry - a coupling with nothing to announce it but a file quietly never being
   # mastered.
+  # The soundtrack (music/) is left as its maker mastered it, on purpose (Ivan 2026-12-31): no target, not a gap.
+  if [[ "$file" == */music/* ]]; then
+    music=$((music+1))
+    continue
+  fi
   method="$(method_for "$file")"
   if [[ "$method" == "transient" ]]; then
     target="$(transient_target_for "$file")"
@@ -268,7 +278,7 @@ for path in "${!seen[@]}"; do
   printf '%s\t%s\n' "${seen["$path"]}" "$path"
 done | sort -k2 > "$STATE"
 
-echo "Normalized $count MP3 file(s); $skipped already on target."
+echo "Normalized $count MP3 file(s); $skipped already on target; $music soundtrack file(s) left as mastered."
 if [[ "$uncovered" -gt 0 ]]; then
   echo "$uncovered file(s) had no mastering target and were left untouched." >&2
   exit 1

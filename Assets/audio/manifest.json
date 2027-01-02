@@ -49,6 +49,27 @@
       ]
     },
     "vehicles": {
+      "truckEngineIdleUS": [
+        "vehicles/truck-engine-idle-us-01.mp3"
+      ],
+      "truckEngineMoveUS": [
+        "vehicles/truck-engine-move-us-01.mp3"
+      ],
+      "truckEngineIdleGE": [
+        "vehicles/truck-engine-idle-ge-01.mp3"
+      ],
+      "truckEngineMoveGE": [
+        "vehicles/truck-engine-move-ge-01.mp3"
+      ],
+      "truckRoad": [
+        "vehicles/truck-road-01.mp3"
+      ],
+      "truckWreckFire": [
+        "vehicles/truck-wreck-fire-01.mp3"
+      ],
+      "truckDeath": [
+        "vehicles/truck-destroyed-01.mp3"
+      ],
       "tankEngineIdle": [
         "vehicles/tank-engine-idle-01.mp3"
       ],
@@ -80,6 +101,58 @@
       ],
       "tankPassBy": [
         "vehicles/tank-pass-by-01.mp3"
+      ],
+      "tankEngineIdleUS": [
+        "vehicles/tank-engine-idle-us-01.mp3"
+      ],
+      "tankEngineMoveUS": [
+        "vehicles/tank-engine-move-us-01.mp3"
+      ],
+      "tankEngineIdleGE": [
+        "vehicles/tank-engine-idle-ge-01.mp3"
+      ],
+      "tankEngineMoveGE": [
+        "vehicles/tank-engine-move-ge-01.mp3"
+      ],
+      "tankWreckFire": [
+        "vehicles/tank-wreck-fire-01.mp3"
+      ],
+      "tankTreadRoll": [
+        "vehicles/tank-tread-roll-01.mp3"
+      ],
+      "tankTreadSqueal": [
+        "vehicles/tank-tread-squeal-01.mp3",
+        "vehicles/tank-tread-squeal-02.mp3",
+        "vehicles/tank-tread-squeal-03.mp3"
+      ],
+      "tankHatchOpen": [
+        "vehicles/tank-hatch-open-01.mp3",
+        "vehicles/tank-hatch-open-02.mp3"
+      ],
+      "tankHatchClose": [
+        "vehicles/tank-hatch-close-01.mp3",
+        "vehicles/tank-hatch-close-02.mp3"
+      ],
+      "tankHit": [
+        "vehicles/tank-hit-01.mp3",
+        "vehicles/tank-hit-02.mp3",
+        "vehicles/tank-hit-03.mp3"
+      ],
+      "tankCannonLight": [
+        "vehicles/tank-cannon-light-01.mp3"
+      ],
+      "tankCannonMedium": [
+        "vehicles/tank-cannon-medium-01.mp3",
+        "vehicles/tank-cannon-medium-02.mp3"
+      ],
+      "tankCannonHeavy": [
+        "vehicles/tank-cannon-heavy-01.mp3",
+        "vehicles/tank-cannon-heavy-02.mp3"
+      ],
+      "tankShellBurst": [
+        "vehicles/tank-shell-burst-01.mp3",
+        "vehicles/tank-shell-burst-02.mp3",
+        "vehicles/tank-shell-burst-03.mp3"
       ]
     },
     "aircraft": {
@@ -94,6 +167,15 @@
       "dive": [
         "aircraft/dive-01.mp3"
       ],
+      "anM2": [
+        "aircraft/p47-an-m2.mp3"
+      ],
+      "mg131": [
+        "aircraft/fw190-a8-mg131.mp3"
+      ],
+      "mg151": [
+        "aircraft/fw190-a8-mg151-20.mp3"
+      ],
       "strafing": [
         "aircraft/strafing-01.mp3",
         "aircraft/strafing-02.mp3"
@@ -104,6 +186,59 @@
       "bombExplosion": [
         "aircraft/bomb-explosion-01.mp3",
         "aircraft/bomb-explosion-02.mp3"
+      ],
+      "transportPass": [
+        "aircraft/transport-pass-01.mp3",
+        "aircraft/transport-pass-02.mp3"
+      ],
+      "canopyOpen": [
+        "aircraft/canopy-open-01.mp3"
+      ],
+      "canopyCloth": [
+        "aircraft/canopy-cloth-01.mp3"
+      ],
+      "touchdown": [
+        "aircraft/touchdown-01.mp3"
+      ],
+      "radioRequest": [
+        "aircraft/radio-request-01.mp3"
+      ],
+      "radioAck": [
+        "aircraft/radio-ack-01.mp3"
+      ]
+    },
+    "openTheRoad": {
+      "orders": [
+        "open-the-road/voices/m01.mp3",
+        "open-the-road/voices/m02.mp3",
+        "open-the-road/voices/m03.mp3",
+        "open-the-road/voices/m04.mp3",
+        "open-the-road/voices/m05.mp3",
+        "open-the-road/voices/m06.mp3"
+      ],
+      "scenes": [
+        "open-the-road/ambience/m01.mp3",
+        "open-the-road/ambience/m02.mp3",
+        "open-the-road/ambience/m03.mp3",
+        "open-the-road/ambience/m04.mp3",
+        "open-the-road/ambience/m05.mp3",
+        "open-the-road/ambience/m06.mp3"
+      ],
+      "veteran": [
+        "open-the-road/voices/m01-veteran.mp3",
+        "open-the-road/voices/m02-veteran.mp3",
+        "open-the-road/voices/m03-veteran.mp3",
+        "open-the-road/voices/m04-veteran.mp3",
+        "open-the-road/voices/m05-veteran.mp3",
+        "open-the-road/voices/m06-veteran.mp3"
+      ],
+      "endings": [
+        "open-the-road/ambience/m01-ending.mp3",
+        "open-the-road/ambience/m02-ending.mp3",
+        "open-the-road/ambience/m03-ending.mp3",
+        "open-the-road/ambience/m04-ending.mp3",
+        "open-the-road/ambience/m05-ending.mp3",
+        "open-the-road/ambience/m06-ending.mp3"
       ]
     },
     "ambience": {
@@ -166,6 +301,54 @@
         "footsteps/009-rubble/run-04.mp3",
         "footsteps/009-rubble/run-05.mp3",
         "footsteps/009-rubble/run-06.mp3"
+      ],
+      "dirtWalk": [
+        "footsteps/dirt/walk-01.mp3",
+        "footsteps/dirt/walk-02.mp3",
+        "footsteps/dirt/walk-03.mp3"
+      ],
+      "dirtRun": [
+        "footsteps/dirt/run-01.mp3",
+        "footsteps/dirt/run-02.mp3"
+      ],
+      "mudWalk": [
+        "footsteps/mud/walk-01.mp3",
+        "footsteps/mud/walk-02.mp3"
+      ],
+      "mudRun": [
+        "footsteps/mud/run-01.mp3"
+      ],
+      "waterWalk": [
+        "footsteps/water/walk-01.mp3",
+        "footsteps/water/walk-02.mp3"
+      ],
+      "waterRun": [
+        "footsteps/water/run-01.mp3",
+        "footsteps/water/run-02.mp3"
+      ],
+      "woodWalk": [
+        "footsteps/wood/walk-01.mp3",
+        "footsteps/wood/walk-02.mp3",
+        "footsteps/wood/walk-03.mp3"
+      ],
+      "woodRun": [
+        "footsteps/wood/run-01.mp3",
+        "footsteps/wood/run-02.mp3"
+      ],
+      "metalWalk": [
+        "footsteps/metal/walk-01.mp3",
+        "footsteps/metal/walk-02.mp3"
+      ],
+      "metalRun": [
+        "footsteps/metal/run-01.mp3"
+      ],
+      "sandWalk": [
+        "footsteps/sand/walk-01.mp3",
+        "footsteps/sand/walk-02.mp3"
+      ],
+      "snowWalk": [
+        "footsteps/snow/walk-01.mp3",
+        "footsteps/snow/walk-02.mp3"
       ]
     },
     "flyby": {
@@ -1720,6 +1903,32 @@
         "weapons/foley/tt33-stoppageClick-01.mp3",
         "weapons/foley/tt33-stoppageClick-02.mp3"
       ]
+    },
+    "foley": {
+      "stanceDown": [
+        "foley/stance-down-01.mp3",
+        "foley/stance-down-02.mp3"
+      ],
+      "stanceUp": [
+        "foley/stance-up-01.mp3"
+      ],
+      "proneDrop": [
+        "foley/prone-drop-01.mp3",
+        "foley/prone-drop-02.mp3"
+      ],
+      "crawl": [
+        "foley/crawl-01.mp3",
+        "foley/crawl-02.mp3"
+      ],
+      "gearRattle": [
+        "foley/gear-rattle-01.mp3",
+        "foley/gear-rattle-02.mp3",
+        "foley/gear-rattle-03.mp3"
+      ],
+      "buckle": [
+        "foley/buckle-01.mp3",
+        "foley/buckle-02.mp3"
+      ]
     }
   },
   "callouts": {
@@ -2148,6 +2357,34 @@
         "fallBackByTeams": [
           "voices/us/fall-back-teams-01.mp3",
           "voices/us/fall-back-teams-02.mp3"
+        ],
+        "ammoShare": [
+          "voices/us/ammo-share-01.mp3",
+          "voices/us/ammo-share-02.mp3"
+        ],
+        "ammoReceived": [
+          "voices/us/ammo-received-01.mp3",
+          "voices/us/ammo-received-02.mp3"
+        ],
+        "ammoScavenge": [
+          "voices/us/ammo-scavenge-01.mp3",
+          "voices/us/ammo-scavenge-02.mp3"
+        ],
+        "shaken": [
+          "voices/us/shaken-01.mp3",
+          "voices/us/shaken-02.mp3"
+        ],
+        "foundBody": [
+          "voices/us/found-body-01.mp3",
+          "voices/us/found-body-02.mp3"
+        ],
+        "friendlyFire": [
+          "voices/us/friendly-fire-01.mp3",
+          "voices/us/friendly-fire-02.mp3"
+        ],
+        "cutOff": [
+          "voices/us/cut-off-01.mp3",
+          "voices/us/cut-off-02.mp3"
         ]
       },
       "generation": [
@@ -3297,6 +3534,76 @@
           "event": "fallBackByTeams",
           "file": "voices/us/fall-back-teams-02.mp3",
           "text": "Pull back, I'll cover!"
+        },
+        {
+          "event": "ammoShare",
+          "file": "voices/us/ammo-share-01.mp3",
+          "text": "Here, take a mag!"
+        },
+        {
+          "event": "ammoShare",
+          "file": "voices/us/ammo-share-02.mp3",
+          "text": "Catch! Make it count!"
+        },
+        {
+          "event": "ammoReceived",
+          "file": "voices/us/ammo-received-01.mp3",
+          "text": "Got it, thanks!"
+        },
+        {
+          "event": "ammoReceived",
+          "file": "voices/us/ammo-received-02.mp3",
+          "text": "Loaded. I'm back in!"
+        },
+        {
+          "event": "ammoScavenge",
+          "file": "voices/us/ammo-scavenge-01.mp3",
+          "text": "Taking his ammo!"
+        },
+        {
+          "event": "ammoScavenge",
+          "file": "voices/us/ammo-scavenge-02.mp3",
+          "text": "He won't need these anymore."
+        },
+        {
+          "event": "shaken",
+          "file": "voices/us/shaken-01.mp3",
+          "text": "They got him! Oh God, they got him!"
+        },
+        {
+          "event": "shaken",
+          "file": "voices/us/shaken-02.mp3",
+          "text": "He's dead! He's dead!"
+        },
+        {
+          "event": "foundBody",
+          "file": "voices/us/found-body-01.mp3",
+          "text": "Over here! One of ours is down!"
+        },
+        {
+          "event": "foundBody",
+          "file": "voices/us/found-body-02.mp3",
+          "text": "We lost one back here!"
+        },
+        {
+          "event": "friendlyFire",
+          "file": "voices/us/friendly-fire-01.mp3",
+          "text": "Watch your fire! That's us!"
+        },
+        {
+          "event": "friendlyFire",
+          "file": "voices/us/friendly-fire-02.mp3",
+          "text": "Friendly! Cease fire, cease fire!"
+        },
+        {
+          "event": "cutOff",
+          "file": "voices/us/cut-off-01.mp3",
+          "text": "Where'd everybody go?"
+        },
+        {
+          "event": "cutOff",
+          "file": "voices/us/cut-off-02.mp3",
+          "text": "I'm cut off! Anybody there?"
         }
       ]
     },
@@ -3725,6 +4032,34 @@
         "fallBackByTeams": [
           "voices/ge/abschnittsweise-01.mp3",
           "voices/ge/abschnittsweise-02.mp3"
+        ],
+        "ammoShare": [
+          "voices/ge/munition-geben-01.mp3",
+          "voices/ge/munition-geben-02.mp3"
+        ],
+        "ammoReceived": [
+          "voices/ge/munition-erhalten-01.mp3",
+          "voices/ge/munition-erhalten-02.mp3"
+        ],
+        "ammoScavenge": [
+          "voices/ge/munition-nehmen-01.mp3",
+          "voices/ge/munition-nehmen-02.mp3"
+        ],
+        "shaken": [
+          "voices/ge/erschuettert-01.mp3",
+          "voices/ge/erschuettert-02.mp3"
+        ],
+        "foundBody": [
+          "voices/ge/gefallener-gefunden-01.mp3",
+          "voices/ge/gefallener-gefunden-02.mp3"
+        ],
+        "friendlyFire": [
+          "voices/ge/eigene-leute-01.mp3",
+          "voices/ge/eigene-leute-02.mp3"
+        ],
+        "cutOff": [
+          "voices/ge/abgeschnitten-01.mp3",
+          "voices/ge/abgeschnitten-02.mp3"
         ]
       },
       "generation": [
@@ -4874,6 +5209,76 @@
           "event": "fallBackByTeams",
           "file": "voices/ge/abschnittsweise-02.mp3",
           "text": "Zurück, ich decke!"
+        },
+        {
+          "event": "ammoShare",
+          "file": "voices/ge/munition-geben-01.mp3",
+          "text": "Hier, nimm ein Magazin!"
+        },
+        {
+          "event": "ammoShare",
+          "file": "voices/ge/munition-geben-02.mp3",
+          "text": "Fang! Und spar damit!"
+        },
+        {
+          "event": "ammoReceived",
+          "file": "voices/ge/munition-erhalten-01.mp3",
+          "text": "Hab's, danke!"
+        },
+        {
+          "event": "ammoReceived",
+          "file": "voices/ge/munition-erhalten-02.mp3",
+          "text": "Geladen. Ich bin wieder dabei!"
+        },
+        {
+          "event": "ammoScavenge",
+          "file": "voices/ge/munition-nehmen-01.mp3",
+          "text": "Ich nehm seine Munition!"
+        },
+        {
+          "event": "ammoScavenge",
+          "file": "voices/ge/munition-nehmen-02.mp3",
+          "text": "Der braucht sie nicht mehr."
+        },
+        {
+          "event": "shaken",
+          "file": "voices/ge/erschuettert-01.mp3",
+          "text": "Sie haben ihn erwischt! Mein Gott!"
+        },
+        {
+          "event": "shaken",
+          "file": "voices/ge/erschuettert-02.mp3",
+          "text": "Er ist tot! Er ist tot!"
+        },
+        {
+          "event": "foundBody",
+          "file": "voices/ge/gefallener-gefunden-01.mp3",
+          "text": "Hier! Einer von uns liegt hier!"
+        },
+        {
+          "event": "foundBody",
+          "file": "voices/ge/gefallener-gefunden-02.mp3",
+          "text": "Wir haben hier hinten einen verloren!"
+        },
+        {
+          "event": "friendlyFire",
+          "file": "voices/ge/eigene-leute-01.mp3",
+          "text": "Nicht schießen! Wir sind's!"
+        },
+        {
+          "event": "friendlyFire",
+          "file": "voices/ge/eigene-leute-02.mp3",
+          "text": "Eigene Leute! Feuer einstellen!"
+        },
+        {
+          "event": "cutOff",
+          "file": "voices/ge/abgeschnitten-01.mp3",
+          "text": "Wo sind die alle hin?"
+        },
+        {
+          "event": "cutOff",
+          "file": "voices/ge/abgeschnitten-02.mp3",
+          "text": "Ich bin abgeschnitten! Ist da wer?"
         }
       ]
     }

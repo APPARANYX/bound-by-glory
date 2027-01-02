@@ -1,0 +1,1665 @@
+{
+  "seconds": 600,
+  "tool": "momentum-census",
+  "base": "638b3e05",
+  "note": "baseline arm only: experiment/braid-solid-world at 638b3e05, createBattle defaults, 600 s, respawn off and on. Regenerate with: node scripts/braid-handoff/census/generals/momentum-census.js --arm baseline: --json <file>. The hash of each battle is its sampled trace: --identical checks a flag-off arm against it.",
+  "arms": {
+    "baseline": {
+      "opts": {},
+      "respawn": {
+        "off": {
+          "cases": {
+            "countryside-1": {
+              "seconds": 600,
+              "windows": 50,
+              "gaining": 25,
+              "gainingOpen": 21,
+              "bleeding": 4,
+              "stalled": 13,
+              "mainBad": 5,
+              "lostBad": 10,
+              "lostAll": 15,
+              "longStalls": 3,
+              "mainLongStalls": 1,
+              "lostInLong": 8,
+              "lostInMainLong": 3,
+              "mainStuckAtEnd": 0,
+              "longEndedTaken": 1,
+              "response": {
+                "nothing": 3,
+                "reinforce": 0,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 1,
+                "unseen": 1
+              },
+              "reinforceFailure": 0,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 1,
+              "gainingOpenSeen": 21,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 21,
+                    "ge": 30,
+                    "total": 51,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 10,
+                    "ge": 16
+                  },
+                  "captures": 4,
+                  "culminations": 0,
+                  "replans": 2,
+                  "shots": 2057,
+                  "hits": 47
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:A",
+                  "t0": 300,
+                  "windows": 6,
+                  "lost": 2,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:A",
+                  "t0": 510,
+                  "windows": 3,
+                  "lost": 3,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "1:B",
+                  "t0": 420,
+                  "windows": 4,
+                  "lost": 3,
+                  "main": true,
+                  "endsTaken": true,
+                  "openAtEnd": false
+                }
+              ],
+              "hash": "25cb3b01c06f",
+              "ms": 73891
+            },
+            "countryside-7": {
+              "seconds": 600,
+              "windows": 54,
+              "gaining": 26,
+              "gainingOpen": 23,
+              "bleeding": 3,
+              "stalled": 18,
+              "mainBad": 6,
+              "lostBad": 17,
+              "lostAll": 22,
+              "longStalls": 3,
+              "mainLongStalls": 1,
+              "lostInLong": 8,
+              "lostInMainLong": 1,
+              "mainStuckAtEnd": 1,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 4,
+                "reinforce": 1,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 1,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 0,
+              "gainingOpenSeen": 23,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "us",
+                "summary": {
+                  "winner": "us",
+                  "alive": {
+                    "us": 26,
+                    "ge": 19,
+                    "total": 45,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 20,
+                    "ge": 14
+                  },
+                  "captures": 3,
+                  "culminations": 2,
+                  "replans": 13,
+                  "shots": 2052,
+                  "hits": 69
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:C",
+                  "t0": 270,
+                  "windows": 4,
+                  "lost": 4,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "1:B",
+                  "t0": 510,
+                  "windows": 3,
+                  "lost": 1,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "1:A",
+                  "t0": 480,
+                  "windows": 4,
+                  "lost": 3,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "e8238815aaa8",
+              "ms": 74490
+            },
+            "countryside-11": {
+              "seconds": 600,
+              "windows": 44,
+              "gaining": 24,
+              "gainingOpen": 22,
+              "bleeding": 2,
+              "stalled": 11,
+              "mainBad": 6,
+              "lostBad": 12,
+              "lostAll": 21,
+              "longStalls": 2,
+              "mainLongStalls": 1,
+              "lostInLong": 6,
+              "lostInMainLong": 2,
+              "mainStuckAtEnd": 0,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 5,
+                "reinforce": 0,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 0,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 0,
+              "gainingOpenSeen": 22,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "us",
+                "summary": {
+                  "winner": "us",
+                  "alive": {
+                    "us": 26,
+                    "ge": 17,
+                    "total": 43,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 21,
+                    "ge": 14
+                  },
+                  "captures": 2,
+                  "culminations": 0,
+                  "replans": 8,
+                  "shots": 1657,
+                  "hits": 51
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 420,
+                  "windows": 4,
+                  "lost": 2,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "1:A",
+                  "t0": 300,
+                  "windows": 4,
+                  "lost": 4,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "b8a23dc9d346",
+              "ms": 63538
+            },
+            "countryside-42": {
+              "seconds": 600,
+              "windows": 50,
+              "gaining": 29,
+              "gainingOpen": 26,
+              "bleeding": 6,
+              "stalled": 10,
+              "mainBad": 9,
+              "lostBad": 17,
+              "lostAll": 18,
+              "longStalls": 2,
+              "mainLongStalls": 1,
+              "lostInLong": 17,
+              "lostInMainLong": 17,
+              "mainStuckAtEnd": 1,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 8,
+                "reinforce": 0,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 0,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 1,
+              "gainingOpenSeen": 26,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "us",
+                "summary": {
+                  "winner": "us",
+                  "alive": {
+                    "us": 27,
+                    "ge": 26,
+                    "total": 53,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 13,
+                    "ge": 12
+                  },
+                  "captures": 3,
+                  "culminations": 0,
+                  "replans": 10,
+                  "shots": 1833,
+                  "hits": 47
+                }
+              },
+              "longs": [
+                {
+                  "axis": "1:B",
+                  "t0": 330,
+                  "windows": 9,
+                  "lost": 17,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "1:A",
+                  "t0": 480,
+                  "windows": 4,
+                  "lost": 0,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "c97bd2fa998d",
+              "ms": 66660
+            },
+            "meeting-3": {
+              "seconds": 600,
+              "windows": 76,
+              "gaining": 15,
+              "gainingOpen": 14,
+              "bleeding": 14,
+              "stalled": 40,
+              "mainBad": 27,
+              "lostBad": 35,
+              "lostAll": 49,
+              "longStalls": 4,
+              "mainLongStalls": 2,
+              "lostInLong": 31,
+              "lostInMainLong": 25,
+              "mainStuckAtEnd": 2,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 24,
+                "reinforce": 0,
+                "shift": 1,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 2
+              },
+              "reinforceFailure": 0,
+              "reinforceFresh": 0,
+              "shifts": 1,
+              "shiftToGaining": 0,
+              "gainingReinforced": 1,
+              "gainingOpenSeen": 14,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "us",
+                "summary": {
+                  "winner": "us",
+                  "alive": {
+                    "us": 26,
+                    "ge": 18,
+                    "total": 44,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 22,
+                    "ge": 14
+                  },
+                  "captures": 1,
+                  "culminations": 0,
+                  "replans": 20,
+                  "shots": 2323,
+                  "hits": 80
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 240,
+                  "windows": 12,
+                  "lost": 9,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "1:B",
+                  "t0": 240,
+                  "windows": 12,
+                  "lost": 16,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "1:C",
+                  "t0": 120,
+                  "windows": 16,
+                  "lost": 5,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "0:A",
+                  "t0": 180,
+                  "windows": 11,
+                  "lost": 1,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                }
+              ],
+              "hash": "be8f15000f4e",
+              "ms": 45606
+            },
+            "meeting-7": {
+              "seconds": 600,
+              "windows": 28,
+              "gaining": 15,
+              "gainingOpen": 12,
+              "bleeding": 4,
+              "stalled": 6,
+              "mainBad": 7,
+              "lostBad": 12,
+              "lostAll": 15,
+              "longStalls": 2,
+              "mainLongStalls": 1,
+              "lostInLong": 10,
+              "lostInMainLong": 2,
+              "mainStuckAtEnd": 0,
+              "longEndedTaken": 1,
+              "response": {
+                "nothing": 6,
+                "reinforce": 0,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 1,
+                "unseen": 0
+              },
+              "reinforceFailure": 0,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 1,
+              "gainingOpenSeen": 12,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 21,
+                    "ge": 26,
+                    "total": 47,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 13,
+                    "ge": 18
+                  },
+                  "captures": 3,
+                  "culminations": 0,
+                  "replans": 4,
+                  "shots": 3112,
+                  "hits": 74
+                }
+              },
+              "longs": [
+                {
+                  "axis": "1:B",
+                  "t0": 240,
+                  "windows": 6,
+                  "lost": 2,
+                  "main": true,
+                  "endsTaken": true,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "1:C",
+                  "t0": 120,
+                  "windows": 3,
+                  "lost": 8,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "84242fe5b689",
+              "ms": 48160
+            },
+            "defense-7-5v5": {
+              "seconds": 600,
+              "windows": 43,
+              "gaining": 7,
+              "gainingOpen": 7,
+              "bleeding": 3,
+              "stalled": 22,
+              "mainBad": 12,
+              "lostBad": 17,
+              "lostAll": 23,
+              "longStalls": 4,
+              "mainLongStalls": 2,
+              "lostInLong": 11,
+              "lostInMainLong": 8,
+              "mainStuckAtEnd": 1,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 9,
+                "reinforce": 2,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 2,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 2,
+              "gainingOpenSeen": 7,
+              "flipFlops": 0,
+              "focusChanges": 1,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 19,
+                    "ge": 30,
+                    "total": 49,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 10,
+                    "ge": 20
+                  },
+                  "captures": 0,
+                  "culminations": 1,
+                  "replans": 28,
+                  "shots": 3645,
+                  "hits": 88
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 120,
+                  "windows": 4,
+                  "lost": 3,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:C",
+                  "t0": 210,
+                  "windows": 3,
+                  "lost": 3,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:C",
+                  "t0": 450,
+                  "windows": 5,
+                  "lost": 0,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "0:A",
+                  "t0": 420,
+                  "windows": 6,
+                  "lost": 5,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "f36b5f37de74",
+              "ms": 50322
+            },
+            "village-7-3v3": {
+              "seconds": 600,
+              "windows": 38,
+              "gaining": 1,
+              "gainingOpen": 1,
+              "bleeding": 2,
+              "stalled": 31,
+              "mainBad": 15,
+              "lostBad": 9,
+              "lostAll": 9,
+              "longStalls": 2,
+              "mainLongStalls": 1,
+              "lostInLong": 7,
+              "lostInMainLong": 7,
+              "mainStuckAtEnd": 1,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 14,
+                "reinforce": 0,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 0,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 0,
+              "gainingOpenSeen": 1,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 17,
+                    "ge": 18,
+                    "total": 35,
+                    "start": 48
+                  },
+                  "kills": {
+                    "us": 6,
+                    "ge": 7
+                  },
+                  "captures": 0,
+                  "culminations": 0,
+                  "replans": 28,
+                  "shots": 1558,
+                  "hits": 38
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 180,
+                  "windows": 14,
+                  "lost": 7,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "0:C",
+                  "t0": 60,
+                  "windows": 18,
+                  "lost": 0,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "e88ba81dd369",
+              "ms": 28274
+            },
+            "strongpoint-7-3v3": {
+              "seconds": 600,
+              "windows": 38,
+              "gaining": 3,
+              "gainingOpen": 2,
+              "bleeding": 3,
+              "stalled": 14,
+              "mainBad": 9,
+              "lostBad": 11,
+              "lostAll": 16,
+              "longStalls": 2,
+              "mainLongStalls": 1,
+              "lostInLong": 6,
+              "lostInMainLong": 5,
+              "mainStuckAtEnd": 0,
+              "longEndedTaken": 1,
+              "response": {
+                "nothing": 7,
+                "reinforce": 0,
+                "shift": 0,
+                "reinforce and shift": 1,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 1,
+              "reinforceFresh": 0,
+              "shifts": 1,
+              "shiftToGaining": 0,
+              "gainingReinforced": 0,
+              "gainingOpenSeen": 2,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 12,
+                    "ge": 11,
+                    "total": 23,
+                    "start": 48
+                  },
+                  "kills": {
+                    "us": 12,
+                    "ge": 12
+                  },
+                  "captures": 1,
+                  "culminations": 0,
+                  "replans": 10,
+                  "shots": 1795,
+                  "hits": 63
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 90,
+                  "windows": 5,
+                  "lost": 5,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:C",
+                  "t0": 240,
+                  "windows": 6,
+                  "lost": 1,
+                  "main": false,
+                  "endsTaken": true,
+                  "openAtEnd": false
+                }
+              ],
+              "hash": "b09550ad045a",
+              "ms": 25940
+            }
+          },
+          "aggregate": {
+            "battles": 9,
+            "response": {
+              "nothing": 80,
+              "reinforce": 3,
+              "shift": 1,
+              "reinforce and shift": 1,
+              "abandon": 2,
+              "unseen": 9
+            },
+            "culminations": 3,
+            "captures": 17,
+            "ended": 9,
+            "windows": 421,
+            "gaining": 145,
+            "gainingOpen": 128,
+            "bleeding": 41,
+            "stalled": 165,
+            "mainBad": 96,
+            "lostBad": 140,
+            "lostAll": 188,
+            "longStalls": 24,
+            "mainLongStalls": 11,
+            "lostInLong": 104,
+            "lostInMainLong": 70,
+            "mainStuckAtEnd": 6,
+            "longEndedTaken": 3,
+            "reinforceFailure": 4,
+            "reinforceFresh": 0,
+            "shifts": 2,
+            "shiftToGaining": 0,
+            "gainingReinforced": 6,
+            "gainingOpenSeen": 128,
+            "flipFlops": 0,
+            "focusChanges": 1,
+            "blind": 0,
+            "doNothingPct": 92,
+            "lostInLongPct": 74
+          }
+        },
+        "on": {
+          "cases": {
+            "countryside-1": {
+              "seconds": 600,
+              "windows": 58,
+              "gaining": 34,
+              "gainingOpen": 31,
+              "bleeding": 8,
+              "stalled": 8,
+              "mainBad": 4,
+              "lostBad": 22,
+              "lostAll": 39,
+              "longStalls": 3,
+              "mainLongStalls": 1,
+              "lostInLong": 18,
+              "lostInMainLong": 13,
+              "mainStuckAtEnd": 0,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 1,
+                "reinforce": 3,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 0
+              },
+              "reinforceFailure": 3,
+              "reinforceFresh": 2,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 3,
+              "gainingOpenSeen": 28,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "us",
+                "summary": {
+                  "winner": "us",
+                  "alive": {
+                    "us": 58,
+                    "ge": 48,
+                    "total": 106,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 24,
+                    "ge": 20
+                  },
+                  "captures": 3,
+                  "culminations": 0,
+                  "replans": 4,
+                  "shots": 2363,
+                  "hits": 80
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:A",
+                  "t0": 300,
+                  "windows": 5,
+                  "lost": 0,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "1:B",
+                  "t0": 420,
+                  "windows": 4,
+                  "lost": 13,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:C",
+                  "t0": 420,
+                  "windows": 3,
+                  "lost": 5,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                }
+              ],
+              "hash": "406cf40a41ee",
+              "ms": 86812
+            },
+            "countryside-7": {
+              "seconds": 600,
+              "windows": 60,
+              "gaining": 34,
+              "gainingOpen": 32,
+              "bleeding": 3,
+              "stalled": 14,
+              "mainBad": 4,
+              "lostBad": 14,
+              "lostAll": 25,
+              "longStalls": 1,
+              "mainLongStalls": 0,
+              "lostInLong": 4,
+              "lostInMainLong": 0,
+              "mainStuckAtEnd": 0,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 0,
+                "reinforce": 2,
+                "shift": 2,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 0
+              },
+              "reinforceFailure": 2,
+              "reinforceFresh": 1,
+              "shifts": 2,
+              "shiftToGaining": 1,
+              "gainingReinforced": 5,
+              "gainingOpenSeen": 31,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "us",
+                "summary": {
+                  "winner": "us",
+                  "alive": {
+                    "us": 58,
+                    "ge": 53,
+                    "total": 111,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 18,
+                    "ge": 12
+                  },
+                  "captures": 2,
+                  "culminations": 1,
+                  "replans": 16,
+                  "shots": 2100,
+                  "hits": 66
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:C",
+                  "t0": 270,
+                  "windows": 9,
+                  "lost": 4,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                }
+              ],
+              "hash": "99fd4da12ea9",
+              "ms": 94717
+            },
+            "countryside-11": {
+              "seconds": 600,
+              "windows": 58,
+              "gaining": 34,
+              "gainingOpen": 31,
+              "bleeding": 6,
+              "stalled": 8,
+              "mainBad": 6,
+              "lostBad": 22,
+              "lostAll": 28,
+              "longStalls": 2,
+              "mainLongStalls": 1,
+              "lostInLong": 17,
+              "lostInMainLong": 15,
+              "mainStuckAtEnd": 0,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 4,
+                "reinforce": 1,
+                "shift": 0,
+                "reinforce and shift": 1,
+                "abandon": 0,
+                "unseen": 0
+              },
+              "reinforceFailure": 2,
+              "reinforceFresh": 2,
+              "shifts": 1,
+              "shiftToGaining": 1,
+              "gainingReinforced": 2,
+              "gainingOpenSeen": 29,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 55,
+                    "ge": 48,
+                    "total": 103,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 23,
+                    "ge": 17
+                  },
+                  "captures": 3,
+                  "culminations": 0,
+                  "replans": 8,
+                  "shots": 1956,
+                  "hits": 76
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 390,
+                  "windows": 6,
+                  "lost": 15,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "1:A",
+                  "t0": 390,
+                  "windows": 3,
+                  "lost": 2,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                }
+              ],
+              "hash": "4d64fca83163",
+              "ms": 81016
+            },
+            "countryside-42": {
+              "seconds": 600,
+              "windows": 56,
+              "gaining": 37,
+              "gainingOpen": 34,
+              "bleeding": 6,
+              "stalled": 8,
+              "mainBad": 9,
+              "lostBad": 15,
+              "lostAll": 16,
+              "longStalls": 1,
+              "mainLongStalls": 1,
+              "lostInLong": 15,
+              "lostInMainLong": 15,
+              "mainStuckAtEnd": 1,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 7,
+                "reinforce": 1,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 1,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 3,
+              "gainingOpenSeen": 31,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "us",
+                "summary": {
+                  "winner": "us",
+                  "alive": {
+                    "us": 56,
+                    "ge": 43,
+                    "total": 99,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 12,
+                    "ge": 15
+                  },
+                  "captures": 3,
+                  "culminations": 0,
+                  "replans": 12,
+                  "shots": 1917,
+                  "hits": 50
+                }
+              },
+              "longs": [
+                {
+                  "axis": "1:B",
+                  "t0": 330,
+                  "windows": 9,
+                  "lost": 15,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "c35bad9d0654",
+              "ms": 73350
+            },
+            "meeting-3": {
+              "seconds": 600,
+              "windows": 74,
+              "gaining": 21,
+              "gainingOpen": 18,
+              "bleeding": 13,
+              "stalled": 26,
+              "mainBad": 17,
+              "lostBad": 40,
+              "lostAll": 55,
+              "longStalls": 5,
+              "mainLongStalls": 1,
+              "lostInLong": 34,
+              "lostInMainLong": 22,
+              "mainStuckAtEnd": 1,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 11,
+                "reinforce": 1,
+                "shift": 2,
+                "reinforce and shift": 1,
+                "abandon": 1,
+                "unseen": 1
+              },
+              "reinforceFailure": 2,
+              "reinforceFresh": 1,
+              "shifts": 5,
+              "shiftToGaining": 0,
+              "gainingReinforced": 1,
+              "gainingOpenSeen": 18,
+              "flipFlops": 0,
+              "focusChanges": 1,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "us",
+                "summary": {
+                  "winner": "us",
+                  "alive": {
+                    "us": 81,
+                    "ge": 24,
+                    "total": 105,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 32,
+                    "ge": 15
+                  },
+                  "captures": 3,
+                  "culminations": 1,
+                  "replans": 26,
+                  "shots": 2397,
+                  "hits": 94
+                }
+              },
+              "longs": [
+                {
+                  "axis": "1:B",
+                  "t0": 210,
+                  "windows": 13,
+                  "lost": 22,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "1:C",
+                  "t0": 120,
+                  "windows": 5,
+                  "lost": 6,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "1:C",
+                  "t0": 360,
+                  "windows": 7,
+                  "lost": 1,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "1:A",
+                  "t0": 330,
+                  "windows": 4,
+                  "lost": 0,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "1:A",
+                  "t0": 480,
+                  "windows": 4,
+                  "lost": 5,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "c59fe9069c62",
+              "ms": 73398
+            },
+            "meeting-7": {
+              "seconds": 600,
+              "windows": 59,
+              "gaining": 23,
+              "gainingOpen": 19,
+              "bleeding": 9,
+              "stalled": 18,
+              "mainBad": 13,
+              "lostBad": 31,
+              "lostAll": 38,
+              "longStalls": 5,
+              "mainLongStalls": 2,
+              "lostInLong": 24,
+              "lostInMainLong": 14,
+              "mainStuckAtEnd": 1,
+              "longEndedTaken": 1,
+              "response": {
+                "nothing": 11,
+                "reinforce": 1,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 1,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 2,
+              "gainingOpenSeen": 19,
+              "flipFlops": 0,
+              "focusChanges": 2,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 59,
+                    "ge": 50,
+                    "total": 109,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 22,
+                    "ge": 28
+                  },
+                  "captures": 4,
+                  "culminations": 0,
+                  "replans": 21,
+                  "shots": 3697,
+                  "hits": 131
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 420,
+                  "windows": 6,
+                  "lost": 9,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "1:B",
+                  "t0": 180,
+                  "windows": 6,
+                  "lost": 5,
+                  "main": true,
+                  "endsTaken": true,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "1:C",
+                  "t0": 120,
+                  "windows": 4,
+                  "lost": 7,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "1:C",
+                  "t0": 300,
+                  "windows": 3,
+                  "lost": 0,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:A",
+                  "t0": 480,
+                  "windows": 4,
+                  "lost": 3,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "d9b66a23e35d",
+              "ms": 80310
+            },
+            "defense-7-5v5": {
+              "seconds": 600,
+              "windows": 48,
+              "gaining": 12,
+              "gainingOpen": 12,
+              "bleeding": 7,
+              "stalled": 22,
+              "mainBad": 14,
+              "lostBad": 29,
+              "lostAll": 37,
+              "longStalls": 5,
+              "mainLongStalls": 3,
+              "lostInLong": 27,
+              "lostInMainLong": 19,
+              "mainStuckAtEnd": 2,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 9,
+                "reinforce": 2,
+                "shift": 1,
+                "reinforce and shift": 1,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 3,
+              "reinforceFresh": 2,
+              "shifts": 5,
+              "shiftToGaining": 0,
+              "gainingReinforced": 2,
+              "gainingOpenSeen": 12,
+              "flipFlops": 0,
+              "focusChanges": 3,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 33,
+                    "ge": 78,
+                    "total": 111,
+                    "start": 80
+                  },
+                  "kills": {
+                    "us": 17,
+                    "ge": 23
+                  },
+                  "captures": 0,
+                  "culminations": 2,
+                  "replans": 21,
+                  "shots": 4173,
+                  "hits": 132
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 120,
+                  "windows": 4,
+                  "lost": 3,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:B",
+                  "t0": 330,
+                  "windows": 9,
+                  "lost": 11,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "0:C",
+                  "t0": 210,
+                  "windows": 3,
+                  "lost": 3,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:C",
+                  "t0": 450,
+                  "windows": 5,
+                  "lost": 5,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "0:A",
+                  "t0": 450,
+                  "windows": 5,
+                  "lost": 5,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "db4d5e8b47a3",
+              "ms": 73119
+            },
+            "village-7-3v3": {
+              "seconds": 600,
+              "windows": 38,
+              "gaining": 1,
+              "gainingOpen": 1,
+              "bleeding": 2,
+              "stalled": 31,
+              "mainBad": 15,
+              "lostBad": 9,
+              "lostAll": 9,
+              "longStalls": 2,
+              "mainLongStalls": 1,
+              "lostInLong": 7,
+              "lostInMainLong": 7,
+              "mainStuckAtEnd": 1,
+              "longEndedTaken": 0,
+              "response": {
+                "nothing": 14,
+                "reinforce": 0,
+                "shift": 0,
+                "reinforce and shift": 0,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 0,
+              "reinforceFresh": 0,
+              "shifts": 0,
+              "shiftToGaining": 0,
+              "gainingReinforced": 0,
+              "gainingOpenSeen": 1,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 17,
+                    "ge": 18,
+                    "total": 35,
+                    "start": 48
+                  },
+                  "kills": {
+                    "us": 6,
+                    "ge": 7
+                  },
+                  "captures": 0,
+                  "culminations": 0,
+                  "replans": 28,
+                  "shots": 1558,
+                  "hits": 38
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 180,
+                  "windows": 14,
+                  "lost": 7,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                },
+                {
+                  "axis": "0:C",
+                  "t0": 60,
+                  "windows": 18,
+                  "lost": 0,
+                  "main": false,
+                  "endsTaken": false,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "e88ba81dd369",
+              "ms": 28515
+            },
+            "strongpoint-7-3v3": {
+              "seconds": 600,
+              "windows": 38,
+              "gaining": 5,
+              "gainingOpen": 5,
+              "bleeding": 4,
+              "stalled": 13,
+              "mainBad": 12,
+              "lostBad": 17,
+              "lostAll": 19,
+              "longStalls": 4,
+              "mainLongStalls": 3,
+              "lostInLong": 12,
+              "lostInMainLong": 11,
+              "mainStuckAtEnd": 0,
+              "longEndedTaken": 1,
+              "response": {
+                "nothing": 10,
+                "reinforce": 0,
+                "shift": 0,
+                "reinforce and shift": 1,
+                "abandon": 0,
+                "unseen": 1
+              },
+              "reinforceFailure": 1,
+              "reinforceFresh": 1,
+              "shifts": 1,
+              "shiftToGaining": 1,
+              "gainingReinforced": 2,
+              "gainingOpenSeen": 5,
+              "flipFlops": 0,
+              "focusChanges": 0,
+              "blind": 0,
+              "end": {
+                "time": 600,
+                "ended": true,
+                "winner": "ge",
+                "summary": {
+                  "winner": "ge",
+                  "alive": {
+                    "us": 32,
+                    "ge": 31,
+                    "total": 63,
+                    "start": 48
+                  },
+                  "kills": {
+                    "us": 9,
+                    "ge": 16
+                  },
+                  "captures": 1,
+                  "culminations": 0,
+                  "replans": 16,
+                  "shots": 1973,
+                  "hits": 62
+                }
+              },
+              "longs": [
+                {
+                  "axis": "0:B",
+                  "t0": 90,
+                  "windows": 5,
+                  "lost": 5,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:B",
+                  "t0": 330,
+                  "windows": 3,
+                  "lost": 4,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:B",
+                  "t0": 450,
+                  "windows": 3,
+                  "lost": 2,
+                  "main": true,
+                  "endsTaken": false,
+                  "openAtEnd": false
+                },
+                {
+                  "axis": "0:C",
+                  "t0": 240,
+                  "windows": 4,
+                  "lost": 1,
+                  "main": false,
+                  "endsTaken": true,
+                  "openAtEnd": true
+                }
+              ],
+              "hash": "de9b91d2f0e5",
+              "ms": 32115
+            }
+          },
+          "aggregate": {
+            "battles": 9,
+            "response": {
+              "nothing": 67,
+              "reinforce": 11,
+              "shift": 5,
+              "reinforce and shift": 4,
+              "abandon": 1,
+              "unseen": 6
+            },
+            "culminations": 4,
+            "captures": 19,
+            "ended": 9,
+            "windows": 489,
+            "gaining": 201,
+            "gainingOpen": 183,
+            "bleeding": 58,
+            "stalled": 148,
+            "mainBad": 94,
+            "lostBad": 199,
+            "lostAll": 266,
+            "longStalls": 28,
+            "mainLongStalls": 13,
+            "lostInLong": 158,
+            "lostInMainLong": 116,
+            "mainStuckAtEnd": 6,
+            "longEndedTaken": 2,
+            "reinforceFailure": 15,
+            "reinforceFresh": 9,
+            "shifts": 14,
+            "shiftToGaining": 3,
+            "gainingReinforced": 20,
+            "gainingOpenSeen": 174,
+            "flipFlops": 0,
+            "focusChanges": 6,
+            "blind": 0,
+            "doNothingPct": 76,
+            "lostInLongPct": 79
+          }
+        }
+      }
+    }
+  }
+}

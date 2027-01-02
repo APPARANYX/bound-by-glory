@@ -65,14 +65,19 @@ AUDIO_ASSET_GLOBS = [("Assets/audio", "*.mp3"), ("Assets/audio/weapons", "*.mp3"
                      ("Assets/audio/footsteps/001-pasture-grass", "*.mp3"),
                      ("Assets/audio/footsteps/004-cobbled-street", "*.mp3"),
                      ("Assets/audio/footsteps/009-rubble", "*.mp3")]
+# Generated footsteps and soldier foley (combat-sfx-manifest.json groups steps and foley).
+AUDIO_ASSET_GLOBS += [("Assets/audio/footsteps/" + s, "*.mp3") for s in ("dirt", "mud", "water", "wood", "metal", "sand", "snow")]
+AUDIO_ASSET_GLOBS += [("Assets/audio/foley", "*.mp3")]
 # Combat sound effects (combat-sfx-manifest.json), one flat folder per group.
 AUDIO_ASSET_GLOBS += [("Assets/audio/combat/"+g, "*.mp3") for g in ("flyby", "ricochet", "impacts", "flesh", "pain")]
 # Grenade arming foley and bursts (combat-sfx-manifest.json group grenades).
-AUDIO_ASSET_GLOBS += [("Assets/audio/grenades", "*.mp3")]
+AUDIO_ASSET_GLOBS += [("Assets/audio/grenades", "*.mp3"), ("Assets/audio/aircraft", "*.mp3")]
 # Per-model weapon folders (manifest categories weapon.<model>); weapons/foley is listed above.
 WEAPON_AUDIO = Path("Assets/audio/weapons")
 AUDIO_ASSET_GLOBS += [(d.as_posix(), "*.mp3") for d in sorted(WEAPON_AUDIO.iterdir() if WEAPON_AUDIO.is_dir() else [])
                       if d.is_dir() and d.name != "foley"]
+# Campaign narration is timed to the maps and has no pitched soldier variants.
+AUDIO_ASSET_GLOBS += [("Assets/audio/open-the-road/" + kind, "*.mp3") for kind in ("voices", "ambience")]
 # Every MP3 has two Opus twins beside it (about half the size): .caf for Safari/iOS, .ogg for Chrome,
 # Edge, Firefox and Android, loaded instead where the browser decodes them
 # (battle/modules/00-audio-format.js). Voices and their pitch variants are staged by the workflow.

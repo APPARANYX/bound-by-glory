@@ -1,0 +1,26 @@
+#version 140
+
+// fx.vp for what glides between two ticks (fx.lua GLIDE): from is where the vertex was a tick ago and its alpha
+// then, u_glide.x how far this frame is from there to here.
+in highp vec4 position;
+in highp vec2 texcoord0;
+in mediump vec4 rgba;
+in highp vec3 from;
+
+out highp vec2 var_uv;
+out mediump vec4 var_color;
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+    highp mat4 world;
+    highp vec4 u_glide;
+};
+
+void main()
+{
+    highp vec2 at = mix(from.xy, position.xy, u_glide.x);
+    gl_Position = view_proj * (world * vec4(at, 0.0, 1.0));
+    var_uv = texcoord0;
+    var_color = vec4(rgba.rgb, mix(from.z, rgba.a, u_glide.x));
+}

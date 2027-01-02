@@ -1,0 +1,51 @@
+local function view(self,x,z,scale)
+    self.k=math.min(60,math.max(1.92,scale))
+    self.x=math.min(500,math.max(0,x))
+    self.z=math.min(500,math.max(0,z))
+    go.set_scale(vmath.vector3(self.k,self.k,1))
+    go.set_position(vmath.vector3(720-self.x*self.k,480-self.z*self.k,0))
+end
+
+function init(self)
+    msg.post(".", "acquire_input_focus")
+    msg.post("@render:", "use_fixed_fit_projection", {near=-1,far=1})
+    view(self,140,204,13)
+end
+
+local function move(self,x,y,dx,dy,factor)
+    local next_k=math.min(60,math.max(1.92,self.k*factor))
+    view(self,self.x+(x-dx-720)/self.k-(x-720)/next_k,
+        self.z+(y-dy-480)/self.k-(y-480)/next_k,next_k)
+end
+
+function on_input(self,id,a)
+    if id==hash("touch") then
+        self.mobile=true
+        local u,v
+        for _,p in ipairs(a.touch) do
+            if not p.released then
+                if not u then u=p elseif not v then v=p end
+            end
+        end
+        if not u then self.last=nil return end
+        local x,y,d=u.x,u.y,nil
+        if v then
+            x,y=(u.x+v.x)/2,(u.y+v.y)/2
+            d=math.max(1,math.sqrt((u.x-v.x)^2+(u.y-v.y)^2))
+        end
+        local prev=self.last
+        if prev and (prev.d~=nil)==(d~=nil) then
+            move(self,x,y,x-prev.x,y-prev.y,d and d/prev.d or 1)
+        end
+        self.last={x=x,y=y,d=d}
+    elseif id==hash("drag") and not self.mobile and not a.pressed then
+        move(self,a.x,a.y,a.dx,a.dy,1)
+    elseif id==hash("in") or id==hash("out") then
+        move(self,a.x,a.y,0,0,id==hash("in") and 1.18 or 1/1.18)
+    elseif a.pressed then
+        if id==hash("map") then view(self,250,250,1.92)
+        elseif id==hash("west") then view(self,140,204,13)
+        elseif id==hash("center") then view(self,250,250,17)
+        elseif id==hash("east") then view(self,360,296,13) end
+    end
+end

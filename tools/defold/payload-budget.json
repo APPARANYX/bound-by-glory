@@ -1,0 +1,131 @@
+{
+  "_": "KB a tick of the Defold tick text, by part (payload-budget-test.cjs). Ceilings: the measured mean plus 2%.",
+  "ticks": 200,
+  "maps": {
+    "metropolitan": {
+      "totalKB": 29.9,
+      "maxKB": 30.5,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 22.28,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.24,
+        "pv": 0.13
+      }
+    },
+    "meeting": {
+      "totalKB": 11.8,
+      "maxKB": 14.7,
+      "parts": {
+        "views.men": 9.84,
+        "views.camera": 0.41,
+        "fx.ob": 0.09,
+        "men": 0.72,
+        "line": 0.24,
+        "pv": 0.13
+      }
+    },
+    "trench@250": {
+      "totalKB": 6.59,
+      "maxKB": 9.5,
+      "parts": {
+        "views.men": 4.08,
+        "views.warps": 0.24,
+        "views.camera": 0.54,
+        "fx.ob": 0.09,
+        "men": 0.48,
+        "line": 0.24,
+        "pv": 0.14,
+        "fx.e": 0.17,
+        "fx.u": 0.08,
+        "air": 0.11,
+        "fx.s": 0.08
+      }
+    },
+    "metropolitan~sunset": {
+      "totalKB": 50.41,
+      "maxKB": 51,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 42.79,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.24,
+        "pv": 0.13
+      }
+    },
+    "metropolitan~autumn": {
+      "totalKB": 29.31,
+      "maxKB": 29.9,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 21.68,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.24,
+        "pv": 0.13
+      }
+    },
+    "desert^phone": {
+      "totalKB": 9.66,
+      "maxKB": 11.8,
+      "parts": {
+        "views.men": 5.69,
+        "views.camera": 0.41,
+        "fx.j": 2.04,
+        "fx.ob": 0.09,
+        "men": 0.54,
+        "line": 0.24,
+        "pv": 0.13,
+        "fx.ft": 0.08,
+        "fx.w": 0.1
+      }
+    },
+    "desert~rain": {
+      "totalKB": 7.46,
+      "maxKB": 8.2,
+      "parts": {
+        "views.men": 5.69,
+        "views.camera": 0.41,
+        "fx.ob": 0.09,
+        "men": 0.54,
+        "line": 0.24,
+        "pv": 0.13
+      }
+    },
+    "desert": {
+      "totalKB": 66.84,
+      "maxKB": 67.7,
+      "parts": {
+        "views.men": 5.69,
+        "views.camera": 0.41,
+        "fx.j": 59.39,
+        "fx.ob": 0.09,
+        "men": 0.54,
+        "line": 0.24,
+        "pv": 0.13
+      }
+    },
+    "trench@250+flight": {
+      "totalKB": 10.09,
+      "maxKB": 17.6,
+      "parts": {
+        "views.men": 4.08,
+        "views.warps": 0.24,
+        "views.camera": 0.54,
+        "fx.ob": 0.09,
+        "men": 0.49,
+        "line": 0.25,
+        "pv": 0.14,
+        "air": 3.6,
+        "fx.e": 0.17,
+        "fx.u": 0.08,
+        "fx.s": 0.08
+      }
+    }
+  }
+}

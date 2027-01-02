@@ -1,0 +1,13 @@
+[project]
+title = BRAID Fieldworks
+version = 0.1
+[bootstrap]
+main_collection = /main.collectionc
+[display]
+width = 1440
+height = 960
+high_dpi = 1
+[input]
+game_binding = /map.input_bindingc
+[html5]
+scale_mode = fit

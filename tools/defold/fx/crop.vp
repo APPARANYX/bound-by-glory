@@ -1,0 +1,90 @@
+#version 140
+
+// The moving wheat, tall grass and chaff (crops.lua), placed and moved by terrain-art.js's own numbers (drawCrops,
+// drawChaff). part: (which one, corner 0 to 3, chunk or man, kind: 0 a stalk, 1 the dark gap round a man, 2 chaff's
+// glow, 3 chaff). position is only the mesh's size, for culling.
+in highp vec4 position;
+in highp vec4 part;
+
+out highp vec4 var_at;     // metres: where it stands (x, z), along and across its line
+out highp vec4 var_shape;  // the line's length, its place in the hash's bit (0 or 1), kind, strength
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+    highp mat4 world;
+    highp vec4 u_crop;      // battle time, map px a metre, metres between stalks, the crops' picture's px
+    highp vec4 u_px;        // css px a metre, window px a metre, the chaff's strength, 0
+    highp vec4 u_chunk[16]; // a chunk's first stalk (column, row), 1 when used
+    highp vec4 u_men[12];   // two men each: x, z, x, z (the chaff: the middle 4 m cell in the first)
+};
+
+highp vec2 push_from(highp vec2 at, highp vec2 man)
+{
+    highp vec2 d = at - man;
+    return d * max(0.0, 1.0 - dot(d, d) / 2.56) * 1.03;
+}
+
+void main()
+{
+    highp vec2 corner = vec2(part.y == 1.0 || part.y == 2.0 ? 1.0 : 0.0, part.y > 1.5 ? 1.0 : -1.0);
+    highp vec2 at = vec2(-1e4), p = at;
+    var_at = vec4(0.0);
+    var_shape = vec4(0.0, 0.0, part.w, 1.0);
+    int n = int(part.x + 0.5);
+    if (part.w < 0.5)
+    {
+        highp vec4 chunk = u_chunk[int(part.z + 0.5)];
+        if (chunk.z > 0.5)
+        {
+            int i = int(chunk.x + 0.5) + n % 16, j = int(chunk.y + 0.5) + n / 16;
+            highp uint h = (uint(i) * 1597334677u) ^ (uint(j) * 3812015801u);
+            at = (vec2(float(i), float(j)) + vec2(float(h & 255u), float((h >> 8) & 255u)) / 256.0) * u_crop.z;
+            highp float phase = at.x * 0.42 + at.y * 0.17 - u_crop.x * 1.85 + sin(at.y * 0.5 + u_crop.x * 0.33);
+            highp float gust = sin(phase) + 0.48 * sin(phase * 1.9 + at.y * 0.32);
+            highp vec2 lean = vec2(0.23 + 0.2 * gust + (float((h >> 16) & 255u) / 255.0 - 0.5) * 0.32,
+                0.19 + 0.09 * gust + (float(h >> 24) / 255.0 - 0.5) * 0.38);
+            for (int k = 0; k < 12; k++)
+                lean += push_from(at, u_men[k].xy) + push_from(at, u_men[k].zw);
+            highp float len = max(length(lean), 1e-4);
+            highp vec2 dir = lean / len;
+            // Half the thicker stroke's width, round ends, and a window px to soften its edge.
+            highp float r = 0.5 * max(0.75 / u_px.x, 0.067) + 1.0 / u_px.y;
+            highp float along = mix(-r, len + r, corner.x), across = corner.y * r;
+            p = at + dir * along + vec2(-dir.y, dir.x) * across;
+            var_at = vec4(at, along, across);
+            var_shape = vec4(len, (h & 1024u) != 0u ? 1.0 : 0.0, 0.0, 1.0);
+        }
+    }
+    else if (part.w < 1.5)
+    {
+        highp vec4 two = u_men[n / 2];
+        at = n % 2 == 0 ? two.xy : two.zw;
+        highp vec2 off = vec2(corner.x * 2.0 - 1.0, corner.y);
+        p = at + off * 1.45;
+        var_at = vec4(at, off);
+    }
+    else
+    {
+        // A 4 m cell of its plot (130 m, cells from the plot's corner), 32 by 32 of them round the middle.
+        highp vec2 cell = u_men[0].xy + vec2(float(n % 32), float(n / 32)) - 16.0;
+        highp vec2 plot = floor((cell * 4.0 + 2.0) / 130.0) * 130.0;
+        highp vec2 c = floor((cell * 4.0 + 2.0 - plot) / 4.0);
+        if (plot.x >= 0.0 && plot.y >= 0.0)
+        {
+            highp uint h = (uint(int(c.x + plot.x) + 17) * 1597334677u) ^ (uint(int(c.y + plot.y) + 3) * 3812015801u);
+            highp float t = fract(u_crop.x / (4.0 + float(h & 3u)) + float((h >> 8) & 255u) / 256.0);
+            at = plot + vec2(c.x * 4.0 + float(h & 255u) / 64.0 + 3.4 * t,
+                c.y * 4.0 + float(h >> 24) / 64.0 + 1.2 * t + 0.3 * sin(7.0 * t + c.x));
+            highp float r = 0.018 + 0.027 * float((h >> 16) & 255u) / 255.0;
+            highp float turn = 0.34 - 0.65 * sin(t * 9.0 + c.y);
+            highp vec2 half_size = part.w < 2.5 ? vec2(3.0 * r) : vec2(1.6 * r, 0.75 * r);
+            highp vec2 off = vec2(corner.x * 2.0 - 1.0, corner.y) * (half_size + 1.0 / u_px.y);
+            p = at + vec2(off.x * cos(turn) - off.y * sin(turn), off.x * sin(turn) + off.y * cos(turn));
+            var_at = vec4(at, off / half_size);
+            highp float fade = sin(3.14159265 * t);
+            var_shape = vec4(half_size.y, 0.0, part.w, u_px.z * fade * fade);
+        }
+    }
+    gl_Position = view_proj * (world * vec4(p * u_crop.y - 512.0, 0.0, 1.0));
+}
