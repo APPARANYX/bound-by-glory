@@ -155,6 +155,8 @@
     BELIEF_WARP = !/[?&]beliefWarp=(0|false|off)(&|$)/i.test(location.search),
     memo = null; // this man's memory (fogMemo)
   const { roundNear, NEAR_MISS } = BraidPlayerView;
+  const observerView = BraidPlayerView.createObserverView();
+  let disclosure = null;
   const viewMemory = BraidPlayerView.createMemory(
     (player, x, z, stance) => fpsSees(x, z, stance),
     xy,
@@ -761,6 +763,7 @@
      shadows. (A man down moves only when he is dragged.) */
   function drawPools(b) {
     var all = b.bodyList(null, true);
+    if (disclosure) all = all.filter(u => u.side === fps.m.side || disclosure.allows(u));
     if (combatArt) combatArt.drag(ctx, b, all, xy, scale, fps && fps.m, fps ? fpsSees : null);
     for (var dw = 0; dw < all.length; dw++) {
       var dn2 = all[dw];
@@ -1176,6 +1179,12 @@
     var view = playerCamera(b);
     if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
     fps = view;
+    disclosure = observerView(b, fps?.m);
+    if (disclosure && state.selected && state.selected !== fps.m.id) {
+      const selected = b.bodies[state.selected];
+      if (!selected || (selected.side !== fps.m.side && !disclosure.allows(selected)))
+        state.selected = state.follow = null;
+    }
     if (PLAYER_HUD) updateHud(b);
     var mem = fogMemo(b);
     hitchMark('setup');
@@ -1562,7 +1571,7 @@
         // markCull: a dead man off the screen is not drawn (nor his shadow).
         if (!(MARK_CULL && offView(who.x, who.z, 2))) deadList.push({ body: who, p: xy(who.x, who.z) });
       } else {
-        var ps = BraidPresentation.soldier(b, who, alpha);
+        var ps = BraidPresentation.soldier(b, who, disclosure ? disclosure.sample(who, alpha) : alpha);
         if (HOLE_LOOK) holeLook(b, who, ps);
         liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z), made: madeOut(mem, who) });
       }
@@ -2160,6 +2169,7 @@
     var m = fps.m,
       yes;
     if (o === m) yes = true;
+    else if (disclosure && o.side !== m.side) yes = disclosure.allows(o);
     else if (!o.alive && SEEN_ONCE)
       yes = seenOnceSees(fps.b, o, o.x, o.z, 'prone'); // seenOnce: the dead lie still
     else if (!o.alive || o.downed) yes = fpsSees(o.x, o.z, 'prone');
@@ -3165,9 +3175,27 @@
      magazine, view reach, a compass needle pointing north. */
   function drawPlayerHud(b) {
     var m = fps.m,
-      list = b.rt.beliefs(m.idx),
+      list = disclosure ? [] : b.rt.beliefs(m.idx),
       warp = FOG_MEMORY && BELIEF_WARP && memo && memo.b === b;
-    if (warp) drawBeliefWarps(b, m, list);
+    if (disclosure) {
+      ctx.save();
+      ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffce81';
+      for (const [x, z, fade] of disclosure.marks) {
+        const [sx, sy] = toScreen(x, z);
+        ctx.globalAlpha = fade;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 6);
+        ctx.lineTo(sx + 6, sy);
+        ctx.lineTo(sx, sy + 6);
+        ctx.lineTo(sx - 6, sy);
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (warp && !disclosure) drawBeliefWarps(b, m, list);
     for (var k = 0; !warp && k < list.length; k++) {
       var t = list[k];
       if (t.source === 'seen' && t.age < 0.5 && m.visible.has(t.sub)) continue;
@@ -3611,6 +3639,8 @@
       row('seen deaths', r.seenDeaths);
 
     var selected = state.selected;
+    if (b.rt.flags?.g8Visibility && state.playerSession && b === state.a)
+      selected = b.rt.player >= 0 ? b.rt.ext[b.rt.player] : null;
     var idx = selected ? b.rt.idOf(selected) : -1;
     // Tells the runtime whose decisions to record. Recording never changes one.
     if (b.rt.inspect !== idx) simCall(b, 'inspect', [idx]);
@@ -3928,6 +3958,7 @@
       var body = b.bodies[b.order[k]];
       if (!body.alive) continue;
       if (onScreen && onScreen.indexOf(body.id) < 0) continue;
+      if (onScreen && disclosure && body.side !== fps.m.side) continue;
       var d = Math.hypot(body.x - x, body.z - z);
       if (d < bd) {
         bd = d;
@@ -4370,6 +4401,10 @@
       }
       for (var key in me.desc) Object.defineProperty(b, key, me.desc[key]);
       b.__clock = b.__briefs = null;
+      if (b.__localObservation) {
+        b.observationAt = b.__localObservation;
+        delete b.__localObservation;
+      }
     }
     sims[slot] = null;
   }
@@ -4398,7 +4433,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=17');
+      w = new Worker('sim-worker.js?v=18');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
