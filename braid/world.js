@@ -5943,6 +5943,8 @@
           : null;
       if (logistics) {
         rt.flags.logisticsFlow = true;
+        if (reinforce && opts.logisticsTiming === true && rt.flags.courseChoice && rt.flags.etaSources)
+          rt.flags.logisticsTiming = true;
         rt.adapter.logisticsReport = logistics.report;
       }
       function createLogistics() {

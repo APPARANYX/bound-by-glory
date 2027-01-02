@@ -202,7 +202,10 @@
         picture = [],
         assignments = [];
       picture[hq] = reports;
-      if (rt.flags.logisticsFlow) picture.logistics = rt.adapter.logisticsReport(hq);
+      if (rt.flags.logisticsFlow) {
+        picture.logistics = rt.adapter.logisticsReport(hq);
+        if (rt.flags.logisticsTiming) picture.logisticsEpoch = rt.epoch;
+      }
       if (rt.flags.airRecon) picture.recon = rt.adapter.reconReport(hq);
       // nextMove: he has the map, and knows how many trucks he was given.
       if (rt.flags.nextMove || rt.flags.g5Estimates) picture.trip = rt.adapter?.trip;
