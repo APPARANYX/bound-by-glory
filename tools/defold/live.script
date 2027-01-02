@@ -354,6 +354,7 @@ local function air_options(opts)
     local normal = opts.sizedDrop and not legacy and reports ~= "1"
     opts.cohesionReports = general and enabled(reports) and (normal or reports == "1" or review)
     opts.cohesionReviewOnly = opts.cohesionReports and review and reports ~= "1"
+    opts.logisticsFlow = general and s.option("logisticsFlow") == "1"
     opts.cohesionHold = opts.cohesionReports and enabled(hold) and (normal or hold == "1")
     return opts
 end

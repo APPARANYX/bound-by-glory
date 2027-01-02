@@ -1,0 +1,7 @@
+# G7 integration sequence
+
+1. G7a uses `?logisticsFlow=1` with the current G6 general. World supplies an immutable snapshot at force review. Its existing pool already excludes airborne holds. A regular request may be scheduled while that hold exists if enough separate credit remains. It pays only on successful delivery. Record the actual result at the transaction. Keep the G5 release and arrival functions unchanged in authority. A reset starts a new evidence history against the surviving World balances.
+2. G7b evaluates reinforcement evidence in the existing general. Use the current force picture, confirmed identities and G3 passage estimates. Separate the 30 s assignment target from movement duration. Do not infer membership or purpose from an ID suffix. Preserve the existing plan and order owners. Keep decision use separately reversible.
+3. Remaining work requires owner reports for relief, timed handover and safe mobility. Keep #1179’s 10 mode comparisons, 48 vetoes and 20 hidden probes as offline evidence. Never construct a second RF ledger, infer post safety from enemies or count a pending squad in line power. No ammunition economy.
+
+Rollback with `?logisticsFlow=0` or omit the switch. G6, trucks and respawn retain their independent settings. Run the G7 checks, the G5.5 and two-sided regressions, and the Defold option guard on each candidate. Require CI and Kit evidence by commit. Pair the same approved scenarios with the integrated G6 baseline before activation.

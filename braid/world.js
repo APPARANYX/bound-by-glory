@@ -5935,6 +5935,104 @@
         OVERRUN_S: 5 // s: ... this long destroys a post
       };
       var reinforce = RESPAWN ? { sides: [], posts: [], log: [], nextIncome: RF.INCOME_S } : null;
+      // G7. Record completed RF transactions only. The journal has no balance of its own.
+      // Install after initial planning so a report can never initialize the roster early.
+      const logistics =
+        opts.logisticsFlow === true && rt.flags.cohesionHold && rt.cfg.ownForceReports
+          ? createLogistics()
+          : null;
+      if (logistics) {
+        rt.flags.logisticsFlow = true;
+        rt.adapter.logisticsReport = logistics.report;
+      }
+      function createLogistics() {
+        const books = [];
+        function book(side) {
+          if (books[side]?.epoch !== rt.epoch)
+            books[side] = {
+              epoch: rt.epoch,
+              events: [],
+              arrivals: [],
+              posts: new Map(),
+              pending: null,
+              wasted: 0
+            };
+          return books[side];
+        }
+        // Global post names encode activity on the other side. Use local, stable identifiers instead.
+        function postId(b, p) {
+          if (!b.posts.has(p)) b.posts.set(p, b.posts.size + 1);
+          return b.posts.get(p);
+        }
+        function note(side, kind, fields) {
+          const b = book(side);
+          const id = sideName(side) + '/' + b.epoch + '/' + (b.events.length + 1);
+          const e = Object.freeze({ id, kind, at: time, ...fields });
+          b.events.push(e);
+          b.history = null;
+          if (kind === 'pending') b.pending = id;
+          if (kind === 'arrival') {
+            b.arrivals.push(e);
+            b.receipts = null;
+          }
+          if (kind === 'income') b.wasted += e.wasted;
+          return id;
+        }
+        function report(hq) {
+          if (!Number.isInteger(hq) || hq < 0 || hq >= rt.n) return null;
+          const side = rt.i.side[hq];
+          if ((side !== 0 && side !== 1) || rt.idOf(sideName(side) + '-hq') !== hq) return null;
+          const b = book(side);
+          const s = reinforce?.sides[side];
+          const pool = reinforce ? (s?.pool ?? RF.POOL0 * perSquad) : 0;
+          const airHeld = s?.airHeld ?? 0;
+          const pending = s?.due == null ? null : Object.freeze({ id: b.pending, due: s.due, men: perSquad });
+          const posts = [];
+          for (const p of reinforce?.posts || []) {
+            if (p.side !== side || p.builtAt == null) continue;
+            posts.push(
+              Object.freeze({ id: postId(b, p), area: p.objective, state: p.state, coolUntil: p.coolUntil })
+            );
+          }
+          return Object.freeze({
+            side: sideName(side),
+            epoch: b.epoch,
+            at: time,
+            through: b.events.length,
+            enabled: !!reinforce,
+            size: perSquad,
+            pool,
+            airHeld,
+            pending,
+            // Air is already deducted. A due replacement is conditional until World pays it.
+            uncommitted: Math.max(0, pool - (pending?.men ?? 0)),
+            cap: reinforce ? RF.CAP * perSquad : 0,
+            nextIncome: reinforce?.nextIncome ?? null,
+            arrived: s?.arrived ?? 0,
+            wasted: b.wasted,
+            posts: Object.freeze(posts),
+            arrivals: b.receipts || (b.receipts = Object.freeze(b.arrivals.slice())),
+            events: b.history || (b.history = Object.freeze(b.events.slice()))
+          });
+        }
+        return {
+          report,
+          note,
+          post(p, kind) {
+            if (p.builtAt != null) note(p.side, kind, { post: postId(book(p.side), p), area: p.objective });
+          },
+          finish(side, squad, area, reservation) {
+            const b = book(side);
+            note(side, squad ? 'arrival' : 'cancel', {
+              squad,
+              area,
+              reservation: reservation ?? b.pending,
+              men: squad ? perSquad : 0
+            });
+            if (reservation == null) b.pending = null;
+          }
+        };
+      }
       // One account per side. Only World advances income, including in no-respawn scenarios.
       function createSupport() {
         const costs = { bomb: 35, strafe: 20, drop: 25, mortar: 15, truck: 10, tank: 30, recon: 10 };
@@ -6135,6 +6233,7 @@
       }
       function destroyPost(p, why) {
         p.state = 'destroyed';
+        if (logistics) logistics.post(p, 'lost');
         p.destroyedAt = time;
         p.why = why;
         reinforce.log.push({ t: +time.toFixed(1), side: sideName(p.side), post: p.id, destroyed: why });
@@ -6220,6 +6319,7 @@
           if (p0.progress >= RF.BUILD_S) {
             p0.state = 'built';
             p0.builtAt = time;
+            if (logistics) logistics.post(p0, 'built');
             reinforce.log.push({ t: +time.toFixed(1), side: sideName(side), post: p0.id, built: ob.id });
           }
         }
@@ -6302,13 +6402,17 @@
         S.pool -= men;
         S.airHeld = men;
         airSlots += slots;
+        const heldEpoch = rt.epoch;
+        const reservation = logistics?.note(side, 'hold', { men });
         let held = true;
-        function release() {
+        function release(delivery = false) {
           if (!held) return;
           held = false;
           airSlots -= slots;
           S.pool += S.airHeld;
           delete S.airHeld;
+          if (logistics && !delivery && heldEpoch === rt.epoch)
+            logistics.note(side, 'cancel', { reservation, men });
         }
         // Each squad comes down in two rows of four. With more than one, the first two side by side, the others beside them.
         function sites(x, z, dir, radius) {
@@ -6383,8 +6487,8 @@
         function land(points, controlled) {
           if (!held || rt.n + airSlots > rt.cap || !clear(points)) return false;
           // Consume the escrow in the normal arrival transaction. No second roster or order path.
-          release();
-          const first = arrive(side, points);
+          release(true);
+          const first = arrive(side, points, reservation);
           if (player && controlled && rt.player < 0 && rt.possess(first.idx)) landed = first;
           return true;
         }
@@ -6397,9 +6501,11 @@
             if (clear(own)) down.push([k, own]);
           }
           if (!down.length) return null;
-          release();
+          release(true);
+          if (logistics && down.length < sticks)
+            logistics.note(side, 'cancel', { reservation, men: (sticks - down.length) * perSquad });
           return down.map(([k, own]) => {
-            const first = arrive(side, own);
+            const first = arrive(side, own, reservation);
             if (!k && player && controlled && rt.player < 0 && rt.possess(first.idx)) landed = first;
             return rt.ext[rt.i.parent[first.idx]];
           });
@@ -6411,13 +6517,13 @@
           steer,
           clear,
           land: squads === undefined ? land : landSticks,
-          release,
+          release: () => release(),
           guide,
           available: () => player && rt.player < 0,
           playing
         };
       }
-      function arrive(side, landing) {
+      function arrive(side, landing, reservation) {
         var S = reinforce.sides[side],
           tag = sideName(side),
           line = startLine[side],
@@ -6441,6 +6547,13 @@
           }
         S.pool -= perSquad;
         S.arrived += perSquad;
+        if (logistics)
+          logistics.finish(
+            side,
+            sqId,
+            landing ? 'airborne' : post ? post.objective : 'start line',
+            reservation
+          );
         if (post) {
           post.coolUntil = time + RF.POST_COOL;
           post.used++;
@@ -6477,7 +6590,13 @@
               si = ow === 'us' ? 0 : ow === 'ge' ? 1 : -1;
             if (si >= 0) {
               const ledger = R.sides[si];
+              const prior = ledger.pool;
               ledger.pool = Math.min(RF.CAP * perSquad - (ledger.airHeld || 0), ledger.pool + 1);
+              if (logistics)
+                logistics.note(si, 'income', {
+                  men: ledger.pool - prior,
+                  wasted: ledger.pool === prior ? 1 : 0
+                });
             }
           }
         }
@@ -6485,10 +6604,14 @@
         for (var side = 0; side < 2; side++) {
           var S = R.sides[side],
             deficit = S.start + S.arrived - fightingList(side).length;
-          if (S.due == null && deficit >= perSquad && canPay(side)) S.due = time + RF.DELAY_S;
+          if (S.due == null && deficit >= perSquad && canPay(side)) {
+            S.due = time + RF.DELAY_S;
+            if (logistics) logistics.note(side, 'pending', { due: S.due, men: perSquad });
+          }
           if (S.due != null && time >= S.due) {
             S.due = null;
             if (canPay(side)) arrive(side);
+            else if (logistics) logistics.finish(side, null, null, null);
           }
         }
       }

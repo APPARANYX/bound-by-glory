@@ -672,6 +672,7 @@
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
     if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
     if (made.g5Diagnostics && airOn('g5Estimates')) made.g5Estimates = true;
+    if (airOn('logisticsFlow')) made.logisticsFlow = true;
     if (airOn('g55')) made.g55 = true;
     if (airOn('frontLine')) made.frontLine = true; // spec 019, off unless asked for: guards on his front line only
     if (airOn('nextMove')) made.nextMove = true; // spec 020, the same, and with frontLine only: on when an attack failed

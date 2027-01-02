@@ -202,6 +202,7 @@
         picture = [],
         assignments = [];
       picture[hq] = reports;
+      if (rt.flags.logisticsFlow) picture.logistics = rt.adapter.logisticsReport(hq);
       if (rt.flags.airRecon) picture.recon = rt.adapter.reconReport(hq);
       // nextMove: he has the map, and knows how many trucks he was given.
       if (rt.flags.nextMove || rt.flags.g5Estimates) picture.trip = rt.adapter?.trip;
@@ -366,6 +367,7 @@
             }
           }
         }
+        if (brief && rt.flags.logisticsFlow) brief.logistics = view.reports.logistics;
         if (brief && rt.flags.g5Diagnostics) brief.opportunityLog = rt.opportunityLogs?.[hq] ?? null;
         return brief;
       },
