@@ -238,13 +238,14 @@ end
 
 -- The editor uses the live tile factory without changing the paused world's
 -- camera, tile generation or LRU. A replaced iframe cannot publish a late reply.
-local editor_tile, editor_job, retiring
+-- Retired editor textures use M.update's normal three-frame release countdown.
+local editor_tile, editor_job
 function M.explorer(q)
     if q and q.action == "explorerClose" then
         editor_job = nil
         if editor_tile then
             drop(editor_tile)
-            editor_tile, retiring = nil, 3
+            editor_tile = nil
             msg.post("@render:", "braid_explorer", {active = false})
         end
     elseif q and q.action == "explorerTile" then
@@ -269,15 +270,11 @@ function M.explorer(q)
             html5.run(ack .. "false)")
         elseif html5.run("window.braidMenu.explorerCurrent(" .. job.id .. ")") == "ok" then
             if editor_tile then drop(editor_tile) end
-            editor_tile, retiring = tile, 3
+            editor_tile = tile
             msg.post("@render:", "braid_explorer", {active = true, ticket = job.id})
         else
             drop(tile)
-            retiring = 3
         end
-    elseif retiring then
-        release_doomed()
-        retiring = retiring > 1 and retiring - 1 or nil
     end
 end
 
