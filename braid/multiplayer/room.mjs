@@ -153,11 +153,12 @@ export class Room {
     if (p.fire) seat.pressed = true;
     return true;
   }
-  tick(now) {
+  tick(now, observeInput) {
     const b = this.world;
     for (const s of this.seats.values()) {
       const m = s.body;
       if (!active(m)) {
+        observeInput?.(m.idx, 'inactive');
         s.input = null;
         s.pressed = false;
         continue;
@@ -165,6 +166,9 @@ export class Room {
       // If a medic revived this body, reacquire it before the next decision.
       if (!b.rt.isRemote(m.idx)) b.rt.claimRemote(m.idx);
       const p = s.input && now - s.at <= INPUT_TTL ? s.input : idle;
+      // The diagnostic observes the same selected request as the owning
+      // controller, after expiry and before any per-tick state changes.
+      observeInput?.(m.idx, p === idle ? 'idle' : 'input', p, p !== idle && (p.fire || s.pressed));
       const len = Math.hypot(p.x, p.z);
       const mode = p.stance === 2 ? 'crawl' : p.sprint ? 'dash' : p.steady ? 'slow' : 'walk';
       b.rt.inputRemote(m.idx, {

@@ -1,27 +1,33 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { Room } from './room.mjs';
+import { inputEvidence } from './input-evidence.mjs';
 
-let room, timer, next;
+let room, timer, next, inputs;
 let round = 0;
 function reset() {
   clearTimeout(timer);
   room = new Room({ ...workerData, round: ++round });
+  inputs = workerData.measureInputs ? inputEvidence(round) : undefined;
   parentPort.postMessage({ type: 'ready', info: room.info, terrain: room.terrain, state: room.status() });
 }
 function advance() {
   const start = performance.now();
-  const tick = room.tick(start);
+  const tick = room.tick(start, inputs?.record);
   const elapsed = performance.now() - start;
   // Local harness only. Keep per-client data and memory off the wire.
   let sample;
   if (workerData.measuring) {
     const memory = process.memoryUsage();
+    const evidenceStart = performance.now();
+    const evidence = inputs?.finish(Math.round(tick.state.time * 10));
+    const evidenceMs = performance.now() - evidenceStart;
     sample = {
       elapsed,
       heapUsed: memory.heapUsed,
       arrayBuffers: memory.arrayBuffers,
       frames: tick.frames.length,
-      allocatedBytes: tick.frames.reduce((sum, f) => sum + f.bytes.byteLength, 0)
+      allocatedBytes: tick.frames.reduce((sum, f) => sum + f.bytes.byteLength, 0),
+      ...(evidence ? { inputEvidence: evidence, inputEvidenceMs: evidenceMs } : {})
     };
   }
   parentPort.postMessage(

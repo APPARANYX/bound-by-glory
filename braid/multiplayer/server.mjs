@@ -68,7 +68,8 @@ export async function start({
   size = 500,
   g8Visibility = false,
   wideControl = false,
-  onSample
+  onSample,
+  measureInputs = false
 } = {}) {
   if (
     !Number.isInteger(port) ||
@@ -88,6 +89,8 @@ export async function start({
   }
   if (!local.has(host) && !tls) throw new Error('Use TLS on a network interface or proxy to loopback');
   const measuring = typeof onSample === 'function';
+  if (measureInputs && (!measuring || !local.has(host) || origin))
+    throw new Error('Input evidence requires a local diagnostic');
   if (wideControl && (!measuring || g8Visibility || !local.has(host) || origin))
     throw new Error('Wide control requires a local diagnostic');
   mapScenario(size, g8Visibility === true || wideControl === true);
@@ -105,7 +108,16 @@ export async function start({
   const handler = (req, res) => serve(req, res, status);
   const server = tls ? https.createServer(tls, handler) : http.createServer(handler);
   const worker = new Worker(new URL('./simulation.mjs', import.meta.url), {
-    workerData: { seed, squads, duration, size, g8Visibility: g8Visibility === true, wideControl, measuring }
+    workerData: {
+      seed,
+      squads,
+      duration,
+      size,
+      g8Visibility: g8Visibility === true,
+      wideControl,
+      measuring,
+      measureInputs: measureInputs === true
+    }
   });
   const post = msg => worker.postMessage(msg);
   const json = (p, data) => p.ws.send(JSON.stringify(data));

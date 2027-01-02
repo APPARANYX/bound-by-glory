@@ -20,13 +20,18 @@ assert.ok(mapArgs.length <= 1, 'Choose one map size');
 const size = mapArgs.length ? Number(mapArgs[0].slice(7)) : 500;
 let samples,
   delivery,
+  latestInputEvidence,
   draining = false;
 const game = await start({
   port: 0,
   size,
   g8Visibility: personal,
   wideControl,
-  onSample: sample => samples?.push(sample)
+  measureInputs: true,
+  onSample: sample => {
+    latestInputEvidence = sample.inputEvidence;
+    samples?.push(sample);
+  }
 });
 const codec = game.status().snapshotVersion === 2 && assignedSnapshot([2], game.status().size);
 const clients = [],
@@ -112,6 +117,7 @@ try {
   assert.deepEqual(sides, [Math.ceil(total / 2), Math.floor(total / 2)]);
   await sleep(400);
   const begin = game.status().time;
+  const inputPrefix = latestInputEvidence ?? null;
   const startTime = performance.now();
   delivery = deliveryWindow(Math.round(begin * 10), total);
   bytes = voices = 0;
@@ -199,6 +205,17 @@ try {
     sizeMetres: end.size,
     seed: end.seed,
     simulationSamples: measured.length,
+    inputEvidence: {
+      before: inputPrefix,
+      after: measured.at(-1)?.inputEvidence ?? null,
+      // One entry per measured host tick. Only compare paired runs with
+      // matching windows and history digests, and review the actual setup.
+      selected: measured.reduce((n, sample) => n + (sample.inputEvidence?.selected ?? 0), 0),
+      digestP95Ms: percentile(
+        measured.map(sample => sample.inputEvidenceMs),
+        0.95
+      )
+    },
     gapSamples: gaps.length,
     framesAllocated: sum('frames'),
     frameBytesAllocated: sum('allocatedBytes'),
@@ -239,6 +256,10 @@ try {
   console.log(JSON.stringify(result, null, 2));
   assert.ok(measured.length && gaps.length);
   assert.equal(result.simulationSamples, delivered.lastTick - delivered.firstTick + 1);
+  assert.equal(result.inputEvidence.before?.tick ?? 0, delivered.firstTick - 1);
+  assert.equal(result.inputEvidence.after?.tick, delivered.lastTick);
+  assert.ok(measured.every(s => s.inputEvidence?.round === result.inputEvidence.after.round));
+  if (inputPrefix) assert.equal(inputPrefix.round, result.inputEvidence.after.round);
   assert.equal(result.framesAllocated, result.framesExpected);
   assert.equal(result.missingTicks, 0);
   assert.equal(result.frameBytesReceived, result.frameBytesAllocated);

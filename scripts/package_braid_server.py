@@ -30,6 +30,7 @@ def package(destination):
         output.writestr(base + 'package.json', json.dumps(manifest, indent=2) + '\n')
         add(APP / 'package-lock.json', 'package-lock.json')
         for name in ('package.json', 'server.mjs', 'setup.mjs', 'load.mjs', 'load-window.mjs',
+                     'input-evidence.mjs',
                      'simulation.mjs', 'room.mjs', 'voice.cjs', 'runtime-check.cjs',
                      'room-check.mjs', 'server-check.mjs', 'assigned-server-check.mjs', 'voice-check.cjs'):
             add(APP / name)
