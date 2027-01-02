@@ -227,7 +227,7 @@ async function install() {
       swap(
         view,
         '    ground.frame(s.frame)',
-        '    require("breakables").reset(s.frame, s.ppm)\n    ground.frame(s.frame)'
+        '    require("breakables").reset(s.frame, s.ppm, ground.depth)\n    ground.frame(s.frame)'
       ),
       '    ground.frame(f)',
       '    require("breakables").apply(f.breakables,f.contact)\n    ground.frame(f)'

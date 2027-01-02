@@ -16,7 +16,8 @@ local BLEED = 48 -- m round an impact whose tiles go (lab.js DAMAGE_BLEED 18 m p
 -- Depths in the tile pass, bottom up: each layer's overview under its tiles, as lab.js tiles() draws them;
 -- between them the effects (fx.lua, project.cjs FX_MESHES) and the men (actors.lua: shadows .07, the dead
 -- .08, the living .1 to .13, flashes .15); then the tops, the roofs (ROOF_Z) and what flies over them.
-local Z = {oground = 0.01, ground = 0.03, oover = 0.045, over = 0.05, otops = 0.2, tops = 0.25}
+local Z
+local LEGACY_Z = {oground = 0.01, ground = 0.03, oover = 0.045, over = 0.05, otops = 0.2, tops = 0.25}
 -- Drawn over the men and the fog shade (the render's "roof" pass, as lab.js drawBuildingTops comes after
 -- both): the 'tops' layer and the roofs.
 local TOP = {tops = true, otops = true}
@@ -119,6 +120,13 @@ function M.init(view_root, tile_factory, top_factory, is_mobile)
     root, factory_url, top_url, mobile = view_root, tile_factory, top_factory, is_mobile
     local st = require("state")
     mesh_over = st.option("worldMesh") ~= "0" and st.option("breakableMesh") ~= "0"
+    -- Keep the accepted order unless explicitly comparing M3. Do not change
+    -- the painter's inputs, texture allocation, battle options or saved data.
+    M.depth = st.option("sceneDepth") == "1" and require("scene_depth") or nil
+    Z = M.depth and M.depth.tiles or LEGACY_Z
+    if st.option("sceneDepthLog") == "1" then
+        print("BRAID sceneDepth=" .. (M.depth and "1" or "0"))
+    end
     POT = st.flag("potTextures", true)
     M.blob = html5 ~= nil and st.flag("webBlob", true)
     DIAG.keep_textures = not st.flag("tileRelease", true)
@@ -228,9 +236,10 @@ local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top, source)
 end
 
 -- A house's roof (setup.houses: x, z, turn, half sizes), turned and placed over it.
-make_roof = function(pixels, w, h, hs)
-    local r = make_sprite(pixels, w, h, 0, 0, 1, 1, ROOF_Z, true)
-    go.set_position(vmath.vector3(hs[1] * ppm - 512, hs[2] * ppm - 512, ROOF_Z), r.id)
+make_roof = function(pixels, w, h, hs, index)
+    local z = M.depth and M.depth.sprite_z("roof", index) or ROOF_Z
+    local r = make_sprite(pixels, w, h, 0, 0, 1, 1, z, true)
+    go.set_position(vmath.vector3(hs[1] * ppm - 512, hs[2] * ppm - 512, z), r.id)
     go.set_rotation(vmath.quat_rotation_z(hs[3]), r.id)
     go.set_scale(vmath.vector3(2 * hs[4] * ppm / w, 2 * hs[5] * ppm / h, 1), r.id)
     return r
@@ -258,7 +267,7 @@ local function arrived(header, pixels)
     if q.scenery then
         if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
         counter = counter + 1
-        scenery.arrived(pixels, "/braid_ground/props" .. counter, texture_info, factory_url, root, ppm)
+        scenery.arrived(pixels, "/braid_ground/props" .. counter, texture_info, factory_url, root, ppm, M.depth)
         return
     end
     -- A sprite sheet for the effects' scenery (fx.lua): to its owner, or asked again later.
@@ -316,7 +325,7 @@ local function arrived(header, pixels)
         if old then drop(old) end
         roofs[roof] = nil
         if st and st[1] == 0 then return end
-        local r = make_roof(pixels, w, hh, houses[roof])
+        local r = make_roof(pixels, w, hh, houses[roof], roof)
         r.L, r.ver, r.alpha = q.L, q.ver, old and old.alpha
         roofs[roof] = r
         return
@@ -560,9 +569,14 @@ roofs_update = function(quad, dev)
                 end
             end
             if r then
-                local want = inside[k] and .14 or 1
-                r.alpha = r.alpha and want + (r.alpha - want) * keep or want
-                local a = r.alpha * (st[1] == 2 and .52 or 1)
+                local a
+                if M.depth then
+                    r.alpha, a = M.depth.roof_alpha(st[1], inside[k], r.alpha, keep)
+                else
+                    local want = inside[k] and .14 or 1
+                    r.alpha = r.alpha and want + (r.alpha - want) * keep or want
+                    a = r.alpha * (st[1] == 2 and .52 or 1)
+                end
                 if r.tint ~= a then
                     go.set(msg.url(nil, r.id, "sprite"), "tint.w", a)
                     r.tint = a

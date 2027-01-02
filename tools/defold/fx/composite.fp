@@ -25,7 +25,7 @@ uniform fs_uniforms
     highp vec4 u_warp[24]; // each: centre (window px), radius, kind (0 flutter, 1 shock ring); its numbers
     highp vec4 u_feel;  // lab.js drawFeel: the shake (window px), its scale (0: no shake), the grey (0-1)
     highp vec4 u_hits[8]; // its red marks: centre (window px), radius, alpha (0: none)
-    highp vec4 u_medic; // lab.js drawMedicRange: the orange edge's alpha (0: none), its depth (window px)
+    highp vec4 u_medic; // lab.js drawMedicRange: the orange edge's alpha (0: none), its depth (window px), blast wash, unused
     highp vec4 u_aa;    // 1 with FXAA; a window px in uv; the cone's skip (?coneSkip: 0 off, 1 on, 2 check)
 };
 
@@ -116,6 +116,8 @@ mediump vec3 film(mediump vec3 c)
 mediump vec3 felt(mediump vec3 c, highp vec2 px)
 {
     c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))), u_feel.w);
+    // Cool the world before drawing directional marks. Keep black black.
+    c *= mix(vec3(1.0), vec3(0.76, 0.91, 1.06), u_medic.z);
     for (int i = 0; i < 8; i++) {
         highp vec4 h = u_hits[i];
         if (h.w <= 0.0) continue;

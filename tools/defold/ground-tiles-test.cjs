@@ -110,6 +110,13 @@ function game(flags) {
     'flags'
   );
   run(HOST, 'host');
+  if (flags.sceneDepth === '1')
+    run(
+      `package.preload.scene_depth=function()
+    ${fs.readFileSync(path.join(__dirname, 'scene_depth.lua'), 'utf8')}
+  end`,
+      'depth'
+    );
   run(fs.readFileSync(path.join(__dirname, 'ground.lua'), 'utf8'), 'ground.lua');
   lua.lua_setglobal(L, to_luastring('G'));
   lua.lua_settop(L, 0);
@@ -139,6 +146,66 @@ function game(flags) {
   };
   return { run: call, update, shown, value };
 }
+
+// M3: observe the real sprite transforms and HUD occlusion, not just a list
+// sorted in the test. Reverse roof replies and the two immutable atlas pages.
+for (const mode of ['', '0', '1']) {
+  const gameView = game({ sceneDepth: mode });
+  gameView.run(
+    `
+    package.preload.scenery=function()
+      ${fs.readFileSync(path.join(__dirname, 'scenery.lua'), 'utf8')}
+    end
+    assert((G.depth~=nil)==(FLAGS.sceneDepth=='1'))
+    local quad={{80,80},{120,80},{120,120},{80,120}}
+    local function step(reverse)
+        if reverse then
+            local a={}
+            for j=#PAINT,1,-1 do a[#a+1]=PAINT[j] end
+            PAINT=a
+        end
+        DELIVER()
+        G.update(quad,2)
+    end
+    local function sample(reverse)
+        G.reset(500,2.048,{upload=function() end})
+        local a={side=128,items={{10,91,93,2,1,0,1,16,80,80,2,2}}}
+        local b={side=128,items={{3,92,93,2,1,0,1,16,80,80,2,2}}}
+        G.frame({setup={houses={{100,100,math.pi/2,6,2},{102,100,0,2,2}}},
+            roofs={{1,0},{2,0}}, inside={0}, sceneryPages=reverse and {b,a} or {a,b}})
+        for i=1,12 do step(reverse) end
+        local rank={}
+        for _,o in pairs(OBJECTS) do
+            if o.shown and ((o.z>=.30 and o.z<.35) or (o.z>=.052 and o.z<.059)) then
+                local x=math.floor(.5+(o.pos.x+512)/2.048)
+                assert(not rank[x],"duplicate visible sprite")
+                rank[x]=o.z
+            end
+        end
+        assert(rank[91] and rank[92] and rank[100] and rank[102],"missing depth fixture")
+        if G.depth then
+            assert(rank[91]>rank[92] and rank[100]<rank[102],"arrival order leaked into depth")
+        else
+            assert(rank[91]==.052 and rank[92]==.052 and rank[100]==.3 and rank[102]==.3)
+        end
+        assert(math.abs(G.roof_cover(100,105)-.14)<1e-8,"occupied rotated roof")
+        assert(G.roof_cover(104,105)==0,"outside rotated footprint")
+        assert(G.roof_cover(101,100)==.52,"strongest overlapping cover")
+        G.frame({inside={},roofs={{1,0},{0,1}},sceneryGone={10}})
+        for i=1,8 do step(reverse) end
+        assert(G.roof_cover(100,105)>.999 and G.roof_cover(103,100)==0,"exit or collapse")
+        for _,o in pairs(OBJECTS) do
+            assert(o.z<.052 or o.z>=.059 or o.z==rank[92],"retired prop")
+        end
+        return rank
+    end
+    local first,second=sample(false),sample(true)
+    for x,z in pairs(first) do assert(second[x]==z,"reordered sprite") end
+  `,
+    'scene-depth'
+  );
+}
+console.log('M3: live roofs, rotated coverage, collapse, page order and default/0/1 rollback passed');
 
 // Zoom into a trimmed parent while the four children are still in flight.
 // One child overlaps the stored image. The other three are entirely clear.

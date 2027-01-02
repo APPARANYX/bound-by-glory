@@ -34,7 +34,7 @@ function M.request(ask)
     ask({scenery=pending})
 end
 
-function M.arrived(pixels, path, info, factory_url, root, ppm)
+function M.arrived(pixels, path, info, factory_url, root, ppm, depth)
     local sheet = pending
     pending = nil
     if not sheet then return end
@@ -57,7 +57,7 @@ function M.arrived(pixels, path, info, factory_url, root, ppm)
     local page = {atlas=atlas,tex=tex,live=#rows}
     pages[page] = true
     for i,r in ipairs(rows) do
-        local z = .052 -- above the obstacle tiles, below actors
+        local z = depth and depth.sprite_z("scenery", r[1]) or .052 -- above the obstacle tiles, below actors
         local id = factory.create(factory_url,vmath.vector3(0,0,z),vmath.quat(),nil,vmath.vector3(1,1,1))
         go.set_parent(id,root,false)
         go.set_rotation(vmath.quat(),id)
