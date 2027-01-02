@@ -43,14 +43,17 @@ function medicTarget(m, soldiers) {
 }
 
 export class Room {
-  constructor({ seed = 7, squads = 25, duration = 900, g8Visibility = false, round = 1 } = {}) {
+  constructor({ seed = 7, squads = 25, duration = 900, g8Visibility = false, wideControl = false, round = 1 } = {}) {
     if (!Number.isInteger(squads) || squads < 1 || squads > 25) throw new Error('Expected 1 to 25 squads');
     if (!Number.isInteger(round) || round < 1 || round > 0xffffffff) throw new RangeError('Invalid round');
     this.round = round;
     this.assignment = 0;
-    this.shared = g8Visibility === true;
+    // The format-only control is internal to the loopback load harness.
+    if (wideControl === true && g8Visibility === true) throw new Error('Choose one view');
+    this.wideControl = wideControl === true;
+    this.shared = g8Visibility === true || this.wideControl;
     this.world = World.createBattle({
-      g8Visibility: this.shared,
+      g8Visibility: g8Visibility === true,
       seed,
       scenario: 'meeting',
       squads,

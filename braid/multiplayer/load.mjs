@@ -4,14 +4,24 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { start } from './server.mjs';
-import { decode } from './public/snapshot.mjs';
+import { assignedSnapshot, decode } from './public/snapshot.mjs';
 
 const volley = process.argv.includes('--volley');
 const total = Number(process.argv[2] ?? 400),
   seconds = Number(process.argv[3] ?? 10);
 assert.ok(Number.isInteger(total) && total >= 1 && total <= 400);
 assert.ok(Number.isInteger(seconds) && seconds >= 2 && seconds <= 300);
-const game = await start({ port: 0 });
+const personal = process.argv.includes('--personal');
+const wideControl = process.argv.includes('--wide-control');
+const fixed = process.argv.includes('--fixed');
+const samples = [];
+const game = await start({
+  port: 0,
+  g8Visibility: personal,
+  wideControl,
+  onSample: sample => samples.push(sample)
+});
+const codec = game.status().snapshotVersion === 2 && assignedSnapshot([2], game.status().size);
 const clients = [],
   ids = new Set(),
   sides = [0, 0];
@@ -22,17 +32,18 @@ let voices = 0,
   controls = 0,
   seq = 0;
 let clock, speak, interval;
-const times = [],
-  gaps = [];
+const gaps = [];
 const target = game.address.replace('http:', 'ws:') + '/battle';
 
 function connect(i) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(target, { origin: game.address, handshakeTimeout: 5000 });
-    const c = { ws, frames: 0, team: i % 2 };
+    const c = { ws, frames: 0, team: i % 2, missed: 0 };
     clients.push(c);
     ws.binaryType = 'arraybuffer';
-    ws.on('open', () => ws.send(JSON.stringify({ type: 'join', team: c.team ? 'ge' : 'us' })));
+    ws.on('open', () =>
+      ws.send(JSON.stringify({ type: 'join', snapshotVersions: [1, 2], team: c.team ? 'ge' : 'us' }))
+    );
     ws.on('error', reject);
     ws.on('close', () => {
       lost++;
@@ -59,13 +70,24 @@ function connect(i) {
       }
       const now = performance.now();
       c.frames++;
-      if (i === 0) {
-        if (c.last) gaps.push(now - c.last);
-        c.last = now;
-        times.push(game.status().stepMs);
+      if (c.last !== undefined) {
+        gaps.push(now - c.last);
+        c.gapMax = Math.max(c.gapMax ?? 0, now - c.last);
       }
+      c.last = now;
       // Decode every client’s own view to steer it upfield until contact.
-      const frame = decode(data);
+      const frame = codec ? codec.decode(data) : decode(data);
+      if (codec) {
+        assert.equal(frame.round, c.seat.round);
+        assert.equal(frame.assignment, c.seat.assignment);
+        assert.equal(frame.id, c.seat.id);
+      }
+      const tick = Math.round(frame.time * 10);
+      if (c.tick !== undefined) {
+        assert.ok(tick > c.tick);
+        c.missed += tick - c.tick - 1;
+      }
+      c.tick = tick;
       const me = frame.bodies.find(m => m.id === c.seat.id);
       assert.ok(me);
       c.start ??= me;
@@ -77,6 +99,7 @@ function connect(i) {
   });
 }
 function percentile(values, ratio) {
+  if (!values.length) return null;
   const sorted = values.slice().sort((a, b) => a - b);
   return Math.round(sorted[Math.floor((sorted.length - 1) * ratio)] * 10) / 10;
 }
@@ -91,12 +114,25 @@ try {
   const startTime = performance.now();
   const baseline = clients.map(c => c.frames);
   bytes = voices = 0;
-  times.length = gaps.length = 0;
+  const skipped = game.status().skipped;
+  samples.length = gaps.length = 0;
+  for (const c of clients) {
+    c.missed = 0;
+    c.gapMax = 0;
+    c.last = undefined;
+  }
   clock = setInterval(() => {
     seq++;
     for (const c of clients) {
       if (c.ws.readyState !== WebSocket.OPEN || !c.me?.alive || c.me.downed) continue;
       const dir = c.team ? -1 : 1;
+      // Fixed requests ignore new information. Network scheduling and
+      // the actual acceptance tick still need independent verification.
+      if (fixed) {
+        c.ws.send(JSON.stringify({ type: 'input', seq, x: 0, z: dir, aim: c.team ? Math.PI : 0, stance: 0 }));
+        controls++;
+        continue;
+      }
       const aim = c.enemy ? Math.atan2(c.enemy.x - c.me.x, c.enemy.z - c.me.z) : c.team ? Math.PI : 0;
       const fire = !!c.enemy || (volley && seq % 50 < 5);
       c.ws.send(
@@ -143,7 +179,28 @@ try {
   const elapsed = (performance.now() - startTime) / 1000;
   const end = game.status();
   const frames = clients.map((c, i) => c.frames - baseline[i]);
+  const times = samples.map(sample => sample.elapsed);
+  const peak = key => samples.reduce((n, s) => Math.max(n, s[key]), 0);
+  const sum = key => samples.reduce((n, s) => n + s[key], 0);
   const result = {
+    mode: personal ? 'personal' : wideControl ? 'wide control' : 'legacy',
+    fixed,
+    sizeMetres: end.size,
+    seed: end.seed,
+    simulationSamples: samples.length,
+    gapSamples: gaps.length,
+    framesAllocated: sum('frames'),
+    frameBytesAllocated: sum('allocatedBytes'),
+    framesReceived: frames.reduce((n, v) => n + v, 0),
+    missingTicks: clients.reduce((n, c) => n + c.missed, 0),
+    workerHeapPeak: peak('heapUsed'),
+    workerBuffersPeak: peak('arrayBuffers'),
+    workerHeapEnd: samples.at(-1)?.heapUsed,
+    workerBuffersEnd: samples.at(-1)?.arrayBuffers,
+    clientMaxGapP95Ms: percentile(
+      clients.map(c => c.gapMax),
+      0.95
+    ),
     volley,
     clients: ids.size,
     bySide: sides,
@@ -165,9 +222,12 @@ try {
     deliveredVoiceFrames: voices,
     radioLeaks,
     lost,
-    skipped: end.skipped
+    skipped: end.skipped - skipped
   };
   console.log(JSON.stringify(result, null, 2));
+  assert.ok(samples.length && gaps.length);
+  assert.equal(result.missingTicks, 0);
+  assert.equal(result.skipped, 0);
   assert.equal(lost, 0);
   assert.equal(radioLeaks, 0);
   assert.ok(result.minFrames > 0 && result.moved > 0);

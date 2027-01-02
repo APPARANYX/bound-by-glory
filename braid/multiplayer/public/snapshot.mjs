@@ -123,7 +123,8 @@ function encoderFor(room, format, negotiated = false) {
     if (!Array.isArray(marks) || marks.length > markCapacity) throw new RangeError('Invalid marker count');
     const m = seat.body;
     const scoped = format === assigned;
-    const frame = scoped ? world.observationAt(m) : null;
+    const personal = scoped && !room.wideControl;
+    const frame = personal ? world.observationAt(m) : null;
     if (scoped) {
       if (!Number.isInteger(seat.round) || seat.round <= 0 || seat.round > 0xffffffff ||
           !Number.isInteger(seat.assignment) || seat.assignment <= 0 || seat.assignment > 0xffffffff ||
@@ -150,11 +151,11 @@ function encoderFor(room, format, negotiated = false) {
     function contacts(indices, downed) {
       if (!indices) return;
       for (const contact of indices) {
-        const row = rows[scoped ? contact.idx : contact];
+        const row = rows[personal ? contact.idx : contact];
         if (!row || row.b.side === m.side || !row.b.alive || !!row.b.downed !== downed) continue;
         out.set(row.bytes, at);
         // World captures the observed location before the next movement.
-        if (scoped) writePosition(v, at + 2, contact, format);
+        if (personal) writePosition(v, at + 2, contact, format);
         // No opponent squad or possession flag.
         out[at + end - 1] &= 15;
         out[at + end] = 0;
@@ -167,8 +168,8 @@ function encoderFor(room, format, negotiated = false) {
         out.set(pose, at);
         at += BODY;
       }
-      contacts(scoped ? frame?.live : m.visible, false);
-      contacts(scoped ? frame?.downed : m.visibleDown, true);
+      contacts(personal ? frame?.live : m.visible, false);
+      contacts(personal ? frame?.downed : m.visibleDown, true);
     } else {
       out.set(rows[m.idx].bytes, at);
       at += BODY;

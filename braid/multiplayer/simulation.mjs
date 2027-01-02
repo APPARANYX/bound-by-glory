@@ -12,8 +12,20 @@ function advance() {
   const start = performance.now();
   const tick = room.tick(start);
   const elapsed = performance.now() - start;
+  // Local harness only. Keep per-client data and memory off the wire.
+  let sample;
+  if (workerData.measuring) {
+    const memory = process.memoryUsage();
+    sample = {
+      elapsed,
+      heapUsed: memory.heapUsed,
+      arrayBuffers: memory.arrayBuffers,
+      frames: tick.frames.length,
+      allocatedBytes: tick.frames.reduce((sum, f) => sum + f.bytes.byteLength, 0)
+    };
+  }
   parentPort.postMessage(
-    { type: 'tick', ...tick, elapsed },
+    { type: 'tick', ...tick, elapsed, sample },
     tick.frames.map(f => f.bytes)
   );
   if (tick.state.ended) return;

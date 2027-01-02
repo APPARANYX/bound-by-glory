@@ -65,7 +65,9 @@ export async function start({
   seed = 7,
   squads = 25,
   duration = 900,
-  g8Visibility = false
+  g8Visibility = false,
+  wideControl = false,
+  onSample
 } = {}) {
   if (
     !Number.isInteger(port) ||
@@ -84,6 +86,9 @@ export async function start({
     throw new Error('Network games require BRAID_ORIGIN and a BRAID_CODE of at least 12 characters');
   }
   if (!local.has(host) && !tls) throw new Error('Use TLS on a network interface or proxy to loopback');
+  const measuring = typeof onSample === 'function';
+  if (wideControl && (!measuring || g8Visibility || !local.has(host) || origin))
+    throw new Error('Wide control requires a local diagnostic');
   const peers = new Map();
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   let info,
@@ -98,7 +103,7 @@ export async function start({
   const handler = (req, res) => serve(req, res, status);
   const server = tls ? https.createServer(tls, handler) : http.createServer(handler);
   const worker = new Worker(new URL('./simulation.mjs', import.meta.url), {
-    workerData: { seed, squads, duration, g8Visibility: g8Visibility === true }
+    workerData: { seed, squads, duration, g8Visibility: g8Visibility === true, wideControl, measuring }
   });
   const post = msg => worker.postMessage(msg);
   const json = (p, data) => p.ws.send(JSON.stringify(data));
@@ -230,6 +235,7 @@ export async function start({
       if (msg.type === 'join') json(p, { type: 'welcome', ...info, ...terrain, team: p.team });
       json(p, { type: 'seat', ...msg.seat });
     } else if (msg.type === 'tick') {
+      if (measuring) onSample(msg.sample);
       state = msg.state;
       stepMs = Math.round(msg.elapsed * 10) / 10;
       for (const f of msg.frames) {
