@@ -231,9 +231,15 @@ assert.throws(
   () => audit(bytes(manifest), 'e'.repeat(64), () => assert.fail('read before lock')),
   /Manifest hash/
 );
+// Match the exact-window private runner's inclusive 2–600 host-tick contract.
+for (const warmupTicks of [2, 600]) {
+  const report = run(null, { ...manifest, cases: [{ ...cases[0], warmupTicks }] });
+  assert.equal(report.results[0].state, 'within-numeric-budgets');
+  assert.equal(report.decision, 'HOLD');
+}
 for (const cases2 of [
   [cases[0], cases[0]],
-  [{ ...cases[0], warmupTicks: 0 }],
+  ...[-1, 0, 1, 1.5, 601, '2', undefined].map(warmupTicks => [{ ...cases[0], warmupTicks }]),
   [cases[0], { ...cases[0], id: 'other' }]
 ]) {
   const m = bytes({ ...manifest, cases: cases2 });
@@ -243,5 +249,5 @@ for (const cases2 of [
   );
 }
 console.log(
-  'G8a load intake passed: 24 synthetic pairs, missing matrix cells and arms, input/identity mismatch, budgets, duplicate and lock refusals; HOLD'
+  'G8a load intake passed: 24 synthetic pairs, missing matrix cells and arms, input/identity mismatch, budgets, warm-up bounds, duplicate and lock refusals; HOLD'
 );

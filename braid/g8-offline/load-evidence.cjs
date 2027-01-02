@@ -32,7 +32,8 @@ function manifestOf(bytes, lock) {
       c.repeat < 1 ||
       !integer(c.seed) ||
       !integer(c.warmupTicks) ||
-      c.warmupTicks < 1 ||
+      c.warmupTicks < 2 ||
+      c.warmupTicks > 600 ||
       !sha(c.setup, 64)
     )
       throw Error('Invalid case');
