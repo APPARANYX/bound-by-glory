@@ -7,6 +7,7 @@ for (const test of [
   'runtime-check.cjs',
   'room-check.mjs',
   'snapshot-control-check.mjs',
+  'snapshot-wide-check.mjs',
   'voice-check.cjs',
   'client-check.mjs'
 ]) {
