@@ -645,12 +645,12 @@
     }
   }
   function approveReplacement() {
-    if (busy) return false;
-    // A failed first load has no map to replace. Let Generate and Import retry.
-    if (!map) return true;
-    if (!ready) return false;
+    if (busy || (map && !ready)) return false;
+    // A failed first load keeps the saved draft's protection. Retrying may
+    // replace it only after the same explicit confirmation as a visible map.
     if (protectedDraft)
       return confirm('Replace the saved draft and discard any unsaved edits in this temporary map?');
+    if (!map) return true;
     return !dirty || confirm('Replace the current landscape and its marker edits?');
   }
   el('keepMap').addEventListener('click', async () => {
@@ -745,6 +745,9 @@
   }
   async function prepare(next, { persist = true, protect = false } = {}) {
     ready = false;
+    // Remember protection before the first draw. A failed initial load has
+    // no map yet, but its saved bytes still belong to the user.
+    if (!map) protectedDraft = protectedDraft || protect;
     pointer.clear();
     multiGesture = false;
     canvas.classList.remove('drag');
