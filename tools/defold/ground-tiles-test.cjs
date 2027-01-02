@@ -175,8 +175,15 @@ game({}).run(`
   request(3) reply(3,"bad")
   assert(OBJECTS[id] and #replies==1 and replies[1]:find("false"))
   request(4) G.explorer({action="explorerClose"}) reply(4,"good")
-  G.explorer() G.explorer()
-  assert(not next(OBJECTS) and #replies==1 and freed==2)
+  local quad={{0,0},{1000,0},{1000,1000},{0,1000}}
+  for i=1,2 do
+    G.update(quad,1)
+    G.explorer()
+    assert(freed==0, "editor texture released before the normal three-frame delay")
+  end
+  G.update(quad,1)
+  G.explorer()
+  assert(not OBJECTS[id] and #replies==1 and freed==2)
 `, 'Explorer viewport')
 console.log('Explorer camera placement, stale reply, failed decode, close and resource release passed')
 
