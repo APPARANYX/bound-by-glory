@@ -1349,8 +1349,7 @@ function g2(trace) {
       // sample at or before the decision, whatever kind of distress the census labelled around it (or none: consolidationHold)
       var route = routeOutAt(trace, m.side, m.sq, m.t);
       var srcFresh = m.srcAge != null && m.srcAge <= 15;
-      var why =
-        route == null ? 'unmeasured' : !srcFresh ? 'stale' : !route ? 'noRoute' : null;
+      var why = route == null ? 'unmeasured' : !srcFresh ? 'stale' : !route ? 'noRoute' : null;
       if (why) out.pullBackIllegal[why]++;
       else out.pullBackLegal++;
       return;
