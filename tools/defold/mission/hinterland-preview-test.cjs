@@ -470,6 +470,40 @@ async function firstRenderRecovery() {
   assert.equal((await p.export()).seed, 110);
   console.log('First-render recovery, Generate/Import and protected draft bytes PASS');
 }
+async function priorDraftRecovery() {
+  const storage = disposableStorage(),
+    priorKey = 'bbg.hinterland.preview.v3',
+    original = H.snapshot(H.generate(107));
+  original.markers[0].name = 'Protected v3 draft';
+  storage.setItem(priorKey, JSON.stringify(original));
+  let failures = 2;
+  const p = await page(
+    storage,
+    '?seed=108',
+    [true],
+    false,
+    (...args) => {
+      const view = args[2];
+      if (view?.overview && failures) {
+        failures--;
+        throw new Error('Simulated first-render failure');
+      }
+    },
+    true
+  );
+  assert.equal(p.el('generate').disabled, false);
+  assert.equal(storage.getItem(key), null);
+  p.el('seed').value = '109';
+  await p.fire('generate', 'click');
+  assert.equal(storage.getItem(key), null, 'v3 draft was hidden by a recovery map');
+  assert.equal(storage.getItem(priorKey), JSON.stringify(original));
+  assert.equal(p.el('keepMap').hidden, false);
+  assert.match(p.el('readout').textContent, /temporary/i);
+  await p.fire('keepMap', 'click');
+  assert.equal(JSON.parse(storage.getItem(key)).seed, 109);
+  assert.equal(storage.getItem(priorKey), JSON.stringify(original));
+  console.log('First-render recovery preserves prior-version drafts PASS');
+}
 async function layoutRegression() {
   const storage=disposableStorage();
   const p=await page(storage,'?seed=107&size=1000&layout=port&bases=both&defenses=axis&trenches=allies');
@@ -505,6 +539,7 @@ async function run() {
   await layoutRegression();
   await mobileRecovery();
   await firstRenderRecovery();
+  await priorDraftRecovery();
   await settingsRegression();
   await pinchRegression();
   await saveRegression();

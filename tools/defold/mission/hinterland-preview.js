@@ -63,6 +63,7 @@
     priorStorage = 'bbg.hinterland.preview.v3',
     legacy = 'bbg.hinterland.preview.v2';
   let lastSaved = null,
+    savedDraft = false,
     saveWarning = '',
     busy = true;
   function lockControls(value) {
@@ -625,6 +626,7 @@
         const actual = localStorage.getItem(storage);
         if (actual !== lastSaved) {
           protectedDraft = true;
+          if (actual !== null) savedDraft = true;
           lastSaved = actual;
           saveWarning =
             'Another tab changed the draft. Export this copy or choose Keep map to replace the saved draft.';
@@ -633,6 +635,7 @@
         }
         localStorage.setItem(storage, bytes);
         lastSaved = bytes;
+        savedDraft = true;
         saveWarning = '';
         protectedDraft = false;
         refresh();
@@ -654,7 +657,7 @@
     // to make a fresh temporary map, but keep any bytes that were already
     // saved protected until the user explicitly chooses Keep map.
     if (!map) {
-      protectedDraft = !!lastSaved;
+      protectedDraft = savedDraft;
       return true;
     }
     if (!ready) return false;
@@ -841,7 +844,7 @@
       // There is no current map after a first-render failure. Keep an already
       // saved draft protected while leaving Generate/Random/Import available
       // as recovery paths.
-      protectedDraft = !!lastSaved;
+      protectedDraft = savedDraft;
       msg('Could not draw the landscape: ' + e.message);
       console.error(e);
     } finally {
@@ -860,7 +863,7 @@
       msg('Generating seed ' + seed + '…');
       await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
       const o = picking();
-      const temporary = !map && !!lastSaved;
+      const temporary = !map && savedDraft;
       await prepare(H.create(seed, o), { persist: !temporary, protect: temporary });
       if (innerWidth <= 780 && ready) el('sidebar').classList.remove('open');
     } catch (e) {
@@ -972,7 +975,7 @@
     try {
       const data = await f.text();
       if (!approveReplacement()) return;
-      const temporary = !map && !!lastSaved;
+      const temporary = !map && savedDraft;
       await prepare(H.restore(JSON.parse(data)), { persist: !temporary, protect: temporary });
     } catch (e) {
       readout('Import failed: ' + e.message);
@@ -1104,7 +1107,10 @@
       saved = localStorage.getItem(storage);
       lastSaved = saved;
       if (!saved) saved = localStorage.getItem(priorStorage);
-      if (saved) draft = H.restore(JSON.parse(saved));
+      if (saved) {
+        savedDraft = true;
+        draft = H.restore(JSON.parse(saved));
+      }
     } catch {}
     try {
       if (seed !== null && (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)) {
