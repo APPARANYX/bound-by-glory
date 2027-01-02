@@ -998,6 +998,10 @@ window.addEventListener(
   true
 );
 window.braidMenu = {
+  explorerTile,
+  explorerCurrent,
+  explorerReady,
+  closeExplorer,
   builderBriefing(open) {
     if (screen !== 'builder') return;
     if (open) score.stop();
@@ -1036,7 +1040,7 @@ window.braidMenu = {
       }
     }
   },
-  take: () => (queue.length ? JSON.stringify(queue.shift()) : ''),
+  take: () => takeExplorer() || (queue.length ? JSON.stringify(queue.shift()) : ''),
   open(s) {
     score.pause();
     score.sound(s.sound);

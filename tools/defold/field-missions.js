@@ -52,10 +52,8 @@ function explorer() {
   frame.addEventListener('load', () => {
     if (screen !== 'explorer' || frame !== get('explorer')) return;
     try {
-      if (frame.contentWindow.BraidHinterland && frame.contentWindow.BraidHinterlandPaint) {
-        frame.focus();
-        return;
-      }
+      // Loading the page only mounts controls. Focus follows the first presented viewport.
+      if (frame.contentDocument?.getElementById('exitExplorer')?.hidden === false) return;
     } catch {}
     home('Could not load Hinterland Explorer. Reload the game to try again.');
   });
@@ -63,6 +61,62 @@ function explorer() {
 
 function closeExplorer() {
   if (screen === 'explorer') home();
+}
+
+// A single unconsumed frame. Only the mounted same-origin editor can publish.
+let explorerSequence = 0,
+  explorerPending,
+  explorerActive;
+function explorerTile(source, blob, rect, current, done) {
+  if (screen !== 'explorer' || get('explorer')?.contentWindow !== source || !current()) return;
+  explorerPending = { source, blob, rect, current, done, id: ++explorerSequence };
+}
+function takeExplorer() {
+  if (screen !== 'explorer') {
+    explorerPending = null;
+    if (!explorerActive) return '';
+    explorerActive = null;
+    return JSON.stringify({ action: 'explorerClose' });
+  }
+  if (!explorerPending) return '';
+  const next = explorerPending;
+  explorerPending = null;
+  if (!next.current() || next.source !== get('explorer')?.contentWindow) return '';
+  explorerActive = next;
+  const { left, bottom, width, height } = next.rect;
+  const url = URL.createObjectURL(next.blob);
+  next.blob = null;
+  return JSON.stringify({
+    action: 'explorerTile',
+    id: next.id,
+    url,
+    x: left / innerWidth,
+    y: 1 - bottom / innerHeight,
+    w: width / innerWidth,
+    h: height / innerHeight
+  });
+}
+function explorerCurrent(id) {
+  const active = explorerActive;
+  if (
+    screen !== 'explorer' ||
+    active?.id !== id ||
+    !active.current() ||
+    get('explorer')?.contentWindow !== active.source
+  )
+    return 'stale';
+  return 'ok';
+}
+function explorerReady(id, ok) {
+  if (explorerCurrent(id) !== 'ok' || explorerActive.answered) return 'stale';
+  explorerActive.answered = true;
+  explorerActive.done(ok);
+  const frame = get('explorer');
+  if (ok && !frame.presented) {
+    frame.presented = true;
+    frame.focus();
+  }
+  return 'ok';
 }
 
 function playMission(raw, faction) {

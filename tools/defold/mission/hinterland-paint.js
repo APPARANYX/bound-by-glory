@@ -100,6 +100,7 @@
     if (tile) g.drawImage(tile, x - r * 0.91, y - r * 0.79, r * 2.4, r * 2.4);
   }
   function paintTree(g, art, x, y, r, n, alpha = 1, wind = 0) {
+    if (art.shared) return art.shared.tree(x, y, r, n);
     const sprite = art['terrain-normandy'];
     g.globalAlpha = alpha;
     if (art.small && !wind) {
@@ -2378,6 +2379,7 @@
     g.fillStyle = '#51483a';
     g.fillRect(-w / 2 + 0.9, -h / 2 + 1.1, w, h);
     if (library.landscapeFrames[key]) icon(g, art, key, 0, 0, w, h);
+    else if (art.shared) art.shared.localRoof(w, h, key);
     else if (!detailed && m.roofs?.[key]) g.drawImage(m.roofs[key], -w / 2, -h / 2, w, h);
     else if (art['normandy-village'])
       g.drawImage(art['normandy-village'], ...roofFrames[key], -w / 2, -h / 2, w, h);
@@ -2808,7 +2810,8 @@
     const region = map.options?.region,
       palette = map.scars ? { soil: [114, 101, 81] } : ground[region] || colors;
     const m = materials(art, createCanvas, Matrix);
-    art = { ...art, shadows: m.shadows, small: view.overview || scale < 0.57 ? m.small : null };
+    const shared = view.renderer?.begin(ctx, S, view);
+    art = { ...art, shared, shadows: m.shadows, small: view.overview || scale < 0.57 ? m.small : null };
     const layout = scenery(map),
       sites = layout.sites;
     g.save();
@@ -3269,13 +3272,14 @@
         g.save();
         g.translate(b.x, b.y);
         g.rotate(b.angle);
-        if (art['normandy-village']) {
+        if (shared) shared.roof(b.x, b.y, b.w, b.h, b.angle, b.roof);
+        else if (art['normandy-village']) {
           g.drawImage(art['normandy-village'], ...roofFrames[b.roof], -b.w / 2, -b.h / 2, b.w, b.h);
         } else {
           g.fillStyle = b.roof === 'clay' ? '#9e6345' : '#596061';
           g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
         }
-        if (b.roof !== 'tin' && detailed) {
+        if (!shared && b.roof !== 'tin' && detailed) {
           const cx = -b.w * 0.23,
             cy = -b.h * 0.2;
           g.fillStyle = 'rgba(25,21,18,.35)';
@@ -3303,6 +3307,7 @@
         g.restore();
       }
     }
+    shared?.flush();
     for (const camp of map.camps || []) {
       if (!cover([camp.x, camp.y, camp.x, camp.y], v, camp.drive ? 325 : 90)) continue;
       if (motion)

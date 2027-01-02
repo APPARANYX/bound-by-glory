@@ -9,9 +9,12 @@ const path = require('node:path');
 module.exports = function hinterlandPreview(write) {
   const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8');
   const game = require('./hinterland-game.cjs').source();
+  const shared = require('./builder-view.cjs').sharedTerrain(read);
+  const inline = code => '<script>' + code.replace(/<\/script/gi, '<\\/script') + '</script>';
   const page = read('hinterland-preview.html')
-    .replace('<script src="hinterland-game.js"></script>', '<script>' + game + '</script>')
-    .replace('<script src="scenery-library.js"></script>', '<script>' + read('scenery-library.js') + '</script>');
+    .replace('<script src="hinterland-game.js"></script>', () => inline(game))
+    .replace('<script src="scenery-library.js"></script>', () => inline(read('scenery-library.js')))
+    .replace('<!-- EXPLORER_VIEW -->', () => inline(shared + '\n' + read('explorer-view.js')));
   for (const file of ['hinterland.js', 'hinterland-paint.js', 'hinterland-preview.js'])
     write('bundle/web/' + file, fs.readFileSync(path.join(__dirname, file)));
   write('bundle/web/sprites/camp.webp', fs.readFileSync(path.join(__dirname, '../fieldworks/camp.webp')));

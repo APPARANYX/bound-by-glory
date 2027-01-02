@@ -167,21 +167,48 @@ const cfg = {
   ui.roadFrame({ music: { id: 'cut', action: 'stop' } });
   assert(music.paused);
 }
-// The shared Explorer remains opt-in and uses the same loaded scene globals
-// as the authoring page. The ordinary title screen must not expose it.
+// Mounting the editor without the legacy global cannot acknowledge a frame.
 {
   const ordinary = client('?menus=1&sound=0');
   assert.doesNotMatch(ordinary.root.innerHTML, /Hinterland Explorer/);
-  const { ui, click, root } = client('?menus=1&sound=0&sharedExplorerView=1');
+  const { ui, click, root, host } = client('?menus=1&sound=0&sharedExplorerView=1');
+  let focused = 0;
   const frame = {
-    addEventListener() {},
-    contentWindow: { BraidHinterland: {}, BraidHinterlandPaint: {} }
+    addEventListener(type, fn) { if (type === 'load') this.loaded = fn; },
+    contentDocument: { getElementById: () => ({hidden:false}) },
+    focus() { focused++; },
+    contentWindow: {}
   };
   const find = root.querySelector;
   root.querySelector = k => (k === '#fm-explorer' ? frame : find(k));
   click('explorer');
+  frame.loaded();
+  assert.equal(focused, 0);
   assert.equal(root.className, 'explorer');
   assert.match(root.innerHTML, /hinterland-preview\.html\?sharedExplorerView=1/);
+  Object.assign(host, { innerWidth: 800, innerHeight: 600, URL: { createObjectURL: () => 'blob:test' } });
+  const rect = {left: 0, bottom: 540, width: 600, height: 480};
+  let shown = 0;
+  const send = source => ui.explorerTile(source, {}, rect, () => true, () => shown++);
+  send({});
+  assert.equal(ui.take(), '');
+  send(frame.contentWindow);
+  const first = JSON.parse(ui.take());
+  assert.equal(first.action, 'explorerTile');
+  assert.equal(first.w, 0.75);
+  assert.equal(first.h, 0.8);
+  send(frame.contentWindow);
+  const second = JSON.parse(ui.take());
+  assert.equal(ui.explorerCurrent(second.id), 'ok');
+  assert.equal(focused, 0);
+  assert.equal(ui.explorerReady(first.id, true), 'stale');
+  assert.equal(ui.explorerReady(second.id, true), 'ok');
+  assert.equal(ui.explorerReady(second.id, true), 'stale');
+  assert.equal(focused, 1);
+  ui.closeExplorer();
+  assert.equal(JSON.parse(ui.take()).action, 'explorerClose');
+  assert.equal(ui.explorerReady(second.id, true), 'stale');
+  assert.equal(shown, 1);
   ui.hide();
 }
 // Drive the same script-loading and click paths as the real title menu. Media clocks are stubbed.

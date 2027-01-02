@@ -37,10 +37,11 @@ aside h2:first-of-type{border:0;padding-top:0;margin-top:4px}
 @media(max-width:780px){#drawer{order:-1}#mobileClose{position:sticky;top:0;z-index:3}.settings select{font-size:16px;height:40px}aside{overscroll-behavior:contain}#conditions{font-size:11px}.toolbar{overflow:auto;flex-wrap:nowrap;scrollbar-width:thin}.toolbar>*{flex-shrink:0}#mapTools{max-width:calc(100% - 15px)}}
 @media(max-height:525px){body{min-height:0}header{padding:5px 10px}header h1{font-size:17px}header p{display:none}footer{display:none}#mapTools{flex-wrap:nowrap;overflow:auto;max-width:95%}}
 #mapTools [hidden]{display:none}.settings small{font-size:12px;color:var(--muted);line-height:1.4}
+html[data-surface="defold"] body,html[data-surface="defold"] #mapArea{background:transparent}
 </style>
 </head>
 <body>
-<header><div><h1 id="place">Normandy Hinterland</h1><p id="conditions">BRAID · Landscape preview</p></div>
+<header><button hidden id="exitExplorer">Back</button><div><h1 id="place">Normandy Hinterland</h1><p id="conditions">BRAID · Landscape preview</p></div>
 <div class="toolbar"><label for="seed">Seed</label><input id="seed" type="number" min="0" max="4294967295" step="1" inputmode="numeric" value="107">
 <button id="generate" disabled class="primary">Generate</button><button id="random" disabled title="Choose a different seed">Random seed</button><button id="export">Export</button><button id="keepMap" hidden title="Replace the saved draft with this temporary map">Keep map</button><button id="legacy" hidden>Older draft</button><button id="import" disabled>Import</button><input type="file" hidden id="file" accept="application/json,.json"></div></header>
 <main><section id="mapArea"><canvas id="map" tabindex="0" aria-label="Fictional countryside map. Drag to pan, scroll or pinch to zoom."></canvas>
@@ -71,10 +72,11 @@ aside h2:first-of-type{border:0;padding-top:0;margin-top:4px}
 <div id="pending" hidden>Generate to apply landscape changes.</div>
 <h2>CURRENT MAP</h2><div class="stats" id="stats"></div><h2>SCENERY</h2><div class="finder"><select id="sceneryType" aria-label="Scenery type"></select><button id="nextScenery">Next</button></div><h2>OBJECTIVE MARKERS</h2><div class="marker-list" id="markers"></div>
 <div id="editor"><label class="small-label" for="markerName">Marker name</label><input id="markerName" maxlength="50"><div class="editor-tools"><button id="rename">Save name</button><button id="move">Move marker</button></div></div></aside></main>
-<footer><span id="readout" role="status">Loading campaign art…</span><span>Canvas map preview · Drag to pan · Pinch to zoom</span></footer>
+<footer><span id="readout" role="status">Loading campaign art…</span><span id="surface">Map preview · Drag to pan · Pinch to zoom</span></footer>
 <script src="hinterland-game.js"></script>
 <script src="scenery-library.js"></script>
 <script src="hinterland.js"></script>
 <script src="hinterland-paint.js"></script>
+<!-- EXPLORER_VIEW -->
 <script src="hinterland-preview.js"></script>
 </body></html>

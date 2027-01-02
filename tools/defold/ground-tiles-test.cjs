@@ -147,6 +147,39 @@ function game(flags) {
   return { run: call, update, shown, value };
 }
 
+// Explorer shares the tile factory. A late decode cannot replace the active
+// camera or come back after leaving the editor.
+game({}).run(`
+  local callbacks, replies, freed = {}, {}, 0
+  http = {request=function(url, method, cb) callbacks[url]=cb end}
+  html5 = {run=function(cmd)
+    if cmd:find("explorerCurrent") then return "ok" end
+    if cmd:find("explorerReady") then table.insert(replies,cmd) return "ok" end
+  end}
+  image = {load_buffer=function(bytes)
+    if bytes=="good" then return {buffer={},width=768,height=512} end
+  end}
+  resource.release=function() freed=freed+1 end
+  local function request(n)
+    G.explorer({action="explorerTile",id=n,url="blob:"..n,x=0,y=.125,w=.75,h=.75})
+  end
+  local function reply(n, bytes)
+    callbacks["blob:"..n](nil, nil, {status=200,response=bytes})
+    G.explorer()
+  end
+  request(1) request(2) reply(1, "good")
+  assert(not next(OBJECTS) and #replies==0)
+  reply(2, "good")
+  local id,o=next(OBJECTS)
+  assert(o.pos.x==384 and o.pos.y==512 and o.z==10 and o.scale.x==1 and o.scale.y==1.5)
+  request(3) reply(3,"bad")
+  assert(OBJECTS[id] and #replies==1 and replies[1]:find("false"))
+  request(4) G.explorer({action="explorerClose"}) reply(4,"good")
+  G.explorer() G.explorer()
+  assert(not next(OBJECTS) and #replies==1 and freed==2)
+`, 'Explorer viewport')
+console.log('Explorer camera placement, stale reply, failed decode, close and resource release passed')
+
 // M3: observe the real sprite transforms and HUD occlusion, not just a list
 // sorted in the test. Reverse roof replies and the two immutable atlas pages.
 for (const mode of ['', '0', '1']) {

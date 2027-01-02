@@ -102,9 +102,11 @@ Ivan approved #1439 and authorized R1, then R2 on the [R1 draft](https://github.
 
 ### U3 · Move Hinterland Explorer
 
-- [ ] T034 [US3] [EV] Pin v1–v5 landscape round trips, climate, camera, interrupted loads and temporary-link draft protection in `tools/defold/mission/hinterland-test.cjs`. FR-012 · Owner: Astra · Depends: T033 · Status: Planned
-- [ ] T035 [US3] Migrate Explorer to the shared scene using an accepted Hinterland revision. Start at `tools/defold/mission/hinterland.js` and `tools/defold/mission/hinterland-preview.js`. Apply the full [U3 contract](plan.md#u3--move-hinterland-explorer). FR-012 · Owner: Astra · Depends: T034 · Status: Planned
-- [ ] T036 [US3] [EV] Reopen v1–v5 fixtures. Exercise five layouts and sizes, change appearance, compare the reference scene, retry a failed asset and protect a temporary view. Verify mobile gestures and drawer editing on hardware. Record exact-head browser evidence and exceptions on the slice PR. FR-012 · Owner: Muse/Kit · Depends: T035 · Status: Planned
+- [ ] T034 [US3] [EV] Pin v1–v5 landscape round trips, climate, camera, interrupted loads and temporary-link draft protection in `tools/defold/mission/hinterland-test.cjs`. FR-012 · Owner: Astra · Depends: T033 · Status: Offline coverage on #1497
+- [ ] T035 [US3] Migrate Explorer to the shared scene using an accepted Hinterland revision. Start at `tools/defold/mission/hinterland.js` and `tools/defold/mission/hinterland-preview.js`. Apply the full [U3 contract](plan.md#u3--move-hinterland-explorer). FR-012 · Owner: Astra · Depends: T034 · Status: Shared scenery and Defold viewport under test on #1497
+- [ ] T036 [US3] [EV] Reopen v1–v5 fixtures. Exercise five layouts and sizes, change appearance, compare the reference scene, retry a failed asset and protect a temporary view. Verify mobile gestures and drawer editing on hardware. Record exact-head browser evidence and exceptions on the slice PR. FR-012 · Owner: Muse/Kit · Depends: T035 · Status: Pending exact-head comparison on #1497
+
+**U3 comparison** · Control `cf522dfa33ec613a9643a435a0279942ba4fdb2d` includes #1498. Run `node mission/explorer-view-test.cjs`, `node mission/hinterland-preview-test.cjs`, `node field-page-test.cjs` and `node ground-tiles-test.cjs` in `tools/defold`. Open the title with `?menus=1&sharedExplorerView=1` and select Explorer. Check the iframe’s `data-scene-view` revision and wait for `data-surface="defold"` after settling the view. The game terrain pass supplies static trees and roofs. Landscape geometry, weather, animated crowns and editing overlays remain with Hinterland. The direct HTML page has no engine host. Omit the switch to restore the ordinary title. Keep retirement pending visual comparison.
 
 ### U4 · Retire duplicate world painters
 

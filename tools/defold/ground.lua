@@ -197,7 +197,7 @@ local function texture_info(w,h)
     return {type = graphics.TEXTURE_TYPE_2D, width = w, height = h, format = graphics.TEXTURE_FORMAT_RGBA}
 end
 
-local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top, source)
+local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top, source, editor)
     counter = counter + 1
     local path = "/braid_ground/" .. counter
     local tex, u, v, right, bottom
@@ -224,15 +224,61 @@ local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top, source)
     -- seen as soon as new tiles came, as after a zoom change). Given and set unturned here.
     local id = factory.create(top and top_url or factory_url, vmath.vector3(0, 0, z), vmath.quat(), nil,
         vmath.vector3(1, 1, 1))
-    go.set_parent(id, root, false)
+    if not editor then go.set_parent(id, root, false) end
     go.set_rotation(vmath.quat(), id)
     local url = msg.url(nil, id, "sprite")
     go.set(url, "image", atlas)
     sprite.play_flipbook(url, "f")
-    go.set_position(vmath.vector3((x0 + span_x / 2) * ppm - 512, (z0 + span_z / 2) * ppm - 512, z), id)
-    go.set_scale(vmath.vector3(span_x * ppm / w, span_z * ppm / h, 1), id)
+    local units, offset = editor and 1024 or ppm, editor and 0 or 512
+    go.set_position(vmath.vector3((x0 + span_x / 2) * units - offset, (z0 + span_z / 2) * units - offset, z), id)
+    go.set_scale(vmath.vector3(span_x * units / w, span_z * units / h, 1), id)
     return {id = id, tex = tex, atlas = atlas, shown = true, source = source,
         x0 = x0, z0 = z0, sx = span_x, sz = span_z, w = w, h = h}
+end
+
+-- The editor uses the live tile factory without changing the paused world's
+-- camera, tile generation or LRU. A replaced iframe cannot publish a late reply.
+local editor_tile, editor_job, retiring
+function M.explorer(q)
+    if q and q.action == "explorerClose" then
+        editor_job = nil
+        if editor_tile then
+            drop(editor_tile)
+            editor_tile, retiring = nil, 3
+            msg.post("@render:", "braid_explorer", {active = false})
+        end
+    elseif q and q.action == "explorerTile" then
+        editor_job = q
+        http.request(q.url, "GET", function(_, _, res)
+            html5.run("URL.revokeObjectURL(" .. json.encode(q.url) .. ")")
+            if editor_job ~= q then return end
+            if res.status == 200 or res.status == 0 then q.bytes = res.response end
+            q.ready = true
+        end, nil, nil, {timeout = 10})
+    elseif editor_job and editor_job.ready then
+        local job = editor_job
+        editor_job = nil
+        local ack = "window.braidMenu.explorerReady(" .. job.id .. ","
+        local function upload()
+            local img = job.bytes and image.load_buffer(job.bytes, {premultiply_alpha=true, flip_vertically=true})
+            if not img or img.width > 2048 or img.height > 2048 then return end
+            return make_sprite(img.buffer, img.width, img.height, job.x, job.y, job.w, job.h, 10, false, nil, true)
+        end
+        local ok, tile = pcall(upload)
+        if not ok or not tile then
+            html5.run(ack .. "false)")
+        elseif html5.run("window.braidMenu.explorerCurrent(" .. job.id .. ")") == "ok" then
+            if editor_tile then drop(editor_tile) end
+            editor_tile, retiring = tile, 3
+            msg.post("@render:", "braid_explorer", {active = true, ticket = job.id})
+        else
+            drop(tile)
+            retiring = 3
+        end
+    elseif retiring then
+        release_doomed()
+        retiring = retiring > 1 and retiring - 1 or nil
+    end
 end
 
 -- A house's roof (setup.houses: x, z, turn, half sizes), turned and placed over it.

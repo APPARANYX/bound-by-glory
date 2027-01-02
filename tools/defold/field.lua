@@ -180,9 +180,14 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
         return true
     end
     local raw = page("take")
-    if not raw or raw == "" then return end
+    if not raw or raw == "" then
+        require("ground").explorer()
+        return
+    end
     local q = json.decode(raw)
-    if q.action == "settings" then
+    if q.action == "explorerTile" or q.action == "explorerClose" then
+        require("ground").explorer(q)
+    elseif q.action == "settings" then
         s.sound_on, s.guides = q.sound == true, q.guides == true
         if q.aa ~= s.aa then s.set_aa(q.aa) end
     elseif q.action == "resume" and s.frame.player > 0 and s.frame.lost ~= 1 and not s.frame.ended then

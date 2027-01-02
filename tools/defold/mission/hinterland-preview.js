@@ -3,12 +3,15 @@
   'use strict';
   const H = BraidHinterland,
     Painter = BraidHinterlandPaint;
-  if (new URLSearchParams(location.search).get('sharedExplorerView') === '1')
-    document.documentElement.dataset.sceneView = 'shared';
+  const shared = new URLSearchParams(location.search).get('sharedExplorerView') === '1';
+  let renderer,
+    host,
+    generation = 0,
+    nativeSurface = false;
   let S = H.SIZE;
   const el = id => document.getElementById(id),
     canvas = el('map'),
-    ctx = canvas.getContext('2d', { alpha: false });
+    ctx = canvas.getContext('2d', { alpha: shared });
   const mobile = innerWidth <= 780 || matchMedia('(pointer: coarse)').matches;
   function discard(surface) {
     if (surface) surface.width = surface.height = 1;
@@ -91,6 +94,8 @@
     placing = false,
     dirty = false,
     protectedDraft = false,
+    presentedMap = null,
+    deferredSave = null,
     ready = false;
   let lastRender = 0;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -100,6 +105,12 @@
     detailCanvas = null,
     lastMotionTime = -Infinity;
   function stopMotion() {
+    generation++;
+    if (nativeSurface) {
+      nativeSurface = false;
+      document.documentElement.dataset.surface = 'pending';
+      el('surface').textContent = 'Updating terrain…';
+    }
     if (motionFrame) cancelAnimationFrame(motionFrame);
     motionFrame = 0;
     scene = null;
@@ -109,7 +120,8 @@
     if (!scene) return;
     const { view, motion } = scene;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(detailCanvas, 0, 0);
+    if (nativeSurface) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    else ctx.drawImage(detailCanvas, 0, 0);
     if (motion) Painter.paintMotion(ctx, map, view, windArt, motion, time);
     Painter.atmosphere(ctx, map, view, time);
     Painter.overlay(ctx, map, state);
@@ -440,6 +452,7 @@
           y: next.size / 2,
           scale: n / next.size,
           overview: true,
+          renderer,
           direct,
           labels: false,
           terrainOnly: true
@@ -523,7 +536,7 @@
     const full = state.scale / fitScale() >= 1.65;
     const moving = motionEnabled && !document.hidden;
     const skyMoves = moving && map.options && !['clear', 'overcast'].includes(map.options.weather);
-    if (!full && !skyMoves) {
+    if (!full && !skyMoves && !host) {
       fast();
       return;
     }
@@ -537,7 +550,7 @@
     const base = detailCanvas.getContext('2d', { alpha: false });
     checkSurface(base);
     if (full) {
-      Painter.draw(base, map, { ...view, motion }, assets, makeCanvas, DOMMatrix);
+      Painter.draw(base, map, { ...view, motion, renderer }, assets, makeCanvas, DOMMatrix);
       if (map.options)
         Painter.seasonSurface(base, state.width, state.height, map.options.season, map.options.region);
     } else {
@@ -549,6 +562,36 @@
     checkSurface(base);
     scene = { view, motion };
     composeScene(moving ? performance.now() / 1000 : 0);
+    if (host && renderer) {
+      // One static viewport per settled camera, never a PNG per animation tick.
+      const ticket = generation;
+      const current = () => ticket === generation && !!scene;
+      const done = ok => {
+        if (!current()) return;
+        nativeSurface = ok;
+        document.documentElement.dataset.surface = ok ? 'defold' : 'fallback';
+        el('surface').textContent = ok
+          ? 'Defold · Drag to pan · Pinch to zoom'
+          : 'Preview fallback · Pan to retry';
+        composeScene(moving ? performance.now() / 1000 : 0);
+        if (ok) {
+          presentedMap = map;
+          if (deferredSave === map) {
+            deferredSave = null;
+            save();
+          }
+        }
+      };
+      try {
+        detailCanvas.toBlob(blob => {
+          if (!current()) return;
+          if (!blob) return done(false);
+          host.explorerTile(window, blob, canvas.getBoundingClientRect(), current, done);
+        });
+      } catch {
+        done(false);
+      }
+    }
     if (skyMoves || (motion && (motion.trees.length || motion.water.length || motion.ripples.length)))
       motionFrame = requestAnimationFrame(animationTick);
     lastRender = Math.round(performance.now() - start);
@@ -600,6 +643,7 @@
     if (!rect.width || !rect.height) return;
     const prior = fitScale();
     ratio = Math.min(mobile ? 1.25 : 1.5, window.devicePixelRatio || 1);
+    if (shared) ratio = Math.min(ratio, 2048 / Math.max(rect.width, rect.height));
     state.width = Math.max(1, Math.round(rect.width * ratio));
     state.height = Math.max(1, Math.round(rect.height * ratio));
     if (canvas.width !== state.width) canvas.width = state.width;
@@ -613,6 +657,10 @@
   // where available. Never resolve a conflict by silently taking the last writer.
   function save(explicit = false) {
     if (protectedDraft && !explicit) return false;
+    if (host && presentedMap !== map && !explicit) {
+      deferredSave = map;
+      return false;
+    }
     const source = map,
       bytes = JSON.stringify(H.snapshot(source));
     const fail = () => {
@@ -771,6 +819,16 @@
     await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 10)));
     try {
       const requested = await loadExtras(next);
+      if (shared && !renderer) {
+        try {
+          renderer = await openExplorerView(mobile);
+          document.documentElement.dataset.sceneView = renderer.revision;
+          el('surface').textContent = host ? 'Preparing Defold…' : 'Shared terrain · Standalone preview';
+        } catch (error) {
+          console.warn('Explorer terrain fallback', error.message);
+          el('surface').textContent = 'Preview fallback · Generate to retry';
+        }
+      }
       const start = performance.now();
       dropDetail();
       const n = mobile ? 768 : Math.min(1440, Math.round(next.size * 1.08));
@@ -814,10 +872,11 @@
       ready = true;
       dirty = !!next.edited;
       protectedDraft = protect;
+      deferredSave = presentedMap = null;
       refresh();
       fast();
       if (persist) await save();
-      if (motionEnabled && map.options?.weather !== 'clear') schedule();
+      if (host || (motionEnabled && map.options?.weather !== 'clear')) schedule();
       readout(
         'Seed ' +
           map.seed +
@@ -1078,6 +1137,15 @@
     }
   });
   async function start() {
+    if (shared && window.parent && window.parent !== window) {
+      try {
+        if (window.parent.braidMenu?.explorerTile) {
+          host = window.parent.braidMenu;
+          el('exitExplorer').hidden = false;
+          el('exitExplorer').addEventListener('click', () => host.closeExplorer());
+        }
+      } catch {} // A standalone, cross-origin embed has no engine.
+    }
     resize();
     // The packaged HTML uses the project's existing terrain sheets; the
     // portable preview can supply the same bytes as local data URLs.
