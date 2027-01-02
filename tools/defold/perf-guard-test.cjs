@@ -675,6 +675,23 @@ return tostring(air_options({g8Visibility=true}).g8Visibility)`);
     assert.equal(!!flags.g8Visibility, active, 'World ' + search);
     assert.equal(flags.playerCone, !active, 'camera ' + search);
   }
+  // Start with enabled switches so an omitted rollback assignment cannot
+  // accidentally pass by inheriting an already-disabled bundle option.
+  function overlay(search) {
+    return JSON.parse(run(`
+sys = {get_config_string=function(_, default) return default end}
+html5 = {run=function() return ${JSON.stringify(search)} end}
+local s = (function() ${read('state.lua')} end)()
+${airOptions}
+local out = {}
+for k,v in pairs(air_options({
+    cohesionReports=true, cohesionHold=true, cohesionReviewOnly=true, logisticsMobility=true,
+    logisticsEstimates=true, logisticsRelief=true, g8Visibility=true
+})) do
+    if type(v) == "boolean" then out[#out+1] = '"' .. k .. '":' .. tostring(v) end
+end
+return "{" .. table.concat(out,",") .. "}"`));
+  }
   const legacy = '&strongpointEvidence=1&strongpointCourses=1&strongpointLinks=1' +
     '&strongpointComparison=1&strongpointShelter=1&strongpointCosts=1';
   for (const search of [
@@ -684,18 +701,42 @@ return tostring(air_options({g8Visibility=true}).g8Visibility)`);
     '?g5Assessment=1&g5Opportunity=1&cohesionHold=1', '?general=off', '?sizedDrop=0', '?g55=1',
     '?airSupport=0', '?supportScene=T1', '?airDemo=1&airBombing=1', '?respawn=0&trucks=0', '?trucks=2'
   ]) {
-    const overrides = run(`
-sys = {get_config_string=function(_, default) return default end}
-html5 = {run=function() return ${JSON.stringify(search)} end}
-local s = (function() ${read('state.lua')} end)()
-${airOptions}
-local out = {}
-for k,v in pairs(air_options({cohesionReports=true, cohesionHold=true, cohesionReviewOnly=true})) do
-    if type(v) == "boolean" then out[#out+1] = '"' .. k .. '":' .. tostring(v) end
-end
-return "{" .. table.concat(out,",") .. "}"`);
     const expanded = search.includes('g5Assessment=1&g5Opportunity=1') ? search + legacy : search;
     const baked = make('');
-    assert.deepEqual(effective({ ...baked, ...JSON.parse(overrides) }), effective(make(expanded)), 'G6 ' + search);
+    assert.deepEqual(effective({ ...baked, ...overlay(search) }), effective(make(expanded)), 'G6 ' + search);
   }
+
+  // G9 preflight. Compare requested booleans AND effective World flags.
+  // With respawn off the launcher can request timing but World must withhold it.
+  const chain = ['logisticsMobility', 'logisticsEstimates', 'logisticsRelief'];
+  function verify(search, depth, personal, respawn) {
+    const lab = make(search);
+    const defold = { ...make(''), ...overlay(search) };
+    for (const [name, opts] of [['Lab', lab], ['Defold', defold]]) {
+      const label = name + ' ' + (search || 'defaults');
+      const requested = chain.map((_, i) => i < depth);
+      assert.deepEqual(chain.map(k => opts[k] ?? false), requested, label + ' requests');
+      assert.equal(opts.g8Visibility ?? false, personal, label + ' personal');
+      assert.equal(opts.respawn, respawn, label + ' respawn');
+      const world = createBattle(opts);
+      const { flags } = world.rt;
+      assert.ok(flags.cohesionReports && flags.cohesionHold && flags.logisticsFlow, label);
+      assert.equal(!!flags.logisticsTiming, respawn, label + ' timing');
+      assert.deepEqual(chain.map(k => !!flags[k]), requested.map(on => on && respawn), label + ' effective');
+      assert.equal(!!flags.g8Visibility, personal, label + ' view');
+      assert.equal(typeof world.observationAt, personal ? 'function' : 'undefined', label + ' observer');
+    }
+  }
+  for (const respawn of [false, true]) {
+    for (const personal of [false, true]) {
+      for (let mask = 0; mask < 8; mask++) {
+        const query = chain.map((key, i) => key + '=' + ((mask >> i) & 1));
+        query.push('g8Visibility=' + Number(personal), 'respawn=' + Number(respawn));
+        const firstOff = chain.findIndex((_, i) => !(mask & (1 << i)));
+        verify('?' + query.join('&'), firstOff < 0 ? chain.length : firstOff, personal, respawn);
+      }
+    }
+  }
+  verify('', 0, false, true);
+  console.log('G9 launcher preflight: Lab and Lua overlays passed 32 combinations and omitted rollback');
 }
