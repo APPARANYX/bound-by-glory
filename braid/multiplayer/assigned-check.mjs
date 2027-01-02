@@ -101,3 +101,36 @@ assert.equal(r.world.rt.flags.playerCone, false);
 console.log(
   'Assigned views passed: three seats, loss, fixed history, hidden edit, re-entry, transfer, reset and legacy rollback'
 );
+
+// T013. Hold the assigned header and wide coordinates constant while
+// retaining the original observer. Compare actual room samples, not costs.
+assert.throws(() => new Room({ g8Visibility: true, wideControl: true }), /Choose/);
+const wideRoom = new Room({ seed: 3, squads: 1, round: 3, wideControl: true });
+const legacy = setup(false).r;
+assert.equal(wideRoom.world.observationAt, undefined);
+for (const [key, side] of [
+  ['a', 'us'],
+  ['b', 'us'],
+  ['e', 'ge']
+])
+  wideRoom.deploy(key, side);
+for (const game of [wideRoom, legacy]) {
+  const m = body(game, 'a');
+  place(game, body(game, 'e'), m.x, m.z + 7);
+}
+for (let i = 0; i < 3; i++) {
+  const v2 = wideRoom.tick(i * 100),
+    v1 = legacy.tick(i * 100);
+  for (const key of ['a', 'b', 'e']) {
+    const { marks, round, assignment, id, tick, ...frame } = read(v2, key);
+    assert.deepEqual(marks, []);
+    assert.equal(tick, i + 1);
+    assert.equal(round, 3);
+    assert.equal(id, body(wideRoom, key).idx);
+    assert.equal(assignment, wideRoom.seats.get(key).assignment);
+    const base = decode(v1.frames.find(f => f.key === key).bytes);
+    assert.deepEqual(frame.bodies, base.bodies);
+    assert.deepEqual(frame.owners, base.owners);
+  }
+}
+console.log('Format control passed: original observations in wide assigned frames');

@@ -13,7 +13,8 @@ async function waitFor(ready) {
     await sleep(10);
   }
 }
-const game = await start({ port: 0, seed: 3, squads: 1, g8Visibility: true });
+const samples = [];
+const game = await start({ port: 0, seed: 3, squads: 1, g8Visibility: true, onSample: s => samples.push(s) });
 const wsUrl = game.address.replace(/^http/, 'ws') + '/battle';
 const sockets = [];
 async function connect(team, snapshotVersions) {
@@ -60,6 +61,8 @@ try {
   assert.ok(c.seat.round > a.seat.round);
   assert.equal(c.frames[0].tick, 1);
   assert.deepEqual(c.frames[0].marks, []);
+  assert.ok(samples.some(s => s.frames === 2 && s.allocatedBytes > 0 && s.heapUsed > 0 && s.elapsed >= 0));
+  assert.equal(game.status().heapUsed, undefined);
   console.log(
     'Private sockets passed: incompatible clients declined, two independent assignments and clean reconnect'
   );
@@ -67,3 +70,9 @@ try {
   for (const ws of sockets) ws.terminate();
   await game.close();
 }
+
+await assert.rejects(start({ port: 0, wideControl: true }), /local diagnostic/);
+await assert.rejects(
+  start({ port: 0, g8Visibility: true, wideControl: true, onSample() {} }),
+  /local diagnostic/
+);
