@@ -10,6 +10,7 @@ for (const test of [
   'snapshot-wide-check.mjs',
   'assigned-check.mjs',
   'controller-check.mjs',
+  'load-window-check.mjs',
   'voice-check.cjs',
   'client-check.mjs'
 ]) {
