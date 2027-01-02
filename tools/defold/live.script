@@ -330,6 +330,7 @@ local function air_options(opts)
     opts.supportBudget = opts.vehicleDemand and s.option("supportBudget") == "1"
     -- G5a-e includes the G5b follow-on veto. G5f only observes. World still checks the full general prerequisites.
     local general = enabled(s.option("general")) and not opts.airDemo
+    opts.g8Visibility = s.option("g8Visibility") == "1"
     local review = false
     if s.option("g5Assessment") == "1" and general then
         opts.strongpointEvidence, opts.strongpointCourses, opts.strongpointLinks = true, true, true

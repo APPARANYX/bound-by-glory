@@ -198,6 +198,12 @@
     }
   };
 
+  // Match state.lua's first value, including a percent-encoded 1.
+  function sharedView(search) {
+    const first = /[?&]g8Visibility=([^&]*)/.exec(search);
+    return !!first && /^(1|%31)$/.test(first[1]);
+  }
+
   function battleOptions({
     scenario,
     seed,
@@ -668,6 +674,7 @@
     const airOff = key => new RegExp('[?&]' + key + '=(0|false|off)(&|$)', 'i').test(search);
     const airOn = key => new RegExp('[?&]' + key + '=1(&|$)').test(search);
     const scene = /[?&]supportScene=(T[123])(&|$)/.exec(search);
+    if (sharedView(search)) made.g8Visibility = true;
     made.supportPoints = !airOff('supportPoints');
     if (airOn('g5Opportunity')) made.g5Opportunity = true;
     if (made.g5Opportunity && airOn('g5Diagnostics')) made.g5Diagnostics = true;
@@ -757,5 +764,5 @@
     return made;
   }
 
-  return { scenarios: SCENARIOS, doctrines: DOCTRINES, battleOptions };
+  return { scenarios: SCENARIOS, doctrines: DOCTRINES, battleOptions, sharedView };
 });

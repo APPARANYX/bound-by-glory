@@ -37,11 +37,13 @@
      about 68 degrees each side) is dark. ?playerCam=map keeps the
      north-up camera that follows him. */
   var NO_PLAYER = /[?&]player=(0|false|off)(&|$)/i.test(location.search), // mobile.js: no player mode
-    PLAYER_CAM = !/[?&]playerCam=map(&|$)/.test(location.search),
+    // A player session keeps its personal view even with the old map override.
+    SHARED_VIEW = BraidSetup.sharedView(location.search),
+    PLAYER_CAM = SHARED_VIEW || !/[?&]playerCam=map(&|$)/.test(location.search),
     cameraView = BraidCameraView(location.search, BraidPresentation),
     FPS_AHEAD = cameraView.ahead,
     // playerCone (Ivan 2026-12-14): his focus cone is 160 degrees (world.js focusCos); ?playerCone=0: ~136 as every man's.
-    PLAYER_CONE = !/[?&]playerCone=(0|false|off)(&|$)/i.test(location.search),
+    PLAYER_CONE = !SHARED_VIEW && !/[?&]playerCone=(0|false|off)(&|$)/i.test(location.search),
     FOCUS_COS = PLAYER_CONE ? Math.cos((80 * Math.PI) / 180) : 0.38,
     FOCUS_HALF = Math.acos(FOCUS_COS),
     NEAR_ALL = 12, // within 12 m he knows a man all round (perception)
