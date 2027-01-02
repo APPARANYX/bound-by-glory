@@ -3447,28 +3447,81 @@
             }
           return Object.freeze(rows);
         }
+        // Only a personal sighting still held by the observer can support a
+        // mark. A relay replacing that track cannot move it or renew its age.
+        let history = new WeakMap();
+        const pending = [];
         function record(all) {
+          if (epoch !== rt.epoch) history = new WeakMap();
           epoch = rt.epoch;
           frames = new WeakMap();
+          pending.length = 0;
           for (const m of all) {
-            if (!m.alive || m.downed) continue;
+            if (!m.alive || m.downed) {
+              history.delete(m);
+              continue;
+            }
+            // observe() has stamped this step's tracks on the runtime clock.
+            // World advances that clock in rt.step immediately after perception.
+            pending.push({ m, stamp: rt.t, live: contacts(m.visible), downed: contacts(m.visibleDown) });
+          }
+        }
+        function finish() {
+          for (const { m, stamp, live, downed } of pending) {
+            if (!m.alive || m.downed) {
+              history.delete(m);
+              continue;
+            }
+            const direct = history.get(m) || new Map();
+            const marks = [];
+            // Downed contacts have no fresh personal position track of their
+            // own. Retire any earlier standing mark without creating another.
+            for (const row of downed) direct.delete(row.idx);
+            for (const row of live) {
+              const { idx, x, z } = row;
+              direct.set(idx, {
+                stamp,
+                mark: Object.freeze({ x, z, observedAt: time, expiresAt: +(time + 5).toFixed(6) })
+              });
+            }
+            const base = m.idx * Braid.TRACKS;
+            const { tr } = rt;
+            const held = new Set();
+            for (let i = base; i < base + Braid.TRACKS; i++) {
+              const idx = tr.sub[i];
+              const entry = direct.get(idx);
+              if (
+                !entry ||
+                tr.src[i] !== Braid.SRC.seen ||
+                tr.seen[i] !== entry.stamp ||
+                !(tr.conf[i] > 0) ||
+                time >= entry.mark.expiresAt
+              )
+                continue;
+              held.add(idx);
+              if (entry.mark.observedAt < time) marks.push(entry.mark);
+            }
+            for (const idx of direct.keys()) if (!held.has(idx)) direct.delete(idx);
+            history.set(m, direct);
             frames.set(
               m,
               Object.freeze({
                 epoch,
                 at: time,
                 observer: identity(m),
-                live: contacts(m.visible),
-                downed: contacts(m.visibleDown)
+                live,
+                downed,
+                marks: Object.freeze(marks)
               })
             );
           }
+          pending.length = 0;
         }
         function read(m) {
           if (epoch !== rt.epoch || !m || bodies[rt.ext[m.idx]] !== m || !m.alive || m.downed) return null;
           return frames.get(m) || null;
         }
-        return { record, read };
+        return { record, finish, read };
       }
       function perception() {
         var all = bodyList(null, true);
@@ -8191,6 +8244,7 @@
           nextHistory += 30;
         }
         checkEnd();
+        if (observerAudit) observerAudit.finish();
         return !ended;
       }
 
