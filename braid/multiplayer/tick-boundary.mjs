@@ -6,8 +6,8 @@ export function fixedWindow(args, { fixed, personal, wideControl }, seconds) {
   if (options.length !== 1 || !/^--warmup-ticks=\d+$/.test(options[0]))
     throw new Error('Choose one integer --warmup-ticks=N');
   const warmupTicks = Number(options[0].slice(15));
-  if (!Number.isSafeInteger(warmupTicks) || warmupTicks < 1 || warmupTicks > 600)
-    throw new Error('Warm-up must be 1–600 host ticks');
+  if (!Number.isSafeInteger(warmupTicks) || warmupTicks < 2 || warmupTicks > 600)
+    throw new Error('Warm-up must be 2–600 host ticks');
   if (!fixed || personal === wideControl)
     throw new Error('Fixed tick windows require --fixed and exactly one assigned mode');
   return { warmupTicks, requestedTicks: seconds * 10 };

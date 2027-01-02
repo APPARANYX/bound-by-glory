@@ -11,13 +11,14 @@ assert.deepEqual(fixedWindow(['--warmup-ticks=40'], flags, 90), {
   warmupTicks: 40,
   requestedTicks: 900
 });
-assert.deepEqual(fixedWindow(['--warmup-ticks=1'], { ...flags, personal: false, wideControl: true }, 2), {
-  warmupTicks: 1,
+assert.deepEqual(fixedWindow(['--warmup-ticks=2'], { ...flags, personal: false, wideControl: true }, 2), {
+  warmupTicks: 2,
   requestedTicks: 20
 });
 for (const args of [
   ['--warmup-ticks'],
   ['--warmup-ticks=0'],
+  ['--warmup-ticks=1'],
   ['--warmup-ticks=601'],
   ['--warmup-ticks=1.5'],
   ['--warmup-ticks=NaN'],
