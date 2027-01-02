@@ -65,7 +65,7 @@ function prepare(dir, graphicsPreset, sha) {
     specializeBlur(file('fx/shade.fp'), { blur: ['small', 'mask'] });
   }
   const view = file('view.script');
-  assert(!/function\s+on_message\s*\(/.test(fs.readFileSync(view, 'utf8')));
+  assert.equal(fs.readFileSync(view, 'utf8').match(/function\s+on_message\s*\(/g)?.length, 1);
   insert(
     view,
     'function init(self)',
@@ -95,16 +95,15 @@ function prepare(dir, graphicsPreset, sha) {
         msg.post("main:/view#view", "braid_first_draw")
     end`
   );
-  fs.appendFileSync(
+  // Extend the live handler. Appending a second definition loses the Explorer acknowledgement.
+  insert(
     view,
+    'function on_message(self, message_id, message)',
     `
-function on_message(self, message_id, message)
     if message_id == hash("braid_redrawn") then
         html5.run("window.braidMemoryDraw(" .. message.token .. ");void 0")
     end
-    if message_id == hash("braid_first_draw") then html5.run("window.braidGraphicsFrame();void 0") end
-end
-`
+    if message_id == hash("braid_first_draw") then html5.run("window.braidGraphicsFrame();void 0") end`
   );
   return {
     sha,

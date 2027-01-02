@@ -209,7 +209,7 @@ function update(self)
         render.disable_state(graphics.STATE_BLEND)
         render.draw(self.tile, {frustum = editor})
         if self.ticket then
-            msg.post(self.editor_sender, "braid_presented", {ticket = self.ticket})
+            msg.post("main:/view#view", "braid_presented", {ticket = self.ticket})
             self.ticket = nil
         end
         return
@@ -343,9 +343,9 @@ function update(self)
     render.disable_state(graphics.STATE_BLEND)
 end
 
-function on_message(self, message_id, message, sender)
+function on_message(self, message_id, message)
     if message_id == hash("braid_explorer") then
-        self.explorer, self.ticket, self.editor_sender = message.active, message.ticket, sender
+        self.explorer, self.ticket = message.active, message.ticket
     end
     if message_id == hash("braid_decals") then self.dirty, self.replace = message.dirty, message.replace end
     if message_id == hash("braid_fx") then self.fx = message end

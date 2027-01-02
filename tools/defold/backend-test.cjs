@@ -46,12 +46,22 @@ try {
   const write = (name, bytes) => fs.writeFileSync(path.join(tmp, name), bytes);
   assert.throws(() => prepare(tmp, 'typo', sha));
   const control = prepare(tmp, 'webgl', sha);
+  function checkDraws() {
+    const view = read('view.script');
+    assert.equal(view.match(/function\s+on_message\s*\(/g)?.length, 1);
+    for (const name of ['braid_redrawn', 'braid_first_draw', 'braid_presented']) {
+      assert.equal(view.split('hash("' + name + '")').length, 2, name);
+      assert(read('fx/braid.render_script').includes('"' + name + '"') || name === 'braid_redrawn');
+    }
+  }
+  checkDraws();
   assert.equal(read('braid.appmanifest'), String(original['braid.appmanifest']));
   for (const name of ['view.script', 'fx/braid.render_script']) write(name, original[name]);
   const shaders = ['fx/composite.fp', 'fx/shade.fp'];
   for (const name of shaders) assert.equal(read(name), String(original[name]));
   assert.equal(read('fx/down.fp'), String(original['fx/down.fp']));
   const dual = prepare(tmp, 'dual', sha);
+  checkDraws();
   assert.equal(
     read('fx/down.fp').replace('sampler2D(scene, scene_separated)', 'scene'),
     String(original['fx/down.fp'])

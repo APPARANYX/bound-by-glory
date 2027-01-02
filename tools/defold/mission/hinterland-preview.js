@@ -657,8 +657,8 @@
   // where available. Never resolve a conflict by silently taking the last writer.
   function save(explicit = false) {
     if (protectedDraft && !explicit) return false;
-    if (host && presentedMap !== map && !explicit) {
-      deferredSave = map;
+    if (host && presentedMap !== map) {
+      if (!explicit) deferredSave = map;
       return false;
     }
     const source = map,
@@ -714,6 +714,10 @@
     return !dirty || confirm('Replace the current landscape and its marker edits?');
   }
   el('keepMap').addEventListener('click', async () => {
+    if (host && presentedMap !== map) {
+      readout('Wait for the Defold view or export a copy. Your saved draft is unchanged.');
+      return;
+    }
     if (
       !ready ||
       !protectedDraft ||

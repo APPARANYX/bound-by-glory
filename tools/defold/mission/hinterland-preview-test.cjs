@@ -23,7 +23,7 @@ function disposableStorage(saved = null) {
   };
 }
 
-async function page(storage, search = '', replies = [], loading = false, draw = () => {}, allowFailure = false) {
+async function page(storage, search = '', replies = [], loading = false, draw = () => {}, allowFailure = false, frames = null) {
   const nodes = new Map(),
     prompts = [],
     blobs = [];
@@ -87,7 +87,8 @@ async function page(storage, search = '', replies = [], loading = false, draw = 
       setAttribute() {},
       setPointerCapture() {},
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 720, height: 560 }),
-      getContext: () => ({ setTransform() {}, fillRect() {}, drawImage() {} })
+      toBlob(fn) { fn(new Blob()); },
+      getContext: () => ({ setTransform() {}, fillRect() {}, drawImage() {}, clearRect() {} })
     };
   }
   const el = id => {
@@ -131,14 +132,18 @@ async function page(storage, search = '', replies = [], loading = false, draw = 
         };
       }
     },
+    openExplorerView: async () => ({revision: 'test'}),
     document: {
+      documentElement: {dataset: {}},
       getElementById: el,
       createElement: node,
       body: node('body'),
       hidden: false,
       addEventListener() {}
     },
-    window: { devicePixelRatio: 1 },
+    window: { devicePixelRatio: 1, parent: frames ? { braidMenu: {
+      explorerTile(source, blob, rect, current, done) { frames.push({ current, done }); }
+    } } : null },
     innerWidth: 390,
     location: { search },
     localStorage: storage,
@@ -208,6 +213,7 @@ async function page(storage, search = '', replies = [], loading = false, draw = 
     tap,
     screen,
     camera: () => [view.x, view.y],
+    surface: () => context.document.documentElement.dataset.surface,
     prompts,
     blobs,
     markerName(i) {
@@ -535,7 +541,39 @@ async function layoutRegression() {
   assert.deepEqual(await (await page(storage)).export(),changed);
   console.log('Layout, both HQ views, seasonal changes and v5 reload PASS');
 }
+async function presentationRegression() {
+  const storage = disposableStorage(), frames = [];
+  const open = search => page(storage, '?sharedExplorerView=1' + search, [true], false, undefined, false, frames);
+  const first = await open('');
+  const failed = frames.at(-1);
+  assert(failed.current());
+  assert.equal(storage.writes, 0);
+  failed.done(false);
+  assert.equal(first.surface(), 'fallback');
+  await first.fire('map', 'wheel', {deltaY:-100, clientX:50, clientY:80});
+  assert(!failed.current());
+  failed.done(true);
+  assert.equal(storage.writes, 0);
+  frames.at(-1).done(true);
+  assert.equal(first.surface(), 'defold');
+  assert.equal(storage.writes, 1);
+  const saved = storage.getItem(key);
+  const temp = await open('&seed=108');
+  await temp.fire('keepMap', 'click');
+  assert.equal(temp.prompts.length, 0);
+  frames.at(-1).done(false);
+  await temp.fire('keepMap', 'click');
+  assert.equal(storage.getItem(key), saved);
+  await temp.fire('map', 'wheel', {deltaY:-100, clientX:50, clientY:80});
+  frames.at(-1).done(true);
+  await temp.rename(0, 'Temporary edit');
+  assert.equal(storage.getItem(key), saved);
+  await temp.fire('keepMap', 'click');
+  assert.equal(JSON.parse(storage.getItem(key)).markers[0].name, 'Temporary edit');
+  console.log('Embedded Explorer failed frame, stale reply, retry and explicit Keep after presentation PASS');
+}
 async function run() {
+  await presentationRegression();
   await layoutRegression();
   await mobileRecovery();
   await firstRenderRecovery();

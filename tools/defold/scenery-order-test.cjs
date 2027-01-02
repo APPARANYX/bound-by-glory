@@ -163,7 +163,7 @@ assert.deepEqual(draws(paint[0]), ['paint']);
 const explorer = renderer.match(/^    if self\.explorer then[\s\S]*?^    end$/m);
 assert.ok(explorer, 'missing isolated Explorer pass');
 assert.deepEqual(draws(explorer[0]), ['tile']);
-assert.match(explorer[0], /render\.draw\(self\.tile[^]*msg\.post\(self\.editor_sender, "braid_presented"/);
+assert.match(explorer[0], /render\.draw\(self\.tile[^]*msg\.post\("main:\/view#view", "braid_presented"/);
 assert.match(read('live.script'), /hash\("braid_presented"\)[^]*explorerReady/);
 assert.match(explorer[0], /return\s+end$/);
 const passes = draws(renderer.replace(paint[0], '').replace(explorer[0], ''));
