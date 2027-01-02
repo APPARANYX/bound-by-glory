@@ -60,7 +60,7 @@ async function compare() {
     const map = H.create(107, { layout, size: (i + 1) * 1000, bases: 'both' });
     const saved = JSON.stringify(H.snapshot(map));
     const target = P.scenery(map).sites.find(s => s.buildings.length)?.buildings[0] || map.markers[0];
-    const render = (renderer, overview) => {
+    const render = (renderer, overview, sheets = assets) => {
       const c = createCanvas(384, 300),
         g = c.getContext('2d');
       const v = {
@@ -72,13 +72,22 @@ async function compare() {
         y: overview ? map.size / 2 : target.y,
         scale: overview ? 300 / map.size : 2
       };
-      P.draw(g, map, { ...v, renderer }, assets, createCanvas, DOMMatrix);
+      P.draw(g, map, { ...v, renderer }, sheets, createCanvas, DOMMatrix);
       return c.toBuffer('image/png');
     };
     const result = render(instrumented, false);
     assert(result.length > 1500);
     if (i === 0) {
       assert(trees && roofs);
+      // A landscape request may fail before the game atlas loads successfully.
+      // Exercise both fallback paths with the same open renderer and draft.
+      const partial = { ...assets };
+      delete partial['terrain-normandy'];
+      delete partial['normandy-village'];
+      const priorTrees = trees, priorRoofs = roofs;
+      assert(render(instrumented, false, partial).length > 1500);
+      assert(trees > priorTrees && roofs > priorRoofs);
+      assert(render(view, true, partial).length > 1500);
       assert(result.equals(render(view, false)));
     }
     // Compare lossless output within this process. Hosted Defold uploads

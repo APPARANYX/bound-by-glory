@@ -11,13 +11,16 @@ async function openExplorerView(mobile) {
     const distant = view.overview || view.scale < 0.57;
     const crownMaterials = {};
     names.forEach((key, i) => {
+      // A partial landscape sheet set can still use the game atlas loaded
+      // by openSharedTerrain. Never pass an absent image to drawImage.
+      if (!sheets['terrain-normandy']) return;
       crownMaterials[key] = {
         sheet: sheets['terrain-normandy'],
         shadow: materials.shadows[i],
         tile: distant && materials.small[i]
       };
     });
-    const roofMaterial = { sheet: sheets['normandy-village'] };
+    const roofMaterial = sheets['normandy-village'] && { sheet: sheets['normandy-village'] };
     const { x, y, width, height, scale } = view;
     const cx = width / 2 - x * scale,
       cy = height / 2 - y * scale;
@@ -74,7 +77,7 @@ async function openExplorerView(mobile) {
     // District and camp footprints can already be in a rotated parent frame.
     function localRoof(w, h, variant) {
       const f = { type: 'building', x: 0, z: 0, hw: w / 2, hd: h / 2, missionRoof: variant };
-      f.roofMaterial = { ...roofMaterial, tiles: distant && materials.roofs };
+      if (roofMaterial) f.roofMaterial = { ...roofMaterial, tiles: distant && materials.roofs };
       if (!art.roof(ctx, f, w / 2, h / 2)) art.plainRoof(ctx, f, w / 2, h / 2, 1);
     }
     return { tree, flush, roof, localRoof };
