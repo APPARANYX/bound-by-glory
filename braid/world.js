@@ -7180,6 +7180,7 @@
               support,
               bombing: opts.airBombing === true,
               reserveDrop: dropEnabled ? reserveDrop : null,
+              dropStagger: opts.dropStagger === true,
               bearings: opts.airBearing === true,
               battery: opts.airBattery === true,
               strafe: opts.airStrafe === true ? strafeRound : null,

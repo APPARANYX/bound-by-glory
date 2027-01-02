@@ -35,7 +35,7 @@
   // The vent moves first. The baked mesh holds the skirt back while the
   // centre gores pull taut, gathers at the hem, then streams out in folds.
   function silk(manifest, out, j, attached, seesGround) {
-    const t = attached ? 0.6 * unit(j.progress) : 0.6 + 3.2 * unit(j.progress);
+    const t = attached ? (j.fold ?? 0.6 * unit(j.progress)) : 0.6 + 3.2 * unit(j.progress);
     if (t >= 3.8) return;
     const d = manifest.drop[j.side === 0 ? 'us' : 'ge'];
     const { first, frames, span } = d.folding;
