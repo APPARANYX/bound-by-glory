@@ -18,6 +18,8 @@ function startBattle(options) {
   /* The played man's memory this tick (mem,
      null in the map view) and what he remembers but cannot see now (memList: the dead and the men down where
      he saw them lie, and the old pictures where one was dragged from, the last `stale` of them). */
+  const observerView = BraidPlayerView.createObserverView();
+  let disclosure = null;
   const memory = BraidPlayerView.createMemory(sees, (x, z) => [x, z], BraidFog),
     MEM = memory.numbers;
   let mem = null,
@@ -56,7 +58,7 @@ function startBattle(options) {
   };
 
   // lab.js player view constants (perception's numbers).
-  const FOCUS_COS = Math.cos((80 * Math.PI) / 180), // playerCone: his cone is 160 degrees
+  const FOCUS_COS = rt.flags?.g8Visibility ? 0.38 : Math.cos((80 * Math.PI) / 180), // playerCone: his cone is 160 degrees
     NEAR_ALL = 12,
     SIGHT = 112,
     FRIEND_HEARD = 45,
@@ -99,6 +101,7 @@ function startBattle(options) {
   }
   function knows(m, o) {
     if (o === m) return true;
+    if (disclosure && o.side !== m.side) return disclosure.allows(o);
     if (!o.alive) return seenOnceSees(m, o);
     if (o.downed) return sees(m, o.x, o.z, 'prone');
     if (o.side !== m.side) return !!(m.visible && m.visible.has(o.idx));
@@ -193,6 +196,10 @@ function startBattle(options) {
   }
   function trucksFrame(m) {
     const r3 = v => Math.round(v * 1000) / 1000;
+    function occupied(id) {
+      const u = b.bodies[id];
+      return id && (!disclosure || (u && (u.side === m.side || disclosure.allows(u))));
+    }
     return {
       t: b.trucks.trucks.map(k => [
         k.id,
@@ -205,10 +212,10 @@ function startBattle(options) {
         r3(k.v),
         k.wreck ? 1 : 0,
         k.destroyedAt || 0,
-        k.seats.reduce((n, id, i) => (id ? n | (1 << i) : n), 0),
+        k.seats.reduce((n, id, i) => (occupied(id) ? n | (1 << i) : n), 0),
         !m || knowsTruck(m, k) ? 1 : 0,
         // Who sits on each bench seat, by role (atlas.js: 0 rifleman, 1 gunner, 2 scout, 3 sergeant, 4 medic), '-' none.
-        k.seats.map(id => (id && b.bodies[id] ? String(b.bodies[id].role || 0) : '-')).join('')
+        k.seats.map(id => (occupied(id) && b.bodies[id] ? String(b.bodies[id].role || 0) : '-')).join('')
       ])
     };
   }
@@ -349,7 +356,8 @@ function startBattle(options) {
       out = poseScratch.get(body);
       if (!out) poseScratch.set(body, (out = {}));
     }
-    const ps = BraidPresentation.soldier(b, body, alpha, out, alpha === 0);
+    const sample = disclosure ? disclosure.sample(body, alpha) : alpha;
+    const ps = BraidPresentation.soldier(b, body, sample, out, alpha === 0);
     // ctl.step stamps the roll before b.step, while the world stamps stance changes
     // inside it. Align only the rendered roll with the first interval of hip travel.
     if (ps.poseTick != null && ps.rollAt != null) ps.rollAt += b.dt;
@@ -585,7 +593,7 @@ function startBattle(options) {
       }
     }
     const m = viewer();
-    if (m && mem) beliefWarps(m, out, warps);
+    if (m && mem && !disclosure) beliefWarps(m, out, warps);
     blastWarps(alpha, m, warps);
     let c = null;
     if (m) {
@@ -932,7 +940,8 @@ function startBattle(options) {
     const drop = rt.steerDrop ? ctl.syncDrop(air) : null;
     const m = viewer(),
       played = rt.player >= 0 ? b.bodies[rt.ext[rt.player]] : null;
-    let known = null;
+    disclosure = observerView(b, m);
+    let known = !m && rt.flags?.g8Visibility && ctl.playing() && !b.ended ? new Set() : null;
     if (m) {
       known = new Set();
       for (const i of b.order) if (knows(m, b.bodies[i])) known.add(b.bodies[i]);
@@ -1014,7 +1023,7 @@ function startBattle(options) {
     }
     /* lab.js map view (not his): forward posts (id, x, z, side, built, progress %) and each side's pool of
        men at its HQ (x, z, side, pool, seconds to the next squad or -1). */
-    if (b.reinforce && !m) {
+    if (b.reinforce && !known) {
       data.posts = b.reinforce.posts
         .filter(p => p.state !== 'destroyed')
         .map(p => [p.id, p.x, p.z, p.side, p.state === 'built', Math.min(99, Math.round(p.progress * 5))]);
@@ -1032,7 +1041,7 @@ function startBattle(options) {
       });
     }
     // lab.js squadIcons, and each new symbol's drawing once.
-    if (!m) {
+    if (!known) {
       data.squads = squadIcons();
       if (!drop && !ctl.playing()) {
         for (const k of b.armor?.tanks || [])

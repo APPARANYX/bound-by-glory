@@ -85,7 +85,14 @@ function fieldMenu(b, ctl, life) {
       const c = r.contact;
       if (c && valid(c.observedAt) && c.observedAt <= r.src) contact(c, rt.t - c.observedAt, 'report');
     }
-    if (viewer) {
+    if (viewer && rt.flags?.g8Visibility) {
+      const frame = b.observationAt(viewer);
+      if (frame && frame.epoch === rt.epoch && frame.at === b.time) {
+        for (const row of frame.live) contact(row, 0, 'seen');
+        for (const row of frame.downed) contact(row, 0, 'seen');
+        for (const mark of frame.marks) contact(mark, b.time - mark.observedAt, 'historical');
+      }
+    } else if (viewer) {
       for (const t of rt.beliefs(viewer.idx)) contact(t, t.age, t.source);
     }
     const objectives = b.objectives.map(({ id, x, z, r }) => {

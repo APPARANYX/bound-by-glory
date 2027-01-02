@@ -172,7 +172,10 @@ function snapshot() {
     i: i,
     rt: rtx,
     briefs: briefsToSend(b),
-    bodies: bodiesToSend(b.bodies, rt.steerDrop ? rt.player : -1),
+    bodies: bodiesToSend(b.bodies, rt.steerDrop || rt.flags.g8Visibility ? rt.player : -1),
+    ...(rt.flags.g8Visibility && rt.player >= 0
+      ? { observer: rt.player, direct: b.observationAt(b.bodies[rt.ext[rt.player]]) }
+      : {}),
     traces: td.delta,
     marks: marksDelta(b.marks),
     effects: b.effects,

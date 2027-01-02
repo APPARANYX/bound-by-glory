@@ -37,6 +37,31 @@
       else b.bodies[id] = part;
       if (gone) for (k = 0; k < gone.length; k++) delete b.bodies[id][gone[k]];
     }
+    // Structured cloning changes object identity on every message. Rebind
+    // the identities to this local roster for consecutive interpolation only.
+    if (rt.flags?.g8Visibility) {
+      if (!b.__localObservation) b.__localObservation = b.observationAt;
+      const index = m.observer;
+      const observer = b.bodies[rt.ext[index]];
+      const frame = m.direct;
+      const valid =
+        observer && m.observer === rt.player && frame && frame.at === m.time && frame.epoch === rt.epoch;
+      if (valid) {
+        frame.observer = observer;
+        for (const rows of [frame.live, frame.downed])
+          for (const row of rows) row.generation = b.bodies[rt.ext[row.idx]];
+      }
+      b.observationAt = actor =>
+        valid &&
+        actor === observer &&
+        actor.alive &&
+        !actor.downed &&
+        rt.player === index &&
+        frame.epoch === rt.epoch &&
+        frame.at === b.time
+          ? frame
+          : null;
+    }
     listApply(b.marks, m.marks);
     if (m.traces) {
       if (!Array.isArray(rt.traces)) rt.traces = [];
