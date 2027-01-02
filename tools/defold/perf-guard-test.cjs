@@ -227,7 +227,9 @@ const hint =
 assert.deepEqual(off, DEFAULT_OFF, 'default-off flags' + hint);
 assert.deepEqual(on, [...DEFAULT_ON].sort(), 'default-on flags' + hint);
 const options = [
-  ...new Set(sources.flatMap(f => [...read(f).matchAll(/option\("([A-Za-z0-9]+)"\)/g)].map(m => m[1])))
+  ...new Set(
+    sources.flatMap(f => [...read(f).matchAll(/(?:option|switch_option)\("([A-Za-z0-9]+)"\)/g)].map(m => m[1]))
+  )
 ].sort();
 assert.deepEqual(options, [...OPTIONS].sort(), 'text and number options' + hint);
 console.log(
@@ -481,7 +483,8 @@ const airOptions = live.match(/local function air_options\(opts\)[\s\S]*?\nend/)
 assert.equal(
   run(`
 local values={}
-local s={option=function(k) return values[k] or "" end}
+local function option(k) return values[k] or "" end
+local s={option=option,switch_option=option}
 ${airOptions}
 local function check(query, active)
     values=query
@@ -740,3 +743,5 @@ return "{" .. table.concat(out,",") .. "}"`));
   verify('', 0, false, true);
   console.log('G9 launcher preflight: Lab and Lua overlays passed 32 combinations and omitted rollback');
 }
+
+require('./g9-switch-parity-test.cjs');

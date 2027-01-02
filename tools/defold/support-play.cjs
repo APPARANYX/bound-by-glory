@@ -21,7 +21,7 @@ const air = script.match(/local function air_options\(opts\)[\s\S]*?\nend/)[0];
 const L = lauxlib.luaL_newstate();
 lualib.luaL_openlibs(L);
 const source = `local query={vehicleDemand='1',supportBudget='1',mortarFX='1'${option}}
-local s={option=function(k) return query[k] or "" end}
+local s={option=function(k) return query[k] or "" end,switch_option=function(k) return query[k] or "" end}
 ${air}
 local list={}
 for k,v in pairs(air_options({})) do

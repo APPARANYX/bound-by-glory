@@ -358,12 +358,12 @@ local function air_options(opts)
     opts.cohesionReviewOnly = opts.cohesionReports and review and reports ~= "1"
     opts.cohesionHold = opts.cohesionReports and enabled(hold) and (normal or hold == "1")
     -- G7. Overwrite baked defaults on rollback. Existing reporting-only links stay passive.
-    local flow, timing = s.option("logisticsFlow"), s.option("logisticsTiming")
+    local flow, timing = s.switch_option("logisticsFlow"), s.switch_option("logisticsTiming")
     opts.logisticsFlow = opts.cohesionHold and enabled(flow) and (normal or flow == "1")
     opts.logisticsTiming = opts.logisticsFlow and enabled(timing) and (flow ~= "1" or timing == "1")
-    opts.logisticsMobility = opts.logisticsTiming and s.option("logisticsMobility") == "1"
-    opts.logisticsEstimates = opts.logisticsMobility and s.option("logisticsEstimates") == "1"
-    opts.logisticsRelief = opts.logisticsEstimates and s.option("logisticsRelief") == "1"
+    opts.logisticsMobility = opts.logisticsTiming and s.switch_option("logisticsMobility") == "1"
+    opts.logisticsEstimates = opts.logisticsMobility and s.switch_option("logisticsEstimates") == "1"
+    opts.logisticsRelief = opts.logisticsEstimates and s.switch_option("logisticsRelief") == "1"
     return opts
 end
 
