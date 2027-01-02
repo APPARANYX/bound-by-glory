@@ -79,10 +79,14 @@ async function compare() {
     assert(result.length > 1500);
     if (i === 0) {
       assert(trees && roofs);
-      assert(!result.equals(render(undefined, false)));
       assert(result.equals(render(view, false)));
     }
-    assert(render(view, true).length > 1500);
+    // Compare lossless output within this process. Hosted Defold uploads
+    // and physical display quality require separate, matched captures.
+    const overview = render(view, true);
+    assert(overview.length > 1500);
+    assert(result.equals(render(undefined, false)), layout + ' detail differs from Hinterland');
+    assert(overview.equals(render(undefined, true)), layout + ' overview differs from Hinterland');
     assert.equal(JSON.stringify(H.snapshot(map)), saved);
     console.log(layout, map.size, 'overview, detail, draft bytes passed');
   }

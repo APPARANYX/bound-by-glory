@@ -2056,6 +2056,7 @@
                 sceneTree(g, art, bx, by, 2.2 + z * 2, 3 + (j % 2), null);
             }
           sceneTree(g, art, x, y, r * (q > 0.8 ? 1.22 : 0.72), q > 0.8 ? 2 : 3, motion, true);
+          art.shared?.flush();
         }
         if (detailed && q < 0.28 && !motion) {
           const off = (q - 0.14) * w.width * 1.8;
@@ -2142,6 +2143,7 @@
         }
       }
       for (const t of fringe) sceneTree(g, art, t.x, t.y, t.r, t.n, motion);
+      art.shared?.flush();
     }
     for (const b of map.bridges || []) {
       if (!cover([b.x, b.y, b.x, b.y], v, b.length)) continue;
@@ -2498,8 +2500,12 @@
           if (Math.min(Math.abs(u - t), Math.abs(u + t - 1)) < 0.12) continue;
           const [tx, ty] = point(u, t);
           if (green || j % 3 === 0) sceneTree(g, art, tx, ty, 4.5 + rand() * 5, j % 2, motion);
-          else icon(g, art, j % 2 ? 'umbrella' : 'cart', tx, ty, 5, 5, rand());
+          else {
+            art.shared?.flush();
+            icon(g, art, j % 2 ? 'umbrella' : 'cart', tx, ty, 5, 5, rand());
+          }
         }
+        art.shared?.flush();
         continue;
       }
       if (kind === 'warehouse') {
@@ -2541,6 +2547,7 @@
           if (i === 0) icon(g, art, block.seed % 2 ? 'cart' : 'crates', tx, ty, 4, 4, rand());
           else sceneTree(g, art, tx, ty, 5 + 2 * rand(), i % 2, motion);
         }
+        art.shared?.flush();
       }
     }
     // All curbs first, all road surfaces second. A through street must
@@ -2810,7 +2817,7 @@
     const region = map.options?.region,
       palette = map.scars ? { soil: [114, 101, 81] } : ground[region] || colors;
     const m = materials(art, createCanvas, Matrix);
-    const shared = view.renderer?.begin(ctx, S, view);
+    const shared = view.renderer?.begin(ctx, S, view, art, m);
     art = { ...art, shared, shadows: m.shadows, small: view.overview || scale < 0.57 ? m.small : null };
     const layout = scenery(map),
       sites = layout.sites;
@@ -3221,10 +3228,12 @@
       if (t.wood && clearings.any(t.x, t.y, 0, c => H.inside(c.points, t.x, t.y))) continue;
       sceneTree(g, art, t.x, t.y, t.r, t.n, motion);
     }
+    shared?.flush();
     for (const s of visibleSites) {
       if (detailed) {
         for (const b of s.buildings) {
           if (!visibleLot(b, v)) continue;
+          shared?.flush();
           const c = Math.cos(b.angle),
             si = Math.sin(b.angle),
             w = b.yardW / 2,
@@ -3279,7 +3288,7 @@
           g.fillStyle = b.roof === 'clay' ? '#9e6345' : '#596061';
           g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
         }
-        if (!shared && b.roof !== 'tin' && detailed) {
+        if (b.roof !== 'tin' && detailed) {
           const cx = -b.w * 0.23,
             cy = -b.h * 0.2;
           g.fillStyle = 'rgba(25,21,18,.35)';

@@ -7,11 +7,23 @@ async function openExplorerView(mobile) {
   for (const [i, name] of names.entries()) {
     if (String(frames[name]) !== String(BraidScenery.atlasFrames[i])) throw Error('Unexpected crown ' + name);
   }
-  function begin(ctx, size, view) {
+  function begin(ctx, size, view, sheets, materials) {
+    const distant = view.overview || view.scale < 0.57;
+    const crownMaterials = {};
+    names.forEach((key, i) => {
+      crownMaterials[key] = {
+        sheet: sheets['terrain-normandy'],
+        shadow: materials.shadows[i],
+        tile: distant && materials.small[i]
+      };
+    });
+    const roofMaterial = { sheet: sheets['normandy-village'] };
     const { x, y, width, height, scale } = view;
     const cx = width / 2 - x * scale,
       cy = height / 2 - y * scale;
-    const xy = (east, north) => [cx + east * scale, cy + (size - north) * scale];
+    // Apply the camera once to metre-space geometry, including the shadow.
+    // Pre-scaling each stamp rounds fractional overview pixels differently.
+    const xy = (east, north) => [east, size - north];
     const region = {
       x0: -cx / scale,
       x1: (width - cx) / scale,
@@ -29,8 +41,8 @@ async function openExplorerView(mobile) {
       if (!features.length) return;
       ctx.save();
       try {
-        ctx.resetTransform();
-        art.paintRegion(ctx, xy, scale, region, features, [], width, height, 'over', {});
+        ctx.setTransform(scale, 0, 0, scale, cx, cy);
+        art.paintRegion(ctx, xy, 1, region, features, [], width, height, 'over', { crownMaterials });
       } finally {
         features.length = 0;
         ctx.restore();
@@ -46,13 +58,14 @@ async function openExplorerView(mobile) {
         a: -angle,
         hw: w / 2 - 0.45,
         hd: h / 2 - 0.45,
+        roofMaterial,
         missionRoof: variant
       };
       ctx.save();
       try {
-        ctx.resetTransform();
-        art.buildingTops(ctx, xy, scale, null, { terrain: { features: [room] } }, (f, hw, hd) => {
-          if (!art.roof(ctx, f, hw, hd)) art.plainRoof(ctx, f, hw, hd, scale);
+        ctx.setTransform(scale, 0, 0, scale, cx, cy);
+        art.buildingTops(ctx, xy, 1, null, { terrain: { features: [room] } }, (f, hw, hd) => {
+          if (!art.roof(ctx, f, hw, hd)) art.plainRoof(ctx, f, hw, hd, 1);
         });
       } finally {
         ctx.restore();
@@ -61,6 +74,7 @@ async function openExplorerView(mobile) {
     // District and camp footprints can already be in a rotated parent frame.
     function localRoof(w, h, variant) {
       const f = { type: 'building', x: 0, z: 0, hw: w / 2, hd: h / 2, missionRoof: variant };
+      f.roofMaterial = { ...roofMaterial, tiles: distant && materials.roofs };
       if (!art.roof(ctx, f, w / 2, h / 2)) art.plainRoof(ctx, f, w / 2, h / 2, 1);
     }
     return { tree, flush, roof, localRoof };
