@@ -16,7 +16,7 @@ require('./export.cjs')((file, page) => {
 });
 
 const saved = new Map();
-async function editor(pending = null, blocked = false, menu, web, search = '') {
+async function editor(pending = null, blocked = false, menu, web, search = '', missing = '') {
   const events = {},
     nodes = {},
     result = {};
@@ -129,8 +129,14 @@ async function editor(pending = null, blocked = false, menu, web, search = '') {
     },
     Image: class extends Image {
       set src(url) {
+        if (missing && url.includes(missing)) {
+          queueMicrotask(() => this.onerror());
+          return;
+        }
         super.src = fs.readFileSync(
-          path.join(web || path.join(__dirname, '../../../braid'), url.split('?')[0])
+          !web && url.startsWith('sprites/terrain/shore-')
+            ? path.join(__dirname, '../road/field/units', path.basename(url))
+            : path.join(web || path.join(__dirname, '../../../braid'), url.split('?')[0])
         );
       }
     },
@@ -301,6 +307,8 @@ async function contract(search) {
     null,
     search
   );
+  assert.equal(nodes.map.dataset.renderer, search.endsWith('=1') ? 'defold' : 'legacy');
+  const mode = nodes.map.dataset.renderer;
   const read = async () => {
     click('export');
     return JSON.parse(await result.exported.text());
@@ -324,10 +332,14 @@ async function contract(search) {
   click('rotate');
   const rotated = await read();
   assert.equal(rotated.objects[0].angle, before.objects[0].angle + 15);
+  const edited = nodes.map.toBuffer('image/png');
   click('undo');
   assert.deepEqual(await read(), before);
   click('redo');
   assert.deepEqual(await read(), rotated);
+  place('select', 240, 200);
+  assert(edited.equals(nodes.map.toBuffer('image/png')), 'redo changed the selected view');
+  assert.equal(nodes.map.dataset.renderer, mode);
   click('play');
   assert.match(nodes.modal.innerHTML, /CHECK THE MAP/);
   assert(!result.m);
@@ -345,6 +357,7 @@ async function contract(search) {
   const back = await editor(result.m, true, null, null, search);
   back.click('back');
   assert.deepEqual(structuredClone(back.result.closed), imported);
+  for (const ui of [nodes, draft.nodes, back.nodes]) assert.equal(ui.map.dataset.renderer, mode);
   console.log(
     'Builder',
     search,

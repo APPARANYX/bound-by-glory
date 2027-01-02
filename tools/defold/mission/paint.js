@@ -459,7 +459,7 @@
   }
   // Palette samples are made by the map painter itself. Keep them tightly
   // framed and free of UI graphics so they read well on phone displays.
-  window.paintSwatch = function paintSwatch(canvas, type, art) {
+  window.paintSwatch = function paintSwatch(canvas, type, art, view) {
     const g = canvas.getContext('2d');
     const { width: w, height: h } = canvas;
     const line = { x: -2, z: 8, x2: 32, z2: 22 };
@@ -480,6 +480,23 @@
     const scale = Math.max(w, h) / 30;
     g.translate((w - 30 * scale) / 2, (h - 30 * scale) / 2);
     g.scale(scale, scale);
+    if (view) {
+      // Reuse the same sample in the centre of a valid 250 m draft.
+      // Crop to the original 30 m window without relaxing import limits.
+      const shifted = objects.map(o => ({
+        ...o,
+        x: o.x + 110,
+        z: o.z + 110,
+        ...(o.x2 == null ? {} : { x2: o.x2 + 110, z2: o.z2 + 110 })
+      }));
+      g.translate(-110, -110);
+      try {
+        view(g, { format: 'braid-mission', version: 1, size: 250, seed: 107, objects: shifted }, false);
+      } finally {
+        g.restore();
+      }
+      return;
+    }
     const mat = materials(art);
     const { base, key } = mat;
     paintRegion(g, { seed: 107, size: 30, objects }, art, objects);

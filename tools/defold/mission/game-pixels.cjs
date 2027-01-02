@@ -13,9 +13,8 @@ function OffscreenCanvas(w, h) {
   canvas.convertToBlob = undefined;
   return canvas;
 }
-module.exports = async function render(source, options) {
-  const errors = [];
-  const self = {
+function host(errors) {
+  return {
     URLSearchParams,
     async fetch(url) {
       const file = path.basename(url.pathname);
@@ -33,6 +32,11 @@ module.exports = async function render(source, options) {
       return image;
     }
   };
+}
+
+module.exports = async function render(source, options) {
+  const errors = [];
+  const self = host(errors);
   const messages = [];
   const make = vm.compileFunction('return ' + source, [
     'self',
@@ -67,4 +71,14 @@ module.exports = async function render(source, options) {
   if (options.sharedGameView === '1') assert.equal(JSON.parse(receipt[2]).mode, 'shared');
   else assert(!receipt);
   return images;
+};
+
+// Use identical bitmap decode and premultiplication on both sides of the
+// comparison. Drawing a native Image directly can resample WebPs differently.
+module.exports.workerImage = function () {
+  const source = fs.readFileSync(path.join(__dirname, '../web-canvas.js'), 'utf8');
+  return vm.compileFunction(source + '\nreturn workerCanvasHost("https://local.invalid/").Image;', [
+    'self',
+    'OffscreenCanvas'
+  ])(host([]), OffscreenCanvas);
 };

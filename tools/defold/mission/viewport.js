@@ -21,7 +21,7 @@ function paint() {
   if (backing.width !== pixels || backing.height !== pixels) backing.width = backing.height = pixels;
   const s = pixels / mission.size;
   bg.setTransform(s, 0, 0, s, 0, 0);
-  paintTerrain(bg, mission, Art, true);
+  paintBuilder(bg, mission, true);
 }
 function resetView(fit = false) {
   cam = {
