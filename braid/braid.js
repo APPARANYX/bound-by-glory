@@ -1711,6 +1711,9 @@
         I.kind[m.from] === KIND.SQUAD &&
         I.parent[m.from] === to &&
         d.reaction &&
+        (!this.flags.logisticsRelief ||
+          !d.reaction.partner ||
+          (d.probeEpoch === this.epoch && I.side[m.from] === I.side[to])) &&
         Number.isFinite(d.reaction.at) &&
         Number.isFinite(d.reaction.observedAt) &&
         Number.isFinite(d.sentAt) &&

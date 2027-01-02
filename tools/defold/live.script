@@ -361,6 +361,7 @@ local function air_options(opts)
     opts.logisticsTiming = opts.logisticsFlow and enabled(timing) and (flow ~= "1" or timing == "1")
     opts.logisticsMobility = opts.logisticsTiming and s.option("logisticsMobility") == "1"
     opts.logisticsEstimates = opts.logisticsMobility and s.option("logisticsEstimates") == "1"
+    opts.logisticsRelief = opts.logisticsEstimates and s.option("logisticsRelief") == "1"
     return opts
 end
 
