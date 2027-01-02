@@ -67,9 +67,9 @@ function closeExplorer() {
 let explorerSequence = 0,
   explorerPending,
   explorerActive;
-function explorerTile(source, blob, rect, current, done) {
+function explorerTile(source, blob, rect, current, done, pixelWidth, pixelHeight) {
   if (screen !== 'explorer' || get('explorer')?.contentWindow !== source || !current()) return;
-  explorerPending = { source, blob, rect, current, done, id: ++explorerSequence };
+  explorerPending = { source, blob, rect, current, done, pixelWidth, pixelHeight, id: ++explorerSequence };
 }
 function takeExplorer() {
   if (screen !== 'explorer') {
@@ -84,16 +84,35 @@ function takeExplorer() {
   if (!next.current() || next.source !== get('explorer')?.contentWindow) return '';
   explorerActive = next;
   const { left, bottom, width, height } = next.rect;
+  const frame = get('explorer').getBoundingClientRect();
+  const target = document.getElementById('canvas').getBoundingClientRect();
+  const x = left + frame.left - target.left;
+  const y = target.bottom - frame.top - bottom;
+  // A letterboxed engine cannot present a full-window editor. Keep the
+  // working preview and draft instead of acknowledging a clipped map.
+  if (
+    !target.width ||
+    !target.height ||
+    x < -0.5 ||
+    y < -0.5 ||
+    x + width > target.width + 0.5 ||
+    y + height > target.height + 0.5
+  ) {
+    explorerReady(next.id, false);
+    return '';
+  }
   const url = URL.createObjectURL(next.blob);
   next.blob = null;
   return JSON.stringify({
     action: 'explorerTile',
     id: next.id,
     url,
-    x: left / innerWidth,
-    y: 1 - bottom / innerHeight,
-    w: width / innerWidth,
-    h: height / innerHeight
+    width: next.pixelWidth,
+    height: next.pixelHeight,
+    x: x / target.width,
+    y: y / target.height,
+    w: width / target.width,
+    h: height / target.height
   });
 }
 function explorerCurrent(id) {

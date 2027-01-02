@@ -27,7 +27,7 @@ async function page(storage, search = '', replies = [], loading = false, draw = 
   const nodes = new Map(),
     prompts = [],
     blobs = [];
-  let view,
+  let resize, view,
     nextId = 0;
   const queue = new Map();
   const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -136,19 +136,25 @@ async function page(storage, search = '', replies = [], loading = false, draw = 
     document: {
       documentElement: {dataset: {}},
       getElementById: el,
-      createElement: node,
+      createElement(tag) {
+        if (!frames || tag !== 'canvas') return node(tag);
+        const c = require('@napi-rs/canvas').createCanvas(1, 1);
+        c.toBlob = fn => fn(new Blob([c.toBuffer('image/png')]));
+        return c;
+      },
       body: node('body'),
       hidden: false,
       addEventListener() {}
     },
     window: { devicePixelRatio: 1, parent: frames ? { braidMenu: {
-      explorerTile(source, blob, rect, current, done) { frames.push({ current, done }); }
+      explorerTile(source, blob, rect, current, done, width, height) { frames.push({ current, done, blob, width, height }); }
     } } : null },
     innerWidth: 390,
     location: { search },
     localStorage: storage,
     matchMedia: () => ({ matches: true, addEventListener() {} }),
     ResizeObserver: class {
+      constructor(fn) { resize = fn; }
       observe() {}
     },
     DOMMatrix: class {},
@@ -212,6 +218,7 @@ async function page(storage, search = '', replies = [], loading = false, draw = 
     rename,
     tap,
     screen,
+    resize,
     camera: () => [view.x, view.y],
     surface: () => context.document.documentElement.dataset.surface,
     prompts,
@@ -547,6 +554,15 @@ async function presentationRegression() {
   const first = await open('');
   const failed = frames.at(-1);
   assert(failed.current());
+  const png = Buffer.from(await failed.blob.arrayBuffer());
+  assert.equal(png[25], 6, 'PNG must carry RGBA, even on an opaque landscape');
+  assert.deepEqual([failed.width, failed.height], [720, 560]);
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [721, 560]);
+  const {createCanvas, loadImage} = require('@napi-rs/canvas');
+  const check = createCanvas(721,560).getContext('2d');
+  check.drawImage(await loadImage(png), 0, 0);
+  const row = check.getImageData(719, 0, 2, 1).data;
+  assert.deepEqual([row[3], row[7]], [255, 0]);
   assert.equal(storage.writes, 0);
   failed.done(false);
   assert.equal(first.surface(), 'fallback');
@@ -556,6 +572,8 @@ async function presentationRegression() {
   assert.equal(storage.writes, 0);
   frames.at(-1).done(true);
   assert.equal(first.surface(), 'defold');
+  first.resize();
+  assert(frames.at(-1).current(), 'unchanged layout resubmitted settled terrain');
   assert.equal(storage.writes, 1);
   const saved = storage.getItem(key);
   const temp = await open('&seed=108');

@@ -175,6 +175,7 @@ const cfg = {
   let focused = 0;
   const frame = {
     addEventListener(type, fn) { if (type === 'load') this.loaded = fn; },
+    getBoundingClientRect: () => ({left: 22, top: 14}),
     contentDocument: { getElementById: () => ({hidden:false}) },
     focus() { focused++; },
     contentWindow: {}
@@ -187,14 +188,19 @@ const cfg = {
   assert.equal(root.className, 'explorer');
   assert.match(root.innerHTML, /hinterland-preview\.html\?sharedExplorerView=1/);
   Object.assign(host, { innerWidth: 800, innerHeight: 600, URL: { createObjectURL: () => 'blob:test' } });
+  const target = {left: 12, bottom: 614, width: 800, height: 600};
+  const lookup = host.document.getElementById;
+  host.document.getElementById = id =>
+    id === 'canvas' ? {focus() {}, getBoundingClientRect: () => target} : lookup(id);
   const rect = {left: 0, bottom: 540, width: 600, height: 480};
   let shown = 0;
-  const send = source => ui.explorerTile(source, {}, rect, () => true, () => shown++);
+  const send = source => ui.explorerTile(source, {}, rect, () => true, () => shown++, 900, 720);
   send({});
   assert.equal(ui.take(), '');
   send(frame.contentWindow);
   const first = JSON.parse(ui.take());
   assert.equal(first.action, 'explorerTile');
+  assert.deepEqual([first.x, first.y, first.width, first.height], [10 / 800, 0.1, 900, 720]);
   assert.equal(first.w, 0.75);
   assert.equal(first.h, 0.8);
   send(frame.contentWindow);
@@ -205,6 +211,11 @@ const cfg = {
   assert.equal(ui.explorerReady(second.id, true), 'ok');
   assert.equal(ui.explorerReady(second.id, true), 'stale');
   assert.equal(focused, 1);
+  target.width = 500;
+  let clipped;
+  ui.explorerTile(frame.contentWindow, {}, rect, () => true, ok => { clipped = ok; }, 900, 720);
+  assert.equal(ui.take(), '');
+  assert.equal(clipped, false);
   ui.closeExplorer();
   assert.equal(JSON.parse(ui.take()).action, 'explorerClose');
   assert.equal(ui.explorerReady(second.id, true), 'stale');

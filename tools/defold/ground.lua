@@ -208,7 +208,9 @@ local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top, source,
         v = (source.z0+source.sz-z0-span_z)*source.h/source.sz
         right, bottom = u+span_x*source.w/source.sx, v+span_z*source.h/source.sz
     else
-        tex = resource.create_texture(path .. ".texturec", texture_info(w,h), pixels)
+        -- The editor's transparent PNG guard column is outside the atlas crop.
+        local width = editor and w + 1 or w
+        tex = resource.create_texture(path .. ".texturec", texture_info(width,h), pixels)
         u, v, right, bottom = 0, 0, w, h
     end
     local atlas = resource.create_atlas(path .. ".texturesetc", {
@@ -239,7 +241,7 @@ end
 -- The editor uses the live tile factory without changing the paused world's
 -- camera, tile generation or LRU. A replaced iframe cannot publish a late reply.
 local editor_tile, editor_job, retiring
-function M.explorer(q)
+function M.explorer(q, pumped)
     if q and q.action == "explorerClose" then
         editor_job = nil
         if editor_tile then
@@ -261,8 +263,11 @@ function M.explorer(q)
         local ack = "window.braidMenu.explorerReady(" .. job.id .. ","
         local function upload()
             local img = job.bytes and image.load_buffer(job.bytes, {premultiply_alpha=true, flip_vertically=true})
-            if not img or img.width > 2048 or img.height > 2048 then return end
-            return make_sprite(img.buffer, img.width, img.height, job.x, job.y, job.w, job.h, 10, false, nil, true)
+            -- Never feed a three-channel decode to the RGBA tile factory.
+            if not img or img.type ~= image.TYPE_RGBA or not img.buffer
+                or img.width ~= job.width + 1 or img.height ~= job.height
+                or img.width < 2 or img.width > 2048 or img.height < 1 or img.height > 2048 then return end
+            return make_sprite(img.buffer, job.width, job.height, job.x, job.y, job.w, job.h, 10, false, nil, true)
         end
         local ok, tile = pcall(upload)
         if not ok or not tile then
@@ -276,7 +281,8 @@ function M.explorer(q)
             retiring = 3
         end
     elseif retiring then
-        release_doomed()
+        -- Hull preparation can run M.update during this same menu frame.
+        if not pumped then release_doomed() end
         retiring = retiring > 1 and retiring - 1 or nil
     end
 end

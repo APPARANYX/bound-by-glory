@@ -542,12 +542,15 @@
     }
     const start = performance.now();
     stopMotion();
-    if (!detailCanvas) detailCanvas = makeCanvas(state.width, state.height);
-    if (detailCanvas.width !== state.width) detailCanvas.width = state.width;
+    // An opaque canvas may export RGB. Keep a transparent column outside
+    // the visible crop so even an opaque landscape travels as RGBA.
+    const width = state.width + (host ? 1 : 0);
+    if (!detailCanvas) detailCanvas = makeCanvas(width, state.height);
+    if (detailCanvas.width !== width) detailCanvas.width = width;
     if (detailCanvas.height !== state.height) detailCanvas.height = state.height;
     const view = { ...state, terrainOnly: true, direct: mobile };
     const motion = full && moving && map.waterways && state.scale >= 0.57 ? Painter.createMotion() : null;
-    const base = detailCanvas.getContext('2d', { alpha: false });
+    const base = detailCanvas.getContext('2d', { alpha: !!host });
     checkSurface(base);
     if (full) {
       Painter.draw(base, map, { ...view, motion, renderer }, assets, makeCanvas, DOMMatrix);
@@ -583,10 +586,20 @@
         }
       };
       try {
+        base.setTransform(1, 0, 0, 1, 0, 0);
+        base.clearRect(view.width, 0, 1, view.height);
         detailCanvas.toBlob(blob => {
           if (!current()) return;
           if (!blob) return done(false);
-          host.explorerTile(window, blob, canvas.getBoundingClientRect(), current, done);
+          host.explorerTile(
+            window,
+            blob,
+            canvas.getBoundingClientRect(),
+            current,
+            done,
+            view.width,
+            view.height
+          );
         });
       } catch {
         done(false);
@@ -638,12 +651,17 @@
       }
     }, 150);
   }
+  let lastWidth, lastHeight;
   function resize() {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const prior = fitScale();
-    ratio = Math.min(mobile ? 1.25 : 1.5, window.devicePixelRatio || 1);
-    if (shared) ratio = Math.min(ratio, 2048 / Math.max(rect.width, rect.height));
+    let next = Math.min(mobile ? 1.25 : 1.5, window.devicePixelRatio || 1);
+    if (shared) next = Math.min(next, (host ? 2047 : 2048) / rect.width, 2048 / rect.height);
+    if (lastWidth === rect.width && lastHeight === rect.height && next === ratio) return;
+    lastWidth = rect.width;
+    lastHeight = rect.height;
+    ratio = next;
     state.width = Math.max(1, Math.round(rect.width * ratio));
     state.height = Math.max(1, Math.round(rect.height * ratio));
     if (canvas.width !== state.width) canvas.width = state.width;

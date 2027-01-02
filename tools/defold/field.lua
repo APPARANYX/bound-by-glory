@@ -113,7 +113,8 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
     end
     -- Start the hull fetch during roster selection. Pump the normal painter
     -- behind the menu without advancing the simulation or consuming input.
-    if m.hull then
+    local pumped = m.hull
+    if pumped then
         require("ground").update(nil, 1)
         if require("fx").prepare_art("higgins") then m.hull = nil end
     end
@@ -181,7 +182,7 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
     end
     local raw = page("take")
     if not raw or raw == "" then
-        require("ground").explorer()
+        require("ground").explorer(nil, pumped)
         return
     end
     local q = json.decode(raw)
