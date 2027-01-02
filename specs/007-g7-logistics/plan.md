@@ -5,3 +5,11 @@
 3. Remaining work requires owner reports for relief, timed handover and safe mobility. Keep #1179’s 10 mode comparisons, 48 vetoes and 20 hidden probes as offline evidence. Never construct a second RF ledger, infer post safety from enemies or count a pending squad in line power. No ammunition economy.
 
 Rollback with `?logisticsFlow=0` or omit the switch. G6, trucks and respawn retain their independent settings. Run the G7 checks, the G5.5 and two-sided regressions, and the Defold option guard on each candidate. Require CI and Kit evidence by commit. Pair the same approved scenarios with the integrated G6 baseline before activation.
+
+## G7b scope
+
+Request `?logisticsFlow=1&logisticsTiming=1` for the timing check with respawn. Leave the second switch out for observation. G6 remains the default. Under G7b, the existing newcomer review copies the flight list before adding ordinary replacements. A timely refresh uses the actual receipt time. A planning review or a change of assignment cannot refresh it.
+
+In the existing continuing-effort allocation, check confirmed replacements against fresh post-arrival reports, stalled progress, and G3 passage for that mover. For a flight member joining the main effort, include the existing directive delay in the forecast and require arrival strictly before the end of G5’s 90 s window. Record review age separately. A review after 30 s says nothing about when the squad first received an order. The field observer still has to measure that.
+
+These are vetoes on proposals. They cannot make an otherwise ineligible squad available. Keep other course choices, garrison, G2 and G6 holds, and the G4 denominator intact. Run `node braid/g55-check.cjs` and `node braid/two-sides-check.cjs` with the G7a checks. Relief, transport, full handover accounting and outcome comparisons remain open.

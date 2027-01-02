@@ -159,3 +159,27 @@ for (const enabled of [false, true]) {
   assert.equal(w.told[w.names[1]]?.objectiveId === 'B', !enabled);
 }
 console.log('two sides: ok', JSON.stringify({ soon, late }));
+
+// A replacement reaches HQ in the same review that releases the second airborne squad.
+// Only the latter belongs to the G5 flight. The ordinary arrival keeps its own identity.
+{
+  const w = battle('&logisticsFlow=1&logisticsTiming=1');
+  const { rt } = w;
+  rt.adapter.logisticsReport = () => ({
+    epoch: rt.epoch,
+    at: rt.t,
+    side: 'us',
+    enabled: true,
+    arrivals: [
+      { kind: 'arrival', id: 'us/1/2', squad: w.names[1], at: 60, area: 'airborne' },
+      { kind: 'arrival', id: 'us/1/4', squad: 'regular', at: 68, area: 'start line' }
+    ]
+  });
+  rt.spawn({ id: 'regular', kind: KIND.SQUAD, side: 0, role: 0, parent: 'us-hq', x: 10, z: 10 });
+  w.owners.A = 'us';
+  w.act(70);
+  assert.deepEqual(w.ledger().second.squads, [w.names[1]], 'ordinary replacement counted as a flight member');
+  assert.equal(w.ledger().freshAt, 68, 'use the confirmed arrival time, not the review time');
+  w.act(75);
+  assert.equal(w.ledger().freshAt, 68, 'a later review does not refresh the receipt');
+}

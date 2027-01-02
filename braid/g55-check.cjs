@@ -222,3 +222,104 @@ if (process.argv[2]) {
   assert.equal(run(path.resolve(__dirname, '..'), '?g55=1'), on);
   console.log('deterministic restart passed');
 }
+
+// G7b. Existing G5.5 controls supply real G3 passage assessment and an active
+// G5 opportunity until t=120. Both clocks below are independent of that window.
+{
+  const on = '?logisticsFlow=1&logisticsTiming=1';
+  const flags = q => createBattle(setup(q)).rt.flags;
+  assert.equal(flags(on).logisticsTiming, true);
+  for (const q of [
+    '',
+    '?logisticsFlow=1',
+    '?logisticsTiming=1',
+    '?logisticsFlow=0&logisticsTiming=1',
+    on + '&respawn=0',
+    on + '&cohesionHold=0',
+    on + '&general=off',
+    on + '&supportScene=T1'
+  ])
+    assert.ok(!flags(q).logisticsTiming, q);
+  function review(change = () => {}, g55 = true) {
+    const w = stage(g55),
+      { rt, P, L, ground } = w;
+    rt.flags.logisticsTiming = true;
+    L.second.at = 30;
+    rt.reports.logisticsEpoch = 2;
+    rt.reports.stepLead = 2;
+    const receipt = { kind: 'arrival', id: 'us/2/1', squad: 'S2', at: 25, area: 'airborne' };
+    const rf = (rt.reports.logistics = { enabled: true, epoch: 2, at: 100, side: 'us', arrivals: [receipt] });
+    const leg = {
+      ...closure,
+      kind: 'traversed',
+      complete: true,
+      travelSeconds: 17,
+      cover: 'partial',
+      exposedSeconds: 5,
+      reference: { x: 0, z: 0, observedAt: 75 }
+    };
+    ground.push(leg);
+    change({ ...w, rf, receipt, leg, r: rt.reports[0].S2 });
+    F.fillEffort(rt, 0, P);
+    return { effort: P.effort, row: P.courseChoice.allocation?.reinforcement.find(r => r.squad === 'S2') };
+  }
+  for (const g55 of [false, true]) {
+    const { row } = review(undefined, g55);
+    assert.equal(row.selected, true, JSON.stringify(row));
+    assert.equal(row.timing.expectedAt, 119);
+    assert.equal(
+      review(({ L, receipt }) => {
+        delete L.second;
+        receipt.at = 70;
+      }, g55).row.timing.pastAssignmentWindow,
+      false
+    );
+    const later = review(({ L, receipt }) => {
+      delete L.second;
+      receipt.at = 69;
+    }, g55).row;
+    assert.ok(later.selected && later.timing.pastAssignmentWindow);
+    assert.equal(review(({ leg }) => (leg.travelSeconds = 18), g55).row.timing.veto, 'late');
+    assert.equal(review(({ leg }) => (leg.travelSeconds = 19), g55).row.timing.veto, 'late');
+    assert.equal(review(({ ground }) => (ground.length = 0), g55).row.timing.veto, 'unknown passage');
+    assert.equal(review(({ leg }) => (leg.kind = 'blocked'), g55).row.timing.veto, 'closed');
+    assert.equal(review(({ L }) => (L.last.B = { ground: 0, contact: 1 }), g55).row.timing.veto, 'stalled');
+    for (const change of [
+      ({ rf }) => (rf.side = 'ge'),
+      ({ rf }) => (rf.epoch = 1),
+      ({ rf }) => (rf.at = 101),
+      ({ rf }) => (rf.at = 99),
+      ({ rf }) => (rf.arrivals = []),
+      ({ receipt }) => (receipt.area = 'start line'),
+      ({ receipt }) => (receipt.at = 31),
+      ({ rf, receipt }) => rf.arrivals.push({ ...receipt }),
+      ({ receipt }) => (receipt.at = 101),
+      ({ receipt }) => (receipt.at = 99),
+      ({ receipt }) => (receipt.kind = 'pending'),
+      ({ r }) => (r.transit = 1),
+      ({ r }) => (r.src = 50),
+      ({ rt }) => (rt.reports.stepLead = NaN),
+      ({ P }) => (P.garrison[2] = 'A'),
+      ({ P }) => (P.g2[2] = { until: 130 }),
+      ({ rt }) => (rt.reports.cohesion = { S2: { awaitingRecovery: true } }),
+      ({ L }) => (L.culm.B = { t: 99, threat: 2, power: 16 })
+    ])
+      assert.deepEqual(review(change, g55).effort, [1], String(change));
+    const ordinary = review(({ L, receipt }) => {
+      delete L.second;
+      receipt.area = 'start line';
+    }, g55).row;
+    const before = review(({ L, receipt }) => {
+      delete L.second;
+      receipt.at = 99;
+    }, g55).row;
+    assert.equal(before.timing.veto, 'await foot report');
+    assert.ok(ordinary.selected && ordinary.timing.deadline === undefined);
+    const observe = review(({ rt, ground }) => {
+      rt.flags.logisticsTiming = false;
+      ground.length = 0;
+    }, g55).row;
+    assert.ok(observe.selected && !('timing' in observe));
+  }
+  console.log('G7 receipt scope, ETA, assignment age, late and protected controls passed');
+}

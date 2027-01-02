@@ -156,6 +156,7 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
+  'logisticsTiming', // Spec 007. Check proposed reinforcement timing only with World reports.
   'logisticsFlow', // Spec 007. Own-side reinforcement report.
   'g55', // Spec 026. Opt in to the G5.5 force review only with 1.
   'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
@@ -531,6 +532,9 @@ end
 values={cohesionReports="1"}
 local explicit=air_options({cohesionReviewOnly=true,cohesionHold=true})
 assert(explicit.cohesionReports and explicit.cohesionReviewOnly==false and explicit.cohesionHold==false)
+assert(not normal.logisticsTiming and not check({logisticsTiming="1"},true).logisticsTiming)
+assert(not check({logisticsFlow="1",logisticsTiming="0"},true).logisticsTiming)
+assert(check({logisticsFlow="1",logisticsTiming="1"},true).logisticsTiming)
 assert(not normal.logisticsFlow)
 assert(check({logisticsFlow="1"},true).logisticsFlow)
 assert(not check({logisticsFlow="0"},true).logisticsFlow)

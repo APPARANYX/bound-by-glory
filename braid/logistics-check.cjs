@@ -182,3 +182,27 @@ for (const respawn of [false, true])
     assert.deepEqual(observe(on, respawn, trucks), control);
   }
 console.log('G7 pending, post loss, cooldown, cap and four order/RNG controls passed');
+
+// Exercise World -> HQ without replacing the report adapter. Force only the
+// replacement due boundary, leaving the general on its normal review clock.
+function ordinaryReview(search) {
+  const { b, rt, h } = fixture(search);
+  b.step();
+  const s = b.reinforce.sides[0];
+  s.start += 8;
+  b.step();
+  assert.ok(s.due > b.time);
+  s.due = b.time;
+  b.step();
+  assert.equal(s.arrived, 8);
+  const at = b.time;
+  for (let i = 0; i < 35; i++) b.step();
+  return { at, fresh: rt.ledgers[h].freshAt };
+}
+const controlReview = ordinaryReview('');
+assert.ok(controlReview.fresh > controlReview.at);
+assert.deepEqual(ordinaryReview(on), controlReview);
+assert.deepEqual(ordinaryReview(on + '&logisticsTiming=0'), controlReview);
+const timedReview = ordinaryReview(on + '&logisticsTiming=1');
+assert.equal(timedReview.fresh, timedReview.at);
+console.log('G7 World arrival through the general and rollback passed');

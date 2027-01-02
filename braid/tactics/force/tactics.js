@@ -4105,6 +4105,74 @@
     if (initial) initial.members = P.opening.members.slice();
     return count;
   }
+  // G7b. Only the current own-side RF snapshot can establish arrival. A pending
+  // replacement, the promise of a flight and the name of a squad confer no credit.
+  function receiptsAtReview(rt, force) {
+    const rf = rt.reports.logistics;
+    if (
+      rf?.enabled !== true ||
+      !Number.isSafeInteger(rf.epoch) ||
+      rf.side !== sideOf(rt, force) ||
+      rf.epoch !== rt.reports.logisticsEpoch ||
+      rf.at !== rt.t ||
+      !Array.isArray(rf.arrivals)
+    )
+      return null;
+    const receipts = new Map(),
+      ids = new Set();
+    for (const e of rf.arrivals) {
+      if (
+        e?.kind !== 'arrival' ||
+        !e.id ||
+        !e.squad ||
+        !Number.isFinite(e.at) ||
+        e.at < 0 ||
+        e.at > rt.t ||
+        ids.has(e.id) ||
+        receipts.has(e.squad)
+      )
+        return null;
+      ids.add(e.id);
+      receipts.set(e.squad, e);
+    }
+    return receipts;
+  }
+
+  // Use G3's measured crossing only for the actual mover. Its age is distinct
+  // from the age of the arrival and from the existing G5 joining deadline.
+  function reinforcementTiming(rt, force, P, receipts, squad, report, route, there, joins, blocked) {
+    if (!receipts) return { veto: 'RF uncertainty' };
+    const receipt = receipts.get(squad);
+    if (!receipt) return joins ? { veto: 'unconfirmed landing' } : null;
+    const age = rt.t - receipt.at;
+    const row = { arrival: receipt.id, age, pastAssignmentWindow: age > 30 };
+    if (joins && (receipt.area !== 'airborne' || receipt.at > ledgerOf(rt, force).second.at))
+      return { ...row, veto: 'unconfirmed landing' };
+    if (blocked) return { ...row, veto: 'stalled' };
+    if (!fresh(rt, report, true) || report.src < receipt.at || report.transit !== 0)
+      return { ...row, veto: 'await foot report' };
+    if (reportedShut(route)) return { ...row, veto: 'closed' };
+    if (there) return { ...row, travel: 0 };
+    const eta = route.footEta;
+    const matched =
+      usablePassage(route) &&
+      matchingPassage(rt, force, route, P.focus, new Set([squad])) &&
+      eta.sources.fixes[0].observedAt === report.src &&
+      eta.sources.fixes[0].receivedAt === report.t &&
+      Number.isFinite(eta.secondsFromDeparture) &&
+      eta.secondsFromDeparture > 0;
+    if (!matched) return { ...row, veto: 'unknown passage' };
+    row.travel = eta.secondsFromDeparture;
+    if (joins) {
+      row.deadline = ledgerOf(rt, force).second.at + JOIN_S;
+      const lead = rt.reports.stepLead;
+      if (!(Number.isFinite(lead) && lead >= 0)) return { ...row, veto: 'unknown order delay' };
+      row.expectedAt = rt.t + lead + row.travel;
+      if (row.expectedAt >= row.deadline) row.veto = 'late';
+    }
+    return row;
+  }
+
   function fillEffort(rt, force, P, preview, selection) {
     var keep = [];
     for (var k = 0; k < P.effort.length; k++)
@@ -4149,6 +4217,7 @@
       const picture = powerPicture(rt, force, kids, P, P.reserve, P.reserveOut);
       const current = coursePower(picture, rt, P.effort);
       const reinforcement = [];
+      const receipts = rt.flags.logisticsTiming ? receiptsAtReview(rt, force) : null;
       const st = rt.ledgers && rt.ledgers[force] ? rt.ledgers[force].last[P.focus] : null;
       const gain = st && st.age <= EVIDENCE_HOT && st.ground >= 20 && st.cost < 1 && st.contact >= 0.5;
       for (const j of free) {
@@ -4168,8 +4237,23 @@
           dist(report.x, report.z, fo.x, fo.z) <= fo.r + EYES_M;
         // twoSides: the men of his flight go to his main attack, however many are in it, by any way open on his map.
         const joins = joining(rt, force, P.focus) && ledgerOf(rt, force).second.squads.includes(rt.ext[j]);
-        // And an attack that gains no ground is the one that needs them. It is over when it loses men.
+        // G7 constrains new reinforcement proposals only. Keep the original denominator.
+        const timing = rt.flags.logisticsTiming
+          ? reinforcementTiming(
+              rt,
+              force,
+              P,
+              receipts,
+              rt.ext[j],
+              report,
+              route,
+              alreadyThere,
+              joins,
+              blocked
+            )
+          : null;
         const allowed = !!(
+          !timing?.veto &&
           (!blocked || rt.flags.renewedAttack) &&
           (!rt.flags.g55 || !reportedShut(route)) &&
           row &&
@@ -4193,6 +4277,7 @@
           squad: rt.ext[j],
           power: row?.power ?? null,
           passage: route,
+          ...(timing ? { timing } : {}),
           allowed,
           selected,
           ...(rt.flags.reactionConfidence
@@ -5521,13 +5606,22 @@
       newest = kidsAll.length ? kidsAll[kidsAll.length - 1] : -1;
     if (P.lastKid < 0) P.lastKid = newest;
     else if (newest > P.lastKid || joiners) {
-      var newcomers = joiners || [];
+      // landings returns the same list G5 keeps in L.second. An ordinary
+      // arrival in this review must never become a member of that flight.
+      var newcomers = rt.flags.logisticsTiming ? (joiners || []).slice() : joiners || [];
       for (var nk = 0; nk < kidsAll.length; nk++)
         // sizedDrop: the men of a flight have a place of their own. They are no part of the plan until it is taken.
         if (kidsAll[nk] > P.lastKid && !P.errand?.[kidsAll[nk]]?.drop) newcomers.push(rt.ext[kidsAll[nk]]);
       P.lastKid = newest;
       if (newcomers.length) {
-        if (rt.flags.renewedAttack) ledgerOf(rt, force).freshAt = rt.t;
+        if (rt.flags.logisticsTiming) {
+          const receipts = receiptsAtReview(rt, force);
+          const ledger = ledgerOf(rt, force);
+          for (const squad of newcomers) {
+            const receipt = receipts?.get(squad);
+            if (receipt) ledger.freshAt = Math.max(ledger.freshAt, receipt.at);
+          }
+        } else if (rt.flags.renewedAttack) ledgerOf(rt, force).freshAt = rt.t;
         P = commitPlan(rt, force, 'reinforced by ' + newcomers.join(', '));
       }
     }
