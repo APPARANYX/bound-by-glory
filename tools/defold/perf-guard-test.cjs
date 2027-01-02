@@ -157,6 +157,7 @@ const OPTIONS = [
   'man',
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
+  'logisticsFlow', // Spec 007. Own-side reinforcement report.
   'g55', // Spec 026. Opt in to the G5.5 force review only with 1.
   'g5Opportunity', // Opt in to the G5g review alongside g5Assessment.
   'g5Assessment', // Opt in to G5a-e and the G5f observer.
@@ -533,6 +534,11 @@ end
 values={cohesionReports="1"}
 local explicit=air_options({cohesionReviewOnly=true,cohesionHold=true})
 assert(explicit.cohesionReports and explicit.cohesionReviewOnly==false and explicit.cohesionHold==false)
+assert(not normal.logisticsFlow)
+assert(check({logisticsFlow="1"},true).logisticsFlow)
+assert(not check({logisticsFlow="0"},true).logisticsFlow)
+assert(not check({logisticsFlow="1",general="off"},false).logisticsFlow)
+assert(not check({logisticsFlow="1",supportScene="T1"},false).logisticsFlow)
 assert(not normal.g5Opportunity)
 assert(not check({g5Opportunity="1"},true).g5Opportunity)
 assert(not check({g5Assessment="1",g5Opportunity="0"},true).g5Opportunity)
