@@ -1167,9 +1167,9 @@ function createFx(b, look, climate) {
   function drawPool(dn, now) {
     globalThis.BraidGroundMarks.drawPool(g, combatArt, scale, xy(dn.x, dn.z), dn, now);
   }
-  function drawPools() {
+  function drawPools(known) {
     if (!cam.gore) return;
-    const all = b.bodyList(null, true);
+    const all = b.rt?.flags?.g8Visibility && known ? [...known].filter(u => u.alive) : b.bodyList(null, true);
     if (combatArt) combatArt.drag(g, b, all, xy, scale, fps, fps ? fpsSees : null);
     for (const dn of all) {
       if (!dn.downed) continue;
@@ -1780,7 +1780,7 @@ function createFx(b, look, climate) {
     const decals = settledTiles(b.marks || []);
     if (baked && baked.tiles.size) g.lists.u.push([11]); // split after strikes, before live marks
     drawMarks();
-    drawPools();
+    drawPools(known);
     g.layer = 'e';
     if (b.terrain.damage) wreckage(b.terrain.damage, b.time, false, null);
     if (!fps && view.crewDemo) {

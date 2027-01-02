@@ -45,6 +45,56 @@
     else if (near) feelKick(0.4, 0.45);
   }
 
+  // One instance per renderer. Both consume the same frozen World result.
+  // No mark has an actor key. Restrict interpolation to consecutive updates
+  // of the same observer, subject generation and presentation state.
+  function createObserverView() {
+    let previous = null;
+    return function update(b, me) {
+      if (!me || !b.rt.flags?.g8Visibility) return (previous = null);
+      const frame = b.observationAt?.(me);
+      const valid = frame && frame.epoch === b.rt.epoch && frame.at === b.time;
+      if (valid && previous?.frame === frame) return previous;
+      const before = previous?.frame;
+      const consecutive =
+        frame &&
+        before &&
+        frame.observer === before.observer &&
+        frame.epoch === before.epoch &&
+        Math.abs(frame.at - before.at - b.dt) < 1e-6;
+      const live = new Map(),
+        down = new Map(),
+        continuous = new Set();
+      function accept(rows, target, prior) {
+        for (const row of rows) {
+          const actor = b.bodies[b.rt.ext[row.idx]];
+          if (!actor || !actor.alive || !!actor.downed !== (target === down)) continue;
+          target.set(actor, row.generation);
+          if (consecutive && prior.get(actor) === row.generation) continuous.add(actor);
+        }
+      }
+      if (valid) {
+        accept(frame.live, live, previous?.live);
+        accept(frame.downed, down, previous?.down);
+      }
+      const marks = [];
+      if (valid)
+        for (const mark of frame.marks) {
+          const { x, z, observedAt, expiresAt } = mark;
+          if (observedAt < b.time && b.time < expiresAt && Number.isFinite(x) && Number.isFinite(z))
+            marks.push([x, z, (expiresAt - b.time) / (expiresAt - observedAt)]);
+        }
+      return (previous = {
+        frame: valid ? frame : null,
+        live,
+        down,
+        marks,
+        allows: actor => (actor.downed ? down : live).has(actor),
+        sample: (actor, alpha) => (actor.side === me.side || continuous.has(actor) ? alpha : 1)
+      });
+    };
+  }
+
   function createMemory(sees, xy, BraidFog) {
     let current = null;
     var MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
@@ -67,11 +117,16 @@
       WARP_MAX = 6;
     function tick(b, player) {
       current = player;
-      if (!current) return null;
+      if (!current) {
+        if (b.rt?.flags?.g8Visibility) memo = null;
+        return null;
+      }
       const who = current.id;
-      if (!memo || memo.b !== b || memo.who !== who || b.time < memo.t)
+      const generation = b.rt?.flags?.g8Visibility ? b.observationAt?.(current)?.observer : null;
+      if (!memo || memo.b !== b || memo.who !== who || b.time < memo.t || memo.generation !== generation)
         memo = {
           b: b,
+          generation,
           who: who,
           t: b.time,
           bodies: Object.create(null), // id -> what he last saw of a man dead or down
@@ -104,6 +159,7 @@
      once he is lost), kept every MEM_RECHECK. */
     function remember(b, mem, who) {
       if (who === current) return;
+      if (b.rt?.flags?.g8Visibility && who.side !== current.side && (!who.alive || who.downed)) return;
       if (!who.alive || who.downed) {
         var r = mem.bodies[who.id];
         if (
@@ -183,6 +239,12 @@
      last saw him, until he looks at that spot again and the man is not
      there (dragged off), when the memory goes. */
     function recall(b, mem, who, memList) {
+      if (b.rt?.flags?.g8Visibility && who.side !== current.side) {
+        if (mem.inSight[who.id] == null) return;
+        for (const key of ['bodies', 'seenAt', 'last', 'inSight', 'ident', 'rate', 'flutter', 'flutterAt'])
+          delete mem[key][who.id];
+        return;
+      }
       var r = mem.bodies[who.id];
       if (!r) return;
       r.inSight = false;
@@ -267,5 +329,5 @@
       }
     };
   }
-  return { createMemory, scanFeedback, roundNear, NEAR_MISS };
+  return { createObserverView, createMemory, scanFeedback, roundNear, NEAR_MISS };
 });

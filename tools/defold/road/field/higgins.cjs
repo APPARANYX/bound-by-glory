@@ -88,8 +88,11 @@ module.exports = function installLanding({ read, replace, after, source }) {
   );
   // Keep hulls out of the static ground layer, including packed wakes and
   // ramp shadows. Reuse the mesh when only its translation has changed.
+  const poolCall = source.includes('    drawPools(known);')
+    ? '    drawPools(known);'
+    : '    drawPools();';
   after(
-    '    drawPools();',
+    poolCall,
     `    if(b.landing){
       g.lists.boat=[];
       g.layer='boat';

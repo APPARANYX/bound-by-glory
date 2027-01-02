@@ -317,6 +317,17 @@ function fieldChart(canvas, snapshot, selectedGroupId) {
     const x = X(t.x),
       y = Y(t.z),
       direct = t.source === 'seen' && t.age < 0.5;
+    if (t.source === 'historical') {
+      g.save();
+      g.globalAlpha = Math.max(0, 1 - t.age / 5);
+      g.translate(x, y);
+      g.rotate(Math.PI / 4);
+      g.strokeStyle = red;
+      g.lineWidth = 5;
+      g.strokeRect(-13, -13, 26, 26);
+      g.restore();
+      continue;
+    }
     circle(x, y, 23, paper);
     if (!direct) g.setLineDash([9, 5]);
     circle(x, y, 22, red, 5);
