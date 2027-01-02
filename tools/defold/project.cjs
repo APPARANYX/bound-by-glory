@@ -294,6 +294,19 @@ function fx(write, quote) {
       ? 'samplers { name: "art" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n'
       : '');
   write('fx/fxtile.material', fxMaterial('fxtile', 'tile', 'fx.fp'));
+  // Local paint coordinates live outside the camera. The sampling mesh follows the map.
+  write(
+    'fx/fxpaint.material',
+    fxMaterial('fxpaint', 'decal_paint', 'fx.fp').replace('VERTEX_SPACE_WORLD', 'VERTEX_SPACE_LOCAL')
+  );
+  write(
+    'fx/fxdecals.material',
+    fxMaterial('fxdecals', 'tile', 'decal.fp')
+      .replace('name: "atlas"', 'name: "decal_sheet"')
+      .replace('/fx/fx.vp', '/fx/settled.vp')
+      .replace('VERTEX_SPACE_WORLD', 'VERTEX_SPACE_LOCAL') +
+      'vertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n'
+  );
   // Keep settled vertices in local space so camera movement only changes the world matrix.
   write(
     'fx/fxsettled.material',
@@ -452,6 +465,9 @@ const FX_MESHES = [
   ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
   ['fxn', 'fxbreeze', 0.041], // the footprints, among them (fx.lua traces, faded by fx/breeze.vp)
   ['fxg', 'fxtile', 0.042], // what the 'u' layer draws after the footprints
+  ['fxpaint', 'fxpaint', 0, true], // offscreen atlas only
+  ['fxdecals', 'fxdecals', 0.04225],
+  ['fxfresh', 'fxtile', 0.0425], // live marks, pools and drag trails
   ['fxboat', 'fxboat', 0.043], // campaign hulls and wakes, below the over tiles and actors
   ['fxairshadow', 'fxtile', 0.059],
   ['fxairchuteShadow', 'fxtile', 0.0595],

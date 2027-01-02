@@ -1003,6 +1003,117 @@ function createFx(b, look, climate) {
     if (m.kind !== 'scorch' && !cam.gore) return;
     globalThis.BraidGroundMarks.drawMark(g, combatArt, scale, xy(m.x, m.z), m, age);
   }
+  // Per battle, a bounded transparent atlas independent of the terrain painter.
+  // The world appends immutable marks in time order and evicts from the front.
+  // Only the settled prefix can go below the live layer. Drips have vanished at 90s.
+  let baked = null;
+  function settledTiles(marks) {
+    if (!look.decalTiles || fps || !combatArt || scale < 1 || scale > 254 / 32 || marks.length < 8) {
+      const clear = baked && baked.tiles.size ? { clear: true } : undefined;
+      baked = null;
+      return clear;
+    }
+    // Find the first live record without walking the entire settled history.
+    let n = 0,
+      hi = marks.length;
+    while (n < hi) {
+      const mid = (n + hi) >> 1;
+      if (b.time - marks[mid].t >= 90) n = mid + 1;
+      else hi = mid;
+    }
+    // At >=5 px/m the minimum screen sizes no longer enlarge the game's art.
+    const size = Math.min(5, scale);
+    const prev = baked;
+    if (
+      prev &&
+      prev.size === size &&
+      prev.gore === cam.gore &&
+      prev.n === n &&
+      prev.first === marks[0] &&
+      prev.end === marks[n - 1]
+    )
+      return;
+
+    const tiles = new Map(),
+      skip = new Set(),
+      groups = new Map(),
+      entries = [];
+    baked = { n, first: marks[0], end: marks[n - 1], gore: cam.gore, size, tiles, live: [] };
+    for (let i = 0; i < n; i++) {
+      const m = marks[i];
+      if (m.kind === 'drip' || (!cam.gore && m.kind !== 'scorch')) continue;
+      // Include rotated corners, coordinate rounding and the one-texel gutter.
+      const r =
+        0.15 + (m.kind === 'scorch' ? Math.max(m.r, 4 / size) : 0.625 * Math.max(2.1 * m.s, 6 / size));
+      const cells = [];
+      for (let x = Math.floor((m.x - r) / 32); x <= Math.floor((m.x + r) / 32); x++)
+        for (let z = Math.floor((m.z - r) / 32); z <= Math.floor((m.z + r) / 32); z++) {
+          const id = x + ',' + z;
+          if (!groups.has(id)) groups.set(id, { id, x, z, count: 0, items: [] });
+          const tile = groups.get(id);
+          tile.count++;
+          cells.push(tile);
+        }
+      entries.push({ m, cells });
+    }
+    // Prefer dense sites. Never split a mark between the live and cached paths.
+    // An older uncached mark blocks later paint on the same cells (blend order).
+    const candidates = Array.from(groups.values()).sort((a, b) => b.count - a.count);
+    const chosen = new Set(candidates.slice(0, 16));
+    for (const { m, cells } of entries) {
+      if (!cells.every(t => chosen.has(t))) {
+        for (const t of cells) chosen.delete(t);
+        continue;
+      }
+      skip.add(m);
+      for (const t of cells) t.items.push(m);
+    }
+    for (const t of candidates) if (t.items.length) tiles.set(t.id, t);
+    // Do not allocate a target to trade one scattered stamp for one quad.
+    if (skip.size < 8 || skip.size < 2 * tiles.size) {
+      skip.clear();
+      tiles.clear();
+    }
+    for (const { m } of entries) if (!skip.has(m)) baked.live.push(m);
+    if (!tiles.size) return prev && prev.tiles.size ? { clear: true } : undefined;
+
+    const free = new Set(Array.from({ length: 16 }, (_, i) => i));
+    let moved = !prev || prev.tiles.size !== tiles.size;
+    for (const t of tiles.values()) {
+      const old = prev && prev.tiles.get(t.id);
+      if (old) {
+        t.slot = old.slot;
+        free.delete(t.slot);
+      } else moved = true;
+    }
+    const paint = [],
+      layout = [];
+    for (const t of tiles.values()) {
+      if (t.slot === undefined) {
+        t.slot = free.values().next().value;
+        free.delete(t.slot);
+      }
+      const loc = [t.slot, t.x * 32, t.z * 32];
+      layout.push(loc);
+      const old = prev && prev.tiles.get(t.id);
+      // An intact prefix can stay on the GPU. Eviction or a size change
+      // replaces just this cell, so old marks cannot outlive the world cap.
+      const keep =
+        old &&
+        prev.size === size &&
+        old.items.length <= t.items.length &&
+        old.items.every((m, i) => m === t.items[i])
+          ? old.items.length
+          : 0;
+      if (keep === t.items.length) continue;
+      const one = createRecorder(false, !!cam.pack);
+      one.metre = scale;
+      for (const m of t.items.slice(keep))
+        globalThis.BraidGroundMarks.drawMark(one, combatArt, scale, xy(m.x, m.z), m, b.time - m.t);
+      paint.push([...loc, one.lists.u, keep > 0]);
+    }
+    return paint.length || moved ? { paint, layout: moved ? layout : undefined } : undefined;
+  }
   /* lab.js drawMarks (markCull; seenOnce in his view). fogMemory (look.memo: battle.js's, the Lab's own): the
      marks he has seen stay as he last saw them, dimmed while he cannot see them, also after the world has
      dropped them, until he looks at the spot again and they are not there. */
@@ -1010,7 +1121,11 @@ function createFx(b, look, climate) {
     const marks = b.marks || [],
       mem = fps ? look.memo() : null;
     g.globalAlpha = 1;
-    for (const m of marks) {
+    // Uncached old marks, then the still changing tail of the world list.
+    const start = baked ? baked.n : 0;
+    const count = baked ? baked.live.length : 0;
+    for (let i = 0; i < count + marks.length - start; i++) {
+      const m = i < count ? baked.live[i] : marks[start + i - count];
       const e = mem ? mem.marks.get(m) : null;
       if (e) e.live = mem.frame;
       if (m.kind === 'drip' && b.time - m.t >= 90) continue;
@@ -1662,6 +1777,8 @@ function createFx(b, look, climate) {
         );
       }
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, false);
+    const decals = settledTiles(b.marks || []);
+    if (baked && baked.tiles.size) g.lists.u.push([11]); // split after strikes, before live marks
     drawMarks();
     drawPools();
     g.layer = 'e';
@@ -1733,6 +1850,7 @@ function createFx(b, look, climate) {
       tr: tracers,
       ob: labels,
       mm: marks,
+      decals,
       ft: keptOut || undefined,
       fc: crownsOut || undefined,
       fw: woodsOut || undefined,
