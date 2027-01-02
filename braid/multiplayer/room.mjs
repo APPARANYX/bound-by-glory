@@ -42,8 +42,24 @@ function medicTarget(m, soldiers) {
   return index;
 }
 
+// Never pass a large room through the legacy coordinate format.
+export function mapScenario(size, assigned) {
+  if (size === 500) return 'meeting';
+  if (size !== 2000 && size !== 5000) throw new RangeError('Expected 500, 2000 or 5000 metres');
+  if (!assigned) throw new RangeError('Large maps need an assigned snapshot');
+  return 'countryside';
+}
+
 export class Room {
-  constructor({ seed = 7, squads = 25, duration = 900, g8Visibility = false, wideControl = false, round = 1 } = {}) {
+  constructor({
+    seed = 7,
+    squads = 25,
+    duration = 900,
+    g8Visibility = false,
+    wideControl = false,
+    round = 1,
+    size = 500
+  } = {}) {
     if (!Number.isInteger(squads) || squads < 1 || squads > 25) throw new Error('Expected 1 to 25 squads');
     if (!Number.isInteger(round) || round < 1 || round > 0xffffffff) throw new RangeError('Invalid round');
     this.round = round;
@@ -52,10 +68,12 @@ export class Room {
     if (wideControl === true && g8Visibility === true) throw new Error('Choose one view');
     this.wideControl = wideControl === true;
     this.shared = g8Visibility === true || this.wideControl;
+    const scenario = mapScenario(size, this.shared);
     this.world = World.createBattle({
+      size,
       g8Visibility: g8Visibility === true,
       seed,
-      scenario: 'meeting',
+      scenario,
       squads,
       perSquad: 8,
       duration,
@@ -73,7 +91,7 @@ export class Room {
       if (!group.has(m.squad)) group.set(m.squad, group.size + 1);
       this.squads[m.idx] = group.get(m.squad);
     }
-    if (!this.shared && b.size > 655.35) throw new RangeError('Map needs wide snapshots');
+    if (b.size !== size || b.objectives.length !== 3) throw new Error('Unexpected room map');
     this.encoder = this.shared ? assignedSnapshot([2], b.size).makeEncoder(this) : makeEncoder(this);
     this.info = {
       ...(this.shared ? { round, snapshotVersion: 2 } : {}),
@@ -81,7 +99,7 @@ export class Room {
       size: b.size,
       seed,
       duration,
-      scenario: 'meeting',
+      scenario,
       objectives: b.objectives.map(({ id, x, z, r }) => ({ id, x, z, r }))
     };
     this.terrain = { features: b.covers, roads: b.terrain.roads, scenery: b.terrain.scenery };
@@ -165,7 +183,15 @@ export class Room {
     const frames = [];
     for (const [key, s] of this.seats) {
       const m = s.body;
-      frames.push({ round: s.round, assignment: s.assignment, key, x: m.x, z: m.z, alive: active(m), bytes: this.encoder.encode(s) });
+      frames.push({
+        round: s.round,
+        assignment: s.assignment,
+        key,
+        x: m.x,
+        z: m.z,
+        alive: active(m),
+        bytes: this.encoder.encode(s)
+      });
     }
     return { state, frames, winner: b.winner };
   }

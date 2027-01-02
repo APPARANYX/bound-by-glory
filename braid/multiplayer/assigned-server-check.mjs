@@ -15,10 +15,10 @@ async function waitFor(ready) {
 }
 const samples = [];
 const game = await start({ port: 0, seed: 3, squads: 1, g8Visibility: true, onSample: s => samples.push(s) });
-const wsUrl = game.address.replace(/^http/, 'ws') + '/battle';
 const sockets = [];
-async function connect(team, snapshotVersions) {
-  const ws = new WebSocket(wsUrl, { origin: game.address });
+async function connect(team, snapshotVersions, host = game) {
+  const wsUrl = host.address.replace(/^http/, 'ws') + '/battle';
+  const ws = new WebSocket(wsUrl, { origin: host.address });
   sockets.push(ws);
   ws.binaryType = 'arraybuffer';
   const log = { ws, frames: [] };
@@ -76,3 +76,22 @@ await assert.rejects(
   start({ port: 0, g8Visibility: true, wideControl: true, onSample() {} }),
   /local diagnostic/
 );
+await assert.rejects(start({ port: 0, size: 5000 }), /assigned snapshot/);
+await assert.rejects(start({ port: 0, size: 1234, g8Visibility: true }), /metres/);
+for (const size of [2000, 5000]) {
+  const large = await start({ port: 0, size, squads: 1, g8Visibility: true });
+  try {
+    const status = large.status();
+    assert.equal(status.size, size);
+    assert.equal(status.scenario, 'countryside');
+    assert.equal(status.snapshotVersion, 2);
+    const peer = await connect('ge', [2], large);
+    assert.equal(peer.welcome.size, size);
+    assert.equal(peer.welcome.objectives.length, 3);
+    const self = peer.frames[0].bodies.find(m => m.id === peer.seat.id);
+    assert.ok(self.x > 655.35 && self.z > 655.35 && self.x <= size && self.z <= size);
+    console.log('Assigned WebSocket welcome and first pose passed at',size,'m');
+  } finally {
+    await large.close();
+  }
+}
