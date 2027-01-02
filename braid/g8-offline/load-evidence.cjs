@@ -168,6 +168,19 @@ function inspect(arm, c, build, mode) {
   if (ticks / r.seconds < 9.5 || r.gapP95Ms > 250) reasons.push('step rate or frame gap outside budget');
   // Preserve known failures even when matching evidence is absent.
   if (reasons.length) return { state: 'failed', reasons };
+  // Matching observed ticks alone can also occur in a wall-clock run.
+  // The private runner emits these fields only for an explicitly fixed window.
+  if (r.windowMode == null || r.warmupTicks == null || r.requestedTicks == null)
+    return { state: 'incomplete', reasons: ['fixed-window declaration absent'] };
+  if (
+    r.windowMode !== 'fixed-ticks' ||
+    r.warmupTicks !== c.warmupTicks ||
+    r.requestedTicks !== ticks ||
+    r.requestedTicks < 900 ||
+    r.requestedTicks > 3000 ||
+    r.requestedTicks % 10 !== 0
+  )
+    return { state: 'unmatched', reasons: ['fixed-window declaration does not match measurement'] };
   if (!evidenceMatches(r.inputEvidence, r.firstTick, r.lastTick, c.clients) || r.stepP95Ms <= 0)
     return { state: 'incomplete', reasons: ['selected-input evidence or measured step cost absent'] };
   return { state: 'measured', reasons: [] };

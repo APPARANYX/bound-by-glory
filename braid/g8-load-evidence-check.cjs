@@ -25,8 +25,8 @@ for (const sizeMetres of [2000, 5000]) {
 }
 const manifest = { version: 1, build, cases };
 const bytes = m => Buffer.from(JSON.stringify(m));
-function arm(c, mode) {
-  const ticks = 900,
+function arm(c, mode, ticks = 900) {
+  const seconds = Math.max(90, ticks / 10),
     firstTick = c.warmupTicks + 1,
     lastTick = firstTick + ticks - 1;
   const byClient = Array.from({ length: c.clients }, () => ({
@@ -53,6 +53,9 @@ function arm(c, mode) {
     result: {
       mode,
       fixed: true,
+      windowMode: 'fixed-ticks',
+      warmupTicks: c.warmupTicks,
+      requestedTicks: ticks,
       sizeMetres: c.sizeMetres,
       clients: c.clients,
       aiSeats: 400 - c.clients,
@@ -72,9 +75,9 @@ function arm(c, mode) {
       lost: 0,
       skipped: 0,
       radioLeaks: 0,
-      seconds: 90,
-      simSeconds: 90,
-      stepsPerSecond: 10,
+      seconds,
+      simSeconds: ticks / 10,
+      stepsPerSecond: +(ticks / seconds).toFixed(2),
       stepP95Ms: 20,
       gapP95Ms: 110,
       gapMaxMs: 120,
@@ -155,6 +158,35 @@ state((_, r) => (r.personal.setup = 'c'.repeat(64)), 'unmatched');
 state((_, r) => (r.personal.result.clients = 400), 'unmatched');
 state((_, r) => (r.personal.result.bySide = [4, 0]), 'unmatched');
 state((_, r) => r.personal.result.firstTick++, 'unmatched', 'tick window');
+// A wall-time result might coincidentally have the intended boundaries.
+state(
+  (_, r) => {
+    delete r.personal.result.windowMode;
+    delete r.personal.result.warmupTicks;
+    delete r.personal.result.requestedTicks;
+  },
+  'incomplete',
+  'fixed-window'
+);
+state((_, r) => (r.personal.result.windowMode = 'wall-time'), 'unmatched', 'fixed-window');
+state((_, r) => delete r.personal.result.requestedTicks, 'incomplete', 'fixed-window');
+state((_, r) => (r.personal.result.warmupTicks = 9), 'unmatched', 'fixed-window');
+state((_, r) => (r.personal.result.requestedTicks = 910), 'unmatched', 'fixed-window');
+for (const [ticks, expected] of [
+  [890, 'unmatched'],
+  [901, 'unmatched'],
+  [910, 'within-numeric-budgets'],
+  [3000, 'within-numeric-budgets'],
+  [3010, 'unmatched']
+]) {
+  state(
+    (_, r) => {
+      r.control = arm(cases[0], 'wide control', ticks);
+      r.personal = arm(cases[0], 'personal', ticks);
+    },
+    expected
+  );
+}
 state((_, r) => (r.personal.result.seconds = 89.99), 'incomplete', '90 seconds');
 state((_, r) => r.personal.result.framesExpected--, 'incomplete', 'totals');
 state((_, r) => r.personal.result.byClient[0].bytes--, 'incomplete', 'per-seat totals');
@@ -214,6 +246,7 @@ state(
     a.frameBytesReceived -= 50;
     a.gapSamples--;
     delete a.inputEvidence;
+    delete a.windowMode;
   },
   'failed',
   'frames missing'
@@ -249,5 +282,5 @@ for (const cases2 of [
   );
 }
 console.log(
-  'G8a load intake passed: 24 synthetic pairs, missing matrix cells and arms, input/identity mismatch, budgets, warm-up bounds, duplicate and lock refusals; HOLD'
+  'G8a load intake passed: 24 synthetic pairs, missing matrix cells and arms, input/identity mismatch, budgets, fixed-window declarations, warm-up bounds, duplicate and lock refusals; HOLD'
 );
