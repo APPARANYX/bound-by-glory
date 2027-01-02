@@ -167,6 +167,23 @@ const cfg = {
   ui.roadFrame({ music: { id: 'cut', action: 'stop' } });
   assert(music.paused);
 }
+// The shared Explorer remains opt-in and uses the same loaded scene globals
+// as the authoring page. The ordinary title screen must not expose it.
+{
+  const ordinary = client('?menus=1&sound=0');
+  assert.doesNotMatch(ordinary.root.innerHTML, /Hinterland Explorer/);
+  const { ui, click, root } = client('?menus=1&sound=0&sharedExplorerView=1');
+  const frame = {
+    addEventListener() {},
+    contentWindow: { BraidHinterland: {}, BraidHinterlandPaint: {} }
+  };
+  const find = root.querySelector;
+  root.querySelector = k => (k === '#fm-explorer' ? frame : find(k));
+  click('explorer');
+  assert.equal(root.className, 'explorer');
+  assert.match(root.innerHTML, /hinterland-preview\.html\?sharedExplorerView=1/);
+  ui.hide();
+}
 // Drive the same script-loading and click paths as the real title menu. Media clocks are stubbed.
 function campaignClient(search = '?menus=1&sound=0', denied = false) {
   const { host, click, ui, root, music } = client(search, denied);
