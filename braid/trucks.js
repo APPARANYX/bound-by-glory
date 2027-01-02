@@ -1193,6 +1193,85 @@
       respawn();
     }
 
+    // G7d quotes a direct leg only. The dispatch router includes live traffic
+    // from both sides, so it cannot be used to answer a planning question.
+    // Use the terrain width of a planned way and ordinary cruise speeds.
+    function directSeconds(a, b, footPace) {
+      const length = hypot(b.x - a.x, b.z - a.z);
+      const n = Math.max(1, Math.ceil(length / 1.5));
+      let seconds = 0;
+      for (let i = 0; i <= n; i++) {
+        const x = a.x + ((b.x - a.x) * i) / n,
+          z = a.z + ((b.z - a.z) * i) / n;
+        if (
+          x < 2 ||
+          z < 2 ||
+          x > w.size - 2 ||
+          z > w.size - 2 ||
+          wet(x, z) ||
+          !T.free(x, z, footPace ? 0.3 : CLEAR, 'hull')
+        )
+          return null;
+        if (!i) continue;
+        const speed = footPace ? footPace * T.moveCost(x, z) : TRUCK.CRUISE[T.onRoad(x, z) ? 0 : 1];
+        if (!(speed > 0 && Number.isFinite(speed))) return null;
+        seconds += length / n / speed;
+      }
+      return seconds;
+    }
+    function quotes(side, j, r, o, quietSince, pace) {
+      const men = Math.ceil(r.size * r.strength);
+      const far = hypot(r.x - o.x, r.z - o.z);
+      if (
+        !Number.isSafeInteger(men) ||
+        men < 3 ||
+        men > SEATS.length ||
+        !Number.isFinite(quietSince) ||
+        quietSince < 0 ||
+        !Number.isFinite(r.src) ||
+        r.src - quietSince < MISSION.QUIET_S ||
+        !Number.isFinite(far) ||
+        far < MISSION.LIFT ||
+        !(o.r > 0 && o.r < MISSION.DROP) ||
+        !(Number.isFinite(pace) && pace > 0)
+      )
+        return [];
+      const candidates = trucks.filter(
+        k =>
+          k.side === side &&
+          !k.wreck &&
+          k.mission === 'park' &&
+          k.squad == null &&
+          !aboard(k) &&
+          !k.way &&
+          Math.abs(k.v) < 0.3 &&
+          !(k.shun[j] > time) &&
+          hypot(k.x - r.x, k.z - r.z) <= MISSION.REACH &&
+          hypot(k.x - o.x, k.z - o.z) >= far - 60
+      );
+      if (!candidates.length) return [];
+      const short = radius => ({
+        x: o.x + ((r.x - o.x) * radius) / far,
+        z: o.z + ((r.z - o.z) * radius) / far
+      });
+      const drop = short(MISSION.DROP);
+      const transit = directSeconds(r, drop),
+        footFinish = directSeconds(drop, short(o.r), pace);
+      if (!(transit > 0 && footFinish > 0)) return [];
+      // Budget the pickup window and unloading cadence. The cruise legs
+      // are estimates. A delay, local refusal or replan can invalidate them.
+      const load = MISSION.LOAD_S;
+      const dismount = TRUCK.CRUISE[0] / TRUCK.BRAKE + men * Math.ceil(MISSION.OFF_S / w.dt) * w.dt;
+      const offers = [];
+      for (const k of candidates) {
+        const fetch = directSeconds(k, r);
+        if (fetch == null) continue;
+        offers.push(
+          Object.freeze({ slot: k.slot, capacity: SEATS.length, fetch, load, transit, dismount, footFinish })
+        );
+      }
+      return offers;
+    }
     // A parked empty truck is inventory, never a promise of a ride.
     // Include other squads' riders even when the primary claim differs.
     function mobility(side) {
@@ -1211,6 +1290,7 @@
     return {
       trucks,
       mobility,
+      quotes,
       replacementDue: (side, now) =>
         trucks.some(k => k.side === side && ready(k, now) && parkFor(side, k.slot)),
       events,

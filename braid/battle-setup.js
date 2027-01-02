@@ -724,6 +724,8 @@
       if (!airOff('logisticsTiming') && (!flow || airOn('logisticsTiming'))) made.logisticsTiming = true;
       if (made.logisticsTiming && airOn('logisticsMobility') && !airOff('logisticsMobility'))
         made.logisticsMobility = true;
+      if (made.logisticsMobility && airOn('logisticsEstimates') && !airOff('logisticsEstimates'))
+        made.logisticsEstimates = true;
     }
     made.airGeneral =
       made.airSupport &&

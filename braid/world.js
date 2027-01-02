@@ -5953,6 +5953,10 @@
           rt.flags.logisticsTiming = true;
         if (rt.flags.logisticsTiming && opts.logisticsMobility === true) rt.flags.logisticsMobility = true;
         rt.adapter.logisticsReport = logistics.report;
+        if (rt.flags.logisticsMobility && opts.logisticsEstimates === true) {
+          rt.flags.logisticsEstimates = true;
+          rt.adapter.liftQuotes = logistics.liftQuotes;
+        }
       }
       function createLogistics() {
         const books = [];
@@ -6041,6 +6045,48 @@
         return {
           report,
           note,
+          // Scope the quote to one delivered fix, current review and issued destination.
+          // Never accept arbitrary positions or disclose vehicle/body identifiers.
+          liftQuotes(hq, snapshot, squad, axis, fix, quietSince, pace) {
+            if (!trucks || !snapshot || !Number.isInteger(hq) || hq < 0 || hq >= rt.n) return null;
+            const side = rt.i.side[hq],
+              j = rt.idOf(squad),
+              o = rt.objectives.get(axis);
+            if (
+              !o ||
+              j < 0 ||
+              rt.i.kind[j] !== K.SQUAD ||
+              rt.i.parent[j] !== hq ||
+              rt.i.side[j] !== side ||
+              rt.idOf(sideName(side) + '-hq') !== hq ||
+              snapshot.side !== sideName(side) ||
+              snapshot.epoch !== rt.epoch ||
+              snapshot.at !== time ||
+              !fix ||
+              rt.reports[hq]?.[squad] !== fix ||
+              !fix.assignmentConfirmed ||
+              fix.transit !== 0 ||
+              fix.contact ||
+              !snapshot.mobility ||
+              snapshot.mobility.busy.includes(squad) ||
+              !Number.isFinite(fix.t) ||
+              !(0 <= fix.src && fix.src <= fix.t && fix.t <= time) ||
+              !(quietSince >= fix.assignedAt) ||
+              (snapshot.mobility.released[squad] ?? -1) >= quietSince
+            )
+              return null;
+            const offers = trucks.quotes(side, j, fix, o, quietSince, pace);
+            return Object.freeze({
+              side: snapshot.side,
+              epoch: snapshot.epoch,
+              at: time,
+              squad,
+              axis,
+              observedAt: fix.src,
+              receivedAt: fix.t,
+              offers: Object.freeze(offers)
+            });
+          },
           // Preserve trips that began and ended between two force reviews.
           release(side, j) {
             if (rt.i.side[j] === side) book(side).released.set(rt.ext[j], time);

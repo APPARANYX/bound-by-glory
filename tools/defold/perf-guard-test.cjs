@@ -160,6 +160,7 @@ const OPTIONS = [
   'mobile',
   'supportPoints', // Objective income and mission timers, on unless explicitly disabled.
   'logisticsMobility', // G7c. Require owner evidence before handover.
+  'logisticsEstimates', // G7d. Compare supported travel times only.
   'logisticsTiming', // Spec 007. Check proposed reinforcement timing only with World reports.
   'logisticsFlow', // Spec 007. Own-side reinforcement report.
   'g55', // Spec 026. Opt in to the G5.5 force review only with 1.
@@ -540,6 +541,11 @@ local explicit=air_options({cohesionReviewOnly=true,cohesionHold=true})
 assert(explicit.cohesionReports and explicit.cohesionReviewOnly==false and explicit.cohesionHold==false)
 assert(normal.logisticsFlow and normal.logisticsTiming)
 assert(not normal.logisticsMobility)
+assert(not normal.logisticsEstimates)
+assert(not check({logisticsEstimates="1"},true).logisticsEstimates)
+assert(not check({logisticsEstimates="0",logisticsMobility="1"},true).logisticsEstimates)
+assert(not check({logisticsEstimates="1",logisticsMobility="1",logisticsTiming="0"},true).logisticsEstimates)
+assert(check({logisticsEstimates="1",logisticsMobility="1"},true).logisticsEstimates)
 assert(check({logisticsMobility="1"},true).logisticsMobility)
 assert(not check({logisticsMobility="0"},true).logisticsMobility)
 assert(not check({logisticsMobility="1",logisticsTiming="0"},true).logisticsMobility)
