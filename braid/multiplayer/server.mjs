@@ -64,7 +64,8 @@ export async function start({
   tls,
   seed = 7,
   squads = 25,
-  duration = 900
+  duration = 900,
+  g8Visibility = false
 } = {}) {
   if (
     !Number.isInteger(port) ||
@@ -97,7 +98,7 @@ export async function start({
   const handler = (req, res) => serve(req, res, status);
   const server = tls ? https.createServer(tls, handler) : http.createServer(handler);
   const worker = new Worker(new URL('./simulation.mjs', import.meta.url), {
-    workerData: { seed, squads, duration }
+    workerData: { seed, squads, duration, g8Visibility: g8Visibility === true }
   });
   const post = msg => worker.postMessage(msg);
   const json = (p, data) => p.ws.send(JSON.stringify(data));
@@ -171,6 +172,9 @@ export async function start({
           (!Number.isInteger(p.squad) || p.team === 'auto' || p.squad < 1 || p.squad > info.capacity / 16)
         )
           return refuse(peer, 'Choose an available squad and side.');
+        const supported = p.snapshotVersions ?? [1];
+        if (!Array.isArray(supported) || !supported.includes(info.snapshotVersion ?? 1))
+          return refuse(peer, 'Incompatible snapshot version.');
         if (peers.size >= info.capacity || state.ended) return refuse(peer, 'Battle full or ending.');
         joined = true;
         peers.set(key, peer);
@@ -221,6 +225,7 @@ export async function start({
         return;
       }
       p.ws.admitted();
+      if (msg.seat.assignment) inputs.delete(msg.key);
       Object.assign(p, msg.seat, { alive: false });
       if (msg.type === 'join') json(p, { type: 'welcome', ...info, ...terrain, team: p.team });
       json(p, { type: 'seat', ...msg.seat });
@@ -230,6 +235,7 @@ export async function start({
       for (const f of msg.frames) {
         const p = peers.get(f.key);
         if (!p || p.ws.readyState !== WebSocket.OPEN) continue;
+        if (f.round !== p.round || f.assignment !== p.assignment) continue;
         p.x = f.x;
         p.z = f.z;
         p.alive = f.alive && !state.ended;

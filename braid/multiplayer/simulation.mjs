@@ -2,9 +2,10 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { Room } from './room.mjs';
 
 let room, timer, next;
+let round = 0;
 function reset() {
   clearTimeout(timer);
-  room = new Room(workerData);
+  room = new Room({ ...workerData, round: ++round });
   parentPort.postMessage({ type: 'ready', info: room.info, terrain: room.terrain, state: room.status() });
 }
 function advance() {
@@ -26,7 +27,7 @@ parentPort.on('message', msg => {
   const { key, type } = msg;
   if (type === 'leave') {
     room.leave(key);
-    if (!room.seats.size && room.world.time > 0) reset();
+    if (!room.seats.size && (room.shared || room.world.time > 0)) reset();
     else if (!room.seats.size) clearTimeout(timer);
   } else if (type === 'inputs') {
     for (const [key, p, at] of msg.batch) room.input(key, p, at);

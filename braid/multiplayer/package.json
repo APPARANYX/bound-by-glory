@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node runtime-check.cjs && node voice-check.cjs && node room-check.mjs && node server-check.mjs",
+    "test": "node runtime-check.cjs && node voice-check.cjs && node room-check.mjs && node server-check.mjs && node assigned-server-check.mjs",
     "load": "node load.mjs",
     "setup": "node setup.mjs"
   },
