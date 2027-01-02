@@ -151,6 +151,12 @@ async function page(storage, search = '', replies = [], loading = false, draw = 
     URLSearchParams,
     Blob,
     performance,
+    crypto: {
+      getRandomValues(array) {
+        array[0] = 999;
+        return array;
+      }
+    },
     requestAnimationFrame: later,
     cancelAnimationFrame: cancel,
     setTimeout: later,
@@ -472,6 +478,51 @@ async function initialFailureRegression() {
   console.log('Initial render failure can be retried without reload PASS');
 }
 
+async function failedFirstLoadProtectionRegression() {
+  const saved = H.snapshot(H.generate(777));
+  saved.markers[0].name = 'Protected draft';
+  const bytes = JSON.stringify(saved);
+  for (const action of ['generate', 'random', 'import']) {
+    const failInitial = (_g, _map, view) => {
+      if (view.overview && failures > 0) {
+        failures--;
+        throw new Error('Simulated initial surface failure');
+      }
+    };
+    let failures = 2;
+    const declined = disposableStorage(bytes);
+    const retry = await page(declined, '?seed=107', [false], false, failInitial, true);
+    assert.equal(declined.writes, 0, action + ': failed initial load must not write');
+    if (action === 'generate') {
+      retry.el('seed').value = '108';
+      await retry.fire('generate', 'click');
+    } else if (action === 'random') await retry.fire('random', 'click');
+    else await retry.import(H.snapshot(H.generate(109)));
+    assert.equal(declined.getItem(key), bytes, action + ': declined replacement keeps saved bytes');
+    assert.equal(declined.writes, 0, action + ': declined replacement writes nothing');
+    assert.equal(retry.prompts.length, 1, action + ': replacement needs confirmation');
+
+    failures = 2;
+    const accepted = disposableStorage(bytes);
+    const replace = await page(accepted, '?seed=107', [true], false, failInitial, true);
+    if (action === 'generate') {
+      replace.el('seed').value = '108';
+      await replace.fire('generate', 'click');
+      assert.equal(JSON.parse(accepted.getItem(key)).seed, 108);
+    } else if (action === 'random') {
+      await replace.fire('random', 'click');
+      assert.equal(JSON.parse(accepted.getItem(key)).seed, 999);
+    } else {
+      const imported = H.snapshot(H.generate(109));
+      await replace.import(imported);
+      assert.deepEqual(JSON.parse(accepted.getItem(key)), imported);
+    }
+    assert.equal(accepted.writes, 1, action + ': confirmed replacement writes once');
+    assert.equal(replace.prompts.length, 1, action + ': confirmed replacement asked once');
+  }
+  console.log('Failed first load keeps saved-draft protection for Generate, Random and Import PASS');
+}
+
 async function layoutRegression() {
   const storage=disposableStorage();
   const p=await page(storage,'?seed=107&size=1000&layout=port&bases=both&defenses=axis&trenches=allies');
@@ -505,6 +556,7 @@ async function layoutRegression() {
 }
 async function run() {
   await initialFailureRegression();
+  await failedFirstLoadProtectionRegression();
   await layoutRegression();
   await mobileRecovery();
   await settingsRegression();
