@@ -34,6 +34,37 @@ function closeBuilder(draft) {
   home();
 }
 
+// The Explorer is an opt-in view of the same scene catalog used by mission
+// authoring. Keep it behind its own flag until the playable landscape slices
+// are released; opening it must never alter the normal title-screen path.
+function explorer() {
+  if (!explorerEnabled || pending) return;
+  if (customMission) {
+    made = false;
+    score.menu();
+  }
+  customMission = null;
+  paint(
+    'explorer',
+    '<iframe id="fm-explorer" title="Hinterland Explorer" src="hinterland-preview.html?sharedExplorerView=1"></iframe>'
+  );
+  const frame = get('explorer');
+  frame.addEventListener('load', () => {
+    if (screen !== 'explorer' || frame !== get('explorer')) return;
+    try {
+      if (frame.contentWindow.BraidHinterland && frame.contentWindow.BraidHinterlandPaint) {
+        frame.focus();
+        return;
+      }
+    } catch {}
+    home('Could not load Hinterland Explorer. Reload the game to try again.');
+  });
+}
+
+function closeExplorer() {
+  if (screen === 'explorer') home();
+}
+
 function playMission(raw, faction) {
   if (screen !== 'builder' || pending || (faction !== 0 && faction !== 1)) return false;
   const engine = get('builder').contentWindow.MissionEngine;
