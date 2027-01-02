@@ -651,6 +651,8 @@
           cz: r.contact ? r.contact.z : null
         });
         if (rt.flags.evidenceAge && contact) hist[hist.length - 1].seen = r.contact.observedAt;
+        if (rt.flags.logisticsEstimates && r.assignmentConfirmed && r.transit === 0 && !r.contact)
+          hist[hist.length - 1].pickupOrder = r.assignedAt;
         while (hist.length && rt.t - hist[0].t > HIST_S) hist.shift();
       }
       var list = L.sq[key] || (L.sq[key] = []),
@@ -4322,6 +4324,15 @@
         });
         if (selected) P.effort.push(j);
       }
+      if (rt.flags.logisticsEstimates) {
+        // Show alternatives only after selection. An estimate cannot
+        // rescue a missed G5 deadline or clear a veto.
+        const candidates = reinforcement
+          .filter(r => r.selected && r.passage?.travelSeconds > 0)
+          .map(row => ({ squad: row.squad, foot: row.passage.travelSeconds, passage: row.passage, row }));
+        compareLifts(rt, force, fo, candidates);
+        for (const p of candidates) if (p.estimate) p.row.liftEstimate = p.estimate;
+      }
       P.courseChoice.allocation = {
         at: rt.t,
         main: coursePower(picture, rt, P.effort),
@@ -5503,8 +5514,118 @@
   /* The enemy he reckons there by that look, as many as stood there on average in eight battles (spec 020): 20 where several
      groups were seen, 12 where one was, 1 where they saw nobody, and 7 where nobody has looked. */
   const reckonedMen = look => (!look ? 7 : look.enemy >= 1 ? 20 : look.enemy > 0 ? 12 : 1);
-  /* How long each squad would take to an objective, in s. A truck comes only for one near his base, where they wait. Each carries
-     one squad: those that gain the most by it. */
+  // G7d. Count consecutive reports from this assignment only. Do not
+  // bridge a gap, a changed pickup area, a trip or an undated warning.
+  function pickupSince(rt, force, squad, r, release) {
+    const history = rt.ledgers?.[force]?.hist[squad];
+    if (
+      !history?.length ||
+      history[history.length - 1].t !== r.src ||
+      !Number.isFinite(r.assignedAt) ||
+      r.assignedAt < 0
+    )
+      return null;
+    let since = r.src;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const h = history[i];
+      if (
+        !(h.t >= r.assignedAt && h.t <= since && since - h.t <= EVIDENCE_HOT) ||
+        (release != null && h.t <= release) ||
+        h.pickupOrder !== r.assignedAt ||
+        h.obj !== r.order ||
+        h.contact !== false ||
+        !(dist(h.x, h.z, r.x, r.z) <= OBS_R)
+      )
+        break;
+      since = h.t;
+    }
+    return since < r.src ? since : null;
+  }
+
+  // Allocate forecast slots within one candidate plan. No claim reaches
+  // the dispatcher. A separate plan starts with the same reported fleet.
+  function compareLifts(rt, force, o, proposals) {
+    const rf = currentLogistics(rt, force),
+      fleet = rf?.mobility;
+    if (
+      !Number.isSafeInteger(fleet?.parked) ||
+      fleet.parked <= 0 ||
+      !rt.reports.liftQuotes ||
+      !proposals.length
+    )
+      return;
+    const offers = [],
+      cs = routeContacts(rt, force);
+    for (const p of proposals) {
+      const { squad, foot, passage } = p,
+        r = rt.reports[force][squad];
+      // G3 can retain a sourced crossing time after the original shelter
+      // observation expires. Use it only as the walking clock. A reported
+      // exposure or a route warning vetoes the separate direct estimate.
+      if (
+        !reactionFix(rt, r) ||
+        !r.assignmentConfirmed ||
+        r.contact ||
+        mobilityVeto(rt, force, squad, r) ||
+        passage?.access !== 'reported-passable' ||
+        !passage.footEta?.sources ||
+        !Number.isFinite(passage.travelSeconds) ||
+        !(passage.exposedSeconds === 0 || passage.exposedSeconds === null) ||
+        !matchingPassage(rt, force, passage, o.id, new Set([squad])) ||
+        wayBlocked(r.x, r.z, o.x, o.z, cs, 0, WAY_CLEAR)
+      )
+        continue;
+      const fix = passage.footEta.sources.fixes[0];
+      if (fix.observedAt !== r.src || fix.receivedAt !== r.t) continue;
+      const since = pickupSince(rt, force, squad, r, fleet.released[squad]);
+      if (since == null) continue;
+      const quote = rt.reports.liftQuotes(squad, o.id, since, PACE);
+      if (
+        !quote ||
+        quote.side !== rf.side ||
+        quote.epoch !== rf.epoch ||
+        quote.at !== rt.t ||
+        quote.squad !== squad ||
+        quote.axis !== o.id ||
+        quote.observedAt !== r.src ||
+        quote.receivedAt !== r.t ||
+        !Array.isArray(quote.offers)
+      )
+        continue;
+      for (const q of quote.offers) {
+        if (
+          !Number.isSafeInteger(q?.slot) ||
+          q.slot < 0 ||
+          !Number.isSafeInteger(q.capacity) ||
+          q.capacity < Math.ceil(believedMen(r))
+        )
+          continue;
+        const legs = [q.fetch, q.load, q.transit, q.dismount, q.footFinish];
+        if (
+          !legs.every(t => Number.isFinite(t) && t >= 0) ||
+          !q.load ||
+          !q.transit ||
+          !q.dismount ||
+          !q.footFinish
+        )
+          continue;
+        const seconds = legs.reduce((a, b) => a + b, 0);
+        if (seconds < Math.min(foot, passage.travelSeconds))
+          offers.push({ p, q, seconds, gain: foot - seconds });
+      }
+    }
+    offers.sort((a, b) => b.gain - a.gain || a.q.slot - b.q.slot);
+    const used = new Set();
+    for (const { p, q, seconds } of offers) {
+      if (used.size >= fleet.parked) break;
+      if (p.estimate || used.has(q.slot)) continue;
+      used.add(q.slot);
+      p.estimate = { ...q, seconds, foot: p.foot, at: rt.t, axis: o.id, squad: p.squad };
+    }
+  }
+
+  // The original nextMove estimate uses issued capacity and a fixed pickup
+  // allowance. G7d requires an owner quote and separate passage evidence.
   function tripTimes(rt, force, squads, o) {
     const trips = squads.map(j => {
       const r = rt.reports[force][rt.ext[j]],
@@ -5514,6 +5635,26 @@
         foot = Math.max(0, way.walk - o.r) / PACE;
       return { j, s: foot, gain: far >= LIFT_M && home <= FETCH_M ? foot - LIFT_S - way.drive : 0 };
     });
+    if (rt.flags.logisticsEstimates) {
+      const proposals = [];
+      for (const trip of trips) {
+        const squad = rt.ext[trip.j],
+          r = rt.reports[force][squad];
+        trip.gain = 0;
+        if (mobilityVeto(rt, force, squad, r)) trip.s = Infinity;
+        else if (Number.isFinite(trip.s) && trip.s > 0)
+          proposals.push({ squad, foot: trip.s, passage: coursePassage(rt, o.id, [trip.j]), trip });
+      }
+      compareLifts(rt, force, o, proposals);
+      for (const p of proposals)
+        if (p.estimate) {
+          p.trip.gain = p.trip.s - p.estimate.seconds;
+          p.trip.s = p.estimate.seconds;
+          p.trip.lift = true;
+          p.trip.estimate = p.estimate;
+        }
+      return trips;
+    }
     trips
       .filter(w => w.gain > 0)
       .sort((a, b) => b.gain - a.gain || a.j - b.j)

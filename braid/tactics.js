@@ -205,6 +205,9 @@
       if (rt.flags.logisticsFlow) {
         picture.logistics = rt.adapter.logisticsReport(hq);
         if (rt.flags.logisticsTiming) picture.logisticsEpoch = rt.epoch;
+        if (rt.flags.logisticsEstimates)
+          picture.liftQuotes = (squad, axis, since, pace) =>
+            rt.adapter.liftQuotes(hq, picture.logistics, squad, axis, reports[squad], since, pace);
       }
       if (rt.flags.airRecon) picture.recon = rt.adapter.reconReport(hq);
       // nextMove: he has the map, and knows how many trucks he was given.

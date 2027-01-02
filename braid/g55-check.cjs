@@ -272,6 +272,46 @@ if (process.argv[2]) {
     const { row } = review(undefined, g55);
     assert.equal(row.selected, true, JSON.stringify(row));
     assert.equal(row.timing.expectedAt, 119);
+    const estimate = (joins, cost) =>
+      review(({ rt, rf, r, L, leg, P }) => {
+        rt.flags.logisticsMobility = rt.flags.logisticsEstimates = true;
+        if (!joins) {
+          delete L.second;
+          rf.arrivals = [];
+          P.line = ['A'];
+        }
+        rf.mobility = { parked: 1, busy: [], released: {} };
+        Object.assign(r, { assignmentConfirmed: true, assignedAt: 32, order: 'A', contact: null });
+        L.hist.S2 = [87, 93, 98].map(t => ({ t, x: 0, z: 0, contact: false, pickupOrder: 32, obj: 'A' }));
+        if (!joins)
+          Object.assign(leg, {
+            travelSeconds: 80,
+            exposedSeconds: 0,
+            cover: 'continuous',
+            reference: { x: 0, z: 0, observedAt: 16 }
+          });
+        else leg.travelSeconds = 19;
+        rt.reports.liftQuotes = (squad, axis) => ({
+          squad,
+          axis,
+          side: 'us',
+          epoch: 2,
+          at: 100,
+          observedAt: 98,
+          receivedAt: 99,
+          offers: [{ slot: 0, capacity: 8, fetch: 2, load: 30, transit: cost, dismount: 4, footFinish: 10 }]
+        });
+      }, g55).row;
+    const quicker = estimate(false, 16);
+    assert.ok(
+      quicker.selected && quicker.passage.travelSeconds === 80 && quicker.passage.exposedSeconds === null,
+      JSON.stringify(quicker)
+    );
+    assert.equal(quicker.liftEstimate.seconds, 62);
+    assert.equal(estimate(false, 40).liftEstimate, undefined);
+    const late = estimate(true, 16);
+    assert.equal(late.timing.veto, 'late');
+    assert.ok(!late.selected && !late.liftEstimate);
     const trip = mobility =>
       review(({ rt, rf }) => {
         rt.flags.logisticsMobility = true;
