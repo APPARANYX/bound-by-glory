@@ -104,6 +104,7 @@
     bombing = true,
     bearings = false,
     battery = false,
+    dropStagger = false,
     reserveDrop,
     strafe
   }) {
@@ -408,16 +409,33 @@
           }
           m.glide = m.points.map((_, k) => {
             const i = m.squads === undefined ? k : k % PER_PLANE;
-            const at = round(m.launch + FIRST_EXIT + 0.4 * (i % 4) + 0.1 * Math.floor(i / 4));
+            // Distinct world ticks at each moving door. Offset the second
+            // transport by one tick. Keep the final opening inside its pass.
+            const gap = m.points.length <= 8 ? 0.4 : 0.2;
+            const delay = dropStagger
+              ? i * gap + (k >= PER_PLANE ? 0.1 : 0)
+              : 0.4 * (i % 4) + 0.1 * Math.floor(i / 4);
+            const at = round(m.launch + FIRST_EXIT + delay);
             return {
               at,
+              lead: 0,
               side: m.side,
               dir: m.dir,
               x: flightX(m, at) - m.dir * 5,
               z: laneOf(m, k) + DOOR_SIDE[m.side] * m.dir
             };
           });
-          m.nextCheck = round(m.launch + 6.5); // all canopies fully open
+          if (dropStagger) {
+            // Keep the flight roster and handoff time intact. Preserve the
+            // steering window by letting the controlled seat flare last.
+            const order = m.glide.slice().sort((a, b) => a.at - b.at);
+            const last = order[order.length - 1].at;
+            const first = m.drop.available() ? 1 : 0;
+            order.forEach((path, k) => {
+              path.lead = round(last - order[(k + order.length - first) % order.length].at);
+            });
+          }
+          m.nextCheck = round(m.launch + 6.5); // keep the existing ground check schedule
         }
         if (m.drop && now < m.receipt.end) {
           const touch = round(m.receipt.end - FLARE_TIME);
@@ -436,7 +454,7 @@
               if (point === m.points[i]) return;
               // Start the new glide at the current position, never at a new door.
               const path = m.glide[i];
-              const [x, z] = position(path, m.points[i], now, touch);
+              const [x, z] = position(path, m.points[i], now, touch - m.glide[i].lead);
               path.turn = { at: now, x, z };
             });
             m.points = next;
@@ -510,10 +528,9 @@
         round(point[1] + (from.z + step - point[1]) * lateral)
       ];
     }
-    // Timed art only. All passengers finish the touchdown clip together at activation.
     function passengers(m, t, heading, out) {
-      const touch = round(m.receipt.end - FLARE_TIME);
       m.points.forEach((point, i) => {
+        const touch = round(m.receipt.end - FLARE_TIME - m.glide[i].lead);
         const release = m.glide[i].at;
         if (t < release) return;
         const age = round(t - release),
@@ -550,7 +567,8 @@
             ? { doorX: flightX(m, t) - m.dir * 5, doorZ: laneOf(m, i) + DOOR_SIDE[m.side] * m.dir }
             : {}),
           phase,
-          progress,
+          progress: settled ? Math.min(1, progress) : progress,
+          ...(settled && progress > 1 ? { fold: round(t - touch) } : {}),
           h
         });
       });
@@ -596,8 +614,10 @@
           landedPlayer = landedPlayer || m.drop.playing();
           // Only detached fabric outlives the roster handoff.
           if (t >= m.receipt.end && t < round(m.receipt.end + SILK_TIME)) {
-            const progress = round((t - m.receipt.end) / SILK_TIME);
-            for (const [x, z] of m.points) silks.push({ side: m.side, x, z, heading, progress });
+            m.points.forEach(([x, z], i) => {
+              const progress = round((t - m.receipt.end + m.glide[i].lead) / SILK_TIME);
+              if (progress < 1) silks.push({ side: m.side, x, z, heading, progress });
+            });
           }
         }
         for (const b of m.bombs) {

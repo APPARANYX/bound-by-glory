@@ -298,6 +298,7 @@ local function air_options(opts)
     opts.airBattery = opts.airStrafe and enabled(s.option("airBattery"))
     if not opts.mission and not opts.road and not enabled(s.option("respawn")) then opts.respawn = false end
     opts.airDrop = allowed(drop) and enabled(s.option("respawn"))
+    opts.dropStagger = opts.airDrop and enabled(s.option("dropStagger"))
     opts.airDropPlayer = opts.airDrop and s.option("airDropPlayer") == "1"
     opts.airDemo = selected and (opts.airBombing or opts.airDrop or opts.airStrafe) and s.option("airDemo") == "1"
     if s.option("airAudit") == "1" then opts.airAudit = true end

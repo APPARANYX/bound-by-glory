@@ -233,7 +233,8 @@ function createHandFoley(b, groundAt) {
       cue(
         anchor,
         glass ? 'rush' : bright ? 'crackle' : rough ? 'sputter' : 'hiss',
-        tail * (glass ? 0.62 : 0.35),
+        // The sustained hiss alone gets a quarter of its former linear gain.
+        tail * (glass ? 0.62 : bright || rough ? 0.35 : 0.35 * 0.25),
         true,
         33
       );

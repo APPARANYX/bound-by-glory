@@ -140,6 +140,7 @@ const OPTIONS = [
   'airGeneral', // A5 defaults on with the report-enabled general. 0 disables requests.
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
   'airDropAltitudeFt', // optional transport height for the A3 preview
+  'dropStagger', // 0 restores the original joint touchdown animation.
   'airDropPlayer', // A3: explicit seat on the first US jump
   'airDrop', // A3: requires an existing reinforcement pool
   'airStrafe', // A4: fighter pass availability
@@ -606,6 +607,8 @@ end
 assert(check({supportPoints="1"},true).supportPoints)
 assert(check({supportPoints="1", airSupport="0"},false).supportPoints)
 assert(normal.airBombing and normal.airStrafe and normal.airDrop and normal.airBattery)
+assert(normal.dropStagger and not check({dropStagger="0"},true).dropStagger)
+assert(not check({airDrop="0"},true).dropStagger)
 assert(not check({airBattery="0"},true).airBattery)
 assert(not check({airStrafe="off"},true).airBattery)
 assert(not check({airSupport="0"},false).airBattery)
