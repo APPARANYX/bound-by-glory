@@ -255,6 +255,20 @@ function handFoley() {
     assert.deepEqual(names(), []);
     page.quietHand();
   }
+  // Compare the direct mix, fade and distance law without altering other smoke voices.
+  for (const [look, level] of [['AN-M8', 0.0875], [undefined, 0.0875], ['M15', 0.35], ['Nb 39B', 0.35]]) {
+    const cloud = { look, x: 0, z: 0, age: 0, life: 10 };
+    state.smokes = [cloud];
+    assert.deepEqual(step().map(row => row[2]), [0.83, level]);
+    cloud.life = 2;
+    assert.equal(step()[0][2], +(level / 2).toFixed(4));
+    cloud.life = 10;
+    ears.x = 11;
+    assert.equal(step()[0][2], +((level * (1 - 11 / 33)) / (1 + 0.045 * 11)).toFixed(4));
+    ears.x = 0;
+    state.smokes = [];
+    step();
+  }
   // Replay the same contact on each side. The material stays audible under both signatures.
   for (const floor of ['wood', 'metal', 'dirt', 'water', 'cobbles', 'grass', 'sand']) {
     surface = floor;
