@@ -135,3 +135,64 @@ for (const side of [0, 1]) {
   assert.ok(!m.visible.has(subject.idx));
 }
 console.log('G8a existing hedge boundary preserved on both sides');
+
+// T006. Move the undisclosed actor between two different places. A historical
+// record may contain just the earlier point and its simulation-time bounds.
+function loss(x, down) {
+  const f = scene(audit, 0, 'stand', false, true);
+  const { world, me, subject } = f;
+  assert.deepEqual(world.observationAt(me).marks, []);
+  Object.assign(subject, { x, z: 460, downed: down });
+  world.step();
+  const frame = world.observationAt(me);
+  assert.deepEqual(frame.marks, [{ x: 80, z: 35, observedAt: 0.1, expiresAt: 5.1 }]);
+  assert.ok(Object.isFrozen(frame.marks) && Object.isFrozen(frame.marks[0]));
+  assert.equal(world.observationAt(me), frame);
+  assert.deepEqual(frame.live, []);
+  return f;
+}
+const gone = loss(425, false),
+  changed = loss(465, true);
+const marks = f => f.world.observationAt(f.me).marks;
+assert.deepEqual(marks(gone), marks(changed));
+for (let i = 0; i < 48; i++) gone.world.step();
+assert.equal(gone.world.time, 5);
+assert.equal(marks(gone).length, 1);
+gone.world.step();
+assert.equal(gone.world.time, 5.1);
+assert.deepEqual(marks(gone), []);
+const relay = loss(420, false);
+for (let i = 0; i < 19; i++) relay.world.step();
+const runtime = relay.world.rt;
+runtime.upsertTrack(relay.me.idx, relay.subject.idx, 440, 480, 0, 0, 0.9, require('./braid.js').SRC.told);
+relay.world.step();
+assert.deepEqual(marks(relay), []);
+const lost = loss(415, false);
+const { TRACKS, SRC } = require('./braid.js');
+const tracks = lost.world.rt.tr;
+const slot = tracks.sub.indexOf(lost.subject.idx, lost.me.idx * TRACKS);
+assert.ok(slot >= 0 && slot < (lost.me.idx + 1) * TRACKS && tracks.src[slot] === SRC.seen);
+tracks.conf[slot] = 0;
+lost.world.step();
+assert.deepEqual(marks(lost), []);
+const again = loss(400, false);
+Object.assign(again.subject, { x: again.me.x + 2, z: again.me.z + 2 });
+again.world.step();
+assert.deepEqual(marks(again), []);
+assert.ok(again.world.observationAt(again.me).live.some(r => r.idx === again.subject.idx));
+console.log(
+  'G8a loss, hidden change, exact five-second expiry, relay, early memory loss and re-entry passed'
+);
+const downOnly = scene(audit, 1, 'prone', true, true);
+Object.assign(downOnly.subject, { x: 430, z: 445 });
+downOnly.world.step();
+assert.deepEqual(marks(downOnly), []);
+const unheard = loss(455, false);
+const otherFrame = unheard.world.observationAt(unheard.other);
+assert.deepEqual(otherFrame.marks, []);
+const before = marks(unheard);
+unheard.world.rt.release();
+assert.strictEqual(marks(unheard), before);
+unheard.world.rt.reset(3);
+assert.equal(unheard.world.observationAt(unheard.me), null);
+console.log('G8a no borrowed, downed-only or previous-round history passed');
