@@ -14,9 +14,13 @@ assert.ok(Number.isInteger(seconds) && seconds >= 2 && seconds <= 300);
 const personal = process.argv.includes('--personal');
 const wideControl = process.argv.includes('--wide-control');
 const fixed = process.argv.includes('--fixed');
+const mapArgs = process.argv.slice(4).filter(arg => arg.startsWith('--size='));
+assert.ok(mapArgs.length <= 1, 'Choose one map size');
+const size = mapArgs.length ? Number(mapArgs[0].slice(7)) : 500;
 const samples = [];
 const game = await start({
   port: 0,
+  size,
   g8Visibility: personal,
   wideControl,
   onSample: sample => samples.push(sample)

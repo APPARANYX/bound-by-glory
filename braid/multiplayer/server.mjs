@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { WebSocketServer, WebSocket } from 'ws';
 import { routeVoice } from './voice.cjs';
-import { validInput } from './room.mjs';
+import { mapScenario, validInput } from './room.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const assets = new Set([
@@ -65,6 +65,7 @@ export async function start({
   seed = 7,
   squads = 25,
   duration = 900,
+  size = 500,
   g8Visibility = false,
   wideControl = false,
   onSample
@@ -89,6 +90,7 @@ export async function start({
   const measuring = typeof onSample === 'function';
   if (wideControl && (!measuring || g8Visibility || !local.has(host) || origin))
     throw new Error('Wide control requires a local diagnostic');
+  mapScenario(size, g8Visibility === true || wideControl === true);
   const peers = new Map();
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   let info,
@@ -103,7 +105,7 @@ export async function start({
   const handler = (req, res) => serve(req, res, status);
   const server = tls ? https.createServer(tls, handler) : http.createServer(handler);
   const worker = new Worker(new URL('./simulation.mjs', import.meta.url), {
-    workerData: { seed, squads, duration, g8Visibility: g8Visibility === true, wideControl, measuring }
+    workerData: { seed, squads, duration, size, g8Visibility: g8Visibility === true, wideControl, measuring }
   });
   const post = msg => worker.postMessage(msg);
   const json = (p, data) => p.ws.send(JSON.stringify(data));
@@ -301,6 +303,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     code: env.BRAID_CODE,
     tls,
     g8Visibility: env.BRAID_G8_VISIBILITY === '1',
+    size: Number(env.BRAID_MAP_METRES || 500),
     seed: Number(env.BRAID_SEED || 7),
     squads: Number(env.BRAID_SQUADS || 25),
     duration: Number(env.BRAID_SECONDS || 900)

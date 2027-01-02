@@ -134,3 +134,25 @@ for (let i = 0; i < 3; i++) {
   }
 }
 console.log('Format control passed: original observations in wide assigned frames');
+
+for (const size of [2000, 5000]) {
+  assert.throws(() => new Room({ size }), /assigned snapshot/);
+  const wide = assignedSnapshot([2], size);
+  for (const mode of [{ wideControl: true }, { g8Visibility: true }]) {
+    const room = new Room({ size, ...mode, squads: 1, seed: 7 });
+    assert.equal(room.info.size, size);
+    assert.equal(room.info.scenario, 'countryside');
+    assert.equal(room.info.objectives.length, 3);
+    for (const key of ['us', 'ge']) room.deploy(key, key);
+    for (const { key, bytes } of room.tick(0).frames) {
+      const m = body(room, key);
+      const frame = wide.decode(bytes);
+      const pose = frame.bodies.find(p => p.id === m.idx);
+      assert.ok(pose.x > 655.35);
+      if (key === 'ge') assert.ok(pose.z > 655.35);
+      assert.ok(Math.abs(pose.x - m.x) <= 0.01 && Math.abs(pose.z - m.z) <= 0.01);
+      assert.ok(!frame.bodies.some(b => b.side !== m.side));
+    }
+  }
+}
+console.log('Countryside assignment passed: 2 km and 5 km, both controls, both sides, 1 cm tolerance');
