@@ -93,6 +93,19 @@ jobs:
       - name: Install
         working-directory: tools/defold
         run: npm ci --no-audit --no-fund
+      # The Explorer is still on #1418. M5 verifies the blob against M1's
+      # pin before running the original save reader, never a floating branch.
+      - name: Check out the pinned landscape reader
+        uses: actions/checkout@v4
+        with:
+          ref: 8308aafefe9eb7ad2ba4b723b079eb83034738a0
+          path: .m5-source
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/defold/mission/hinterland.js
+      - name: M5 scene parity and save compatibility
+        working-directory: tools/defold
+        run: npm run test:scene -- ../../.m5-source/tools/defold/mission/hinterland.js
       - name: npm test (canvas-test.cjs skips itself without a QuickJS tree)
         working-directory: tools/defold
         env:

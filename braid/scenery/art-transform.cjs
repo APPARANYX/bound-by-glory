@@ -13,7 +13,9 @@ function projectParts(m, d, p, label) {
     );
   else assert(p.y === undefined, label + ' unexpected y');
   const z = nw ? p.height - p.y : p.z,
-    a = nw ? -angle : angle;
+    // A north-west heading of zero would become -0, while a serialized
+    // source binding reopens as +0. Keep physical identity stable across both.
+    a = angle === 0 ? 0 : nw ? -angle : angle;
   assert([x, z, angle].every(Number.isFinite), label + ' transform');
   const variant = p.variant ?? d.variants[0],
     sign = mirror ? -1 : 1;
