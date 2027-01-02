@@ -137,6 +137,7 @@ const smallScreen = () => window.matchMedia?.('(max-width:660px)').matches;
 
 const queue = [];
 const builderEnabled = query.get('missions') !== '0';
+const explorerEnabled = query.get('sharedExplorerView') === '1';
 let draftJSON, customMission;
 const ready = m => m.state === 'ai' || m.state === 'you';
 const current = () => battle?.groups.flatMap(g => g.men).find(m => m.state === 'you');
@@ -222,6 +223,7 @@ function home(note = '') {
         ? btn('campaign', icon('campaign') + '<span>Campaign</span><small>Open the Road</small>')
         : soon('campaign', 'Campaign')) +
       (builderEnabled ? btn('builder', icon('map') + 'Mission Builder') : '') +
+      (explorerEnabled ? btn('explorer', icon('map') + 'Hinterland Explorer') : '') +
       soon('multi', 'Multiplayer') +
       btn('profile', icon('person') + 'Character Customization') +
       btn('settings', icon('gear') + 'Settings') +
@@ -707,6 +709,7 @@ function deploy(focus) {
 function back() {
   if (screen === 'relief') return act('leave');
   if (screen === 'builder') return closeBuilder();
+  if (screen === 'explorer') return closeExplorer();
   if (screen === 'road') return road.back();
   if (screen === 'studio') return finishPortrait(false);
   if ((screen === 'settings' && from === 'deployment') || screen === 'confirm' || screen === 'conditions')
@@ -724,6 +727,7 @@ function back() {
 function act(action, i) {
   if (pending) return;
   if (action === 'builder' && screen === 'home') return builder();
+  if (action === 'explorer' && screen === 'home' && explorerEnabled) return explorer();
   if (customMission && screen === 'deployment') {
     if (action === 'orders') return missionOrders();
     if (action === 'replayMission' && battle.ended) return beginMission();
