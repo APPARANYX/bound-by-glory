@@ -12,6 +12,7 @@ for (const test of [
   'controller-check.mjs',
   'load-window-check.mjs',
   'input-evidence-check.mjs',
+  'tick-boundary-check.mjs',
   'voice-check.cjs',
   'client-check.mjs'
 ]) {
