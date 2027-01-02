@@ -23,7 +23,7 @@ function disposableStorage(saved = null) {
   };
 }
 
-async function page(storage, search = '', replies = [], loading = false, draw = () => {}) {
+async function page(storage, search = '', replies = [], loading = false, draw = () => {}, allowFailure = false) {
   const nodes = new Map(),
     prompts = [],
     blobs = [];
@@ -172,7 +172,7 @@ async function page(storage, search = '', replies = [], loading = false, draw = 
   }
   // Real generator, simulated events/timers; wait for prepare() and initial camera.
   for (let i = 0; i < 200 && !el('status').hidden; i++) await tick();
-  assert.ok(el('status').hidden, 'preview failed to start: ' + el('status').textContent);
+  if (!allowFailure) assert.ok(el('status').hidden, 'preview failed to start: ' + el('status').textContent);
   await tick();
   await tick();
 
@@ -436,6 +436,40 @@ async function mobileRecovery(){
   assert.equal(JSON.parse(storage.getItem(key)).options.season,'autumn');
   console.log('Mobile overview retry, draft retention and recovery PASS');
 }
+async function firstRenderRecovery() {
+  const storage = disposableStorage(),
+    original = H.snapshot(H.generate(107));
+  original.markers[0].name = 'Protected first draft';
+  storage.setItem(key, JSON.stringify(original));
+  // One failure on the normal-size attempt and one on the lower-resolution
+  // retry exhaust the initial render without touching the saved draft.
+  let failures = 2;
+  const attempts = [];
+  const p = await page(storage, '?seed=108', [true], false, (...args) => {
+    const view = args[2];
+    attempts.push([args.length, view?.width, view?.direct, !!view?.overview]);
+    if (!view.overview) return;
+    if (failures) {
+      failures--;
+      throw new Error('Simulated first-render failure');
+    }
+  }, true);
+  // The initial render failed, but recovery controls must be usable and the
+  // protected bytes must remain unchanged until Keep map is explicit.
+  assert.deepEqual(attempts, [[6, 768, true, true], [6, 512, true, true]], 'initial draw did not exhaust both recovery passes');
+  assert.equal(p.el('generate').disabled, false);
+  const saved = storage.getItem(key);
+  p.el('seed').value = '109';
+  await p.fire('generate', 'click');
+  assert.equal(failures, 0);
+  assert.equal(storage.getItem(key), saved, 'recovered temporary map rewrote the saved draft');
+  assert.equal((await p.export()).seed, 109);
+  const imported = H.snapshot(H.generate(110));
+  await p.import(imported);
+  assert.deepEqual(JSON.parse(storage.getItem(key)), imported, 'accepted import did not replace the draft');
+  assert.equal((await p.export()).seed, 110);
+  console.log('First-render recovery, Generate/Import and protected draft bytes PASS');
+}
 async function layoutRegression() {
   const storage=disposableStorage();
   const p=await page(storage,'?seed=107&size=1000&layout=port&bases=both&defenses=axis&trenches=allies');
@@ -470,6 +504,7 @@ async function layoutRegression() {
 async function run() {
   await layoutRegression();
   await mobileRecovery();
+  await firstRenderRecovery();
   await settingsRegression();
   await pinchRegression();
   await saveRegression();
