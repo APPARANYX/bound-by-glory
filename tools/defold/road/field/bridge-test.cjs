@@ -26,7 +26,8 @@ package.loaded.state = {
     scenarios={{id="meeting",force={squads=5}}}, exported={scenario="meeting",seed=7}, options={},
     fieldMode=true, paused=true, mobile=true, armor=2, trucks=3, touch={mx=0,mz=0},
     screen=function() return {w=1024,h=844*1024/390,full=true} end, css_px=function() return 1 end,
-    flag=function(_,v) return v end, option=function() return "" end
+    flag=function(_,v) return v end, option=function() return "" end,
+    switch_option=function() return "" end
 }
 for _, name in ipairs({"actors","tanks","tank_range","vehicle_sound","tank_battle","nests","trucks","fx",
     "water","crops","listen","perf","clock","fogmesh","fogpu"}) do

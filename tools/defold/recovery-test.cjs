@@ -79,6 +79,7 @@ runLua(`
   local actors = {batch_ready=true}
   local query = {}
   local s={armor=0,trucks=0,option=function(k) return query[k] or "" end,
+    switch_option=function(k) return query[k] or "" end,
     flag=function(k,d) if query[k] then return query[k] ~= "0" end return d end}
   local vehicle_sound={reset=function()end}
   local sys={load_resource=function()return "factory" end}
