@@ -25,6 +25,6 @@
 
 ## Load and rollback
 
-- [ ] T013 [US4] FR-010 FR-011 Add timing and allocation measurements, host-owned policy selection and rollback checks on both supported paths. Owner: Astra. Depends: T007, T011. Solo checks in #1487, private accounting in #1488, large rooms in #1491 and the delivery window in #1494. Selected-input diagnostic candidate #1496; full capacity evidence stays T014.
+- [ ] T013 [US4] FR-010 FR-011 Add timing and allocation measurements, host-owned policy selection and rollback checks on both supported paths. Owner: Astra. Depends: T007, T011. Solo checks in #1487, private accounting in #1488, large rooms in #1491 and the delivery window in #1494. Selected-input and exact-window diagnostics in #1496 and #1502; the remaining scene/mix and physical/load evidence stays open under T014.
 - [ ] T014 [EV] [US4] FR-010 FR-011 Run SC-004 and SC-005. Publish matched loads, denominators, unsupported cases and exact rollback results. Owner: Kit. Depends: T005, T008, T012, T013. Kit handoff on #1491. Require the complete matched matrix. The offline load intake in the plan reports missing, unmatched and failed rows without accepting the physical gate.
 - [ ] T015 [EV] [US4] FR-011 Audit evidence and report remaining gaps to Ivan before any activation decision. Owner: Independent reviewer. Depends: T014.
