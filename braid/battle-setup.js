@@ -710,7 +710,16 @@
     }
     // G7 (spec 007). Keep explicit G7a reporting links passive and older reviews isolated.
     const flow = airOn('logisticsFlow');
-    if (made.cohesionHold && !airOff('logisticsFlow') && (normal || flow)) {
+    // The Lab also starts the legacy G5 assessment directly, without g5Assessment.
+    // Keep its observer-on, observer-off and omitted controls on the same baseline.
+    const assessment =
+      made.strongpointEvidence &&
+      made.strongpointCourses &&
+      made.strongpointLinks &&
+      made.strongpointComparison &&
+      made.strongpointShelter &&
+      made.strongpointCosts;
+    if (made.cohesionHold && !airOff('logisticsFlow') && ((normal && !assessment) || flow)) {
       made.logisticsFlow = true;
       if (!airOff('logisticsTiming') && (!flow || airOn('logisticsTiming'))) made.logisticsTiming = true;
     }

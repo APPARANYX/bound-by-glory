@@ -29,6 +29,17 @@ for (const q of ['', both, '?g55=1', '?airSupport=0', '?trucks=0', '?trucks=2'])
   const f = flags(q);
   assert.ok(f.logisticsFlow && f.logisticsTiming, 'G7 default ' + q);
 }
+// G5f's Lab comparison selects the six assessment stages directly. Its
+// observer switch is the only intended difference between these arms.
+const assessment =
+  '?strongpointEvidence=1&strongpointCourses=1&strongpointLinks=1' +
+  '&strongpointComparison=1&strongpointShelter=1&strongpointCosts=1';
+for (const arm of ['', '&g5Opportunity=0', '&g5Opportunity=1']) {
+  const f = flags(assessment + arm);
+  assert.ok(!f.logisticsFlow && !f.logisticsTiming, 'legacy G5f ' + arm);
+}
+assert.ok(flags(assessment + '&logisticsFlow=1&logisticsTiming=1').logisticsTiming);
+assert.ok(flags('?strongpointCosts=1').logisticsTiming, 'partial settings retain ordinary play');
 for (const q of [on, '?logisticsTiming=0', on + '&logisticsTiming=0', '?respawn=0']) {
   const f = flags(q);
   assert.ok(f.logisticsFlow && !f.logisticsTiming, 'reports only ' + q);
