@@ -99,3 +99,78 @@ assert.equal(road.observationProfiles.at(60, 60), 'open');
 assert.equal(road.observationProfiles.at(60, 78), 'wheat');
 assert.doesNotThrow(() => new vm.Script(require('../tools/defold/road/field/shared.cjs').source('terrain')));
 console.log('G8a field road exclusion, malformed data fallback and campaign build adapter passed');
+
+// Native authoring coordinates differ from the simulation's [x,z] pairs.
+const native = {
+  format: 'braid-landscape',
+  coordinates: 'north-west-positive-down',
+  size: 2000,
+  parcels: [{ kind: 'wheat', points: square(1200) }],
+  hedges: [
+    {
+      kind: 'hedge',
+      width: 4,
+      points: [
+        [1210, 30],
+        [1210, 70]
+      ]
+    },
+    {
+      kind: 'fence',
+      width: 4,
+      points: [
+        [1220, 30],
+        [1220, 70]
+      ]
+    }
+  ],
+  roads: [
+    {
+      width: 6,
+      points: [
+        [1200, 40],
+        [1250, 40]
+      ]
+    }
+  ],
+  lanes: [
+    {
+      width: 4,
+      points: [
+        [1200, 65],
+        [1250, 65]
+      ]
+    }
+  ]
+};
+const rawView = () => terrain.create({ size: native.size, observationLand: native }).observationProfiles;
+const generated = rawView();
+assert.equal(generated.at(1220, 1950), 'wheat');
+assert.equal(generated.at(1220, 50), 'open');
+assert.equal(generated.at(1210, 1950), 'hedge');
+assert.equal(generated.at(1210, 1960), 'open');
+assert.equal(generated.at(1240, 1935), 'open');
+assert.equal(generated.missing, 0);
+native.coordinates = 'unsupported';
+native.revision = 1;
+assert.ok(generated.missing > 0);
+assert.equal(generated.at(1220, 1950), 'open');
+console.log('G8a north-west origin, world control, hedge, road and lane passed');
+
+const rootIndex = process.argv.indexOf('--hinterland');
+if (rootIndex >= 0) {
+  const pinned = require('./scenery/hinterland.cjs').verify(process.argv[rootIndex + 1]);
+  const H = require(require('node:path').join(pinned, 'tools/defold/mission/hinterland.js'));
+  for (const size of [2000, 5000]) {
+    const source = H.create(107, { layout: 'country', size });
+    const profiles = terrain.create({ size, observationLand: source }).observationProfiles;
+    assert.equal(profiles.missing, 0);
+    if (size === 2000) {
+      assert.equal(profiles.at(675.09, 1730.04), 'wheat');
+      assert.equal(profiles.at(116.09, 1987.89), 'hedge');
+    }
+    const [x, y] = source.roads[0].points[1];
+    assert.equal(profiles.at(x, size - y), 'open');
+    console.log('Pinned #1418 country', size, source.parcels.length, 'parcels');
+  }
+}

@@ -1621,12 +1621,36 @@
         const r = Math.hypot(f.hw, f.hd);
         add(f.x - r, f.z - r, f.x + r, f.z + r, profile, (x, z) => rectDist(x, z, f) === 0);
       }
-      function parcel(p) {
-        const points = p?.points;
+      // The authoring map starts in the north-west. Convert its vertices
+      // once at index construction. Never reflect compiled World positions.
+      function vertices(points, native, minimum) {
         if (
           !Array.isArray(points) ||
-          points.length < 3 ||
-          !points.every(v => Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1])) ||
+          points.length < minimum ||
+          !points.every(v => Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1]))
+        ) return null;
+        return native ? points.map(([x, y]) => [x, size - y]) : points;
+      }
+      function strip(line, kind) {
+        const points = vertices(line?.points, true, 2);
+        const r = line?.width / 2;
+        if (!points || !Number.isFinite(line.width) || !(r > 0)) {
+          missing++;
+          return;
+        }
+        for (let i = 1; i < points.length; i++) {
+          const [x, z] = points[i - 1], [x2, z2] = points[i];
+          const segment = { x, z, x2, z2 };
+          add(
+            Math.min(x, x2) - r, Math.min(z, z2) - r, Math.max(x, x2) + r, Math.max(z, z2) + r,
+            kind, (px, pz) => distToSegment(px, pz, segment) <= r
+          );
+        }
+      }
+      function parcel(p, native) {
+        const points = vertices(p?.points, native, 3);
+        if (
+          !points ||
           !['wood', 'wheat', 'pasture', 'meadow', 'soil'].includes(p.kind)
         ) {
           missing++;
@@ -1665,7 +1689,20 @@
           missing++;
           return [];
         }
-        for (const p of records(land.parcels)) parcel(p);
+        const native = land.format === 'braid-landscape';
+        const valid = !native || (land.size === size && land.coordinates === 'north-west-positive-down');
+        if (!valid) missing++;
+        else for (const p of records(land.parcels)) parcel(p, native);
+        if (native && valid) {
+          for (const edge of records(land.hedges)) {
+            if (edge?.kind === 'hedge') strip(edge, 'hedge');
+            else if (edge?.kind !== 'stone' && edge?.kind !== 'fence') missing++;
+          }
+          // A road or lane through vegetation takes precedence over a
+          // generated parcel edge. Physical World features still win.
+          for (const rd of records(land.roads)) strip(rd, 'open');
+          for (const lane of records(land.lanes)) strip(lane, 'open');
+        }
         for (const f of records(land.fields)) {
           if (
             f?.type !== 'field' ||
