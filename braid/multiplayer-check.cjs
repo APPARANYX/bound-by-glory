@@ -3,6 +3,12 @@
 'use strict';
 const { execFileSync } = require('node:child_process');
 const { join } = require('node:path');
-for (const test of ['runtime-check.cjs', 'room-check.mjs', 'voice-check.cjs', 'client-check.mjs']) {
+for (const test of [
+  'runtime-check.cjs',
+  'room-check.mjs',
+  'snapshot-control-check.mjs',
+  'voice-check.cjs',
+  'client-check.mjs'
+]) {
   execFileSync(process.execPath, [join(__dirname, 'multiplayer', test)], { stdio: 'inherit' });
 }
